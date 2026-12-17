@@ -12,9 +12,21 @@ bindings/   Python ↔ C 綁定層（ctypes/cffi）
 data/       Replay / OTS 爬蟲、靜態資料庫（圖鑑/招式/特性/道具）產出與轉換管線
 training/   訓練腳本（BC、NFSP/PSRO、LoRA 微調）— 只在雲端跑
 deploy/     ONNX 匯出、量化、Showdown WebSocket 客戶端、本地推理引擎
-docs/       專案文件（PLAN.md 為總藍圖）
+docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
 .opencode/plans/   架構設計文件（Phase 設計、結構體定義、演算法藍圖）
 ```
+
+## 工作日誌（強制）
+
+- **開工前必讀**：任何新 session、新 agent 或 subagent 開始工作前，必須先讀取
+  `docs/WORKLOG.md` 最新條目（至少最上方數則與當前任務相關條目），確認目前進度、
+  未提交變更、已知問題與下一步，再開始行動。
+- **必須記錄**：每次完成任務、里程碑、重大修改、設定變更或交接/中斷前，必須更新
+  `docs/WORKLOG.md`（最新條目置於最上方，只新增/補充、不刪除歷史），內容包含：
+  日期、摘要、變更檔案、驗證結果（指令與數據）、commit hash、待辦與風險。
+- **Commit 前檢查**：提交程式或設定變更前，確認同日誌已反映本次變更；未更新日誌
+  不得宣稱任務完成。
+- 日誌不得記錄密鑰、token 或個資。
 
 ## 硬性鐵則（違反即為 bug）
 
