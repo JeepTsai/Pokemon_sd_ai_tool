@@ -20,3 +20,16 @@ bench/       吞吐量基準測試（每秒模擬場數）
 
 設計文件：`.opencode/plans/001-c-sim-architecture.md`
 每次修改後由 c-sim-verifier subagent 驗證。
+
+## 建置與測試
+
+```
+mingw32-make test            # -std=c11 -O3 -fopenmp -Wall -Wextra -Werror
+mingw32-make sanitize        # -fsanitize=address,undefined（需 ASAN/UBSAN runtime）
+mingw32-make sanitize-trap   # UBSAN trap 模式（無需 runtime，本機替代）
+mingw32-make clean
+```
+
+- 測試預設讀取 `../data/static/staticdb.bin` 與 `manifest.json`，須在 `sim/` 目錄執行。
+- Windows 本機 MinGW-w64 GCC 未內建 `libasan`/`libubsan`，`make sanitize` 會在連結階段失敗；
+  完整 ASAN+UBSAN 請在 Linux CI 或帶 runtime 的 Clang 環境執行，本機以 `make sanitize-trap` 替代。

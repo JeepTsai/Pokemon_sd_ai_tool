@@ -52,8 +52,8 @@ typedef struct {
     uint16_t moves[MOVE_SLOTS];
     uint8_t  forme_id;
     uint8_t  level;               /* VGC 標準為 50 */
-    uint8_t  evs[STAT_COUNT];
-    uint8_t  ivs[STAT_COUNT];
+    uint8_t  evs[STAT_COUNT];     /* 單位 EV/4（0..63，對應原始 EV 0..252） */
+    uint8_t  ivs[STAT_COUNT];     /* 0..31 */
     uint8_t  nature_id;           /* 0..24 */
     uint8_t  tera_type;           /* 0..18（含 TYPE_STELLAR = 18） */
     uint8_t  happiness;
