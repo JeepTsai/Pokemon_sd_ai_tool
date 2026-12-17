@@ -6,7 +6,36 @@
 
 ---
 
-## 2026-12-18｜M2a 傷害計算核心 + Showdown Oracle 校準（5008 檢查零誤差）
+## 2026-12-18｜M2b-1：莓果 / 寶石 / Punching Glove / 隊友支援 Hook（328 案例 5248 檢查零誤差）
+
+- **摘要**：擴充防守端與隊友類傷害 Hook，案例擴至 328（+15）。
+- **變更**：
+  - `sim/include/damage.h`：`DamageMon.gem_active`（屬性寶石 volatile）、
+    `DamageMove.effect_flags_override`（旗標覆寫，供 Punching Glove 移除 contact）、
+    `DamageField.attacker_ally_speed / defender_ally_speed`。
+  - `sim/src/effects.c`：18 種抗性莓果表（onSourceModifyDamage 0.5x；Chilan 針對
+    Normal 招式不需超倍）、Ripen（priority -1，莓果二度減半 → 0.25x，
+    經新 API `effects_ripen_modify` 於反牆後鏈入）、Fire Gem 等 gem volatile
+    （BasePower priority 14 [5325,4096]）、Punching Glove（punch [4506,4096] +
+    旗標覆寫）、Friend Guard（守方隊友 0.75x）、Flower Gift（攻方隊友晴天 1.5x，
+    priority 3）、ModifyDamage 三群組（攻/守/守方隊友）依 holder speed 降冪排序
+    （平手固定 攻→守→ally）。
+  - `sim/tests/test_damage.c`：MON 34 欄 / MOVE 20 欄 / F 10 欄。
+  - `data/scripts/gen_calibration_cases.mjs`：莓果逐 roll 還原
+    （eatItem 會消耗道具並寫 berryWeaken）、Punching Glove 對 Showdown 物件
+    同步刪除 contact、攻/守隊友 spec（`attackerAlly/defenderAlly`）。
+    新案例：Occa/Yache/Chilan 莓果（觸發與不觸發）、Ripen 雙倍與無莓果對照、
+    Fire Gem、Fire Gem×Technician、Punching Glove（含 Fluffy 接觸互動）、
+    Friend Guard（含 Life Orb+Filter 三修正鏈、慢隊友）、Flower Gift（晴/無晴）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **328 cases / 5248 roll-checks / fail=0**；sanitize-trap PASS。
+- **Commit**：見本次提交。
+- **M2b 剩餘**：動態威力招式（Gyro Ball/Heavy Slam/Electro Ball/Low Kick/Eruption/
+  Water Spout/Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 等，
+  擬以 Showdown basePowerCallback 抽取 → bp 覆寫）、Psyshock 系 overrideDefensiveStat、
+  Parental Bond 多段、Ruin 系場地特性、staticdb effect_id/event_mask 回填。
+
+
 
 - **摘要**：完成 M2a——C 傷害計算核心（`damage.h/.c` + `effects.h/.c`）、本機 Showdown
   Oracle 校準案例產生器（`gen_calibration_cases.mjs`）與 `test_damage.c`，

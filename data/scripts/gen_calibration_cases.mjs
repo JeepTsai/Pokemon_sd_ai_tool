@@ -116,7 +116,8 @@ function isGrounded(mon) {
 const CASES = [];
 const addCase = (name, opts) => CASES.push({ name, ...opts });
 
-/** 攻/守單體預設：無修正（pressure 無傷害 Hook） */
+const DUMMY = { species: 'Ditto', ability: 'pressure', moves: ['splash'] };
+
 function buildMonSpec(side, spec) {
   return {
     species: spec.species ?? 'Ditto',
@@ -131,15 +132,13 @@ function buildMonSpec(side, spec) {
   };
 }
 
-const DUMMY = { species: 'Ditto', ability: 'pressure', moves: ['splash'] };
-
 /** 產生一組案例：對每個 case 建 Showdown 戰場、16 段亂數、輸出 */
 function runCase(c) {
   const a = c.attacker;
   const d = c.defender;
   const battle = newBattle(
-    [buildMonSpec(0, a), DUMMY],
-    [buildMonSpec(1, d), DUMMY],
+    [buildMonSpec(0, a), buildMonSpec(0, c.attackerAlly ?? DUMMY)],
+    [buildMonSpec(1, d), buildMonSpec(1, c.defenderAlly ?? DUMMY)],
   );
   const atk = battle.sides[0].active[0];
   const def = battle.sides[1].active[0];
@@ -165,6 +164,9 @@ function runCase(c) {
     }
   }
   if (d.tera) def.terastallized = d.tera === 'Stellar' ? 'Stellar' : d.tera;
+
+  /* 屬性寶石 volatile（gem）：onSourceTryPrimaryHit 在 getDamage 前掛上 */
+  if (c.gem) atk.addVolatile('gem', null);
 
   /* 場地 */
   if (c.weather) {
@@ -229,6 +231,25 @@ function runCase(c) {
   /* 期望值收集；免疫 → getDamage 回傳 false → 0 */
   const expected = [];
 
+  /* 抗性莓果：eatItem() 會在 getDamage 內消耗道具並記錄 berryWeaken
+   * （Ripen 於 EatItem 事件寫入 abilityState）。逐 roll 還原以保持單擊語意。 */
+  const RESIST_BERRY_ITEMS = new Set(['occaberry', 'chartiberry', 'chilanberry', 'chopleberry',
+    'cobaberry', 'colburberry', 'habanberry', 'kasibberry', 'kebiaberry', 'passhoberry',
+    'payapaberry', 'rindoberry', 'roseliberry', 'shucaberry', 'tangaberry', 'wacanberry',
+    'yacheberry', 'babiriberry']);
+  const defBerry = RESIST_BERRY_ITEMS.has(d.item ?? '') ? d.item : null;
+
+  /* 招式旗標位元（對齊 build_static_db.py MOVE_FLAG_BITS）；Punching Glove 於
+   * getDamage 前移除 contact（onModifyMove） */
+  const FLAG_BITS = { protect: 0, mirror: 1, contact: 2, sound: 3, punch: 4, bite: 5,
+    pulse: 6, bullet: 7, wind: 8, slicing: 9, powder: 10, heal: 11, bypasssub: 12,
+    allyanim: 13, metronome: 14, gravity: 15, charge: 16, recharge: 17, failencore: 18,
+    nonsky: 19, distance: 20, noassist: 21, futuremove: 22 };
+  const flagMask = (flags) => Object.entries(flags ?? {})
+    .reduce((m, [k, v]) => (v && k in FLAG_BITS ? m | (1 << FLAG_BITS[k]) : m), 0);
+  const flagsOverride = (atk.item === 'punchingglove' && (moveData.flags ?? {}).punch)
+    ? flagMask({ ...moveData.flags, contact: 0 }) : 0;
+
   for (let r = 0; r < 16; r++) {
     const factor = 85 + r; // 升冪
     battle.randomizer = (base) => Math.trunc(Math.trunc(base * factor) / 100);
@@ -244,6 +265,14 @@ function runCase(c) {
       move.type = resolvedTypeName;
     }
     if (categoryOverride !== 255) move.category = categoryOverride === 0 ? 'Physical' : 'Special';
+    if (flagsOverride) {
+      move.flags = { ...move.flags };
+      delete move.flags.contact;   // Punching Glove onModifyMove
+    }
+    if (defBerry) {
+      def.setItem(defBerry);
+      delete def.abilityState.berryWeaken;
+    }
     /* Stellar 一次性增幅：每段亂數前還原 */
     const sbtSnapshot = atk.stellarBoostedTypes ? atk.stellarBoostedTypes.slice() : null;
     const dmg = battle.actions.getDamage(atk, def, move);
@@ -300,6 +329,7 @@ function runCase(c) {
       sp.nfe ? 1 : 0,
       (spec.species ?? '') === 'Terapagos-Stellar' ? 1 : 0,
       stellarMask,
+      (isAttacker && c.gem) ? 1 : 0,
     ];
   };
 
@@ -307,6 +337,8 @@ function runCase(c) {
   const dLine = monOut(def, d, false);
 
   const screens = (c.defScreens ?? []).reduce((m, s) => m | SCREENS[s], 0);
+  const atkAlly = battle.sides[0].active[1];
+  const defAlly = battle.sides[1].active[1];
   const fLine = [
     WEATHER[c.weather ?? 'none'],
     TERRAIN[c.terrain ?? 'none'],
@@ -314,8 +346,10 @@ function runCase(c) {
     screens,
     isGrounded(atk) ? 1 : 0,
     isGrounded(def) ? 1 : 0,
-    a.allyAbility ? idOf('abilities', a.allyAbility) : 0,
-    d.allyAbility ? idOf('abilities', d.allyAbility) : 0,
+    (c.attackerAlly?.ability ?? '') ? idOf('abilities', c.attackerAlly.ability) : 0,
+    (c.defenderAlly?.ability ?? '') ? idOf('abilities', c.defenderAlly.ability) : 0,
+    atkAlly ? atkAlly.getStat('spe') : 0,
+    defAlly ? defAlly.getStat('spe') : 0,
   ];
 
   const mLine = [
@@ -333,6 +367,7 @@ function runCase(c) {
     infiltrates ? 1 : 0,
     c.analytic ? 1 : 0,
     sheerForceActive ? 1 : 0,
+    flagsOverride,
   ];
 
   CASES_OUT.push({ name: c.name, m: mLine, a: aLine, d: dLine, f: fLine, e: expected });
@@ -1029,6 +1064,96 @@ addCase('struggle_typeless', {
   move: 'struggle',
   attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['struggle'] },
   defender: { species: 'gengar', evs: { hp: 32, def: 16 }, moves: ['rest'], tera: 'Ghost' },
+});
+
+/* --- M2b-1：抗性莓果（onSourceModifyDamage 0.5x；Chilan 不要求超倍） -- */
+addCase('berry_occaberry_se', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'bronzong', evs: { hp: 32 }, moves: ['rest'], item: 'occaberry' },
+});
+addCase('berry_occaberry_resisted', {
+  move: 'hydropump',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['hydropump'] },
+  defender: { species: 'bronzong', evs: { hp: 32 }, moves: ['rest'], item: 'occaberry' },
+});
+addCase('berry_yacheberry_se', {
+  move: 'icebeam',
+  attacker: { species: 'weavile', evs: { spa: 32 }, nature: 'Modest', moves: ['icebeam'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'], item: 'yacheberry' },
+});
+addCase('berry_chilanberry', {
+  move: 'bodyslam',
+  attacker: { species: 'snorlax', evs: { atk: 32 }, moves: ['bodyslam'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'], item: 'chilanberry' },
+});
+addCase('berry_ripen_double', {
+  move: 'thunderbolt',
+  attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
+  defender: { species: 'alakazam', evs: { hp: 32 }, moves: ['rest'], item: 'wacanberry', ability: 'ripen' },
+});
+addCase('berry_ripen_no_berry', {
+  move: 'thunderbolt',
+  attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
+  defender: { species: 'alakazam', evs: { hp: 32 }, moves: ['rest'], ability: 'ripen' },
+});
+
+/* --- M2b-1：屬性寶石（gem volatile priority 14） -------------------- */
+addCase('gem_firegem', {
+  move: 'flamethrower', gem: true,
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('gem_firegem_technician', {
+  move: 'firepunch', gem: true,
+  attacker: { species: 'scizor', evs: { atk: 32 }, moves: ['firepunch'], ability: 'technician' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- M2b-1：Punching Glove（punch 1.1x + 移除 contact） -------------- */
+addCase('item_punchingglove', {
+  move: 'icepunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['icepunch'], item: 'punchingglove' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('item_punchingglove_fluffy', {
+  move: 'thunderpunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['thunderpunch'], item: 'punchingglove' },
+  defender: { species: 'lurantis', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'fluffy' },
+});
+
+/* --- M2b-1：Friend Guard（守方隊友 0.75x） --------------------------- */
+addCase('ab_friendguard', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defenderAlly: { species: 'miltank', ability: 'friendguard', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+addCase('ab_friendguard_combo', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], item: 'lifeorb' },
+  defender: { species: 'mudsdale', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'filter' },
+  defenderAlly: { species: 'miltank', ability: 'friendguard', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+addCase('ab_friendguard_slow_ally', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defenderAlly: { species: 'munchlax', ability: 'friendguard', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- M2b-1：Flower Gift（攻方隊友晴天 Atk 1.5x） --------------------- */
+addCase('ab_flowergift_atk', {
+  move: 'closecombat', weather: 'sunnyday',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  attackerAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+addCase('ab_flowergift_no_sun', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  attackerAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
 });
 
 /* --- 組合案例 -------------------------------------------------------- */

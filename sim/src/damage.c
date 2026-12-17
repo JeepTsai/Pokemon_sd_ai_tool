@@ -296,10 +296,11 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
                     atk->ability_id != ABILITY_GUTS &&
                     !(entry != NULL && entry->move_id == MOVE_FACADE);
 
-    /* --- ModifyDamage 事件鏈 + 反牆（一次計算，套用於每段亂數後） --- */
+    /* --- ModifyDamage 事件鏈 + 反牆 + Ripen（一次計算，套用於每段亂數後） --- */
     p->final_acc = 4096;
     p->final_acc = (int32_t)effects_modify_damage(&p->ctx, (uint32_t)p->final_acc);
     p->final_acc = effects_screen_modify(&p->ctx, p->final_acc);
+    p->final_acc = effects_ripen_modify(&p->ctx, p->final_acc);
 
     return 0;
 }

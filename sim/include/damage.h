@@ -93,7 +93,10 @@ typedef struct {
      * 呼叫端於結果出來後自行把本回合用過之屬性 bit 設起來。 */
     uint32_t stellar_boosted_mask;
 
-    uint8_t  reserved[3];
+    /* 屬性寶石 volatile（gem）當回合已掛上：BasePower [5325,4096]（M2b） */
+    uint8_t  gem_active;
+
+    uint8_t  reserved[2];
 } DamageMon;
 
 /* ------------------------------------------------------------------ */
@@ -126,6 +129,10 @@ typedef struct {
     uint8_t  infiltrates;            /* move.infiltrates（穿透反牆/替身） */
     uint8_t  analytic_active;        /* Analytic：無其他行動者將先行動 → 1.3x */
     uint8_t  sheer_force_boosted;    /* Sheer Force 條件成立（move 有 secondary） */
+
+    /* 招式旗標覆寫（0 = 使用 staticdb MoveEntry.effect_flags；
+     * 供 Punching Glove 移除 contact 等預套用之旗標變更） */
+    uint32_t effect_flags_override;
 } DamageMove;
 
 /* ------------------------------------------------------------------ */
@@ -140,9 +147,11 @@ typedef struct {
     uint8_t  attacker_grounded;      /* isGrounded()（電場/草場威力修正用） */
     uint8_t  defender_grounded;      /* isGrounded()（Ground 免疫判定） */
 
-    /* 隊友支援類修正（M2b 擴充：Friend Guard / Flower Gift / Battery / Ruin 等） */
+    /* 隊友支援類修正（M2b：Friend Guard / Flower Gift） */
     uint16_t attacker_ally_ability_id;
     uint16_t defender_ally_ability_id;
+    uint8_t  attacker_ally_speed;    /* 隊友速度（事件 handler speedSort） */
+    uint8_t  defender_ally_speed;
 
     uint8_t  reserved[2];
 } DamageField;

@@ -86,6 +86,9 @@ uint32_t effects_modify_damage(const EffectCtx* ctx, uint32_t damage);
  * 雙打 2732/4096、單打 2048/4096；要害與穿透無效。回傳鏈式 acc。 */
 int32_t effects_screen_modify(const EffectCtx* ctx, int32_t acc);
 
+/* Ripen（守方抗性莓果二次減半；priority -1，事件最後）。回傳鏈式 acc。 */
+int32_t effects_ripen_modify(const EffectCtx* ctx, int32_t acc);
+
 /* 要害封鎖：守方特性戰鬥盔甲/貝殼盔甲/冰假面取消要害。 */
 int effects_crit_blocked(const EffectCtx* ctx);
 

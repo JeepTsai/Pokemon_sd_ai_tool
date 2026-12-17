@@ -52,11 +52,11 @@ static bool expect_ints(const char* cursor, long* vals, int n) {
 /* 案例欄位組裝                                                         */
 /* ------------------------------------------------------------------ */
 
-/* MON 欄位（33 個整數）：
+/* MON 欄位（34 個整數）：
  *   level t1 t2 bt1 bt2 terastate teratype ability item species hp maxhp
  *   stats[6] boosts[7] status gender speed active_turns fallen nfe
- *   terapagos_stellar stellar_mask */
-#define MON_FIELDS 33
+ *   terapagos_stellar stellar_mask gem_active */
+#define MON_FIELDS 34
 
 static bool fill_mon(const char* cursor, DamageMon* m) {
     long v[MON_FIELDS];
@@ -85,6 +85,7 @@ static bool fill_mon(const char* cursor, DamageMon* m) {
     m->is_nfe = (uint8_t)v[30];
     m->is_terapagos_stellar = (uint8_t)v[31];
     m->stellar_boosted_mask = (uint32_t)v[32];
+    m->gem_active = (uint8_t)v[33];
     return true;
 }
 
@@ -210,7 +211,7 @@ int main(int argc, char** argv) {
         if (!have_case) continue;
 
         if (strcmp(key, "MOVE") == 0) {
-            if (!expect_ints(p + 4, vals, 19)) {
+            if (!expect_ints(p + 4, vals, 20)) {
                 fprintf(stderr, "[FAIL] MOVE field count: %s\n", cur_name);
                 field_errors++;
                 continue;
@@ -234,6 +235,7 @@ int main(int argc, char** argv) {
             in.move.infiltrates = (uint8_t)vals[16];
             in.move.analytic_active = (uint8_t)vals[17];
             in.move.sheer_force_boosted = (uint8_t)vals[18];
+            in.move.effect_flags_override = (uint32_t)vals[19];
         } else if (strcmp(key, "A") == 0) {
             if (!fill_mon(p + 1, &in.attacker)) {
                 fprintf(stderr, "[FAIL] A field count: %s\n", cur_name);
@@ -245,7 +247,7 @@ int main(int argc, char** argv) {
                 field_errors++;
             }
         } else if (strcmp(key, "F") == 0) {
-            if (!expect_ints(p + 1, vals, 8)) {
+            if (!expect_ints(p + 1, vals, 10)) {
                 fprintf(stderr, "[FAIL] F field count: %s\n", cur_name);
                 field_errors++;
                 continue;
@@ -258,6 +260,8 @@ int main(int argc, char** argv) {
             in.field.defender_grounded = (uint8_t)vals[5];
             in.field.attacker_ally_ability_id = (uint16_t)vals[6];
             in.field.defender_ally_ability_id = (uint16_t)vals[7];
+            in.field.attacker_ally_speed = (uint8_t)vals[8];
+            in.field.defender_ally_speed = (uint8_t)vals[9];
         } else if (strcmp(key, "E") == 0) {
             if (!expect_ints(p + 1, vals, 16)) {
                 fprintf(stderr, "[FAIL] E field count: %s\n", cur_name);

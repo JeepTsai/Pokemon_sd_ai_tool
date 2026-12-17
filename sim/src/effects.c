@@ -66,8 +66,10 @@ static inline int has_type(const uint8_t types[2], uint8_t type) {
     return types[0] == type || types[1] == type;
 }
 
-static inline int has_flag(const MoveEntry* entry, uint32_t flag) {
-    return entry != NULL && (entry->effect_flags & flag) != 0;
+static inline int has_flag(const EffectCtx* ctx, uint32_t flag) {
+    uint32_t flags = ctx->in->move.effect_flags_override;
+    if (flags == 0 && ctx->move_entry != NULL) flags = ctx->move_entry->effect_flags;
+    return (flags & flag) != 0;
 }
 
 static inline uint8_t move_type(const EffectCtx* ctx) { return ctx->move_type; }
@@ -204,6 +206,11 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         }
     }
 
+    /* --- priority 23：Punching Glove（punch [4506,4096]；onModifyMove 已移除 contact） --- */
+    if (atk->item_id == ITEM_PUNCHINGGLOVE && has_flag(ctx, MOVE_FLAG_PUNCH)) {
+        acc = effect_chain(acc, 4506, 4096);
+    }
+
     /* --- priority 23：屬性變化特性 / Iron Fist / Reckless --- */
     if (entry != NULL && entry->type == TYPE_NORMAL) {
         uint8_t changed = 0;
@@ -216,7 +223,7 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
             acc = effect_chain(acc, 4915, 4096);
         }
     }
-    if (atk->ability_id == ABILITY_IRONFIST && has_flag(entry, MOVE_FLAG_PUNCH)) {
+    if (atk->ability_id == ABILITY_IRONFIST && has_flag(ctx, MOVE_FLAG_PUNCH)) {
         acc = effect_chain(acc, 4915, 4096);
     }
     if (atk->ability_id == ABILITY_RECKLESS && entry != NULL &&
@@ -225,7 +232,7 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     }
 
     /* --- priority 21：Tough Claws / Analytic / Sheer Force / Sand Force / Supreme Overlord --- */
-    if (atk->ability_id == ABILITY_TOUGHCLAWS && has_flag(entry, MOVE_FLAG_CONTACT)) {
+    if (atk->ability_id == ABILITY_TOUGHCLAWS && has_flag(ctx, MOVE_FLAG_CONTACT)) {
         acc = effect_chain(acc, 5325, 4096);
     }
     if (atk->ability_id == ABILITY_ANALYTIC && ctx->in->move.analytic_active) {
@@ -244,13 +251,13 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     }
 
     /* --- priority 19：Strong Jaw / Mega Launcher / Sharpness / Toxic Boost / Flare Boost --- */
-    if (atk->ability_id == ABILITY_STRONGJAW && has_flag(entry, MOVE_FLAG_BITE)) {
+    if (atk->ability_id == ABILITY_STRONGJAW && has_flag(ctx, MOVE_FLAG_BITE)) {
         acc = effect_chain(acc, 3, 2);
     }
-    if (atk->ability_id == ABILITY_MEGALAUNCHER && has_flag(entry, MOVE_FLAG_PULSE)) {
+    if (atk->ability_id == ABILITY_MEGALAUNCHER && has_flag(ctx, MOVE_FLAG_PULSE)) {
         acc = effect_chain(acc, 3, 2);
     }
-    if (atk->ability_id == ABILITY_SHARPNESS && has_flag(entry, MOVE_FLAG_SLICING)) {
+    if (atk->ability_id == ABILITY_SHARPNESS && has_flag(ctx, MOVE_FLAG_SLICING)) {
         acc = effect_chain(acc, 3, 2);
     }
     if (atk->ability_id == ABILITY_TOXICBOOST && move_category(ctx) == CATEGORY_PHYSICAL &&
@@ -270,13 +277,18 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         acc = effect_chain(acc, 4505, 4096);
     }
 
+    /* --- priority 14：屬性寶石 volatile（gem）→ [5325,4096] --- */
+    if (atk->gem_active) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+
     /* --- priority 15：屬性強化道具 → [4915,4096] --- */
     if (type_boost_item_match(atk, move_type(ctx))) {
         acc = effect_chain(acc, 4915, 4096);
     }
 
     /* --- priority 7：Punk Rock（sound）→ [5325,4096] --- */
-    if (atk->ability_id == ABILITY_PUNKROCK && has_flag(entry, MOVE_FLAG_SOUND)) {
+    if (atk->ability_id == ABILITY_PUNKROCK && has_flag(ctx, MOVE_FLAG_SOUND)) {
         acc = effect_chain(acc, 5325, 4096);
     }
 
@@ -405,6 +417,13 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
                 acc = effect_chain(acc, 5461, 4096);
             }
         }
+
+    /* priority 3：Flower Gift（隊友 Cherrim 晴天 → 1.5x） */
+    if (ctx->in->field.attacker_ally_ability_id == ABILITY_FLOWERGIFT &&
+        (ctx->in->field.weather == WEATHER_SUNNY ||
+         ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+        acc = effect_chain(acc, 3, 2);
+    }
 
     /* priority 1：攻方道具 / Gorilla Tactics */
     if (!is_special) {
@@ -540,90 +559,150 @@ uint32_t effects_weather_modify_damage(const EffectCtx* ctx, uint32_t damage) {
 /* ModifyDamage（最終修正事件；鏈式 acc 由呼叫端併入反牆後一次套用）        */
 /* ------------------------------------------------------------------ */
 
-/* 攻方 / 守方群組依 speed 降冪排序（priority 皆 0）；
+/* 防守側抗性莓果表（onSourceModifyDamage：type 相符 → 0.5x）。
+ * Chilan Berry 針對 Normal 招式、不要求 typeMod > 0；其餘要求超倍。 */
+typedef struct {
+    uint16_t item_id;
+    uint8_t  type;
+    uint8_t  require_se;
+} ResistBerry;
+
+static const ResistBerry RESIST_BERRIES[] = {
+    { ITEM_OCCABERRY,   TYPE_FIRE,     1 },
+    { ITEM_CHARTIBERRY, TYPE_ROCK,     1 },
+    { ITEM_CHILANBERRY, TYPE_NORMAL,   0 },
+    { ITEM_CHOPLEBERRY, TYPE_FIGHTING, 1 },
+    { ITEM_COBABERRY,   TYPE_FLYING,   1 },
+    { ITEM_COLBURBERRY, TYPE_DARK,     1 },
+    { ITEM_HABANBERRY,  TYPE_DRAGON,   1 },
+    { ITEM_KASIBBERRY,  TYPE_GHOST,    1 },
+    { ITEM_KEBIABERRY,  TYPE_POISON,   1 },
+    { ITEM_PASSHOBERRY, TYPE_WATER,    1 },
+    { ITEM_PAYAPABERRY, TYPE_PSYCHIC,  1 },
+    { ITEM_RINDOBERRY,  TYPE_GRASS,    1 },
+    { ITEM_ROSELIBERRY, TYPE_FAIRY,    1 },
+    { ITEM_SHUCABERRY,  TYPE_GROUND,   1 },
+    { ITEM_TANGABERRY,  TYPE_BUG,      1 },
+    { ITEM_WACANBERRY,  TYPE_ELECTRIC, 1 },
+    { ITEM_YACHEBERRY,  TYPE_ICE,      1 },
+    { ITEM_BABIRIBERRY, TYPE_STEEL,    1 },
+};
+
+static int resist_berry_match(const DamageMon* def, uint8_t move_type, int32_t type_mod) {
+    size_t i;
+    for (i = 0; i < sizeof(RESIST_BERRIES) / sizeof(RESIST_BERRIES[0]); i++) {
+        const ResistBerry* b = &RESIST_BERRIES[i];
+        if (b->item_id != def->item_id || b->type != move_type) continue;
+        if (b->require_se && type_mod <= 0) continue;
+        return 1;
+    }
+    return 0;
+}
+
+/* 攻方 / 守方 / 守方隊友群組依 speed 降冪排序（priority 皆 0）；
+ * 同群組內 ability（subOrder 7）先於 item（subOrder 8）；
  * 同 speed 平手時 Showdown 以 PRNG 洗牌（非確定），本引擎固定攻方先 —
- * 校準案例避免此平手組合。 */
+ * 校準案例避免此平手組合。反牆（side condition，speed 0）最後；
+ * Ripen（priority -1）再最後。 */
 uint32_t effects_modify_damage(const EffectCtx* ctx, uint32_t damage) {
+    const DamageInput* in = ctx->in;
     const DamageMon* atk = attacker_mon(ctx);
     const DamageMon* def = defender_mon(ctx);
     uint32_t dmg = damage;
     int32_t acc = 4096;
-    int attacker_first = atk->speed >= def->speed;
+    int ally_speed = in->field.defender_ally_speed;
+    int has_ally = in->field.defender_ally_ability_id == ABILITY_FRIENDGUARD;
+    /* 三群組速度降冪；平手時固定 atk → def → ally 順序 */
+    int speeds[3] = { atk->speed, def->speed, has_ally ? ally_speed : -1 };
+    int applied[3] = { 0, 0, 0 };
+    int pick;
 
-    /* --- 攻方群組（ability subOrder 7 → item 8） --- */
-    if (attacker_first) {
-        if (ctx->crit && atk->ability_id == ABILITY_SNIPER) {
-            acc = effect_chain(acc, 3, 2);
+    for (pick = 0; pick < 3; pick++) {
+        int best = -1;
+        int best_speed = -1;
+        int g;
+        for (g = 0; g < 3; g++) {
+            if (applied[g]) continue;
+            if (best == -1 || speeds[g] > best_speed) {
+                best = g;
+                best_speed = speeds[g];
+            }
         }
-        if (ctx->type_mod < 0 && atk->ability_id == ABILITY_TINTEDLENS) {
-            acc = effect_chain(acc, 2, 1);
-        }
-        if (ctx->type_mod > 0 && atk->ability_id == ABILITY_NEUROFORCE) {
-            acc = effect_chain(acc, 5120, 4096);
-        }
-        if (atk->item_id == ITEM_LIFEORB) {
-            acc = effect_chain(acc, 5324, 4096);
-        }
-        if (atk->item_id == ITEM_EXPERTBELT && ctx->type_mod > 0) {
-            acc = effect_chain(acc, 4915, 4096);
-        }
-    }
-
-    /* --- 守方群組（ability） --- */
-    if (ctx->type_mod > 0 &&
-        (def->ability_id == ABILITY_FILTER ||
-         def->ability_id == ABILITY_SOLIDROCK ||
-         def->ability_id == ABILITY_PRISMARMOR)) {
-        acc = effect_chain(acc, 3, 4);
-    }
-    if ((uint32_t)def->hp >= (uint32_t)def->max_hp &&
-        (def->ability_id == ABILITY_MULTISCALE ||
-         def->ability_id == ABILITY_SHADOWSHIELD)) {
-        acc = effect_chain(acc, 1, 2);
-    }
-    if (def->ability_id == ABILITY_ICESCALES && move_category(ctx) == CATEGORY_SPECIAL) {
-        acc = effect_chain(acc, 1, 2);
-    }
-    if (def->ability_id == ABILITY_FLUFFY) {
-        /* mod = 1; Fire → *2; contact → /2（單一 chainModify） */
-        if (move_type(ctx) == TYPE_FIRE) {
-            if (has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
-                /* 2 / 2 = 1：不觸發 */
-            } else {
+        applied[best] = 1;
+        if (best == 0) {
+            /* --- 攻方 --- */
+            if (ctx->crit && atk->ability_id == ABILITY_SNIPER) {
+                acc = effect_chain(acc, 3, 2);
+            }
+            if (ctx->type_mod < 0 && atk->ability_id == ABILITY_TINTEDLENS) {
                 acc = effect_chain(acc, 2, 1);
             }
-        } else if (has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
-            acc = effect_chain(acc, 1, 2);
-        }
-    }
-    if (def->ability_id == ABILITY_PUNKROCK && has_flag(ctx->move_entry, MOVE_FLAG_SOUND)) {
-        acc = effect_chain(acc, 1, 2);
-    }
-    if (def->ability_id == ABILITY_AURAGUARD && has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
-        acc = effect_chain(acc, 1, 2);
-    }
-
-    /* --- 攻方群組後置（speed 較低時） --- */
-    if (!attacker_first) {
-        if (ctx->crit && atk->ability_id == ABILITY_SNIPER) {
-            acc = effect_chain(acc, 3, 2);
-        }
-        if (ctx->type_mod < 0 && atk->ability_id == ABILITY_TINTEDLENS) {
-            acc = effect_chain(acc, 2, 1);
-        }
-        if (ctx->type_mod > 0 && atk->ability_id == ABILITY_NEUROFORCE) {
-            acc = effect_chain(acc, 5120, 4096);
-        }
-        if (atk->item_id == ITEM_LIFEORB) {
-            acc = effect_chain(acc, 5324, 4096);
-        }
-        if (atk->item_id == ITEM_EXPERTBELT && ctx->type_mod > 0) {
-            acc = effect_chain(acc, 4915, 4096);
+            if (ctx->type_mod > 0 && atk->ability_id == ABILITY_NEUROFORCE) {
+                acc = effect_chain(acc, 5120, 4096);
+            }
+            if (atk->item_id == ITEM_LIFEORB) {
+                acc = effect_chain(acc, 5324, 4096);
+            }
+            if (atk->item_id == ITEM_EXPERTBELT && ctx->type_mod > 0) {
+                acc = effect_chain(acc, 4915, 4096);
+            }
+        } else if (best == 1) {
+            /* --- 守方（ability → item 莓果） --- */
+            if (ctx->type_mod > 0 &&
+                (def->ability_id == ABILITY_FILTER ||
+                 def->ability_id == ABILITY_SOLIDROCK ||
+                 def->ability_id == ABILITY_PRISMARMOR)) {
+                acc = effect_chain(acc, 3, 4);
+            }
+            if ((uint32_t)def->hp >= (uint32_t)def->max_hp &&
+                (def->ability_id == ABILITY_MULTISCALE ||
+                 def->ability_id == ABILITY_SHADOWSHIELD)) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            if (def->ability_id == ABILITY_ICESCALES && move_category(ctx) == CATEGORY_SPECIAL) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            if (def->ability_id == ABILITY_FLUFFY) {
+                /* mod = 1; Fire → *2; contact → /2（單一 chainModify） */
+                if (move_type(ctx) == TYPE_FIRE) {
+                    if (!has_flag(ctx, MOVE_FLAG_CONTACT)) {
+                        acc = effect_chain(acc, 2, 1);
+                    }
+                } else if (has_flag(ctx, MOVE_FLAG_CONTACT)) {
+                    acc = effect_chain(acc, 1, 2);
+                }
+            }
+            if (def->ability_id == ABILITY_PUNKROCK && has_flag(ctx, MOVE_FLAG_SOUND)) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            if (def->ability_id == ABILITY_AURAGUARD && has_flag(ctx, MOVE_FLAG_CONTACT)) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            if (resist_berry_match(def, move_type(ctx), ctx->type_mod)) {
+                acc = effect_chain(acc, 1, 2);
+            }
+        } else {
+            /* --- 守方隊友：Friend Guard（0.75x） --- */
+            if (has_ally) {
+                acc = effect_chain(acc, 3, 4);
+            }
         }
     }
 
     dmg = effect_final(dmg, acc);
     return dmg;
+}
+
+/* Ripen（priority -1，整個 ModifyDamage 事件最後）：
+ * 守方 Ripen 持有抗性莓果且莓果本擊已發動 → 追加 0.5x（總計 0.25x）。
+ * 呼叫端於反牆之後、finalModify 之前鏈入。 */
+int32_t effects_ripen_modify(const EffectCtx* ctx, int32_t acc) {
+    const DamageMon* def = defender_mon(ctx);
+    if (def->ability_id == ABILITY_RIPEN &&
+        resist_berry_match(def, move_type(ctx), ctx->type_mod)) {
+        return effect_chain(acc, 1, 2);
+    }
+    return acc;
 }
 
 /* ------------------------------------------------------------------ */
