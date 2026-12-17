@@ -1,7 +1,7 @@
 ---
 description: 唯讀程式碼審查員。雲端訓練送出前審查 OOM 風險、Checkpoint 續訓邏輯、學習率設定；一般程式碼審查抓效能與正確性問題。
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: edit
     resource: "*"

@@ -1,7 +1,7 @@
 ---
 description: C 模擬器驗證員。修改 sim/ 程式碼後自動執行 gcc/clang 編譯、記憶體安全檢查（-fsanitize=address,undefined）、Showdown 傷害校準測試與 OpenMP 吞吐量基準測試。
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: edit
     resource: "*"
