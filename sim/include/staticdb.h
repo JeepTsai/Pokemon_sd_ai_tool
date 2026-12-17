@@ -73,7 +73,7 @@ typedef struct {
     uint8_t  secondary_chance; /* 0..100 */
     uint8_t  secondary_arg;    /* bits0..2 異常碼; bits4..6 能力索引; bit7 下降 */
     uint8_t  recoil_drain_pct; /* bit7=recoil; 低 7 bits 為百分比 */
-    uint8_t  crit_multihit;    /* bits0..2 critRatio; bits4..7 multihit 模式 */
+    uint8_t  crit_multihit;    /* bit3=hasCrashDamage; bits0..2 critRatio; bits4..7 multihit 模式 */
     uint32_t effect_flags;     /* MOVE_FLAG_* */
     uint32_t event_mask;       /* EVT_*（M2b-5 由 hooks 回填） */
 } MoveEntry;

@@ -79,7 +79,7 @@ static bool fill_mon(const char* cursor, DamageMon* m) {
     for (i = 0; i < BOOST_STAT_COUNT; i++) m->boosts[i] = (int8_t)v[18 + i];
     m->status = (uint8_t)v[25];
     m->gender = (uint8_t)v[26];
-    m->speed = (uint8_t)v[27];
+    m->speed = (uint16_t)v[27];
     m->active_turns = (uint8_t)v[28];
     m->fallen = (uint8_t)v[29];
     m->is_nfe = (uint8_t)v[30];
@@ -261,12 +261,12 @@ int main(int argc, char** argv) {
             in.field.defender_grounded = (uint8_t)vals[5];
             in.field.attacker_ally_ability_id = (uint16_t)vals[6];
             in.field.defender_ally_ability_id = (uint16_t)vals[7];
-            in.field.attacker_ally_speed = (uint8_t)vals[8];
-            in.field.defender_ally_speed = (uint8_t)vals[9];
-            in.field.ruin_def_speed = (uint8_t)vals[10];
-            in.field.ruin_spd_speed = (uint8_t)vals[11];
-            in.field.ruin_atk_speed = (uint8_t)vals[12];
-            in.field.ruin_spa_speed = (uint8_t)vals[13];
+            in.field.attacker_ally_speed = (uint16_t)vals[8];
+            in.field.defender_ally_speed = (uint16_t)vals[9];
+            in.field.ruin_def_speed = (uint16_t)vals[10];
+            in.field.ruin_spd_speed = (uint16_t)vals[11];
+            in.field.ruin_atk_speed = (uint16_t)vals[12];
+            in.field.ruin_spa_speed = (uint16_t)vals[13];
         } else if (strcmp(key, "E") == 0) {
             if (!expect_ints(p + 1, vals, 16)) {
                 fprintf(stderr, "[FAIL] E field count: %s\n", cur_name);

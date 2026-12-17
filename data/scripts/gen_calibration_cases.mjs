@@ -1257,7 +1257,7 @@ addCase('ruin_sword_atk_holder', {
 addCase('psyshock_vs_def', {
   move: 'psyshock',
   attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
-  defender: { species: 'tyranitar', evs: { hp: 32, def: 32, spd: 0 }, moves: ['rest'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 32, spd: 0 }, moves: ['rest'], tera: 'Water' },
 });
 addCase('psystrike_vs_def', {
   move: 'psystrike',
@@ -1477,6 +1477,31 @@ addCase('fix_reckless_bravebird', {
   attacker: { species: 'staraptor', evs: { atk: 32 }, moves: ['bravebird'], ability: 'reckless' },
   defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
 });
+addCase('fix_reckless_axekick', {
+  move: 'axekick',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['axekick'], ability: 'reckless' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_reckless_jumpkick', {
+  move: 'jumpkick',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['jumpkick'], ability: 'reckless' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_reckless_supercellslam', {
+  move: 'supercellslam',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['supercellslam'], ability: 'reckless' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_ironfist_punchingglove', {
+  move: 'icepunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['icepunch'], ability: 'ironfist', item: 'punchingglove' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_speed_over255', {
+  move: 'gyroball',
+  attacker: { species: 'regieleki', evs: { spe: 32, atk: 0 }, nature: 'Timid', moves: ['gyroball'], item: 'choicescarf' },
+  defender: { species: 'shuckle', evs: { hp: 32 }, moves: ['rest'] },
+});
 addCase('fix_gorillatactics_special', {
   move: 'psychic',
   attacker: { species: 'bidoof', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'gorillatactics' },
@@ -1495,7 +1520,7 @@ addCase('fix_deepseatooth_physical', {
 addCase('fix_psyshock_vs_assaultvest', {
   move: 'psyshock',
   attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
-  defender: { species: 'tyranitar', evs: { hp: 32, def: 32 }, moves: ['rest'], item: 'assaultvest' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 32 }, moves: ['rest'], item: 'assaultvest' },
 });
 addCase('fix_psyshock_vs_furcoat', {
   move: 'psyshock',

@@ -6,7 +6,32 @@
 
 ---
 
-## 2026-12-18｜c-sim-verifier 驗收報告（付費 DeepSeek）＋ M2b-6：7 項阻斷級數值錯誤修復（388 案例 6208 檢查零誤差）
+## 2026-12-18｜M2b-7：c-sim-verifier 複驗通過（0 阻斷）＋非阻斷建議收尾（393 案例 6288 檢查零誤差）
+
+- **複驗結果**（HEAD `ae13bec`，付費 DeepSeek 驗證員）：
+  - 編譯 0 警告、staticdb 187 PASS、damage 388 案例 6208 檢查全 PASS、sanitize-trap PASS。
+  - 先前自建 15 個回歸案例重跑 **15/15 全 PASS**（舊 HEAD 有 10 案例 FAIL → 全數轉綠）；
+    另加測至 31 案例（其餘 crash 招式、Psyshock 天氣交互、Iron Fist×Punching Glove
+    排序、無性別 gem×Charcoal 等）**496 檢查全 PASS**。
+  - 新案例 Showdown 重算抽查 **17/17 MATCH**；champions 資料逐項核對相符。
+  - **阻斷：無**；先前 7 項阻斷級數值錯誤全部確認修復。
+- **非阻斷建議收尾（本次提交）**：
+  1. `fix_psyshock_vs_assaultvest` 守方改 Garchomp（原 Tyranitar 為惡系 → Psychic 免疫、
+     案例實質失效）；`psyshock_vs_def` 加 Tera Water 免除免疫。
+  2. `test_damage.c` 速度欄位解析改 `(uint16_t)`（MON.speed 與 F 行 ally/ruin 速度，
+     與 ABI 加寬同步）；補 `fix_speed_over255` 案例（Regieleki Timid 32 → 277 > 255）。
+  3. 新增 crash 招式案例：`fix_reckless_axekick/jumpkick/supercellslam`（hasCrashDamage
+     全 4 招入庫）＋ `fix_ironfist_punchingglove`（同 priority ability→item 排序邊界）。
+  4. `sim/include/staticdb.h`：`crit_multihit` 註解補 bit3 = hasCrashDamage。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **393 cases / 6288 roll-checks / fail=0**；sanitize-trap PASS；
+  cases sha16 = `bead3051…`。
+- **Commit**：見本次提交。
+- **M2c 待辦（依驗證員優先序）**：Foul Play（overrideOffensivePokemon）、能力型免疫
+  命中管線、多段命中/固定傷害/OHKO/混亂自傷、Pollen Puff/Future Sight、
+  Linux/Clang ASAN、OpenMP 吞吐量基準（需 M3 turn engine / bench harness）。
+
+
 
 - **驗收報告摘要**（完整報告見本次 session 回報；要點如下）：
   - 編譯 0 警告、staticdb 187 PASS、damage 374 案例 5984 檢查全 PASS（於 `42d94a6`
