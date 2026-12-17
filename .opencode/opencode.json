@@ -4,7 +4,7 @@
   "agents": {
     "plan": {
       "mode": "primary",
-      "model": "opencode/deepseek-v4.1-flash-free",
+      "model": "opencode-go/gemini-4-argon",
       "description": "唯讀架構規劃：C 模擬器結構體、全圖鑑狀態編碼、RL 演算法藍圖，設計文件寫入 .opencode/plans/"
     },
     "build": {
