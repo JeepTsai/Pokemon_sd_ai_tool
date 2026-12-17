@@ -467,6 +467,7 @@ async function main() {
     flags: m.flags ?? {},
     drain: m.drain ?? null,
     recoil: m.recoil ?? null,
+    hasCrashDamage: Boolean(m.hasCrashDamage),
     critRatio: m.critRatio ?? 1,
     willCrit: Boolean(m.willCrit),
     multihit: m.multihit ?? null,

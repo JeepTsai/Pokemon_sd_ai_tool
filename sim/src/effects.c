@@ -230,11 +230,6 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         }
     }
 
-    /* --- priority 23：Punching Glove（punch [4506,4096]；onModifyMove 已移除 contact） --- */
-    if (atk->item_id == ITEM_PUNCHINGGLOVE && has_flag(ctx, MOVE_FLAG_PUNCH)) {
-        acc = effect_chain(acc, 4506, 4096);
-    }
-
     /* --- priority 23：屬性變化特性 / Iron Fist / Reckless --- */
     if (entry != NULL && entry->type == TYPE_NORMAL) {
         uint8_t changed = 0;
@@ -251,8 +246,14 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         acc = effect_chain(acc, 4915, 4096);
     }
     if (atk->ability_id == ABILITY_RECKLESS && entry != NULL &&
-        (entry->recoil_drain_pct & MOVE_RECOIL_FLAG)) {
+        ((entry->recoil_drain_pct & MOVE_RECOIL_FLAG) || (entry->crit_multihit & 0x08))) {
+        /* hasCrashDamage（飛膝踢/HJK/超級電擊砲）由 staticdb crit_multihit bit3 編碼 */
         acc = effect_chain(acc, 4915, 4096);
+    }
+    /* priority 23（item）：Punching Glove（punch [4506,4096]；onModifyMove 已移除 contact）
+     * 同 priority 時 Showdown 同 holder 為 ability(subOrder 7) 先於 item(subOrder 8) */
+    if (atk->item_id == ITEM_PUNCHINGGLOVE && has_flag(ctx, MOVE_FLAG_PUNCH)) {
+        acc = effect_chain(acc, 4506, 4096);
     }
 
     /* --- priority 21：Tough Claws / Analytic / Sheer Force / Sand Force / Supreme Overlord --- */
@@ -286,7 +287,8 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     }
     if (atk->ability_id == ABILITY_TOXICBOOST && move_category(ctx) == CATEGORY_PHYSICAL &&
         (atk->status & (STATUS_PSN | STATUS_TOX))) {
-        acc = effect_chain(acc, 3, 2);
+        /* champions mod：Toxic Boost 為 chainModify(2)（主線為 1.5x） */
+        acc = effect_chain(acc, 2, 1);
     }
     if (atk->ability_id == ABILITY_FLAREBOOST && move_category(ctx) == CATEGORY_SPECIAL &&
         (atk->status & STATUS_BRN)) {
@@ -301,14 +303,14 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         acc = effect_chain(acc, 4505, 4096);
     }
 
-    /* --- priority 14：屬性寶石 volatile（gem）→ [5325,4096] --- */
-    if (atk->gem_active) {
-        acc = effect_chain(acc, 5325, 4096);
-    }
-
     /* --- priority 15：屬性強化道具 → [4915,4096] --- */
     if (type_boost_item_match(atk, move_type(ctx))) {
         acc = effect_chain(acc, 4915, 4096);
+    }
+
+    /* --- priority 14：屬性寶石 volatile（gem）→ [5325,4096] --- */
+    if (atk->gem_active) {
+        acc = effect_chain(acc, 5325, 4096);
     }
 
     /* --- priority 7：Punk Rock（sound）→ [5325,4096] --- */
@@ -470,14 +472,16 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
             }
         }
 
-    /* priority 3：Flower Gift（隊友 Cherrim 晴天 → 1.5x） */
-    if (ctx->in->field.attacker_ally_ability_id == ABILITY_FLOWERGIFT &&
+    /* priority 3：Flower Gift（隊友 Cherrim 晴天 → 僅 Atk 1.5x；onAllyModifyAtkPriority 3） */
+    if (!is_special &&
+        ctx->in->field.attacker_ally_ability_id == ABILITY_FLOWERGIFT &&
         (ctx->in->field.weather == WEATHER_SUNNY ||
          ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
         acc = effect_chain(acc, 3, 2);
     }
 
-    /* priority 1：攻方道具 / Gorilla Tactics */
+    /* priority 1：攻方道具 / Gorilla Tactics
+     * （僅 onModifyAtk 的 hook 不作用於特殊招式：Gorilla Tactics / Thick Club） */
     if (!is_special) {
         if (atk->item_id == ITEM_CHOICEBAND) acc = effect_chain(acc, 3, 2);
     } else {
@@ -486,14 +490,14 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
     if (atk->item_id == ITEM_LIGHTBALL && atk->species_id == 25) {
         acc = effect_chain(acc, 2, 1);
     }
-    if (atk->item_id == ITEM_THICKCLUB &&
+    if (!is_special && atk->item_id == ITEM_THICKCLUB &&
         (atk->species_id == 104 || atk->species_id == 105)) {
         acc = effect_chain(acc, 2, 1);
     }
-    if (atk->item_id == ITEM_DEEPSEATOOTH && atk->species_id == 366) {
+    if (is_special && atk->item_id == ITEM_DEEPSEATOOTH && atk->species_id == 366) {
         acc = effect_chain(acc, 2, 1);
     }
-    if (atk->ability_id == ABILITY_GORILLATACTICS) {
+    if (!is_special && atk->ability_id == ABILITY_GORILLATACTICS) {
         acc = effect_chain(acc, 3, 2);
     }
 
@@ -525,11 +529,13 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
     int32_t acc = 4096;
     uint32_t evt = ability_evt_mask(ctx->in, def) | item_evt_mask(ctx->in, def);
 
-    /* Fast-Path Skip：守方特性/道具無防守端 hook 且無天氣加成與場地級 Ruin → 直接回傳 */
+    /* Fast-Path Skip：守方特性/道具無防守端 hook 且無天氣加成、場地級 Ruin
+     * 與隊友 Flower Gift → 直接回傳 */
     if (!(evt & (EVT_ON_MODIFY_DEF | EVT_ON_MODIFY_SPD)) &&
         ctx->in->field.weather != WEATHER_SNOW &&
         ctx->in->field.weather != WEATHER_SANDSTORM &&
-        ctx->in->field.ruin_def_speed == 0 && ctx->in->field.ruin_spd_speed == 0) {
+        ctx->in->field.ruin_def_speed == 0 && ctx->in->field.ruin_spd_speed == 0 &&
+        ctx->in->field.defender_ally_ability_id != ABILITY_FLOWERGIFT) {
         return def_in;
     }
 
@@ -556,6 +562,14 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
             ctx->in->field.terrain == TERRAIN_GRASSY) {
             acc = effect_chain(acc, 3, 2);
         }
+    }
+
+    /* priority 4：Flower Gift（守方隊友 Cherrim 晴天 → 僅 SpD 1.5x） */
+    if (is_special &&
+        ctx->in->field.defender_ally_ability_id == ABILITY_FLOWERGIFT &&
+        (ctx->in->field.weather == WEATHER_SUNNY ||
+         ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+        acc = effect_chain(acc, 3, 2);
     }
 
     /* priority 2：Eviolite（NFE）/ Deep Sea Scale / Metal Powder */

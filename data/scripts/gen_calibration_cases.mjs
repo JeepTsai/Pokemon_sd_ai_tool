@@ -8,17 +8,22 @@
  * 比對（鐵則 #5：整數誤差 = 0）。
  *
  * 用法：
- *   node data/scripts/gen_calibration_cases.mjs > sim/tests/cases/damage_cases.txt
+ *   node data/scripts/gen_calibration_cases.mjs   （直接覆寫 sim/tests/cases/damage_cases.txt，
+ *                                                 stdout 僅供 console.error 訊息，勿重導向）
  *
  * 輸出格式（空白分隔、每案例多行）：
  *   CASE <name>
  *   MOVE <id> <bp_ovr> <type_ovr> <cat_ovr> <crit> <spread> <pbond> <stellar>
  *        <force_stab> <ign_imm> <ign_neg_off> <ign_pos_def> <ign_off> <ign_def>
  *        <ovr_atk_stat> <ovr_def_stat> <infiltrates> <analytic> <sheer_force>
+ *        <effect_flags_override> <companion_used>          （21 欄）
  *   A/D <level> <t1> <t2> <bt1> <bt2> <terastate> <teratype> <ability> <item>
  *       <species> <hp> <maxhp> <stats×6> <boosts×7> <status> <gender> <speed>
  *       <active_turns> <fallen> <nfe> <terapagos_stellar> <stellar_mask>
- *   F <weather> <terrain> <doubles> <screens> <aground> <dground> <ally_a> <ally_d>
+ *       <gem_active>                                       （34 欄）
+ *   F <weather> <terrain> <doubles> <screens> <aground> <dground>
+ *     <ally_a_ability> <ally_d_ability> <ally_a_speed> <ally_d_speed>
+ *     <ruin_def> <ruin_spd> <ruin_atk> <ruin_spa>          （14 欄）
  *   E <16 個期望傷害（升冪 85%..100%；免疫=全 0）>
  *   END
  *
@@ -377,9 +382,12 @@ function runCase(c) {
   const screens = (c.defScreens ?? []).reduce((m, s) => m | SCREENS[s], 0);
   const atkAlly = battle.sides[0].active[1];
   const defAlly = battle.sides[1].active[1];
-  /* Ruin 系（onAnyModify*）：持有者速度；持有者即 stat owner 時不觸發 → 0 */
+  /* Ruin 系（onAnyModify*）：持有者速度；持有者即 stat owner 時不觸發 → 0。
+   * Showdown handler：target（stat owner）自身持有同名 Ruin → early return，
+   * 故即使場上另一隻也持有，對該 stat owner 一律不降。 */
   const ruinSpeed = (ability, holderMon, ownerMon) =>
-    (holderMon && holderMon.ability === ability && holderMon !== ownerMon)
+    (holderMon && holderMon.ability === ability && holderMon !== ownerMon &&
+     ownerMon.ability !== ability)
       ? holderMon.getStat('spe') : 0;
   const fLine = [
     WEATHER[c.weather ?? 'none'],
@@ -1137,12 +1145,12 @@ addCase('berry_chilanberry', {
 addCase('berry_ripen_double', {
   move: 'thunderbolt',
   attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
-  defender: { species: 'alakazam', evs: { hp: 32 }, moves: ['rest'], item: 'wacanberry', ability: 'ripen' },
+  defender: { species: 'gyarados', evs: { hp: 32 }, moves: ['rest'], item: 'wacanberry', ability: 'ripen' },
 });
 addCase('berry_ripen_no_berry', {
   move: 'thunderbolt',
   attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
-  defender: { species: 'alakazam', evs: { hp: 32 }, moves: ['rest'], ability: 'ripen' },
+  defender: { species: 'gyarados', evs: { hp: 32 }, moves: ['rest'], ability: 'ripen' },
 });
 
 /* --- M2b-1：屬性寶石（gem volatile priority 14） -------------------- */
@@ -1448,6 +1456,76 @@ addCase('fusionbolt_alone', {
   defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
 });
 
+/* --- M2b-6：驗收回歸（驗證員發現之 7 項阻斷級數值錯誤之正反案例） ------ */
+addCase('fix_toxicboost_physical', {
+  move: 'closecombat',
+  attacker: { species: ' Ursaluna'.trim(), evs: { atk: 32 }, moves: ['closecombat'], ability: 'toxicboost', status: 'tox' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_flareboost_special', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'flareboost', status: 'brn' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('fix_reckless_hjk', {
+  move: 'highjumpkick',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['highjumpkick'], ability: 'reckless' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_reckless_bravebird', {
+  move: 'bravebird',
+  attacker: { species: 'staraptor', evs: { atk: 32 }, moves: ['bravebird'], ability: 'reckless' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_gorillatactics_special', {
+  move: 'psychic',
+  attacker: { species: 'bidoof', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'gorillatactics' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('fix_thickclub_special', {
+  move: 'psychic',
+  attacker: { species: 'marowak', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], item: 'thickclub' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('fix_deepseatooth_physical', {
+  move: 'closecombat',
+  attacker: { species: 'clamperl', evs: { atk: 32 }, moves: ['closecombat'], item: 'deepseatooth' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fix_psyshock_vs_assaultvest', {
+  move: 'psyshock',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 32 }, moves: ['rest'], item: 'assaultvest' },
+});
+addCase('fix_psyshock_vs_furcoat', {
+  move: 'psyshock',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
+  defender: { species: 'delibird', evs: { hp: 32, def: 32 }, moves: ['rest'], ability: 'furcoat' },
+});
+addCase('fix_psyshock_vs_marvelscale', {
+  move: 'psyshock',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
+  defender: { species: 'miltank', evs: { hp: 32, def: 32 }, moves: ['rest'], ability: 'marvelscale', status: 'par' },
+});
+addCase('fix_flowergift_spa_no_boost', {
+  move: 'psychic', weather: 'sunnyday',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  attackerAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+addCase('fix_flowergift_ally_spd', {
+  move: 'psychic', weather: 'sunnyday',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  defenderAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+addCase('fix_flowergift_ally_spd_rain', {
+  move: 'psychic', weather: 'raindance',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  defenderAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+
 /* --- 組合案例 -------------------------------------------------------- */
 addCase('combo_lifeorb_filter_reflect', {
   move: 'closecombat',
@@ -1456,8 +1534,13 @@ addCase('combo_lifeorb_filter_reflect', {
   defScreens: ['reflect'],
 });
 addCase('combo_specs_adaptability', {
-  move: 'dracometeor',
-  attacker: { species: 'porygonz', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], ability: 'adaptability', item: 'choicespecs' },
+  move: 'triattack',
+  attacker: { species: 'porygonz', evs: { spa: 32 }, nature: 'Modest', moves: ['triattack'], ability: 'adaptability', item: 'choicespecs' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('combo_adaptability_tera_stab', {
+  move: 'triattack',
+  attacker: { species: 'porygonz', evs: { spa: 32 }, nature: 'Modest', moves: ['triattack'], ability: 'adaptability', tera: 'Normal' },
   defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
 });
 addCase('combo_band_hugepower', {

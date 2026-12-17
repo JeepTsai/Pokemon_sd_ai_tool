@@ -7,7 +7,7 @@
 #   make clean           清除建置產物
 #
 # 傷害校準案例由 data/scripts/gen_calibration_cases.mjs 產生：
-#   node data/scripts/gen_calibration_cases.mjs > sim/tests/cases/damage_cases.txt
+#   node ../data/scripts/gen_calibration_cases.mjs   （直接覆寫 tests/cases/damage_cases.txt）
 # test_damage 執行時讀取 tests/cases/damage_cases.txt（預設路徑，可由 argv[1] 覆寫）。
 
 ifeq ($(origin CC),default)

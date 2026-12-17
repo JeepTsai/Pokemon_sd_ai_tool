@@ -6,7 +6,59 @@
 
 ---
 
-## 2026-12-18｜M2b-5：staticdb `event_mask` 回填 + C 端 Fast-Path Skip（374 案例 5984 檢查零誤差）
+## 2026-12-18｜c-sim-verifier 驗收報告（付費 DeepSeek）＋ M2b-6：7 項阻斷級數值錯誤修復（388 案例 6208 檢查零誤差）
+
+- **驗收報告摘要**（完整報告見本次 session 回報；要點如下）：
+  - 編譯 0 警告、staticdb 187 PASS、damage 374 案例 5984 檢查全 PASS（於 `42d94a6`
+    與 `39ef5f7` 兩個 HEAD 皆重跑）；sanitize-trap PASS；完整 ASAN 本機無 runtime
+    （需 Linux/Clang 補跑）。
+  - 獨立抽查 5 案例（`base_flamethrower`/`combo_specs_adaptability`/`weatherball_sun`/
+    `berry_ripen_double`/`ruin_sword_def_ally`）用 Showdown 引擎重算 E 行 **5/5 MATCH**。
+  - 產生器確定性 PASS（重跑逐位元相同）；案例格式與 C 解析欄數一致。
+  - **發現 7 項阻斷級數值錯誤**（合法組合、以 Oracle 證實 16/16 roll 不一致）＋
+    多項非阻斷建議（BasePower 排序、速度欄位寬度、Ruin 鏡像、誤導性案例名等）。
+  - 現有 374 案例未覆蓋該些分支——印證「案例綠 ≠ 分支正確」，已列入本次修復。
+- **M2b-6 修復內容**（全部以 Oracle 重算驗證）：
+  1. **Toxic Boost**：champions mod 為 `chainModify(2)`（主線 1.5x）→ 改 2x
+     （Flare Boost 維持 1.5x，經 champions 資料確認）。
+  2. **Reckless**：補 `hasCrashDamage`（飛膝踢/高飛踢/超級電擊砲）——
+     `extract_showdown_dex.mjs` 輸出 `hasCrashDamage`、`build_static_db.py`
+     以 `crit_multihit` bit3 編碼、C 端 Reckless 條件加入 bit3。
+  3. **Gorilla Tactics / Thick Club**：僅有 `onModifyAtk` → 限物理（SpA 不加成）。
+  4. **Deep Sea Tooth**：僅 `onModifySpA` → 限特殊（Atk 不加成）。
+  5. **Psyshock 系防守事件**：`effects_modify_defense` 的事件選擇改依「實際使用的
+     防守能力值」（`def_stat == STAT_SPD`）而非招式分類——Psyshock 用 Def 值 →
+     ModifyDef 事件（Assault Vest 誤套、Fur Coat/Marvel Scale 漏套皆已修）。
+  6. **Flower Gift**：攻方隊友只加 Atk（限物理、prio 3）；新增守方隊友 SpD 1.5x
+     （限特殊、prio 4，置於 prio 6 後 prio 2 前）。
+  7. **BasePower 事件排序**：gem（prio 14）移至屬性強化道具（prio 15）之後；
+     Punching Glove（prio 23 item）移至同 priority 能力 hook 之後
+     （Showdown 同 holder：ability subOrder 7 → item 8）。
+  - **非阻斷項同步處理**：
+    - `DamageMon.speed` 與 `DamageField` 隊友/Ruin 速度改 `uint16_t`（圍巾/順風 >255 回繞）。
+    - Ruin 鏡像：generator `ruinSpeed()` 加「owner 自身持有同名 Ruin → 一律 0」
+      （Showdown handler `target.hasAbility` early-return）。
+    - 誤導性案例修正：`berry_ripen_double/no_berry` 改用 Gyarados（電招超倍，真正觸發
+      Wacan+Ripen）；`combo_specs_adaptability` 改用 Porygon-Z Tri Attack（本系真觸發
+      Adaptability 2x），另補 `combo_adaptability_tera_stab`。
+    - 新增 13 個修復回歸案例（每項阻斷錯誤至少 1 正例）：fix_toxicboost_physical、
+      fix_flareboost_special、fix_reckless_hjk/bravebird、fix_gorillatactics_special、
+      fix_thickclub_special、fix_deepseatooth_physical、fix_psyshock_vs_assaultvest/
+      furcoat/marvelscale、fix_flowergift_spa_no_boost/ally_spd/ally_spd_rain。
+    - `damage.c`：override stat 範圍驗證（0xFF 以外須為 STAT_ATK..STAT_SPE）、
+      `db==NULL` 防禦性回 0。
+    - 文件：產生器檔頭欄位說明更新（MOVE 21 / MON 34 / F 14 / E 16）、
+      輸出方式改「直接執行勿重導向」（Makefile 註解同步）。
+- **驗證**（修復後 HEAD）：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **388 cases / 6208 roll-checks / fail=0**；sanitize-trap PASS；
+  `registry_lock.json` sha16 不變（`044628c7…`）；cases sha16 = `050eec04…`；
+  staticdb payload_crc32 `0xB5052735`（hasCrashDamage 編碼）。
+- **Commit**：見本次提交。
+- **後續（M2c）**：Foul Play（overrideOffensivePokemon）、能力型免疫命中管線、
+  多段命中/固定傷害/OHKO/混亂自傷、Pollen Puff/Future Sight、Linux ASAN、
+  吞吐量基準（M3/M4）。
+
+
 
 - **摘要**：完成 M2 計畫中「staticdb 效果遮罩回填」：資料管線抽取頂層 `on*` hook →
   `MoveEntry/AbilityEntry/ItemEntry.event_mask`（`effect_id` 留 M3 turn 管線時接

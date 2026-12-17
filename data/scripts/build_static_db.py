@@ -346,7 +346,8 @@ def encode_secondary_arg(move):
 
 
 def encode_crit_multihit(move):
-    """bits 0..2 = critRatio (預設 1), bits 4..7 = multihit 模式。"""
+    """bit3 = hasCrashDamage（Reckless 系），bits 0..2 = critRatio（預設 1），
+    bits 4..7 = multihit 模式。"""
     crit = int(move.get("critRatio", 1) or 1) & 0x07
     multihit = move.get("multihit")
     mh_code = 0
@@ -354,7 +355,8 @@ def encode_crit_multihit(move):
         mh_code = 1 if multihit == 2 else (2 if multihit == 3 else (3 if multihit == 4 else (4 if multihit == 5 else (5 if multihit >= 6 else 0))))
     elif isinstance(multihit, list):
         mh_code = 6  # 範圍連擊 (2..5)
-    return (crit & 0x07) | ((mh_code & 0x0F) << 4)
+    crash = 8 if move.get("hasCrashDamage") else 0
+    return (crit & 0x07) | crash | ((mh_code & 0x0F) << 4)
 
 
 def encode_species_flags(s):

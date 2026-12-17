@@ -114,6 +114,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     uint32_t level_term;
 
     memset(p, 0, sizeof(*p));
+    if (in->db == NULL) return 2;   /* 無 DB 無法查相剋表：視為 0 傷害 */
     entry = damage_move_entry(in);
 
     /* --- 解析招式型別 / 分類 --- */
@@ -188,10 +189,12 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     is_physical = (move_category == CATEGORY_PHYSICAL);
     is_special = (move_category == CATEGORY_SPECIAL);
 
-    atk_stat = (mv->override_offensive_stat != DMG_STAT_OVERRIDE_NONE)
+    atk_stat = (mv->override_offensive_stat != DMG_STAT_OVERRIDE_NONE &&
+                mv->override_offensive_stat >= STAT_ATK && mv->override_offensive_stat <= STAT_SPE)
                    ? mv->override_offensive_stat
                    : (is_physical ? STAT_ATK : STAT_SPA);
-    def_stat = (mv->override_defensive_stat != DMG_STAT_OVERRIDE_NONE)
+    def_stat = (mv->override_defensive_stat != DMG_STAT_OVERRIDE_NONE &&
+                mv->override_defensive_stat >= STAT_ATK && mv->override_defensive_stat <= STAT_SPE)
                    ? mv->override_defensive_stat
                    : (is_physical ? STAT_DEF : STAT_SPD);
 
@@ -218,7 +221,9 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
                          atk->ability_id == ABILITY_UNAWARE);
 
     attack = effects_modify_attack(&p->ctx, attack, is_special);
-    defense = effects_modify_defense(&p->ctx, defense, is_special);
+    /* 防守事件以「實際使用的防守能力值」決定（Showdown：ModifyDef/ModifySpD
+     * 跟隨 defenseStat，而非招式分類——Psyshock 系用 Def 值 → ModifyDef 事件） */
+    defense = effects_modify_defense(&p->ctx, defense, def_stat == STAT_SPD);
 
     /* --- 4. 主幹公式（逐層獨立截斷） --- */
     level_term = (2u * (uint32_t)atk->level) / 5u + 2u;   /* tr(2L/5 + 2) */

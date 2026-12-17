@@ -63,7 +63,6 @@ typedef struct {
     uint16_t ability_id;        /* current_ability_id（0 = 無） */
     uint16_t item_id;           /* current_item_id（0 = 無道具） */
     uint16_t species_id;        /* 全國圖鑑編號（道具/特性物種限定條件判斷） */
-
     uint16_t hp;                /* 當前 HP（Multiscale / Defeatist / 蔓藤怪等條件） */
     uint16_t max_hp;
 
@@ -77,8 +76,9 @@ typedef struct {
     uint8_t  gender;            /* GENDER_*（Rivalry） */
 
     /* 事件 handler 排序用：Showdown speedSort 以（priority, 速度, subOrder）排序。
-     * 僅在多個修正同時掛上同一事件時影響 4096 定點鏈式進位順序。 */
-    uint8_t  speed;
+     * 僅在多個修正同時掛上同一事件時影響 4096 定點鏈式進位順序。
+     * （uint16_t：圍巾/順風下速度可超過 255。） */
+    uint16_t speed;
 
     /* 在場回合數（0 = 本回剛上場）：Stakeout（對方 active_turns==0 → 2x）、
      * Slow Start（本體 active_turns < 5 → 0.5x） */
@@ -153,8 +153,9 @@ typedef struct {
     /* 隊友支援類修正（M2b：Friend Guard / Flower Gift） */
     uint16_t attacker_ally_ability_id;
     uint16_t defender_ally_ability_id;
-    uint8_t  attacker_ally_speed;    /* 隊友速度（事件 handler speedSort） */
-    uint8_t  defender_ally_speed;
+    /* 隊友 / Ruin 持有者速度（uint16_t：圍巾/順風可超過 255；0 = 無） */
+    uint16_t attacker_ally_speed;    /* 隊友速度（事件 handler speedSort） */
+    uint16_t defender_ally_speed;
 
     /* 災禍四神獸（Ruin 系；onAnyModify*，prio 0）：
      * 「持有者速度」（0 = 場上無持有者，或持有者即為該事件的 stat owner —
@@ -163,10 +164,10 @@ typedef struct {
      *   ruin_spd_speed  = Beads of Ruin 持有者（≠ defender）→ defender SpD 0.75x
      *   ruin_atk_speed  = Tablets of Ruin 持有者（≠ attacker）→ attacker Atk 0.75x
      *   ruin_spa_speed  = Vessel of Ruin 持有者（≠ attacker）→ attacker SpA 0.75x */
-    uint8_t  ruin_def_speed;
-    uint8_t  ruin_spd_speed;
-    uint8_t  ruin_atk_speed;
-    uint8_t  ruin_spa_speed;
+    uint16_t ruin_def_speed;
+    uint16_t ruin_spd_speed;
+    uint16_t ruin_atk_speed;
+    uint16_t ruin_spa_speed;
 } DamageField;
 
 /* ------------------------------------------------------------------ */
