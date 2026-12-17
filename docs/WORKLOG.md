@@ -6,7 +6,29 @@
 
 ---
 
-## 2026-12-18｜M2b-3：動態威力招式（basePowerCallback）＋ Brine/Electro Ball hook（363 案例 5808 檢查零誤差）
+## 2026-12-18｜M2b-4：Weather Ball / Terrain Pulse / Knock Off / Fusion（374 案例 5984 檢查零誤差）
+
+- **摘要**：補上場地依賴型招式與 Knock Off / Fusion 系列；案例擴至 374（+11）。
+- **變更**：
+  - `sim/include/damage.h`：`DamageMove.companion_used`（Fusion Flare/Bolt 互為條件）。
+  - `sim/src/effects.c`：priority 0 招式級 onBasePower 新增——**Knock Off**
+    （守方持物 → chainModify(1.5)；TakeItem 否決留 M3 命中管線）、
+    **Fusion Flare/Bolt**（夥伴招式已先命中 → chainModify(2)）。
+  - 產生器：Weather Ball（天氣 → 屬性 + BP×2）、Terrain Pulse（場地接地 →
+    屬性 + BP×2）預套用；Showdown 端同步 `move.basePower`（僅非 callback 招式；
+    callback 招式由引擎自算，避免雙重套用）；`lastSuccessfulMoveThisTurn`
+    注入（Fusion 條件）。
+- **新案例**：Weather Ball 四天氣 + 無天氣（Normal BP50）、Terrain Pulse
+  （電場接地/不接地）、Knock Off（持物/無物）、Fusion Flare（夥伴先動 2x）/Fusion Bolt（單獨）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **374 cases / 5984 roll-checks / fail=0**；sanitize-trap PASS；
+  產生器 sha256 前 16 = `54961179873daaeb`。
+- **Commit**：`1e08f11`、`de9e0c8`、`a1304d9` ＋本次提交。
+- **M2b/M2c 剩餘**：staticdb `effect_id/event_mask` 回填與 .rodata 分發表；
+  多段命中/固定傷害/OHKO/混亂自傷；Pollen Puff / Future Sight 等特殊命中管線；
+  吞吐量基準。
+
+
 
 - **摘要**：支援全部「威力由 basePowerCallback 決定」的常見招式（Showdown 端由
   getDamage 內自行呼叫 callback；C 端以 callback 結果作為 bp 覆寫吃同一數值），

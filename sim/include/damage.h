@@ -133,6 +133,9 @@ typedef struct {
     /* 招式旗標覆寫（0 = 使用 staticdb MoveEntry.effect_flags；
      * 供 Punching Glove 移除 contact 等預套用之旗標變更） */
     uint32_t effect_flags_override;
+
+    /* 本回合作戰夥伴招式已先命中（Fusion Flare/Bolt 互為條件 → onBasePower 2x） */
+    uint8_t  companion_used;
 } DamageMove;
 
 /* ------------------------------------------------------------------ */

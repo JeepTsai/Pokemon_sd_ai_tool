@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
         if (!have_case) continue;
 
         if (strcmp(key, "MOVE") == 0) {
-            if (!expect_ints(p + 4, vals, 20)) {
+            if (!expect_ints(p + 4, vals, 21)) {
                 fprintf(stderr, "[FAIL] MOVE field count: %s\n", cur_name);
                 field_errors++;
                 continue;
@@ -236,6 +236,7 @@ int main(int argc, char** argv) {
             in.move.analytic_active = (uint8_t)vals[17];
             in.move.sheer_force_boosted = (uint8_t)vals[18];
             in.move.effect_flags_override = (uint32_t)vals[19];
+            in.move.companion_used = (uint8_t)vals[20];
         } else if (strcmp(key, "A") == 0) {
             if (!fill_mon(p + 1, &in.attacker)) {
                 fprintf(stderr, "[FAIL] A field count: %s\n", cur_name);

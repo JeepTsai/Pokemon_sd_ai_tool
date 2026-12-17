@@ -136,6 +136,7 @@ function buildMonSpec(side, spec) {
 function runCase(c) {
   const a = c.attacker;
   const d = c.defender;
+  let companionUsed = false;
   const battle = newBattle(
     [buildMonSpec(0, a), buildMonSpec(0, c.attackerAlly ?? DUMMY)],
     [buildMonSpec(1, d), buildMonSpec(1, c.defenderAlly ?? DUMMY)],
@@ -168,6 +169,11 @@ function runCase(c) {
 
   /* 屬性寶石 volatile（gem）：onSourceTryPrimaryHit 在 getDamage 前掛上 */
   if (c.gem) atk.addVolatile('gem', null);
+  /* Fusion Flare/Bolt：夥伴招式本回合已先命中（lastSuccessfulMoveThisTurn） */
+  if (c.fusionUsed) {
+    battle.lastSuccessfulMoveThisTurn = c.move === 'fusionflare' ? 'fusionbolt' : 'fusionflare';
+    companionUsed = true;
+  }
 
   /* 場地 */
   if (c.weather) {
@@ -204,6 +210,11 @@ function runCase(c) {
       !TYPECHANGER_EXC.includes(moveId) &&
       !(moveId === 'hiddenpower' && atk.ability === 'normalize') &&
       !(moveId === 'terablast' && a.tera);
+  /* Weather Ball / Terrain Pulse：onModifyType/onModifyMove 於 getDamage 前完成 */
+  const WEATHERBALL_TYPE = { sunnyday: 'Fire', desolateland: 'Fire', raindance: 'Water',
+    primordialsea: 'Water', sandstorm: 'Rock', snowscape: 'Ice' };
+  const TERRAINPULSE_TYPE = { electricterrain: 'Electric', grassyterrain: 'Grass',
+    psychicterrain: 'Psychic', mistyterrain: 'Fairy' };
   /* Tera Blast：太晶化時改為太晶屬性；unboosted atk > spa → 物理 */
   let categoryOverride = 255;
   let bpOverride = 0;
@@ -223,6 +234,14 @@ function runCase(c) {
     /* Terapagos-Stellar 專屬招式轉星晶屬性（onModifyType 在 getDamage 前完成） */
     resolvedTypeName = 'Stellar';
     typeOverride = TYPE.Stellar;
+  } else if (moveId === 'weatherball' && c.weather) {
+    resolvedTypeName = WEATHERBALL_TYPE[c.weather] ?? moveData.type;
+    typeOverride = TYPE[resolvedTypeName];
+    bpOverride = 100;   // onModifyMove：威力 ×2
+  } else if (moveId === 'terrainpulse' && c.terrain && isGrounded(atk)) {
+    resolvedTypeName = TERRAINPULSE_TYPE[c.terrain] ?? moveData.type;
+    typeOverride = TYPE[resolvedTypeName];
+    bpOverride = 100;   // onModifyMove：威力 ×2
   }
   /* Body Press：資料欄位 overrideOffensiveStat: 'def'（STAT_DEF = 2） */
   const overrideOffensiveStat = moveId === 'bodypress' ? 2 : 255;
@@ -275,6 +294,9 @@ function runCase(c) {
     }
     if (resolvedTypeName !== moveData.type) {
       move.type = resolvedTypeName;
+    }
+    if (bpOverride && typeof moveData.basePowerCallback !== 'function') {
+      move.basePower = bpOverride;   // onModifyMove 預加倍（Weather Ball 等；callback 招式由引擎自算）
     }
     if (categoryOverride !== 255) move.category = categoryOverride === 0 ? 'Physical' : 'Special';
     if (pbond) {
@@ -392,6 +414,7 @@ function runCase(c) {
     c.analytic ? 1 : 0,
     sheerForceActive ? 1 : 0,
     flagsOverride,
+    companionUsed ? 1 : 0,
   ];
 
   CASES_OUT.push({ name: c.name, m: mLine, a: aLine, d: dLine, f: fLine, e: expected });
@@ -1366,6 +1389,63 @@ addCase('dyn_reversal_low', {
   move: 'reversal',
   attacker: { species: 'machop', evs: { atk: 32 }, moves: ['reversal'], hp: 5 },
   defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- M2b-4：Weather Ball / Terrain Pulse / Knock Off / Fusion -------- */
+addCase('weatherball_sun', {
+  move: 'weatherball', weather: 'sunnyday',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['weatherball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('weatherball_rain', {
+  move: 'weatherball', weather: 'raindance',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['weatherball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('weatherball_sand', {
+  move: 'weatherball', weather: 'sandstorm',
+  attacker: { species: 'tyranitar', evs: { spa: 32 }, nature: 'Modest', moves: ['weatherball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('weatherball_snow', {
+  move: 'weatherball', weather: 'snowscape',
+  attacker: { species: 'weavile', evs: { spa: 32 }, nature: 'Modest', moves: ['weatherball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('weatherball_none', {
+  move: 'weatherball',
+  attacker: { species: 'bidoof', evs: { spa: 32 }, nature: 'Modest', moves: ['weatherball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrainpulse_electric', {
+  move: 'terrainpulse', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['terrainpulse'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrainpulse_ungrounded', {
+  move: 'terrainpulse', terrain: 'electricterrain',
+  attacker: { species: 'noivern', evs: { spa: 32 }, nature: 'Modest', moves: ['terrainpulse'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('knockoff_item', {
+  move: 'knockoff',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['knockoff'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'], item: 'leftovers' },
+});
+addCase('knockoff_no_item', {
+  move: 'knockoff',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['knockoff'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('fusionflare_after_bolt', {
+  move: 'fusionflare', fusionUsed: true,
+  attacker: { species: 'kyurem', evs: { spa: 32 }, nature: 'Modest', moves: ['fusionflare'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('fusionbolt_alone', {
+  move: 'fusionbolt',
+  attacker: { species: 'zekrom', evs: { atk: 32 }, moves: ['fusionbolt'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
 });
 
 /* --- 組合案例 -------------------------------------------------------- */

@@ -249,7 +249,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
 
     /* 屬性相剋位移（runEffectiveness；已在 BasePower 前計入 ctx） */
 
-    /* --- STAB / Tera / Stellar（判定一次；倍率隨逐段亂數套用） --- */
+    /* STAB / Tera / Stellar（判定一次；倍率隨逐段亂數套用） */
     if (move_type != TYPE_TYPELESS) {
         int is_stab = (mv->force_stab != 0) ||
                       mon_has_type(atk->types, move_type) ||
@@ -319,7 +319,6 @@ static uint16_t damage_from_base(const DamagePre* p, uint8_t roll_idx) {
     if (p->stab_num != 0) {
         dmg = effect_modify_frac((uint32_t)dmg, (int32_t)p->stab_num, (int32_t)p->stab_den);
     }
-
     /* 屬性相剋位移 */
     if (p->type_mod > 0) {
         dmg = dmg << p->type_mod;                /* baseDamage *= 2^typeMod（不截斷） */

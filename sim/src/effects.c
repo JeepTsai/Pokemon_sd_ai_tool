@@ -339,6 +339,16 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     if (entry != NULL && entry->move_id == MOVE_ELECTROBALL && ctx->type_mod > 0) {
         acc = effect_chain(acc, 5461, 4096);
     }
+    if (entry != NULL && entry->move_id == MOVE_KNOCKOFF &&
+        def->item_id != 0) {
+        /* TakeItem 否決（黏著 etc.）由 M3 命中管線處理；此處僅看守方持物 */
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (entry != NULL && (entry->move_id == MOVE_FUSIONFLARE ||
+                          entry->move_id == MOVE_FUSIONBOLT) &&
+        ctx->in->move.companion_used) {
+        acc = effect_chain(acc, 2, 1);
+    }
 
     bp = effect_final(bp, acc);
     if (bp == 0) return 0;
