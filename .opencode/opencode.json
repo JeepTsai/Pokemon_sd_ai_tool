@@ -13,7 +13,7 @@
       "description": "主力程式撰寫：C 模擬器、PyTorch 模型、LoRA 匯出腳本、Showdown 連線介面"
     },
     "explore": {
-      "model": "opencode/deepseek-v4.1-flash-free"
+      "model": "opencode-go/deepseek-v4.1-flash"
     }
   }
 }

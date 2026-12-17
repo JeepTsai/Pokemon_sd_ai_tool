@@ -166,6 +166,20 @@ function encodeAbilities(ab) {
   return [ab['0'] ?? null, ab['1'] ?? null, ab.H ?? null];
 }
 
+/**
+ * extractHooks — 抽取 effect 物件頂層之 on* 事件 hook 名稱與 priority
+ * （condition 子物件不在範圍；供 build_static_db.py 回填 event_mask）。
+ */
+function extractHooks(effect) {
+  const hooks = {};
+  for (const key of Object.keys(effect ?? {})) {
+    if (!key.startsWith('on') || key.endsWith('Priority')) continue;
+    if (typeof effect[key] !== 'function') continue;
+    hooks[key] = effect[key + 'Priority'] ?? 0;
+  }
+  return hooks;
+}
+
 // ---------------------------------------------------------------------------
 // Reg M-D 合法性解析（完全資料驅動，無手刻白名單）
 // ---------------------------------------------------------------------------
@@ -480,6 +494,8 @@ async function main() {
     desc: m.desc ?? null,
     shortDesc: m.shortDesc ?? null,
     condition: m.condition ? jsonable(m.condition) : null,
+    // 傷害/事件 Hook 清單（M2b-5 event_mask 回填；name → priority）
+    hooks: extractHooks(m),
   }));
 
   const abilitiesOut = Object.entries(abilities).map(([id, a]) => ({
@@ -492,6 +508,8 @@ async function main() {
     isNonstandard_base: baseAbilities[id]?.isNonstandard ?? null,
     gen: a.gen ?? null,
     shortDesc: a.shortDesc ?? null,
+    // 傷害/事件 Hook 清單（M2b-5 event_mask 回填；name → priority）
+    hooks: extractHooks(a),
   }));
 
   const itemsOut = Object.entries(items).map(([id, it]) => ({
@@ -524,6 +542,8 @@ async function main() {
     shortDesc: it.shortDesc ?? null,
     // 樹果觸發條件（M3 需要）
     berryHpThreshold: it.itemUser ? null : null,
+    // 傷害/事件 Hook 清單（M2b-5 event_mask 回填；name → priority）
+    hooks: extractHooks(it),
   }));
 
   const naturesOut = Object.entries(natures).map(([id, n]) => ({

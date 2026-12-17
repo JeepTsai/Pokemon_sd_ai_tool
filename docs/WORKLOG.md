@@ -6,7 +6,40 @@
 
 ---
 
-## 2026-12-18｜M2b-4：Weather Ball / Terrain Pulse / Knock Off / Fusion（374 案例 5984 檢查零誤差）
+## 2026-12-18｜M2b-5：staticdb `event_mask` 回填 + C 端 Fast-Path Skip（374 案例 5984 檢查零誤差）
+
+- **摘要**：完成 M2 計畫中「staticdb 效果遮罩回填」：資料管線抽取頂層 `on*` hook →
+  `MoveEntry/AbilityEntry/ItemEntry.event_mask`（`effect_id` 留 M3 turn 管線時接
+  .rodata 分發表）；C 端傷害 Hook 接上 staticdb 遮罩做 Fast-Path Skip。
+- **變更**：
+  - `data/scripts/extract_showdown_dex.mjs`：新增 `extractHooks()`（頂層 on* hook →
+    priority 映射），moves/abilities/items 輸出附加 `hooks` 欄位；
+    `showdown_dex.json` 重生成（3.02 MB，新 sha256 `98c4dfc3…`，hook 抽取造成）。
+  - `data/scripts/build_static_db.py`：新增 `HOOK_EVT_MAP`（32 種 hook 名 → EVT_* 位元，
+    含 M3 命中管線事件）與 `encode_event_mask()`；MOVE/ABILITY/ITEM 打包時回填
+    `event_mask`。`registry_lock.json` sha256 不變（`044628c7…48fa1`，Append-Only 未動）；
+    `staticdb.bin` payload_crc32 由 `0x5DADD51A` → `0xB1B34FBF`（欄位語意變更）。
+  - `sim/include/ids.h`：新增 `EVT_ON_WEATHER_MODIFY_DAMAGE (1u<<16)`、
+    `EVT_ON_MODIFY_STAB (1u<<17)`。
+  - `sim/src/effects.c`：Fast-Path Skip——`effects_base_power`（無 hook 且無場地/寶石
+    volatile → 直接回傳）、`effects_modify_attack/defense`（三方無對應 hook 且無
+    Ruin/隊友/天氣條件 → 直接回傳）、`effects_modify_damage`（無 hook 且無反牆 →
+    直接回傳）；WeatherModifyDamage 屬天氣 condition，**不可**遮罩跳過（僅 MegaSol
+    為特性 hook，留 M2c）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **374 cases / 5984 roll-checks / fail=0**；sanitize-trap PASS；
+  遮罩抽查：facade=0x1、lifeorb=0x480、thickfat=0xa、adaptability=0x20000、
+  pressure=0x0（皆符合預期）。修正過程：寶石 volatile 不在遮罩內，Fast-Path 需
+  併入 `gem_active` 檢查。
+- **附帶**：`.opencode/agents/{c-sim-verifier,code-reviewer}.md` 與
+  `.opencode/opencode.json` 的 DeepSeek 模型由免費版
+  `opencode/deepseek-v4.1-flash-free` 改為一般版 `opencode-go/deepseek-v4.1-flash`
+  （免費額度耗盡，依指示切換）。
+- **Commit**：見本次提交。
+- **M2c 待辦**：多段命中/固定傷害/OHKO/混亂自傷；Pollen Puff/Future Sight 命中管線；
+  MegaSol；吞吐量基準（M4 前置）。
+
+
 
 - **摘要**：補上場地依賴型招式與 Knock Off / Fusion 系列；案例擴至 374（+11）。
 - **變更**：

@@ -415,6 +415,83 @@ assert struct.calcsize(ABILITY_FMT) == 12
 assert struct.calcsize(ITEM_FMT) == 20
 
 
+# ---------------------------------------------------------------------------
+# 事件遮罩（M2b-5）：hooks → EVT_* 位元遮罩（位元定義與 sim/include/ids.h 同步）
+# ---------------------------------------------------------------------------
+
+EVT_ON_BASE_POWER = 1 << 0
+EVT_ON_MODIFY_ATK = 1 << 1
+EVT_ON_MODIFY_DEF = 1 << 2
+EVT_ON_MODIFY_SPA = 1 << 3
+EVT_ON_MODIFY_SPD = 1 << 4
+EVT_ON_MODIFY_SPE = 1 << 5
+EVT_ON_MODIFY_PRIORITY = 1 << 6
+EVT_ON_MODIFY_DAMAGE = 1 << 7
+EVT_ON_TRY_HIT = 1 << 8
+EVT_ON_HIT = 1 << 9
+EVT_ON_AFTER_MOVE = 1 << 10
+EVT_ON_SWITCH_IN = 1 << 11
+EVT_ON_SWITCH_OUT = 1 << 12
+EVT_ON_RESIDUAL = 1 << 13
+EVT_ON_DAMAGING_HIT = 1 << 14
+EVT_ON_ALLY_TRY_HIT = 1 << 15
+EVT_ON_WEATHER_MODIFY_DAMAGE = 1 << 16
+EVT_ON_MODIFY_STAB = 1 << 17
+
+HOOK_EVT_MAP = {
+    # 威力 / 場地型招式預套用（onModifyMove 多與 BP/屬性相關）
+    "onBasePower": EVT_ON_BASE_POWER,
+    "onAllyBasePower": EVT_ON_BASE_POWER,
+    "onModifyMove": EVT_ON_BASE_POWER,
+    "onModifyType": EVT_ON_BASE_POWER,
+    # 能力值修正（含 Source/Any/Ally 前綴）
+    "onModifyAtk": EVT_ON_MODIFY_ATK,
+    "onSourceModifyAtk": EVT_ON_MODIFY_ATK,
+    "onAnyModifyAtk": EVT_ON_MODIFY_ATK,
+    "onAllyModifyAtk": EVT_ON_MODIFY_ATK,
+    "onModifyDef": EVT_ON_MODIFY_DEF,
+    "onSourceModifyDef": EVT_ON_MODIFY_DEF,
+    "onAnyModifyDef": EVT_ON_MODIFY_DEF,
+    "onAllyModifyDef": EVT_ON_MODIFY_DEF,
+    "onModifySpA": EVT_ON_MODIFY_SPA,
+    "onSourceModifySpA": EVT_ON_MODIFY_SPA,
+    "onAnyModifySpA": EVT_ON_MODIFY_SPA,
+    "onAllyModifySpA": EVT_ON_MODIFY_SPA,
+    "onModifySpD": EVT_ON_MODIFY_SPD,
+    "onSourceModifySpD": EVT_ON_MODIFY_SPD,
+    "onAnyModifySpD": EVT_ON_MODIFY_SPD,
+    "onAllyModifySpD": EVT_ON_MODIFY_SPD,
+    "onModifySpe": EVT_ON_MODIFY_SPE,
+    # 傷害修正
+    "onModifyDamage": EVT_ON_MODIFY_DAMAGE,
+    "onSourceModifyDamage": EVT_ON_MODIFY_DAMAGE,
+    "onAnyModifyDamage": EVT_ON_MODIFY_DAMAGE,
+    "onWeatherModifyDamage": EVT_ON_WEATHER_MODIFY_DAMAGE,
+    "onModifySTAB": EVT_ON_MODIFY_STAB,
+    # 命中管線（M3 使用；先回填遮罩）
+    "onTryHit": EVT_ON_TRY_HIT,
+    "onAllyTryHit": EVT_ON_ALLY_TRY_HIT,
+    "onHit": EVT_ON_HIT,
+    "onAfterMove": EVT_ON_AFTER_MOVE,
+    "onAfterMoveSecondarySelf": EVT_ON_AFTER_MOVE,
+    "onDamagingHit": EVT_ON_DAMAGING_HIT,
+    "onSwitchIn": EVT_ON_SWITCH_IN,
+    "onSwitchOut": EVT_ON_SWITCH_OUT,
+    "onResidual": EVT_ON_RESIDUAL,
+}
+
+
+def encode_event_mask(entry):
+    """hooks（name → priority）→ EVT_* 位元遮罩；未知 hook 名不計入（superset 需人工確認）。"""
+    hooks = entry.get("hooks") or {}
+    mask = 0
+    for name in hooks:
+        bit = HOOK_EVT_MAP.get(name)
+        if bit:
+            mask |= bit
+    return mask
+
+
 def pack_type_chart(dex):
     chart = dex["type_chart"]
     out = bytearray(TYPE_CHART_DIM * TYPE_CHART_DIM)
@@ -740,7 +817,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             MOVE_FMT, mid, bp & 0xFFFF, 0, mtype, cat, acc, pp, prio, tgt & 0xFF,
             encode_secondary_chance(mv), encode_secondary_arg(mv),
             encode_recoil_drain(mv), encode_crit_multihit(mv),
-            encode_move_flags(mv.get("flags")), 0,
+            encode_move_flags(mv.get("flags")), encode_event_mask(mv),
         )
 
     num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1
@@ -750,7 +827,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
         if ab is None:
             ab_payload += struct.pack(ABILITY_FMT, 0, 0, 0, 0)
             continue
-        ab_payload += struct.pack(ABILITY_FMT, aid, 0, encode_ability_flags(ab), 0)
+        ab_payload += struct.pack(ABILITY_FMT, aid, 0, encode_ability_flags(ab), encode_event_mask(ab))
 
     num_items = (max(items_by_id.keys()) + 1) if items_by_id else 1
     item_payload = bytearray()
@@ -774,7 +851,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
         fling = int(it.get("flingPower") or 0) & 0xFF
         item_payload += struct.pack(
             ITEM_FMT, iid, 0, mega_species_id, mega_forme_id, fling, ng_power & 0xFF, ng_type & 0xFF,
-            0, encode_item_flags(it), 0,
+            0, encode_item_flags(it), encode_event_mask(it),
         )
 
     type_chart = pack_type_chart(dex)

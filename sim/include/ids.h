@@ -234,7 +234,9 @@ enum {
     EVT_ON_SWITCH_OUT      = 1u << 12,
     EVT_ON_RESIDUAL        = 1u << 13,
     EVT_ON_DAMAGING_HIT    = 1u << 14,
-    EVT_ON_ALLY_TRY_HIT    = 1u << 15
+    EVT_ON_ALLY_TRY_HIT    = 1u << 15,
+    EVT_ON_WEATHER_MODIFY_DAMAGE = 1u << 16,  /* 天氣傷害段（WeatherModifyDamage priorityEvent） */
+    EVT_ON_MODIFY_STAB     = 1u << 17   /* STAB 修正（ModifySTAB，如 Adaptability） */
 };
 
 /* ------------------------------------------------------------------------- */

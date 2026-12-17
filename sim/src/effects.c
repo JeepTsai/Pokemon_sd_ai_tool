@@ -72,6 +72,18 @@ static inline int has_flag(const EffectCtx* ctx, uint32_t flag) {
     return (flags & flag) != 0;
 }
 
+/* --- M2b-5 event_mask Fast-Path Skip：查 staticdb 之 EVT_* 位元遮罩 --- */
+
+static uint32_t ability_evt_mask(const DamageInput* in, const DamageMon* mon) {
+    const AbilityEntry* e = (in->db != NULL) ? staticdb_get_ability(in->db, mon->ability_id) : NULL;
+    return e ? e->event_mask : 0;
+}
+
+static uint32_t item_evt_mask(const DamageInput* in, const DamageMon* mon) {
+    const ItemEntry* e = (in->db != NULL) ? staticdb_get_item(in->db, mon->item_id) : NULL;
+    return e ? e->event_mask : 0;
+}
+
 static inline uint8_t move_type(const EffectCtx* ctx) { return ctx->move_type; }
 static inline uint8_t move_category(const EffectCtx* ctx) { return ctx->move_category; }
 
@@ -188,6 +200,18 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     const MoveEntry* entry = ctx->move_entry;
     uint32_t bp = base_power;
     int32_t acc = 4096;
+
+    /* Fast-Path Skip：招式/攻方特性/攻方道具皆無 BasePower 類 hook 且無場地與寶石 volatile → 直接回傳 */
+    {
+        uint32_t mask = (entry != NULL) ? entry->event_mask : 0;
+        mask |= ability_evt_mask(ctx->in, atk);
+        mask |= item_evt_mask(ctx->in, atk);
+        if (ctx->in->field.terrain == TERRAIN_NONE &&
+            !atk->gem_active &&
+            !(mask & EVT_ON_BASE_POWER)) {
+            return bp;
+        }
+    }
 
     /* --- priority 30：Technician（檢查用 bp = modify(bp, 目前 acc)；首位時 = bp 本身） --- */
     if (atk->ability_id == ABILITY_TECHNICIAN) {
@@ -365,6 +389,15 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
     const DamageMon* def = defender_mon(ctx);
     int32_t stat = atk_in;
     int32_t acc = 4096;
+    uint32_t evt = ability_evt_mask(ctx->in, atk) | item_evt_mask(ctx->in, atk) |
+                   ability_evt_mask(ctx->in, def);
+    /* Fast-Path Skip：三方皆無進攻端能力修正 hook（含場地級 Ruin 除外）→ 僅 Hustle 系
+     * 直改與 Weather 進攻修正不存在於此事件；直接回傳 */
+    if (!(evt & (EVT_ON_MODIFY_ATK | EVT_ON_MODIFY_SPA)) &&
+        ctx->in->field.ruin_atk_speed == 0 && ctx->in->field.ruin_spa_speed == 0 &&
+        ctx->in->field.attacker_ally_ability_id != ABILITY_FLOWERGIFT) {
+        return atk_in;
+    }
 
     /* ---- onSourceModifyAtk（priority 6，僅物理）／onSourceModifySpA（priority 5）----
      *   Thick Fat（Ice/Fire 0.5x）、Heatproof（Fire 0.5x）、Purifying Salt（Ghost 0.5x） */
@@ -490,6 +523,15 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
     const DamageMon* def = defender_mon(ctx);
     int32_t stat = def_in;
     int32_t acc = 4096;
+    uint32_t evt = ability_evt_mask(ctx->in, def) | item_evt_mask(ctx->in, def);
+
+    /* Fast-Path Skip：守方特性/道具無防守端 hook 且無天氣加成與場地級 Ruin → 直接回傳 */
+    if (!(evt & (EVT_ON_MODIFY_DEF | EVT_ON_MODIFY_SPD)) &&
+        ctx->in->field.weather != WEATHER_SNOW &&
+        ctx->in->field.weather != WEATHER_SANDSTORM &&
+        ctx->in->field.ruin_def_speed == 0 && ctx->in->field.ruin_spd_speed == 0) {
+        return def_in;
+    }
 
     /* priority 10：天氣直改（this.modify(...) 非 chainModify）
      *   雪天（snowscape）冰系 Def 1.5x；沙暴岩系 SpD 1.5x */
@@ -557,6 +599,9 @@ uint32_t effects_weather_modify_damage(const EffectCtx* ctx, uint32_t damage) {
     uint8_t weather = in->field.weather;
     uint8_t type = ctx->move_type;
     int32_t acc = 4096;
+
+    /* 註：晴天/雨天 handler 屬天氣 condition（非 staticdb 條目），不可用
+     * event_mask fast-path 跳過；champions MegaSol（特性 hook，prio 1）留 M2c。 */
 
     switch (weather) {
     case WEATHER_SUNNY:
@@ -647,6 +692,20 @@ uint32_t effects_modify_damage(const EffectCtx* ctx, uint32_t damage) {
     int32_t acc = 4096;
     int ally_speed = in->field.defender_ally_speed;
     int has_ally = in->field.defender_ally_ability_id == ABILITY_FRIENDGUARD;
+
+    /* Fast-Path Skip：攻/守特性與道具、守方隊友皆無傷害修正 hook 且無反牆 → 直接回傳 */
+    {
+        uint32_t evt = ability_evt_mask(in, atk) | item_evt_mask(in, atk) |
+                       ability_evt_mask(in, def) | item_evt_mask(in, def);
+        if (has_ally) {
+            const AbilityEntry* ae = (in->db != NULL)
+                ? staticdb_get_ability(in->db, in->field.defender_ally_ability_id) : NULL;
+            if (ae != NULL) evt |= ae->event_mask;
+        }
+        if (!(evt & EVT_ON_MODIFY_DAMAGE) && in->field.defender_screens == 0) {
+            return damage;
+        }
+    }
     /* 三群組速度降冪；平手時固定 atk → def → ally 順序 */
     int speeds[3] = { atk->speed, def->speed, has_ally ? ally_speed : -1 };
     int applied[3] = { 0, 0, 0 };

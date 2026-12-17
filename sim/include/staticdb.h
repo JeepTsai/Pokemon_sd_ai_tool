@@ -63,7 +63,7 @@ _Static_assert(sizeof(SpeciesEntry) == 28, "SpeciesEntry must be 28 bytes");
 typedef struct {
     uint16_t move_id;
     uint16_t base_power;       /* 0 = 變化技或動態威力技（由 on_base_power 計算） */
-    uint16_t effect_id;        /* 指向 g_move_effects[]（M2 補） */
+    uint16_t effect_id;        /* 指向 g_move_effects[]（M3 turn 管線時補） */
     uint8_t  type;             /* TypeID 0..19 / TYPE_NONE */
     uint8_t  category;         /* MoveCategory */
     uint8_t  accuracy;         /* 1..100；0 = 必中 */
@@ -75,7 +75,7 @@ typedef struct {
     uint8_t  recoil_drain_pct; /* bit7=recoil; 低 7 bits 為百分比 */
     uint8_t  crit_multihit;    /* bits0..2 critRatio; bits4..7 multihit 模式 */
     uint32_t effect_flags;     /* MOVE_FLAG_* */
-    uint32_t event_mask;       /* EVT_*（M2 補） */
+    uint32_t event_mask;       /* EVT_*（M2b-5 由 hooks 回填） */
 } MoveEntry;
 
 _Static_assert(sizeof(MoveEntry) == 24, "MoveEntry must be 24 bytes");
@@ -85,9 +85,9 @@ _Static_assert(sizeof(MoveEntry) == 24, "MoveEntry must be 24 bytes");
 /* ------------------------------------------------------------------------- */
 typedef struct {
     uint16_t ability_id;
-    uint16_t effect_id;        /* 指向 g_ability_effects[]（M3 補） */
+    uint16_t effect_id;        /* 指向 g_ability_effects[]（M3 turn 管線時補） */
     uint32_t effect_flags;     /* ABILITY_FLAG_* */
-    uint32_t event_mask;       /* EVT_*（M3 補） */
+    uint32_t event_mask;       /* EVT_*（M2b-5 由 hooks 回填） */
 } AbilityEntry;
 
 _Static_assert(sizeof(AbilityEntry) == 12, "AbilityEntry must be 12 bytes");
@@ -97,7 +97,7 @@ _Static_assert(sizeof(AbilityEntry) == 12, "AbilityEntry must be 12 bytes");
 /* ------------------------------------------------------------------------- */
 typedef struct {
     uint16_t item_id;
-    uint16_t effect_id;        /* 指向 g_item_effects[]（M3 補） */
+    uint16_t effect_id;        /* 指向 g_item_effects[]（M3 turn 管線時補） */
     uint16_t mega_species_id;  /* 若為 Mega 石，對應基礎物種 ID（否則 0） */
     uint8_t  mega_forme_id;    /* 若為 Mega 石，進化後目標 forme_id */
     uint8_t  fling_power;
@@ -105,7 +105,7 @@ typedef struct {
     uint8_t  natural_gift_type; /* TypeID 或 TYPE_NONE */
     uint16_t item_arg;         /* 通用參數（M2/M3 使用） */
     uint32_t effect_flags;     /* ITEM_FLAG_* */
-    uint32_t event_mask;       /* EVT_*（M3 補） */
+    uint32_t event_mask;       /* EVT_*（M2b-5 由 hooks 回填） */
 } ItemEntry;
 
 _Static_assert(sizeof(ItemEntry) == 20, "ItemEntry must be 20 bytes");
