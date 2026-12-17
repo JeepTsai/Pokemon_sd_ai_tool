@@ -450,6 +450,14 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
         acc = effect_chain(acc, 2, 1);
     }
 
+    /* priority 0（onAny，場上持有者 ≠ stat owner）：Tablets / Vessel of Ruin */
+    if (!is_special && ctx->in->field.ruin_atk_speed != 0) {
+        acc = effect_chain(acc, 3, 4);
+    }
+    if (is_special && ctx->in->field.ruin_spa_speed != 0) {
+        acc = effect_chain(acc, 3, 4);
+    }
+
     stat = (int32_t)effect_final((uint32_t)stat, acc);
     if (stat < 1) stat = 1;
     return stat;
@@ -506,6 +514,14 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
     /* priority 1：Assault Vest（SpD 1.5x） */
     if (is_special && def->item_id == ITEM_ASSAULTVEST) {
         acc = effect_chain(acc, 3, 2);
+    }
+
+    /* priority 0（onAny，場上持有者 ≠ defender）：Sword / Beads of Ruin */
+    if (!is_special && ctx->in->field.ruin_def_speed != 0) {
+        acc = effect_chain(acc, 3, 4);
+    }
+    if (is_special && ctx->in->field.ruin_spd_speed != 0) {
+        acc = effect_chain(acc, 3, 4);
     }
 
     stat = (int32_t)effect_final((uint32_t)stat, acc);

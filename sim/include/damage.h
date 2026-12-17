@@ -153,7 +153,17 @@ typedef struct {
     uint8_t  attacker_ally_speed;    /* 隊友速度（事件 handler speedSort） */
     uint8_t  defender_ally_speed;
 
-    uint8_t  reserved[2];
+    /* 災禍四神獸（Ruin 系；onAnyModify*，prio 0）：
+     * 「持有者速度」（0 = 場上無持有者，或持有者即為該事件的 stat owner —
+     *   Ruin 不降低持有者自身對應能力值）。
+     *   ruin_def_speed  = Sword of Ruin 持有者（≠ defender）→ defender Def 0.75x
+     *   ruin_spd_speed  = Beads of Ruin 持有者（≠ defender）→ defender SpD 0.75x
+     *   ruin_atk_speed  = Tablets of Ruin 持有者（≠ attacker）→ attacker Atk 0.75x
+     *   ruin_spa_speed  = Vessel of Ruin 持有者（≠ attacker）→ attacker SpA 0.75x */
+    uint8_t  ruin_def_speed;
+    uint8_t  ruin_spd_speed;
+    uint8_t  ruin_atk_speed;
+    uint8_t  ruin_spa_speed;
 } DamageField;
 
 /* ------------------------------------------------------------------ */

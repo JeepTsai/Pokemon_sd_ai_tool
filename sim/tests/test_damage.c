@@ -247,7 +247,7 @@ int main(int argc, char** argv) {
                 field_errors++;
             }
         } else if (strcmp(key, "F") == 0) {
-            if (!expect_ints(p + 1, vals, 10)) {
+            if (!expect_ints(p + 1, vals, 14)) {
                 fprintf(stderr, "[FAIL] F field count: %s\n", cur_name);
                 field_errors++;
                 continue;
@@ -262,6 +262,10 @@ int main(int argc, char** argv) {
             in.field.defender_ally_ability_id = (uint16_t)vals[7];
             in.field.attacker_ally_speed = (uint8_t)vals[8];
             in.field.defender_ally_speed = (uint8_t)vals[9];
+            in.field.ruin_def_speed = (uint8_t)vals[10];
+            in.field.ruin_spd_speed = (uint8_t)vals[11];
+            in.field.ruin_atk_speed = (uint8_t)vals[12];
+            in.field.ruin_spa_speed = (uint8_t)vals[13];
         } else if (strcmp(key, "E") == 0) {
             if (!expect_ints(p + 1, vals, 16)) {
                 fprintf(stderr, "[FAIL] E field count: %s\n", cur_name);

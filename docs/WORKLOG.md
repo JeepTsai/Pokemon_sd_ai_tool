@@ -6,7 +6,31 @@
 
 ---
 
-## 2026-12-18｜M2b-1：莓果 / 寶石 / Punching Glove / 隊友支援 Hook（328 案例 5248 檢查零誤差）
+## 2026-12-18｜M2b-2：災禍四神獸 / Psyshock 系 / Parental Bond（340 案例 5440 檢查零誤差）
+
+- **摘要**：新增場地級 Ruin 系特性與招式特殊屬性支援，案例擴至 340（+12）。
+- **變更**：
+  - `sim/include/damage.h`：`DamageField.ruin_{def,spd,atk,spa}_speed`
+    （Sword/Beads/Tablets/Vessel of Ruin 持有者速度；0 = 無持有者或持有者即該事件
+    stat owner——Ruin 不影響持有者自身）。
+  - `sim/src/effects.c`：ModifyDef/SpD 尾部鏈入 Sword/Beads of Ruin（0.75x）、
+    ModifyAtk/SpA 尾部鏈入 Tablets/Vessel of Ruin（0.75x）——皆為 onAnyModify*
+    priority 0，置於各事件其他修正之後（同群組平手情境避免入案例）。
+  - 產生器：Ruin 持有者由攻/守隊友或本體 spec 自動推導（持有者 = stat owner → 0）；
+    Psyshock/Psystrike/Secret Sword 之 `overrideDefensiveStat: 'def'`；
+    Parental Bond 以 `move.hit=2 + multihitType='parentalbond'` 模擬第二擊。
+- **新案例**：Sword/Beads of Ruin 守方（隊友持有 vs 守方自身持有之對照）、
+  Tablets/Vessel of Ruin 攻方（隊友持有 vs 攻方自身持有之對照）、
+  Psyshock/Psystrike/Secret Sword 打物理防禦、Parental Bond 第二擊（中性/超倍）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **340 cases / 5440 roll-checks / fail=0**；sanitize-trap PASS。
+- **Commit**：`1e08f11`（M2b-1）＋本次提交。
+- **M2b 剩餘**：動態威力招式（Gyro Ball/Heavy Slam/Low Kick/Eruption/Water Spout/
+  Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 等，
+  以 Showdown basePowerCallback 抽取 → bp 覆寫驗證）、staticdb
+  effect_id/event_mask 回填與 .rodata 分發表、吞吐量基準。
+
+
 
 - **摘要**：擴充防守端與隊友類傷害 Hook，案例擴至 328（+15）。
 - **變更**：

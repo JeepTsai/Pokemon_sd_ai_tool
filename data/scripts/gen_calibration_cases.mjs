@@ -225,6 +225,10 @@ function runCase(c) {
   }
   /* Body Press：資料欄位 overrideOffensiveStat: 'def'（STAT_DEF = 2） */
   const overrideOffensiveStat = moveId === 'bodypress' ? 2 : 255;
+  /* Psyshock 系：資料欄位 overrideDefensiveStat: 'def'（STAT_DEF = 2） */
+  const overrideDefensiveStat = ['psyshock', 'psystrike', 'secretsword'].includes(moveId) ? 2 : 255;
+  /* Parental Bond：第二擊（move.hit>1 且 multihitType=parentalbond）→ 0.25x */
+  const pbond = c.pbond === true;
   /* Tera Blast 星晶威力：basePowerCallback → 100 */
   if (moveId === 'terablast' && a.tera === 'Stellar') bpOverride = 100;
 
@@ -265,6 +269,10 @@ function runCase(c) {
       move.type = resolvedTypeName;
     }
     if (categoryOverride !== 255) move.category = categoryOverride === 0 ? 'Physical' : 'Special';
+    if (pbond) {
+      move.multihitType = 'parentalbond';
+      move.hit = 2;
+    }
     if (flagsOverride) {
       move.flags = { ...move.flags };
       delete move.flags.contact;   // Punching Glove onModifyMove
@@ -339,6 +347,10 @@ function runCase(c) {
   const screens = (c.defScreens ?? []).reduce((m, s) => m | SCREENS[s], 0);
   const atkAlly = battle.sides[0].active[1];
   const defAlly = battle.sides[1].active[1];
+  /* Ruin 系（onAnyModify*）：持有者速度；持有者即 stat owner 時不觸發 → 0 */
+  const ruinSpeed = (ability, holderMon, ownerMon) =>
+    (holderMon && holderMon.ability === ability && holderMon !== ownerMon)
+      ? holderMon.getStat('spe') : 0;
   const fLine = [
     WEATHER[c.weather ?? 'none'],
     TERRAIN[c.terrain ?? 'none'],
@@ -350,6 +362,10 @@ function runCase(c) {
     (c.defenderAlly?.ability ?? '') ? idOf('abilities', c.defenderAlly.ability) : 0,
     atkAlly ? atkAlly.getStat('spe') : 0,
     defAlly ? defAlly.getStat('spe') : 0,
+    ruinSpeed('swordofruin', atk, def) || ruinSpeed('swordofruin', defAlly, def),
+    ruinSpeed('beadsofruin', atk, def) || ruinSpeed('beadsofruin', defAlly, def),
+    ruinSpeed('tabletsofruin', def, atk) || ruinSpeed('tabletsofruin', atkAlly, atk),
+    ruinSpeed('vesselofruin', def, atk) || ruinSpeed('vesselofruin', atkAlly, atk),
   ];
 
   const mLine = [
@@ -363,7 +379,7 @@ function runCase(c) {
     c.stellarBoosted ? 1 : 0,
     0, 0, 0, 0, 0, 0, // force_stab / ignore_* （M2a 案例不使用）
     overrideOffensiveStat,
-    255,              // override_defensive_stat
+    overrideDefensiveStat,
     infiltrates ? 1 : 0,
     c.analytic ? 1 : 0,
     sheerForceActive ? 1 : 0,
@@ -1154,6 +1170,77 @@ addCase('ab_flowergift_no_sun', {
   attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
   defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
   attackerAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+
+/* --- M2b-2：災禍四神獸（Ruin 系 onAnyModify*） ----------------------- */
+addCase('ruin_sword_def_ally', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defenderAlly: { species: 'chienpao', ability: 'swordofruin', evs: { spe: 32 }, nature: 'Jolly', moves: ['ruinousgleam'] },
+});
+addCase('ruin_sword_def_self', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'chienpao', evs: { hp: 32, def: 16 }, moves: ['ruinousgleam'], ability: 'swordofruin' },
+});
+addCase('ruin_beads_spd_ally', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  defenderAlly: { species: 'chiyu', ability: 'beadsofruin', evs: { spe: 32 }, nature: 'Jolly', moves: ['heatwave'] },
+});
+addCase('ruin_tablets_atk_ally', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  attackerAlly: { species: 'wochien', ability: 'tabletsofruin', evs: { spe: 32 }, nature: 'Jolly', moves: ['knockoff'] },
+});
+addCase('ruin_tablets_atk_self', {
+  move: 'closecombat',
+  attacker: { species: 'wochien', evs: { atk: 32 }, moves: ['closecombat'], ability: 'tabletsofruin' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ruin_vessel_spa_ally', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  attackerAlly: { species: 'tinglu', ability: 'vesselofruin', evs: { spe: 32 }, nature: 'Jolly', moves: ['earthpower'] },
+});
+addCase('ruin_sword_atk_holder', {
+  move: 'thunderbolt',
+  attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
+  defender: { species: 'bronzong', evs: { hp: 32 }, moves: ['rest'] },
+  /* 攻方持 Sword of Ruin → 守方 Def 0.75x（物理不適用此特殊招式；驗證 SpD 無 Ruin） */
+});
+
+/* --- M2b-2：Psyshock 系（overrideDefensiveStat = def） --------------- */
+addCase('psyshock_vs_def', {
+  move: 'psyshock',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psyshock'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 32, spd: 0 }, moves: ['rest'] },
+});
+addCase('psystrike_vs_def', {
+  move: 'psystrike',
+  attacker: { species: 'mewtwo', evs: { spa: 32 }, nature: 'Modest', moves: ['psystrike'] },
+  defender: { species: 'blissey', evs: { hp: 32, def: 0, spd: 32 }, moves: ['softboiled'] },
+});
+addCase('secretsword_vs_def', {
+  move: 'secretsword',
+  attacker: { species: 'keldeo', evs: { spa: 32 }, nature: 'Modest', moves: ['secretsword'] },
+  defender: { species: 'blissey', evs: { hp: 32, def: 0, spd: 32 }, moves: ['softboiled'] },
+});
+
+/* --- M2b-2：Parental Bond（第二擊 0.25x） ---------------------------- */
+addCase('pbond_second_hit', {
+  move: 'bodypress', pbond: true,
+  attacker: { species: 'kangaskhan', evs: { def: 32 }, moves: ['bodypress'], ability: 'parentalbond' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('pbond_second_hit_se', {
+  move: 'dracometeor', pbond: true,
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], ability: 'parentalbond' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
 });
 
 /* --- 組合案例 -------------------------------------------------------- */
