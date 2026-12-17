@@ -67,7 +67,7 @@
     要害封鎖漏呼叫、facade champions onBasePower、Oracle 端
     `activePokemon/activeTarget` 需設為實戰 useMove 情境（Unaware）、屬性變化
     `typeChangerBoosted`、Iron Ball 接地順序、Tera Blast/Tera Starstorm 型別預套用。
-- **Commit**：`344bbf4 feat(sim): M2a damage core + Showdown oracle calibration`
+- **Commit**：`6f20bfc feat(sim): M2a damage core + Showdown oracle calibration`
 - **已知限制 / M2b 待辦**：
   - Oracle 以 `actions.getDamage()` 直呼（非完整 useMove 管線），已用
     `activePokemon/activeTarget` 與預套用 `move.type/hasSheerForce/infiltrates` 貼近實戰；
