@@ -1,0 +1,323 @@
+ability_id,abilityid,name,regmd_legal
+1,stench,Stench,True
+2,drizzle,Drizzle,True
+3,speedboost,Speed Boost,True
+4,battlearmor,Battle Armor,True
+5,sturdy,Sturdy,True
+6,damp,Damp,True
+7,limber,Limber,True
+8,sandveil,Sand Veil,True
+9,static,Static,True
+10,voltabsorb,Volt Absorb,True
+11,waterabsorb,Water Absorb,True
+12,oblivious,Oblivious,True
+13,cloudnine,Cloud Nine,True
+14,compoundeyes,Compound Eyes,True
+15,insomnia,Insomnia,True
+16,colorchange,Color Change,True
+17,immunity,Immunity,True
+18,flashfire,Flash Fire,True
+19,shielddust,Shield Dust,True
+20,owntempo,Own Tempo,True
+21,suctioncups,Suction Cups,True
+22,intimidate,Intimidate,True
+23,shadowtag,Shadow Tag,True
+24,roughskin,Rough Skin,True
+25,wonderguard,Wonder Guard,False
+26,levitate,Levitate,True
+27,effectspore,Effect Spore,True
+28,synchronize,Synchronize,True
+29,clearbody,Clear Body,True
+30,naturalcure,Natural Cure,True
+31,lightningrod,Lightning Rod,True
+32,serenegrace,Serene Grace,False
+33,swiftswim,Swift Swim,True
+34,chlorophyll,Chlorophyll,True
+35,illuminate,Illuminate,True
+36,trace,Trace,True
+37,hugepower,Huge Power,True
+38,poisonpoint,Poison Point,True
+39,innerfocus,Inner Focus,True
+40,magmaarmor,Magma Armor,True
+41,waterveil,Water Veil,True
+42,magnetpull,Magnet Pull,False
+43,soundproof,Soundproof,True
+44,raindish,Rain Dish,True
+45,sandstream,Sand Stream,True
+46,pressure,Pressure,True
+47,thickfat,Thick Fat,True
+48,earlybird,Early Bird,True
+49,flamebody,Flame Body,True
+50,runaway,Run Away,True
+51,keeneye,Keen Eye,True
+52,hypercutter,Hyper Cutter,True
+53,pickup,Pickup,True
+54,truant,Truant,False
+55,hustle,Hustle,True
+56,cutecharm,Cute Charm,True
+57,plus,Plus,True
+58,minus,Minus,True
+59,forecast,Forecast,True
+60,stickyhold,Sticky Hold,True
+61,shedskin,Shed Skin,True
+62,guts,Guts,True
+63,marvelscale,Marvel Scale,True
+64,liquidooze,Liquid Ooze,True
+65,overgrow,Overgrow,True
+66,blaze,Blaze,True
+67,torrent,Torrent,True
+68,swarm,Swarm,True
+69,rockhead,Rock Head,True
+70,drought,Drought,True
+71,arenatrap,Arena Trap,False
+72,vitalspirit,Vital Spirit,True
+73,whitesmoke,White Smoke,True
+74,purepower,Pure Power,True
+75,shellarmor,Shell Armor,True
+76,airlock,Air Lock,False
+77,tangledfeet,Tangled Feet,True
+78,motordrive,Motor Drive,True
+79,rivalry,Rivalry,True
+80,steadfast,Steadfast,True
+81,snowcloak,Snow Cloak,True
+82,gluttony,Gluttony,True
+83,angerpoint,Anger Point,True
+84,unburden,Unburden,True
+85,heatproof,Heatproof,True
+86,simple,Simple,True
+87,dryskin,Dry Skin,True
+88,download,Download,True
+89,ironfist,Iron Fist,True
+90,poisonheal,Poison Heal,True
+91,adaptability,Adaptability,True
+92,skilllink,Skill Link,True
+93,hydration,Hydration,True
+94,solarpower,Solar Power,True
+95,quickfeet,Quick Feet,True
+96,normalize,Normalize,False
+97,sniper,Sniper,True
+98,magicguard,Magic Guard,True
+99,noguard,No Guard,True
+100,stall,Stall,True
+101,technician,Technician,True
+102,leafguard,Leaf Guard,True
+103,klutz,Klutz,True
+104,moldbreaker,Mold Breaker,True
+105,superluck,Super Luck,True
+106,aftermath,Aftermath,True
+107,anticipation,Anticipation,True
+108,forewarn,Forewarn,True
+109,unaware,Unaware,True
+110,tintedlens,Tinted Lens,False
+111,filter,Filter,True
+112,slowstart,Slow Start,True
+113,scrappy,Scrappy,True
+114,stormdrain,Storm Drain,True
+115,icebody,Ice Body,True
+116,solidrock,Solid Rock,True
+117,snowwarning,Snow Warning,True
+118,honeygather,Honey Gather,False
+119,frisk,Frisk,True
+120,reckless,Reckless,True
+121,multitype,Multitype,False
+122,flowergift,Flower Gift,False
+123,baddreams,Bad Dreams,False
+124,pickpocket,Pickpocket,True
+125,sheerforce,Sheer Force,True
+126,contrary,Contrary,True
+127,unnerve,Unnerve,True
+128,defiant,Defiant,True
+129,defeatist,Defeatist,False
+130,cursedbody,Cursed Body,True
+131,healer,Healer,True
+132,friendguard,Friend Guard,True
+133,weakarmor,Weak Armor,True
+134,heavymetal,Heavy Metal,True
+135,lightmetal,Light Metal,True
+136,multiscale,Multiscale,True
+137,toxicboost,Toxic Boost,True
+138,flareboost,Flare Boost,False
+139,harvest,Harvest,True
+140,telepathy,Telepathy,True
+141,moody,Moody,True
+142,overcoat,Overcoat,True
+143,poisontouch,Poison Touch,True
+144,regenerator,Regenerator,True
+145,bigpecks,Big Pecks,True
+146,sandrush,Sand Rush,True
+147,wonderskin,Wonder Skin,False
+148,analytic,Analytic,True
+149,illusion,Illusion,True
+150,imposter,Imposter,True
+151,infiltrator,Infiltrator,True
+152,mummy,Mummy,True
+153,moxie,Moxie,True
+154,justified,Justified,True
+155,rattled,Rattled,True
+156,magicbounce,Magic Bounce,True
+157,sapsipper,Sap Sipper,True
+158,prankster,Prankster,True
+159,sandforce,Sand Force,True
+160,ironbarbs,Iron Barbs,False
+161,zenmode,Zen Mode,False
+162,victorystar,Victory Star,False
+163,turboblaze,Turboblaze,False
+164,teravolt,Teravolt,False
+165,aromaveil,Aroma Veil,True
+166,flowerveil,Flower Veil,True
+167,cheekpouch,Cheek Pouch,True
+168,protean,Protean,True
+169,furcoat,Fur Coat,True
+170,magician,Magician,True
+171,bulletproof,Bulletproof,True
+172,competitive,Competitive,True
+173,strongjaw,Strong Jaw,True
+174,refrigerate,Refrigerate,True
+175,sweetveil,Sweet Veil,True
+176,stancechange,Stance Change,True
+177,galewings,Gale Wings,True
+178,megalauncher,Mega Launcher,True
+179,grasspelt,Grass Pelt,True
+180,symbiosis,Symbiosis,True
+181,toughclaws,Tough Claws,True
+182,pixilate,Pixilate,True
+183,gooey,Gooey,True
+184,aerilate,Aerilate,True
+185,parentalbond,Parental Bond,True
+186,darkaura,Dark Aura,False
+187,fairyaura,Fairy Aura,True
+188,aurabreak,Aura Break,False
+189,primordialsea,Primordial Sea,False
+190,desolateland,Desolate Land,False
+191,deltastream,Delta Stream,False
+192,stamina,Stamina,True
+193,wimpout,Wimp Out,False
+194,emergencyexit,Emergency Exit,True
+195,watercompaction,Water Compaction,True
+196,merciless,Merciless,True
+197,shieldsdown,Shields Down,False
+198,stakeout,Stakeout,True
+199,waterbubble,Water Bubble,True
+200,steelworker,Steelworker,False
+201,berserk,Berserk,True
+202,slushrush,Slush Rush,True
+203,longreach,Long Reach,True
+204,liquidvoice,Liquid Voice,True
+205,triage,Triage,False
+206,galvanize,Galvanize,False
+207,surgesurfer,Surge Surfer,True
+208,schooling,Schooling,False
+209,disguise,Disguise,True
+210,battlebond,Battle Bond,True
+211,powerconstruct,Power Construct,False
+212,corrosion,Corrosion,True
+213,comatose,Comatose,False
+214,queenlymajesty,Queenly Majesty,True
+215,innardsout,Innards Out,True
+216,dancer,Dancer,False
+217,battery,Battery,False
+218,fluffy,Fluffy,True
+219,dazzling,Dazzling,False
+220,soulheart,Soul-Heart,False
+221,tanglinghair,Tangling Hair,False
+222,receiver,Receiver,True
+223,powerofalchemy,Power of Alchemy,False
+224,beastboost,Beast Boost,False
+225,rkssystem,RKS System,False
+226,electricsurge,Electric Surge,True
+227,psychicsurge,Psychic Surge,True
+228,mistysurge,Misty Surge,False
+229,grassysurge,Grassy Surge,True
+230,fullmetalbody,Full Metal Body,False
+231,shadowshield,Shadow Shield,False
+232,prismarmor,Prism Armor,False
+233,neuroforce,Neuroforce,False
+234,intrepidsword,Intrepid Sword,False
+235,dauntlessshield,Dauntless Shield,False
+236,libero,Libero,True
+237,ballfetch,Ball Fetch,False
+238,cottondown,Cotton Down,False
+239,propellertail,Propeller Tail,False
+240,mirrorarmor,Mirror Armor,True
+241,gulpmissile,Gulp Missile,False
+242,stalwart,Stalwart,True
+243,steamengine,Steam Engine,False
+244,punkrock,Punk Rock,True
+245,sandspit,Sand Spit,True
+246,icescales,Ice Scales,False
+247,ripen,Ripen,True
+248,iceface,Ice Face,False
+249,powerspot,Power Spot,False
+250,mimicry,Mimicry,True
+251,screencleaner,Screen Cleaner,True
+252,steelyspirit,Steely Spirit,True
+253,perishbody,Perish Body,False
+254,wanderingspirit,Wandering Spirit,True
+255,gorillatactics,Gorilla Tactics,False
+256,neutralizinggas,Neutralizing Gas,False
+257,pastelveil,Pastel Veil,False
+258,hungerswitch,Hunger Switch,True
+259,quickdraw,Quick Draw,True
+260,unseenfist,Unseen Fist,True
+261,curiousmedicine,Curious Medicine,True
+262,transistor,Transistor,True
+263,dragonsmaw,Dragon's Maw,True
+264,chillingneigh,Chilling Neigh,False
+265,grimneigh,Grim Neigh,False
+266,asoneglastrier,As One (Glastrier),False
+267,asonespectrier,As One (Spectrier),False
+268,lingeringaroma,Lingering Aroma,False
+269,seedsower,Seed Sower,True
+270,thermalexchange,Thermal Exchange,True
+271,angershell,Anger Shell,False
+272,purifyingsalt,Purifying Salt,True
+273,wellbakedbody,Well-Baked Body,False
+274,windrider,Wind Rider,False
+275,guarddog,Guard Dog,True
+276,rockypayload,Rocky Payload,False
+277,windpower,Wind Power,False
+278,zerotohero,Zero to Hero,True
+279,commander,Commander,True
+280,electromorphosis,Electromorphosis,True
+281,protosynthesis,Protosynthesis,False
+282,quarkdrive,Quark Drive,False
+283,goodasgold,Good as Gold,True
+284,beadsofruin,Beads of Ruin,False
+285,tabletsofruin,Tablets of Ruin,False
+286,vesselofruin,Vessel of Ruin,False
+287,swordofruin,Sword of Ruin,False
+288,orichalcumpulse,Orichalcum Pulse,False
+289,hadronengine,Hadron Engine,False
+290,opportunist,Opportunist,True
+291,cudchew,Cud Chew,True
+292,sharpness,Sharpness,True
+293,supremeoverlord,Supreme Overlord,True
+294,costar,Costar,True
+295,toxicdebris,Toxic Debris,True
+296,armortail,Armor Tail,True
+297,eartheater,Earth Eater,True
+298,myceliummight,Mycelium Might,False
+299,hospitality,Hospitality,True
+300,mindseye,Mind's Eye,False
+301,embodyaspectteal,Embody Aspect (Teal),False
+302,embodyaspectwellspring,Embody Aspect (Wellspring),False
+303,embodyaspecthearthflame,Embody Aspect (Hearthflame),False
+304,embodyaspectcornerstone,Embody Aspect (Cornerstone),False
+305,toxicchain,Toxic Chain,False
+306,supersweetsyrup,Supersweet Syrup,True
+307,terashift,Tera Shift,False
+308,terashell,Tera Shell,False
+309,teraformzero,Teraform Zero,False
+310,poisonpuppeteer,Poison Puppeteer,False
+311,piercingdrill,Piercing Drill,True
+312,dragonize,Dragonize,True
+313,eelevate,Eelevate,True
+314,megasol,Mega Sol,True
+315,firemane,Fire Mane,True
+316,spicyspray,Spicy Spray,True
+317,auraguard,Aura Guard,True
+318,specialorder,Special Order,True
+319,mountaineer,Mountaineer,False
+320,noability,No Ability,False
+321,persistent,Persistent,False
+322,rebound,Rebound,False

@@ -1,0 +1,146 @@
+/*
+ * state.h — 對戰狀態結構體：MonConfig / VolatileCounters / MonState / SideState /
+ *           FieldState / BattleState（M1 骨架，M2/M3 不得推翻 ABI）
+ *
+ * 設計要點：
+ *   - BattleState 純值語意、無任何內部指標，可直接 memcpy、無狀態 step 展開與 OpenMP
+ *     執行緒私有堆疊配置。
+ *   - volatile_flags 64-bit 三分區位元表（見 ids.h §5），換手/回合末以單一 & 遮罩清除。
+ *   - VolatileCounters 固定 16 bytes（多位元易變計數器；換下場一鍵 memset 清零）。
+ */
+#ifndef SIM_STATE_H
+#define SIM_STATE_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include "ids.h"
+#include "rng.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* 多位元易變計數器（16 bytes，換下場清零）                                      */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    uint16_t substitute_hp;       /* 0=無替身；>0 為替身剩餘 HP */
+    uint16_t last_move_id;        /* 上次施放招式 ID（再來一次/定身法/血月/巨力錘/無理取鬧） */
+    uint8_t  active_turns;        /* 在場經過回合數（0=本回剛上場；擊掌奇襲/迎頭一擊判定） */
+    uint8_t  protect_streak;      /* 連續守住次數（成功率 1/3^n） */
+    uint8_t  locked_move_slot;    /* 講究道具/一猩一意/逆鱗鎖定招式槽（0..3, 0xFF=未鎖定） */
+    uint8_t  boosted_stat_info;   /* bits0..2:古代活性/夸克充能能力索引；bit3:驅勁能量；bits4..5:寄生種子吸取槽 */
+    uint8_t  confusion_turns;     /* 混亂剩餘回合 (0..5) */
+    uint8_t  taunt_turns;         /* 挑釁剩餘回合 (0..4) */
+    uint8_t  encore_info;         /* bits0..2:剩餘回合；bits4..5:鎖定招式槽 */
+    uint8_t  disable_info;        /* bits0..2:剩餘回合；bits4..5:禁用招式槽 */
+    uint8_t  perish_yawn;         /* bits0..2:滅歌倒數；bits4..5:哈欠倒數 */
+    uint8_t  trap_throat_syrup;   /* bits0..2:束縛回合；bits3..4:地獄突刺回合；bits5..7:糖漿炸彈回合 */
+    uint8_t  thrash_charge_info;  /* bits0..1:逆鱗類剩餘回合；bits2..4:蓄力目標槽位 */
+    uint8_t  cud_chew_berry_arg;  /* 反芻待重播之樹果參數 */
+} VolatileCounters;
+
+_Static_assert(sizeof(VolatileCounters) == 16, "VolatileCounters must be 16 bytes");
+
+/* ------------------------------------------------------------------------- */
+/* 開賽前固定配置（32 bytes）                                                  */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    uint16_t species_id;
+    uint16_t item_id;
+    uint16_t ability_id;
+    uint16_t moves[MOVE_SLOTS];
+    uint8_t  forme_id;
+    uint8_t  level;               /* VGC 標準為 50 */
+    uint8_t  evs[STAT_COUNT];
+    uint8_t  ivs[STAT_COUNT];
+    uint8_t  nature_id;           /* 0..24 */
+    uint8_t  tera_type;           /* 0..18（含 TYPE_STELLAR = 18） */
+    uint8_t  happiness;
+    uint8_t  gender;
+} MonConfig;
+
+_Static_assert(sizeof(MonConfig) == 32, "MonConfig must be 32 bytes");
+
+/* ------------------------------------------------------------------------- */
+/* 個體對戰狀態                                                                */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    MonConfig        cfg;
+    uint16_t         current_species_id;   /* 支援 Mega 進化 / 海豚俠 / 太樂巴戈斯變身 */
+    uint8_t          current_forme_id;
+    uint8_t          current_types[2];     /* 支援森林詛咒/浸水/太晶/燃盡動態屬性 */
+    uint16_t         current_ability_id;   /* 支援特性互換/化學變化氣體/木乃伊 */
+    uint16_t         current_item_id;      /* 支援拍落/戲法/消耗道具（0=無道具） */
+    uint16_t         max_hp;
+    uint16_t         hp;
+    uint16_t         stats[STAT_COUNT];    /* 當前型態基礎實算能力值（HP/Atk/Def/SpA/SpD/Spe） */
+    int8_t           boosts[BOOST_STAT_COUNT]; /* Atk/Def/SpA/SpD/Spe/Acc/Eva (-6..+6) */
+    uint8_t          status;               /* 異常狀態旗標 + 睡眠計數（見 ids.h STATUS_*） */
+    uint8_t          pp[MOVE_SLOTS];       /* 4 招剩餘 PP */
+    uint32_t         stellar_boosted_mask; /* 星晶太晶已消耗首次增幅之屬性遮罩 (bits 0..18) */
+    uint64_t         volatile_flags;       /* 64-bit 三分區狀態旗標（見 ids.h §5） */
+    VolatileCounters vol;                  /* 16B 多位元易變計數器 */
+} MonState;
+
+_Static_assert(sizeof(MonState) == 104, "MonState must be 104 bytes");
+
+/* ------------------------------------------------------------------------- */
+/* 單側陣營狀態（16 bytes）                                                    */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    uint8_t  tailwind_turns;
+    uint8_t  reflect_turns;
+    uint8_t  light_screen_turns;
+    uint8_t  aurora_veil_turns;
+    uint8_t  safeguard_turns;
+    uint8_t  mist_turns;
+    uint8_t  hazard_flags;        /* 隱形岩 / 撒菱層數(2b) / 毒菱層數(2b) / 黏黏網 */
+    uint8_t  side_turn_flags;     /* 單回合陣營狀態：廣域防守 / 快速防守 / 戲法防守等 */
+    uint8_t  team_mechanic_flags; /* bit0:本隊已使用太晶化, bit1:本隊已使用 Mega 進化 */
+    uint8_t  selected_order[4];   /* Team Preview 6 選 4 帶出之隊伍索引 (0..5) */
+    uint8_t  reserved[3];         /* 湊滿 16 bytes */
+} SideState;
+
+_Static_assert(sizeof(SideState) == 16, "SideState must be 16 bytes");
+
+/* ------------------------------------------------------------------------- */
+/* 全場狀態（8 bytes）                                                        */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    uint8_t  weather;             /* WeatherID */
+    uint8_t  weather_turns;
+    uint8_t  terrain;             /* TerrainID */
+    uint8_t  terrain_turns;
+    uint8_t  trick_room_turns;
+    uint8_t  gravity_turns;
+    uint8_t  magic_room_turns;
+    uint8_t  wonder_room_turns;
+} FieldState;
+
+_Static_assert(sizeof(FieldState) == 8, "FieldState must be 8 bytes");
+
+/* ------------------------------------------------------------------------- */
+/* 整場對戰狀態                                                                */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    MonState   mons[SIDE_COUNT][TEAM_SIZE]; /* [side][team_idx 0..5] */
+    int8_t     active_slots[SIDE_COUNT][2]; /* 場上左右位置 → team_idx (0..5, -1=空位) */
+    SideState  sides[SIDE_COUNT];
+    FieldState field;
+    uint16_t   turn;
+    uint16_t   revealed_moves[SIDE_COUNT][TEAM_SIZE]; /* 每隻揭露位元：bits0..3 招式，4..7 道具/特性/太晶等 */
+    PCG32_Rng  rng;
+    uint8_t    phase;             /* BattlePhase */
+    uint8_t    game_over;
+    int8_t     winner;            /* -1=未分勝負/平手, 0=Side A, 1=Side B */
+    uint8_t    reserved;
+} BattleState;
+
+_Static_assert(sizeof(BattleState) <= 2048, "BattleState must stay cache-friendly (<= 2 KB)");
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SIM_STATE_H */

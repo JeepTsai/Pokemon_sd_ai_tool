@@ -1,0 +1,12 @@
+* text=auto
+
+# 二進位資產：禁止換行轉換與 diff 文字化
+*.bin binary
+*.docx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.onnx binary
+*.dll binary
+*.so binary
+*.exe binary

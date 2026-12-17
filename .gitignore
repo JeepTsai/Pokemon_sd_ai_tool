@@ -1,0 +1,32 @@
+# --- 上游參考資料（保留獨立 shallow clone，不納入主 repo）---
+# 由 data/scripts/extract_showdown_dex.mjs 讀取；上游 commit 鎖定於 data/static/manifest.json
+data/vendor/
+
+# --- C 模擬器建置產物 ---
+sim/*.exe
+sim/*.o
+sim/*.d
+sim/test_staticdb*
+sim/staticdb_corrupt_test.bin
+*.obj
+*.pdb
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# --- Node ---
+node_modules/
+
+# --- 編輯器 / OS / 本機環境 ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.log

@@ -1,0 +1,588 @@
+item_id,itemid,name,megaStone,regmd_legal
+1,masterball,Master Ball,{},False
+2,ultraball,Ultra Ball,{},False
+3,greatball,Great Ball,{},False
+4,pokeball,Poke Ball,{},False
+5,safariball,Safari Ball,{},False
+6,netball,Net Ball,{},False
+7,diveball,Dive Ball,{},False
+8,nestball,Nest Ball,{},False
+9,repeatball,Repeat Ball,{},False
+10,timerball,Timer Ball,{},False
+11,luxuryball,Luxury Ball,{},False
+12,premierball,Premier Ball,{},False
+13,duskball,Dusk Ball,{},False
+14,healball,Heal Ball,{},False
+15,quickball,Quick Ball,{},False
+16,cherishball,Cherish Ball,{},False
+17,berryjuice,Berry Juice,{},False
+18,sunstone,Sun Stone,{},False
+19,moonstone,Moon Stone,{},False
+20,firestone,Fire Stone,{},False
+21,thunderstone,Thunder Stone,{},False
+22,waterstone,Water Stone,{},False
+23,leafstone,Leaf Stone,{},False
+24,rootfossil,Root Fossil,{},False
+25,clawfossil,Claw Fossil,{},False
+26,helixfossil,Helix Fossil,{},False
+27,domefossil,Dome Fossil,{},False
+28,oldamber,Old Amber,{},False
+29,armorfossil,Armor Fossil,{},False
+30,skullfossil,Skull Fossil,{},False
+31,rarebone,Rare Bone,{},False
+32,shinystone,Shiny Stone,{},False
+33,duskstone,Dusk Stone,{},False
+34,dawnstone,Dawn Stone,{},False
+35,ovalstone,Oval Stone,{},False
+36,griseousorb,Griseous Orb,{},False
+37,dousedrive,Douse Drive,{},False
+38,shockdrive,Shock Drive,{},False
+39,burndrive,Burn Drive,{},False
+40,chilldrive,Chill Drive,{},False
+41,adamantorb,Adamant Orb,{},False
+42,lustrousorb,Lustrous Orb,{},False
+43,mail,Mail,{},False
+44,cheriberry,Cheri Berry,{},True
+45,przcureberry,PRZ Cure Berry,{},False
+46,chestoberry,Chesto Berry,{},True
+47,mintberry,Mint Berry,{},False
+48,pechaberry,Pecha Berry,{},True
+49,psncureberry,PSN Cure Berry,{},False
+50,iceberry,Ice Berry,{},False
+51,rawstberry,Rawst Berry,{},True
+52,aspearberry,Aspear Berry,{},True
+53,burntberry,Burnt Berry,{},False
+54,leppaberry,Leppa Berry,{},True
+55,mysteryberry,Mystery Berry,{},False
+56,berry,Berry,{},False
+57,oranberry,Oran Berry,{},True
+58,bitterberry,Bitter Berry,{},False
+59,persimberry,Persim Berry,{},True
+60,lumberry,Lum Berry,{},True
+61,miracleberry,Miracle Berry,{},False
+62,goldberry,Gold Berry,{},False
+63,sitrusberry,Sitrus Berry,{},True
+64,figyberry,Figy Berry,{},False
+65,wikiberry,Wiki Berry,{},False
+66,magoberry,Mago Berry,{},False
+67,aguavberry,Aguav Berry,{},False
+68,iapapaberry,Iapapa Berry,{},False
+69,razzberry,Razz Berry,{},False
+70,blukberry,Bluk Berry,{},False
+71,nanabberry,Nanab Berry,{},False
+72,wepearberry,Wepear Berry,{},False
+73,pinapberry,Pinap Berry,{},False
+74,pomegberry,Pomeg Berry,{},False
+75,kelpsyberry,Kelpsy Berry,{},False
+76,qualotberry,Qualot Berry,{},False
+77,hondewberry,Hondew Berry,{},False
+78,grepaberry,Grepa Berry,{},False
+79,tamatoberry,Tamato Berry,{},False
+80,cornnberry,Cornn Berry,{},False
+81,magostberry,Magost Berry,{},False
+82,rabutaberry,Rabuta Berry,{},False
+83,nomelberry,Nomel Berry,{},False
+84,spelonberry,Spelon Berry,{},False
+85,pamtreberry,Pamtre Berry,{},False
+86,watmelberry,Watmel Berry,{},False
+87,durinberry,Durin Berry,{},False
+88,belueberry,Belue Berry,{},False
+89,occaberry,Occa Berry,{},True
+90,passhoberry,Passho Berry,{},True
+91,wacanberry,Wacan Berry,{},True
+92,rindoberry,Rindo Berry,{},True
+93,yacheberry,Yache Berry,{},True
+94,chopleberry,Chople Berry,{},True
+95,kebiaberry,Kebia Berry,{},True
+96,shucaberry,Shuca Berry,{},True
+97,cobaberry,Coba Berry,{},True
+98,payapaberry,Payapa Berry,{},True
+99,tangaberry,Tanga Berry,{},True
+100,chartiberry,Charti Berry,{},True
+101,kasibberry,Kasib Berry,{},True
+102,habanberry,Haban Berry,{},True
+103,colburberry,Colbur Berry,{},True
+104,babiriberry,Babiri Berry,{},True
+105,chilanberry,Chilan Berry,{},True
+106,liechiberry,Liechi Berry,{},False
+107,ganlonberry,Ganlon Berry,{},False
+108,salacberry,Salac Berry,{},False
+109,petayaberry,Petaya Berry,{},False
+110,apicotberry,Apicot Berry,{},False
+111,lansatberry,Lansat Berry,{},False
+112,starfberry,Starf Berry,{},False
+113,enigmaberry,Enigma Berry,{},False
+114,micleberry,Micle Berry,{},False
+115,custapberry,Custap Berry,{},False
+116,jabocaberry,Jaboca Berry,{},False
+117,rowapberry,Rowap Berry,{},False
+118,brightpowder,Bright Powder,{},True
+119,whiteherb,White Herb,{},True
+120,machobrace,Macho Brace,{},False
+121,quickclaw,Quick Claw,{},True
+122,mentalherb,Mental Herb,{},True
+123,choiceband,Choice Band,{},True
+124,kingsrock,King's Rock,{},True
+125,silverpowder,Silver Powder,{},True
+126,souldew,Soul Dew,{},False
+127,deepseatooth,Deep Sea Tooth,{},False
+128,deepseascale,Deep Sea Scale,{},False
+129,focusband,Focus Band,{},True
+130,scopelens,Scope Lens,{},True
+131,metalcoat,Metal Coat,{},True
+132,leftovers,Leftovers,{},True
+133,dragonscale,Dragon Scale,{},False
+134,lightball,Light Ball,{},True
+135,softsand,Soft Sand,{},True
+136,hardstone,Hard Stone,{},True
+137,miracleseed,Miracle Seed,{},True
+138,blackglasses,Black Glasses,{},True
+139,blackbelt,Black Belt,{},True
+140,magnet,Magnet,{},True
+141,mysticwater,Mystic Water,{},True
+142,sharpbeak,Sharp Beak,{},True
+143,poisonbarb,Poison Barb,{},True
+144,nevermeltice,Never-Melt Ice,{},True
+145,spelltag,Spell Tag,{},True
+146,twistedspoon,Twisted Spoon,{},True
+147,charcoal,Charcoal,{},True
+148,dragonfang,Dragon Fang,{},True
+149,pinkbow,Pink Bow,{},False
+150,polkadotbow,Polkadot Bow,{},False
+151,silkscarf,Silk Scarf,{},True
+152,upgrade,Up-Grade,{},False
+153,shellbell,Shell Bell,{},True
+154,seaincense,Sea Incense,{},False
+155,laxincense,Lax Incense,{},False
+156,luckypunch,Lucky Punch,{},False
+157,metalpowder,Metal Powder,{},False
+158,thickclub,Thick Club,{},False
+159,leek,Leek,{},True
+160,stick,Stick,{},False
+161,widelens,Wide Lens,{},True
+162,muscleband,Muscle Band,{},True
+163,wiseglasses,Wise Glasses,{},True
+164,expertbelt,Expert Belt,{},True
+165,lightclay,Light Clay,{},True
+166,lifeorb,Life Orb,{},True
+167,powerherb,Power Herb,{},False
+168,toxicorb,Toxic Orb,{},True
+169,flameorb,Flame Orb,{},True
+170,quickpowder,Quick Powder,{},False
+171,focussash,Focus Sash,{},True
+172,zoomlens,Zoom Lens,{},True
+173,metronome,Metronome,{},True
+174,ironball,Iron Ball,{},True
+175,laggingtail,Lagging Tail,{},False
+176,destinyknot,Destiny Knot,{},False
+177,blacksludge,Black Sludge,{},False
+178,icyrock,Icy Rock,{},True
+179,smoothrock,Smooth Rock,{},True
+180,heatrock,Heat Rock,{},True
+181,damprock,Damp Rock,{},True
+182,gripclaw,Grip Claw,{},False
+183,choicescarf,Choice Scarf,{},True
+184,stickybarb,Sticky Barb,{},False
+185,powerbracer,Power Bracer,{},False
+186,powerbelt,Power Belt,{},False
+187,powerlens,Power Lens,{},False
+188,powerband,Power Band,{},False
+189,poweranklet,Power Anklet,{},False
+190,powerweight,Power Weight,{},False
+191,shedshell,Shed Shell,{},True
+192,bigroot,Big Root,{},True
+193,choicespecs,Choice Specs,{},True
+194,flameplate,Flame Plate,{},False
+195,splashplate,Splash Plate,{},False
+196,zapplate,Zap Plate,{},False
+197,meadowplate,Meadow Plate,{},False
+198,icicleplate,Icicle Plate,{},False
+199,fistplate,Fist Plate,{},False
+200,toxicplate,Toxic Plate,{},False
+201,earthplate,Earth Plate,{},False
+202,skyplate,Sky Plate,{},False
+203,mindplate,Mind Plate,{},False
+204,insectplate,Insect Plate,{},False
+205,stoneplate,Stone Plate,{},False
+206,spookyplate,Spooky Plate,{},False
+207,dracoplate,Draco Plate,{},False
+208,dreadplate,Dread Plate,{},False
+209,ironplate,Iron Plate,{},False
+210,oddincense,Odd Incense,{},False
+211,rockincense,Rock Incense,{},False
+212,fullincense,Full Incense,{},False
+213,waveincense,Wave Incense,{},False
+214,roseincense,Rose Incense,{},False
+215,protector,Protector,{},False
+216,electirizer,Electirizer,{},False
+217,magmarizer,Magmarizer,{},False
+218,dubiousdisc,Dubious Disc,{},False
+219,reapercloth,Reaper Cloth,{},False
+220,razorclaw,Razor Claw,{},False
+221,razorfang,Razor Fang,{},False
+222,fastball,Fast Ball,{},False
+223,levelball,Level Ball,{},False
+224,lureball,Lure Ball,{},False
+225,heavyball,Heavy Ball,{},False
+226,loveball,Love Ball,{},False
+227,friendball,Friend Ball,{},False
+228,moonball,Moon Ball,{},False
+229,sportball,Sport Ball,{},False
+230,parkball,Park Ball,{},False
+231,redorb,Red Orb,{},False
+232,blueorb,Blue Orb,{},False
+233,prismscale,Prism Scale,{},False
+234,eviolite,Eviolite,{},False
+235,floatstone,Float Stone,{},False
+236,rockyhelmet,Rocky Helmet,{},True
+237,airballoon,Air Balloon,{},True
+238,redcard,Red Card,{},True
+239,ringtarget,Ring Target,{},False
+240,bindingband,Binding Band,{},True
+241,absorbbulb,Absorb Bulb,{},False
+242,cellbattery,Cell Battery,{},False
+243,ejectbutton,Eject Button,{},True
+244,firegem,Fire Gem,{},False
+245,watergem,Water Gem,{},False
+246,electricgem,Electric Gem,{},False
+247,grassgem,Grass Gem,{},False
+248,icegem,Ice Gem,{},False
+249,fightinggem,Fighting Gem,{},False
+250,poisongem,Poison Gem,{},False
+251,groundgem,Ground Gem,{},False
+252,flyinggem,Flying Gem,{},False
+253,psychicgem,Psychic Gem,{},False
+254,buggem,Bug Gem,{},False
+255,rockgem,Rock Gem,{},False
+256,ghostgem,Ghost Gem,{},False
+257,dragongem,Dragon Gem,{},False
+258,darkgem,Dark Gem,{},False
+259,steelgem,Steel Gem,{},False
+260,normalgem,Normal Gem,{},True
+261,prettyfeather,Pretty Feather,{},False
+262,coverfossil,Cover Fossil,{},False
+263,plumefossil,Plume Fossil,{},False
+264,dreamball,Dream Ball,{},False
+265,bignugget,Big Nugget,{},False
+266,weaknesspolicy,Weakness Policy,{},True
+267,assaultvest,Assault Vest,{},True
+268,pixieplate,Pixie Plate,{},False
+269,whippeddream,Whipped Dream,{},False
+270,sachet,Sachet,{},False
+271,luminousmoss,Luminous Moss,{},False
+272,snowball,Snowball,{},False
+273,safetygoggles,Safety Goggles,{},False
+274,gengarite,Gengarite,"{""Gengar"": ""Gengar-Mega""}",True
+275,gardevoirite,Gardevoirite,"{""Gardevoir"": ""Gardevoir-Mega""}",True
+276,ampharosite,Ampharosite,"{""Ampharos"": ""Ampharos-Mega""}",True
+277,venusaurite,Venusaurite,"{""Venusaur"": ""Venusaur-Mega""}",True
+278,charizarditex,Charizardite X,"{""Charizard"": ""Charizard-Mega-X""}",True
+279,blastoisinite,Blastoisinite,"{""Blastoise"": ""Blastoise-Mega""}",True
+280,mewtwonitex,Mewtwonite X,"{""Mewtwo"": ""Mewtwo-Mega-X""}",False
+281,mewtwonitey,Mewtwonite Y,"{""Mewtwo"": ""Mewtwo-Mega-Y""}",False
+282,blazikenite,Blazikenite,"{""Blaziken"": ""Blaziken-Mega""}",True
+283,medichamite,Medichamite,"{""Medicham"": ""Medicham-Mega""}",True
+284,houndoominite,Houndoominite,"{""Houndoom"": ""Houndoom-Mega""}",True
+285,aggronite,Aggronite,"{""Aggron"": ""Aggron-Mega""}",True
+286,banettite,Banettite,"{""Banette"": ""Banette-Mega""}",True
+287,tyranitarite,Tyranitarite,"{""Tyranitar"": ""Tyranitar-Mega""}",True
+288,scizorite,Scizorite,"{""Scizor"": ""Scizor-Mega""}",True
+289,pinsirite,Pinsirite,"{""Pinsir"": ""Pinsir-Mega""}",True
+290,aerodactylite,Aerodactylite,"{""Aerodactyl"": ""Aerodactyl-Mega""}",True
+291,lucarionite,Lucarionite,"{""Lucario"": ""Lucario-Mega""}",True
+292,abomasite,Abomasite,"{""Abomasnow"": ""Abomasnow-Mega""}",True
+293,kangaskhanite,Kangaskhanite,"{""Kangaskhan"": ""Kangaskhan-Mega""}",True
+294,gyaradosite,Gyaradosite,"{""Gyarados"": ""Gyarados-Mega""}",True
+295,absolite,Absolite,"{""Absol"": ""Absol-Mega""}",True
+296,charizarditey,Charizardite Y,"{""Charizard"": ""Charizard-Mega-Y""}",True
+297,alakazite,Alakazite,"{""Alakazam"": ""Alakazam-Mega""}",True
+298,heracronite,Heracronite,"{""Heracross"": ""Heracross-Mega""}",True
+299,mawilite,Mawilite,"{""Mawile"": ""Mawile-Mega""}",True
+300,manectite,Manectite,"{""Manectric"": ""Manectric-Mega""}",True
+301,garchompite,Garchompite,"{""Garchomp"": ""Garchomp-Mega""}",True
+302,latiasite,Latiasite,"{""Latias"": ""Latias-Mega""}",True
+303,latiosite,Latiosite,"{""Latios"": ""Latios-Mega""}",True
+304,roseliberry,Roseli Berry,{},True
+305,keeberry,Kee Berry,{},False
+306,marangaberry,Maranga Berry,{},False
+307,jawfossil,Jaw Fossil,{},False
+308,sailfossil,Sail Fossil,{},False
+309,fairygem,Fairy Gem,{},False
+310,swampertite,Swampertite,"{""Swampert"": ""Swampert-Mega""}",True
+311,sceptilite,Sceptilite,"{""Sceptile"": ""Sceptile-Mega""}",True
+312,sablenite,Sablenite,"{""Sableye"": ""Sableye-Mega""}",True
+313,altarianite,Altarianite,"{""Altaria"": ""Altaria-Mega""}",True
+314,galladite,Galladite,"{""Gallade"": ""Gallade-Mega""}",True
+315,audinite,Audinite,"{""Audino"": ""Audino-Mega""}",True
+316,metagrossite,Metagrossite,"{""Metagross"": ""Metagross-Mega""}",True
+317,sharpedonite,Sharpedonite,"{""Sharpedo"": ""Sharpedo-Mega""}",True
+318,slowbronite,Slowbronite,"{""Slowbro"": ""Slowbro-Mega""}",True
+319,steelixite,Steelixite,"{""Steelix"": ""Steelix-Mega""}",True
+320,pidgeotite,Pidgeotite,"{""Pidgeot"": ""Pidgeot-Mega""}",True
+321,glalitite,Glalitite,"{""Glalie"": ""Glalie-Mega""}",True
+322,diancite,Diancite,"{""Diancie"": ""Diancie-Mega""}",False
+323,cameruptite,Cameruptite,"{""Camerupt"": ""Camerupt-Mega""}",True
+324,lopunnite,Lopunnite,"{""Lopunny"": ""Lopunny-Mega""}",True
+325,salamencite,Salamencite,"{""Salamence"": ""Salamence-Mega""}",True
+326,beedrillite,Beedrillite,"{""Beedrill"": ""Beedrill-Mega""}",True
+327,normaliumz,Normalium Z,{},False
+328,firiumz,Firium Z,{},False
+329,wateriumz,Waterium Z,{},False
+330,electriumz,Electrium Z,{},False
+331,grassiumz,Grassium Z,{},False
+332,iciumz,Icium Z,{},False
+333,fightiniumz,Fightinium Z,{},False
+334,poisoniumz,Poisonium Z,{},False
+335,groundiumz,Groundium Z,{},False
+336,flyiniumz,Flyinium Z,{},False
+337,psychiumz,Psychium Z,{},False
+338,buginiumz,Buginium Z,{},False
+339,rockiumz,Rockium Z,{},False
+340,ghostiumz,Ghostium Z,{},False
+341,dragoniumz,Dragonium Z,{},False
+342,darkiniumz,Darkinium Z,{},False
+343,steeliumz,Steelium Z,{},False
+344,fairiumz,Fairium Z,{},False
+345,pikaniumz,Pikanium Z,{},False
+346,bottlecap,Bottle Cap,{},False
+347,goldbottlecap,Gold Bottle Cap,{},False
+348,decidiumz,Decidium Z,{},False
+349,inciniumz,Incinium Z,{},False
+350,primariumz,Primarium Z,{},False
+351,tapuniumz,Tapunium Z,{},False
+352,marshadiumz,Marshadium Z,{},False
+353,aloraichiumz,Aloraichium Z,{},False
+354,snorliumz,Snorlium Z,{},False
+355,eeviumz,Eevium Z,{},False
+356,mewniumz,Mewnium Z,{},False
+357,pikashuniumz,Pikashunium Z,{},False
+358,adrenalineorb,Adrenaline Orb,{},True
+359,icestone,Ice Stone,{},False
+360,beastball,Beast Ball,{},False
+361,terrainextender,Terrain Extender,{},True
+362,protectivepads,Protective Pads,{},False
+363,electricseed,Electric Seed,{},True
+364,psychicseed,Psychic Seed,{},True
+365,mistyseed,Misty Seed,{},True
+366,grassyseed,Grassy Seed,{},True
+367,fightingmemory,Fighting Memory,{},False
+368,flyingmemory,Flying Memory,{},False
+369,poisonmemory,Poison Memory,{},False
+370,groundmemory,Ground Memory,{},False
+371,rockmemory,Rock Memory,{},False
+372,bugmemory,Bug Memory,{},False
+373,ghostmemory,Ghost Memory,{},False
+374,steelmemory,Steel Memory,{},False
+375,firememory,Fire Memory,{},False
+376,watermemory,Water Memory,{},False
+377,grassmemory,Grass Memory,{},False
+378,electricmemory,Electric Memory,{},False
+379,psychicmemory,Psychic Memory,{},False
+380,icememory,Ice Memory,{},False
+381,dragonmemory,Dragon Memory,{},False
+382,darkmemory,Dark Memory,{},False
+383,fairymemory,Fairy Memory,{},False
+384,solganiumz,Solganium Z,{},False
+385,lunaliumz,Lunalium Z,{},False
+386,ultranecroziumz,Ultranecrozium Z,{},False
+387,mimikiumz,Mimikium Z,{},False
+388,lycaniumz,Lycanium Z,{},False
+389,kommoniumz,Kommonium Z,{},False
+390,rustedsword,Rusted Sword,{},False
+391,rustedshield,Rusted Shield,{},False
+392,fossilizedbird,Fossilized Bird,{},False
+393,fossilizedfish,Fossilized Fish,{},False
+394,fossilizeddrake,Fossilized Drake,{},False
+395,fossilizeddino,Fossilized Dino,{},False
+396,strawberrysweet,Strawberry Sweet,{},False
+397,lovesweet,Love Sweet,{},False
+398,berrysweet,Berry Sweet,{},False
+399,cloversweet,Clover Sweet,{},False
+400,flowersweet,Flower Sweet,{},False
+401,starsweet,Star Sweet,{},False
+402,ribbonsweet,Ribbon Sweet,{},False
+403,sweetapple,Sweet Apple,{},False
+404,tartapple,Tart Apple,{},False
+405,throatspray,Throat Spray,{},False
+406,ejectpack,Eject Pack,{},False
+407,heavydutyboots,Heavy-Duty Boots,{},False
+408,blunderpolicy,Blunder Policy,{},False
+409,roomservice,Room Service,{},False
+410,utilityumbrella,Utility Umbrella,{},False
+411,tr00,TR00,{},False
+412,tr01,TR01,{},False
+413,tr02,TR02,{},False
+414,tr03,TR03,{},False
+415,tr04,TR04,{},False
+416,tr05,TR05,{},False
+417,tr06,TR06,{},False
+418,tr07,TR07,{},False
+419,tr08,TR08,{},False
+420,tr09,TR09,{},False
+421,tr10,TR10,{},False
+422,tr11,TR11,{},False
+423,tr12,TR12,{},False
+424,tr13,TR13,{},False
+425,tr14,TR14,{},False
+426,tr15,TR15,{},False
+427,tr16,TR16,{},False
+428,tr17,TR17,{},False
+429,tr18,TR18,{},False
+430,tr19,TR19,{},False
+431,tr20,TR20,{},False
+432,tr21,TR21,{},False
+433,tr22,TR22,{},False
+434,tr23,TR23,{},False
+435,tr24,TR24,{},False
+436,tr25,TR25,{},False
+437,tr26,TR26,{},False
+438,tr27,TR27,{},False
+439,tr28,TR28,{},False
+440,tr29,TR29,{},False
+441,tr30,TR30,{},False
+442,tr31,TR31,{},False
+443,tr32,TR32,{},False
+444,tr33,TR33,{},False
+445,tr34,TR34,{},False
+446,tr35,TR35,{},False
+447,tr36,TR36,{},False
+448,tr37,TR37,{},False
+449,tr38,TR38,{},False
+450,tr39,TR39,{},False
+451,tr40,TR40,{},False
+452,tr41,TR41,{},False
+453,tr42,TR42,{},False
+454,tr43,TR43,{},False
+455,tr44,TR44,{},False
+456,tr45,TR45,{},False
+457,tr46,TR46,{},False
+458,tr47,TR47,{},False
+459,tr48,TR48,{},False
+460,tr49,TR49,{},False
+461,tr50,TR50,{},False
+462,tr51,TR51,{},False
+463,tr52,TR52,{},False
+464,tr53,TR53,{},False
+465,tr54,TR54,{},False
+466,tr55,TR55,{},False
+467,tr56,TR56,{},False
+468,tr57,TR57,{},False
+469,tr58,TR58,{},False
+470,tr59,TR59,{},False
+471,tr60,TR60,{},False
+472,tr61,TR61,{},False
+473,tr62,TR62,{},False
+474,tr63,TR63,{},False
+475,tr64,TR64,{},False
+476,tr65,TR65,{},False
+477,tr66,TR66,{},False
+478,tr67,TR67,{},False
+479,tr68,TR68,{},False
+480,tr69,TR69,{},False
+481,tr70,TR70,{},False
+482,tr71,TR71,{},False
+483,tr72,TR72,{},False
+484,tr73,TR73,{},False
+485,tr74,TR74,{},False
+486,tr75,TR75,{},False
+487,tr76,TR76,{},False
+488,tr77,TR77,{},False
+489,tr78,TR78,{},False
+490,tr79,TR79,{},False
+491,tr80,TR80,{},False
+492,tr81,TR81,{},False
+493,tr82,TR82,{},False
+494,tr83,TR83,{},False
+495,tr84,TR84,{},False
+496,tr85,TR85,{},False
+497,tr86,TR86,{},False
+498,tr87,TR87,{},False
+499,tr88,TR88,{},False
+500,tr89,TR89,{},False
+501,tr90,TR90,{},False
+502,tr91,TR91,{},False
+503,tr92,TR92,{},False
+504,tr93,TR93,{},False
+505,tr94,TR94,{},False
+506,tr95,TR95,{},False
+507,tr96,TR96,{},False
+508,tr97,TR97,{},False
+509,tr98,TR98,{},False
+510,tr99,TR99,{},False
+511,crackedpot,Cracked Pot,{},False
+512,chippedpot,Chipped Pot,{},False
+513,galaricacuff,Galarica Cuff,{},False
+514,galaricawreath,Galarica Wreath,{},False
+515,blackaugurite,Black Augurite,{},False
+516,peatblock,Peat Block,{},False
+517,adamantcrystal,Adamant Crystal,{},False
+518,lustrousglobe,Lustrous Globe,{},False
+519,griseouscore,Griseous Core,{},False
+520,blankplate,Blank Plate,{},False
+521,strangeball,Strange Ball,{},False
+522,legendplate,Legend Plate,{},False
+523,maliciousarmor,Malicious Armor,{},False
+524,boosterenergy,Booster Energy,{},False
+525,abilityshield,Ability Shield,{},False
+526,clearamulet,Clear Amulet,{},False
+527,mirrorherb,Mirror Herb,{},True
+528,punchingglove,Punching Glove,{},False
+529,covertcloak,Covert Cloak,{},False
+530,loadeddice,Loaded Dice,{},False
+531,auspiciousarmor,Auspicious Armor,{},False
+532,fairyfeather,Fairy Feather,{},True
+533,syrupyapple,Syrupy Apple,{},False
+534,unremarkableteacup,Unremarkable Teacup,{},False
+535,masterpieceteacup,Masterpiece Teacup,{},False
+536,cornerstonemask,Cornerstone Mask,{},False
+537,wellspringmask,Wellspring Mask,{},False
+538,hearthflamemask,Hearthflame Mask,{},False
+539,metalalloy,Metal Alloy,{},False
+540,clefablite,Clefablite,"{""Clefable"": ""Clefable-Mega""}",True
+541,victreebelite,Victreebelite,"{""Victreebel"": ""Victreebel-Mega""}",True
+542,starminite,Starminite,"{""Starmie"": ""Starmie-Mega""}",True
+543,dragoninite,Dragoninite,"{""Dragonite"": ""Dragonite-Mega""}",True
+544,meganiumite,Meganiumite,"{""Meganium"": ""Meganium-Mega""}",True
+545,feraligite,Feraligite,"{""Feraligatr"": ""Feraligatr-Mega""}",True
+546,skarmorite,Skarmorite,"{""Skarmory"": ""Skarmory-Mega""}",True
+547,froslassite,Froslassite,"{""Froslass"": ""Froslass-Mega""}",True
+548,heatranite,Heatranite,"{""Heatran"": ""Heatran-Mega""}",True
+549,darkranite,Darkranite,"{""Darkrai"": ""Darkrai-Mega""}",False
+550,emboarite,Emboarite,"{""Emboar"": ""Emboar-Mega""}",True
+551,excadrite,Excadrite,"{""Excadrill"": ""Excadrill-Mega""}",True
+552,scolipite,Scolipite,"{""Scolipede"": ""Scolipede-Mega""}",True
+553,scraftinite,Scraftinite,"{""Scrafty"": ""Scrafty-Mega""}",True
+554,eelektrossite,Eelektrossite,"{""Eelektross"": ""Eelektross-Mega""}",True
+555,chandelurite,Chandelurite,"{""Chandelure"": ""Chandelure-Mega""}",True
+556,chesnaughtite,Chesnaughtite,"{""Chesnaught"": ""Chesnaught-Mega""}",True
+557,delphoxite,Delphoxite,"{""Delphox"": ""Delphox-Mega""}",True
+558,greninjite,Greninjite,"{""Greninja"": ""Greninja-Mega"", ""Greninja-Bond"": ""Greninja-Mega""}",True
+559,pyroarite,Pyroarite,"{""Pyroar"": ""Pyroar-Mega""}",True
+560,floettite,Floettite,"{""Floette-Eternal"": ""Floette-Mega""}",True
+561,malamarite,Malamarite,"{""Malamar"": ""Malamar-Mega""}",True
+562,barbaracite,Barbaracite,"{""Barbaracle"": ""Barbaracle-Mega""}",True
+563,dragalgite,Dragalgite,"{""Dragalge"": ""Dragalge-Mega""}",True
+564,hawluchanite,Hawluchanite,"{""Hawlucha"": ""Hawlucha-Mega""}",True
+565,zygardite,Zygardite,"{""Zygarde-Complete"": ""Zygarde-Mega""}",False
+566,drampanite,Drampanite,"{""Drampa"": ""Drampa-Mega""}",True
+567,zeraorite,Zeraorite,"{""Zeraora"": ""Zeraora-Mega""}",False
+568,falinksite,Falinksite,"{""Falinks"": ""Falinks-Mega""}",True
+569,raichunitex,Raichunite X,"{""Raichu"": ""Raichu-Mega-X""}",True
+570,raichunitey,Raichunite Y,"{""Raichu"": ""Raichu-Mega-Y""}",True
+571,chimechite,Chimechite,"{""Chimecho"": ""Chimecho-Mega""}",True
+572,absolitez,Absolite Z,"{""Absol"": ""Absol-Mega-Z""}",True
+573,staraptite,Staraptite,"{""Staraptor"": ""Staraptor-Mega""}",True
+574,garchompitez,Garchompite Z,"{""Garchomp"": ""Garchomp-Mega-Z""}",True
+575,lucarionitez,Lucarionite Z,"{""Lucario"": ""Lucario-Mega-Z""}",True
+576,golurkite,Golurkite,"{""Golurk"": ""Golurk-Mega""}",True
+577,meowsticite,Meowsticite,"{""Meowstic"": ""Meowstic-M-Mega"", ""Meowstic-F"": ""Meowstic-F-Mega""}",True
+578,crabominite,Crabominite,"{""Crabominable"": ""Crabominable-Mega""}",True
+579,golisopite,Golisopite,"{""Golisopod"": ""Golisopod-Mega""}",True
+580,magearnite,Magearnite,"{""Magearna"": ""Magearna-Mega"", ""Magearna-Original"": ""Magearna-Original-Mega""}",False
+581,scovillainite,Scovillainite,"{""Scovillain"": ""Scovillain-Mega""}",True
+582,baxcalibrite,Baxcalibrite,"{""Baxcalibur"": ""Baxcalibur-Mega""}",True
+583,tatsugirinite,Tatsugirinite,"{""Tatsugiri"": ""Tatsugiri-Curly-Mega"", ""Tatsugiri-Droopy"": ""Tatsugiri-Droopy-Mega"", ""Tatsugiri-Stretchy"": ""Tatsugiri-Stretchy-Mega""}",True
+584,glimmoranite,Glimmoranite,"{""Glimmora"": ""Glimmora-Mega""}",True
+585,berserkgene,Berserk Gene,{},False
+586,crucibellite,Crucibellite,"{""Crucibelle"": ""Crucibelle-Mega""}",False
+587,vilevial,Vile Vial,{},False

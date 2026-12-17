@@ -1,0 +1,808 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+build_static_db.py — 由 showdown_dex.json 產生 C 端靜態資料庫（M1）
+
+輸入（上游自動產出，禁止手刻）:
+  data/raw/showdown_dex.json       ← extract_showdown_dex.mjs
+
+輸出（全部自動產生，存放於 data/static/）:
+  registry_lock.json               永久 ID 鎖定表（Append-Only，既有 ID 只增不改）
+  staticdb.bin                     C 端 fread 載入之二進位靜態表（含 PKSD header + CRC32）
+  ruleset_reg_md.bin                VGC 2026 Reg M-D 合法性 RulesetMask
+  ruleset_all_dex.bin               全開放 RulesetMask（測試 / 校準用）
+  manifest.json                     上游 commit、筆數、SHA-256、CRC32 供自檢與審計
+  species.csv / moves.csv / abilities.csv / items.csv   人類可讀檢視表
+
+二進位佈局（全部 little-endian，結構體大小以 _Static_assert 鎖定）:
+  StaticDBHeader                     64 B
+  uint16_t species_forme_offset[4096] 8192 B  (0xFFFF = 無資料)
+  uint8_t  species_forme_count[4096]  4096 B
+  SpeciesEntry dex_entries[N]          28 B each
+  MoveEntry    moves[1 + max_move_id]  24 B each (index == move_id)
+  AbilityEntry abilities[1 + max_ability_id] 12 B each
+  ItemEntry    items[1 + max_item_id]  20 B each
+  uint8_t  type_chart_q2[20][20]        400 B (value = multiplier * 4)
+
+用法:
+  python data/scripts/build_static_db.py
+  python data/scripts/build_static_db.py --rebuild-lock   # ⚠ 僅開發期重建，破壞跨賽季 ID 穩定性
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import struct
+import sys
+import zlib
+
+# ---------------------------------------------------------------------------
+# 與 sim/include/ids.h / staticdb.h 對齊之常數（單一真理來源 = 本檔與 headers 同步）
+# ---------------------------------------------------------------------------
+
+SCHEMA_VERSION = 1
+MAGIC_PKSD = 0x504B5344  # little-endian bytes: 'P','K','S','D'
+
+SPECIES_MAX = 4096
+FORME_MAX = 64
+DEX_ENTRY_MAX = 4096
+MOVE_MAX = 4096
+ABILITY_MAX = 1024
+ITEM_MAX = 2048
+TYPE_MAX = 32
+TYPE_CHART_DIM = 20  # 0..17 標準 + 18 Stellar + 19 Typeless
+
+# TypeID（順序必須等於 showdown_dex.json 的 type_order）
+TYPE_ORDER = [
+    "Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting", "Poison", "Ground",
+    "Flying", "Psychic", "Bug", "Rock", "Ghost", "Dragon", "Dark", "Steel", "Fairy", "Stellar",
+]
+TYPE_ID = {name: i for i, name in enumerate(TYPE_ORDER)}
+TYPE_ID["???"] = 19          # Typeless
+TYPE_NONE = 0xFF
+
+# Showdown damageTaken code → Q2 定點倍率（value = multiplier * 4）
+# Showdown: 0=等倍(1x), 1=效果絕佳(2x), 2=減半(0.5x), 3=免疫(0x)
+DAMAGE_TAKEN_TO_Q2 = {0: 4, 1: 8, 2: 2, 3: 0}
+
+# 招式 category
+CATEGORY_PHYSICAL = 0
+CATEGORY_SPECIAL = 1
+CATEGORY_STATUS = 2
+CATEGORY_MAP = {"Physical": CATEGORY_PHYSICAL, "Special": CATEGORY_SPECIAL, "Status": CATEGORY_STATUS}
+
+# 招式 target（對齊 ids.h 的 MoveTarget 枚舉；順序固定不可重排）
+MOVE_TARGETS = [
+    "normal",            # 0 單體
+    "allAdjacentFoes",   # 1 敵方全體
+    "allAdjacent",       # 2 全場鄰近（含己方）
+    "any",               # 3 任意單體
+    "self",              # 4 自身
+    "allySide",          # 5 己方陣營
+    "foeSide",           # 6 敵方陣營
+    "randomNormal",      # 7 隨機敵方
+    "all",               # 8 全場全體
+    "allyTeam",          # 9 己方全隊
+    "adjacentAlly",      # 10 相鄰隊友
+    "adjacentAllyOrSelf",  # 11 相鄰隊友或自身
+    "adjacentFoe",       # 12 相鄰敵方
+    "scripted",          # 13 腳本指定（由效果決定）
+]
+TARGET_ID = {name: i for i, name in enumerate(MOVE_TARGETS)}
+
+# 招式 effect_flags 位元（對齊 ids.h 的 MOVE_FLAG_*）
+MOVE_FLAG_BITS = [
+    ("protect", 0),
+    ("mirror", 1),
+    ("contact", 2),
+    ("sound", 3),
+    ("punch", 4),
+    ("bite", 5),
+    ("pulse", 6),
+    ("bullet", 7),
+    ("wind", 8),
+    ("slicing", 9),
+    ("powder", 10),
+    ("heal", 11),
+    ("bypasssub", 12),
+    ("allyanim", 13),
+    ("metronome", 14),
+    ("gravity", 15),
+    ("charge", 16),
+    ("recharge", 17),
+    ("failencore", 18),
+    ("nonsky", 19),
+    ("distance", 20),
+    ("noassist", 21),
+    ("futuremove", 22),
+]
+
+# 特性 effect_flags 位元（對齊 ids.h 的 ABILITY_FLAG_*）
+ABILITY_FLAG_BREAKABLE = 1 << 0       # flags.breakable
+ABILITY_FLAG_CANTSUPPRESS = 1 << 1    # flags.cantsuppress
+ABILITY_FLAG_NOENTRAIN = 1 << 2       # flags.noentrain
+
+# 道具 effect_flags 位元（對齊 ids.h 的 ITEM_FLAG_*）
+ITEM_FLAG_BERRY = 1 << 0
+ITEM_FLAG_CHOICE = 1 << 1
+ITEM_FLAG_GEM = 1 << 2
+ITEM_FLAG_MEGA_STONE = 1 << 3
+ITEM_FLAG_POKEBALL = 1 << 4
+
+# 物種 species_flags 位元（對齊 design doc §2.4 與 ids.h）
+SPECIES_FLAG_RESTRICTED_LEGENDARY = 1 << 0
+SPECIES_FLAG_MYTHICAL = 1 << 1
+SPECIES_FLAG_PARADOX = 1 << 2
+SPECIES_FLAG_BATTLE_ONLY = 1 << 3
+
+# RulesetMask.ruleset_flags 位元
+RULESET_ALLOW_TERA = 1 << 0
+RULESET_ALLOW_MEGA = 1 << 1
+RULESET_OTS = 1 << 2
+RULESET_SPECIES_CLAUSE = 1 << 3
+RULESET_ITEM_CLAUSE = 1 << 4
+
+REG_MD_FLAGS = (RULESET_ALLOW_TERA | RULESET_ALLOW_MEGA | RULESET_OTS |
+                RULESET_SPECIES_CLAUSE | RULESET_ITEM_CLAUSE)
+REG_MD_RESTRICTED_LIMIT = 0
+REG_MD_BRING_COUNT = 4
+ALL_DEX_FLAGS = REG_MD_FLAGS
+ALL_DEX_RESTRICTED_LIMIT = 2
+
+# ---------------------------------------------------------------------------
+# 路徑
+# ---------------------------------------------------------------------------
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+RAW_DEX = os.path.join(REPO_ROOT, "data", "raw", "showdown_dex.json")
+STATIC_DIR = os.path.join(REPO_ROOT, "data", "static")
+LOCK_PATH = os.path.join(STATIC_DIR, "registry_lock.json")
+
+
+# ---------------------------------------------------------------------------
+# registry_lock.json：Append-Only 永久 ID 鎖定
+# ---------------------------------------------------------------------------
+
+def load_lock():
+    if os.path.exists(LOCK_PATH):
+        with open(LOCK_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return None
+
+
+def build_lock_fresh(dex):
+    """初次建立：依確定性規則編號，0 保留為 NONE/HIDDEN。"""
+    lock = {"schema": 1, "species_formes": {}, "moves": {}, "abilities": {}, "items": {}}
+
+    # --- 物種：species_id = 全國圖鑑編號；forme_id = 該編號下型態順序（基礎型態 = 0）---
+    by_num = {}
+    for s in dex["species"]:
+        num = s["num"]
+        if not isinstance(num, int) or num < 1 or num >= SPECIES_MAX:
+            continue
+        by_num.setdefault(num, []).append(s)
+
+    for num in sorted(by_num):
+        entries = by_num[num]
+        # 基礎型態優先（無 baseSpecies 者），其餘依 speciesid 字典序
+        bases = sorted([e for e in entries if not e.get("baseSpecies")], key=lambda e: e["speciesid"])
+        rest = sorted([e for e in entries if e.get("baseSpecies")], key=lambda e: e["speciesid"])
+        ordered = bases + rest
+        del ordered[FORME_MAX:]
+        lock["species_formes"][str(num)] = [e["speciesid"] for e in ordered]
+
+    # --- 招式 / 特性 / 道具：num > 0 者先依 num（同 num 依 id 字典序），其餘追加於後 ---
+    def assign(rows, key_name, limit):
+        with_num = sorted([r for r in rows if isinstance(r.get("num"), int) and r["num"] > 0],
+                          key=lambda r: (r["num"], r["id"]))
+        without = sorted([r for r in rows if not (isinstance(r.get("num"), int) and r["num"] > 0)],
+                         key=lambda r: r["id"])
+        mapping = {}
+        nxt = 1  # 0 保留 = NONE / HIDDEN
+        for r in with_num + without:
+            mapping[r["id"]] = nxt
+            nxt += 1
+        if nxt > limit:
+            raise SystemExit(f"[FATAL] {key_name} 數量 {nxt - 1} 超出上限 {limit - 1}")
+        return mapping
+
+    lock["moves"] = assign(dex["moves"], "moves", MOVE_MAX)
+    lock["abilities"] = assign(dex["abilities"], "abilities", ABILITY_MAX)
+    lock["items"] = assign(dex["items"], "items", ITEM_MAX)
+    return lock
+
+
+def update_lock(lock, rows, section, limit):
+    """Append-Only：保留既有映射，新條目追加至 max_id + 1。"""
+    mapping = lock[section]
+    if mapping:
+        max_id = max(mapping.values())
+    else:
+        max_id = 0
+    # 已存在的 id 全部視為保留（即使目前資料中暫時消失）
+    new_rows = [r for r in rows if r["id"] not in mapping]
+    if new_rows:
+        # 新條目：num>0 先依 num，再依 id
+        new_rows.sort(key=lambda r: (r["num"] if isinstance(r.get("num"), int) and r["num"] > 0 else 10**9, r["id"]))
+        for r in new_rows:
+            max_id += 1
+            mapping[r["id"]] = max_id
+    if max_id >= limit:
+        raise SystemExit(f"[FATAL] {section} 最大 ID {max_id} 超出上限 {limit - 1}")
+    return new_rows
+
+
+def update_lock_species(lock, dex):
+    """Append-Only：保留既有物種型態順序，新型態尾端追加。"""
+    by_num = {}
+    for s in dex["species"]:
+        num = s["num"]
+        if isinstance(num, int) and 1 <= num < SPECIES_MAX:
+            by_num.setdefault(str(num), []).append(s["speciesid"])
+    sf = lock["species_formes"]
+    added = 0
+    for num_str, ids in by_num.items():
+        lst = sf.setdefault(num_str, [])
+        for sid in sorted(ids):
+            if sid not in lst:
+                lst.append(sid)
+                added += 1
+        if len(lst) > FORME_MAX:
+            raise SystemExit(f"[FATAL] 物種 {num_str} 型態數 {len(lst)} 超出 FORME_MAX={FORME_MAX}")
+    return added
+
+
+# ---------------------------------------------------------------------------
+# 欄位編碼
+# ---------------------------------------------------------------------------
+
+def map_type(name):
+    if name is None:
+        return TYPE_NONE
+    if name not in TYPE_ID:
+        raise SystemExit(f"[FATAL] 未知屬性名稱: {name!r}")
+    return TYPE_ID[name]
+
+
+def encode_move_flags(flags):
+    bits = 0
+    if not flags:
+        return bits
+    for key, bit in MOVE_FLAG_BITS:
+        if flags.get(key):
+            bits |= (1 << bit)
+    return bits
+
+
+def normalize_fraction(pair):
+    """Showdown drain/recoil [num, den] → 百分比（0..100）。"""
+    if not pair:
+        return 0
+    num, den = pair[0], pair[1]
+    if not den:
+        return 0
+    return min(100, int(round(num * 100.0 / den)))
+
+
+def encode_recoil_drain(move):
+    """bit7=1 表 recoil，bit7=0 表 drain；低 7 bits 為百分比。"""
+    if move.get("drain"):
+        return normalize_fraction(move["drain"]) & 0x7F
+    if move.get("recoil"):
+        return 0x80 | (normalize_fraction(move["recoil"]) & 0x7F)
+    return 0
+
+
+STATUS_CODE = {"brn": 1, "par": 2, "psn": 3, "tox": 4, "slp": 5, "frz": 6}
+STAT_INDEX = {"atk": 0, "def": 1, "spa": 2, "spd": 3, "spe": 4, "accuracy": 5, "evasion": 6}
+
+
+def encode_secondary_chance(move):
+    """取 secondary / secondaries 的最高機率（0 = 無通用附加效果）。"""
+    sec = move.get("secondary")
+    secs = move.get("secondaries")
+    chance = 0
+    if isinstance(sec, dict):
+        chance = max(chance, int(sec.get("chance", 0) or 0))
+    if isinstance(secs, list):
+        for s in secs:
+            if isinstance(s, dict):
+                chance = max(chance, int(s.get("chance", 0) or 0))
+    return min(100, chance)
+
+
+def encode_secondary_arg(move):
+    """
+    通用附加效果參數（M1 先編碼：bits 0..2 = status code，bits 4..6 = 能力索引，bit7 = 能力下降）。
+    0 = 無。M3 若需要多重附加效果再擴充（保留 secondaries 原始資料於 showdown_dex.json）。
+    """
+    arg = 0
+    sec = move.get("secondary")
+    secs = move.get("secondaries")
+    candidates = []
+    if isinstance(sec, dict):
+        candidates.append(sec)
+    if isinstance(secs, list):
+        candidates.extend([s for s in secs if isinstance(s, dict)])
+    for c in candidates:
+        st = c.get("status")
+        if st and st.lower() in STATUS_CODE:
+            arg = STATUS_CODE[st.lower()]
+            break
+    if arg == 0:
+        for c in candidates:
+            boosts = c.get("boosts")
+            if isinstance(boosts, dict) and boosts:
+                stat, delta = next(iter(boosts.items()))
+                idx = STAT_INDEX.get(stat.lower(), 0)
+                down = 1 if delta < 0 else 0
+                arg = (idx << 4) | (down << 7)
+                break
+    return arg & 0xFF
+
+
+def encode_crit_multihit(move):
+    """bits 0..2 = critRatio (預設 1), bits 4..7 = multihit 模式。"""
+    crit = int(move.get("critRatio", 1) or 1) & 0x07
+    multihit = move.get("multihit")
+    mh_code = 0
+    if isinstance(multihit, int):
+        mh_code = 1 if multihit == 2 else (2 if multihit == 3 else (3 if multihit == 4 else (4 if multihit == 5 else (5 if multihit >= 6 else 0))))
+    elif isinstance(multihit, list):
+        mh_code = 6  # 範圍連擊 (2..5)
+    return (crit & 0x07) | ((mh_code & 0x0F) << 4)
+
+
+def encode_species_flags(s):
+    f = 0
+    tags = s.get("tags") or []
+    if "Restricted Legendary" in tags:
+        f |= SPECIES_FLAG_RESTRICTED_LEGENDARY
+    if "Mythical" in tags:
+        f |= SPECIES_FLAG_MYTHICAL
+    if "Paradox" in tags:
+        f |= SPECIES_FLAG_PARADOX
+    if s.get("battleOnly"):
+        f |= SPECIES_FLAG_BATTLE_ONLY
+    return f
+
+
+def encode_ability_flags(ab):
+    flags = ab.get("flags") or {}
+    f = 0
+    if flags.get("breakable"):
+        f |= ABILITY_FLAG_BREAKABLE
+    if flags.get("cantsuppress"):
+        f |= ABILITY_FLAG_CANTSUPPRESS
+    if flags.get("noentrain"):
+        f |= ABILITY_FLAG_NOENTRAIN
+    return f
+
+
+def encode_item_flags(it):
+    f = 0
+    if it.get("isBerry"):
+        f |= ITEM_FLAG_BERRY
+    if it.get("isChoice"):
+        f |= ITEM_FLAG_CHOICE
+    if it.get("isGem"):
+        f |= ITEM_FLAG_GEM
+    if it.get("megaStone"):
+        f |= ITEM_FLAG_MEGA_STONE
+    if it.get("isPokeball"):
+        f |= ITEM_FLAG_POKEBALL
+    return f
+
+
+# ---------------------------------------------------------------------------
+# 二進位打包
+# ---------------------------------------------------------------------------
+
+HDR_FMT = "<7I9I"            # StaticDBHeader = 64 B
+SPECIES_FMT = "<6Hf12B"      # SpeciesEntry = 28 B
+MOVE_FMT = "<HHHBBBBbBBBBBII"  # MoveEntry = 24 B
+ABILITY_FMT = "<HHII"        # AbilityEntry = 12 B
+ITEM_FMT = "<HHHBBBBHII"     # ItemEntry = 20 B
+
+assert struct.calcsize(HDR_FMT) == 64
+assert struct.calcsize(SPECIES_FMT) == 28
+assert struct.calcsize(MOVE_FMT) == 24
+assert struct.calcsize(ABILITY_FMT) == 12
+assert struct.calcsize(ITEM_FMT) == 20
+
+
+def pack_type_chart(dex):
+    chart = dex["type_chart"]
+    out = bytearray(TYPE_CHART_DIM * TYPE_CHART_DIM)
+    for ddef in range(TYPE_CHART_DIM):
+        for atk in range(TYPE_CHART_DIM):
+            if ddef >= 18 or atk >= 18:
+                val = 4  # 預設等倍（Stellar/Typeless 基礎倍率 1.0x，攻防分離由 M2 damage.c 處理）
+            else:
+                def_name = TYPE_ORDER[ddef]
+                atk_name = TYPE_ORDER[atk]
+                code = chart[def_name][atk_name]
+                val = DAMAGE_TAKEN_TO_Q2[code]
+            out[ddef * TYPE_CHART_DIM + atk] = val
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# RulesetMask
+# ---------------------------------------------------------------------------
+
+RULESET_STRUCT_FMT = "<256H4096Q256H64H128H4B"
+# 256H=512B + 4096Q=32768B + 256H=512B + 64H=128B + 128H=256B + 4B = 34180B → pad 4B to 34184
+RULESET_STRUCT_SIZE = 34184
+
+
+def build_ruleset_mask(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id):
+    def pack(flags, restricted_limit, bring_count, all_legal):
+        species_mask = [0] * (SPECIES_MAX // 16)
+        forme_mask = [0] * SPECIES_MAX  # each uint64 (FORME_MAX/64 = 1)
+        move_mask = [0] * (MOVE_MAX // 16)
+        ability_mask = [0] * (ABILITY_MAX // 16)
+        item_mask = [0] * (ITEM_MAX // 16)
+
+        for species_id, entries in species_by_id.items():
+            for forme_id, s in enumerate(entries):
+                if all_legal or s.get("regmd_legal"):
+                    species_mask[species_id >> 4] |= (1 << (species_id & 15))
+                    if forme_id < FORME_MAX:
+                        forme_mask[species_id] |= (1 << forme_id)
+
+        for mid, mv in moves_by_id.items():
+            if all_legal or not mv.get("isNonstandard"):
+                move_mask[mid >> 4] |= (1 << (mid & 15))
+        for aid, ab in abilities_by_id.items():
+            if all_legal or not ab.get("isNonstandard"):
+                ability_mask[aid >> 4] |= (1 << (aid & 15))
+        for iid, it in items_by_id.items():
+            if all_legal or not it.get("isNonstandard"):
+                item_mask[iid >> 4] |= (1 << (iid & 15))
+
+        raw = struct.pack(
+            "<256H4096Q256H64H128H4B",
+            *species_mask, *forme_mask, *move_mask, *ability_mask, *item_mask,
+            flags, restricted_limit, bring_count, 0,
+        )
+        assert len(raw) == 34180, len(raw)
+        raw += b"\x00" * (RULESET_STRUCT_SIZE - len(raw))
+        assert len(raw) == RULESET_STRUCT_SIZE
+        return raw
+
+    reg_md = pack(REG_MD_FLAGS, REG_MD_RESTRICTED_LIMIT, REG_MD_BRING_COUNT, all_legal=False)
+    all_dex = pack(ALL_DEX_FLAGS, ALL_DEX_RESTRICTED_LIMIT, REG_MD_BRING_COUNT, all_legal=True)
+    return reg_md, all_dex
+
+
+# ---------------------------------------------------------------------------
+# CSV 匯出（人類可讀審計表）
+# ---------------------------------------------------------------------------
+
+def write_csv(path, header, rows):
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rebuild-lock", action="store_true", help="⚠ 重建 registry_lock.json（破壞跨賽季穩定性，僅開發期）")
+    args = ap.parse_args()
+
+    if not os.path.exists(RAW_DEX):
+        print("[FATAL] 找不到 data/raw/showdown_dex.json，請先執行 node data/scripts/extract_showdown_dex.mjs", file=sys.stderr)
+        sys.exit(2)
+
+    with open(RAW_DEX, "r", encoding="utf-8") as f:
+        dex = json.load(f)
+
+    os.makedirs(STATIC_DIR, exist_ok=True)
+
+    # --- 1. registry_lock.json ---
+    lock = None if args.rebuild_lock else load_lock()
+    if lock is None:
+        lock = build_lock_fresh(dex)
+        print("[lock] 初次建立 registry_lock.json")
+    else:
+        update_lock_species(lock, dex)
+        update_lock(lock, dex["moves"], "moves", MOVE_MAX)
+        update_lock(lock, dex["abilities"], "abilities", ABILITY_MAX)
+        update_lock(lock, dex["items"], "items", ITEM_MAX)
+        print("[lock] 已載入既有 registry_lock.json（Append-Only 更新）")
+    with open(LOCK_PATH, "w", encoding="utf-8") as f:
+        json.dump(lock, f, ensure_ascii=False, indent=1, sort_keys=True)
+        f.write("\n")
+
+    # --- 2. 以 lock 指派 ID ---
+    moves_by_id = {lock["moves"][m["id"]]: m for m in dex["moves"] if m["id"] in lock["moves"]}
+    abilities_by_id = {lock["abilities"][a["id"]]: a for a in dex["abilities"] if a["id"] in lock["abilities"]}
+    items_by_id = {lock["items"][i["id"]]: i for i in dex["items"] if i["id"] in lock["items"]}
+
+    # 特性名稱 → ability_id（SpeciesEntry.abilities 以名稱儲存）
+    abilities_by_name = {}
+    for aid, ab in abilities_by_id.items():
+        abilities_by_name[ab["name"]] = aid
+
+    # 物種：以 lock 順序決定 forme_id
+    species_by_id = {}
+    species_by_name = {}
+    name_to_speciesid = {s["speciesid"]: s for s in dex["species"]}
+    for num_str, forme_speciesids in lock["species_formes"].items():
+        num = int(num_str)
+        entries = []
+        for forme_id, sid in enumerate(forme_speciesids):
+            s = name_to_speciesid.get(sid)
+            if s is None:
+                # lock 保留但資料暫缺 → 佔位
+                entries.append({
+                    "speciesid": sid, "num": num, "name": sid, "types": [],
+                    "baseStats": [0] * 6, "abilities": [None, None, None],
+                    "weightkg": 0.0, "genderRatio": 255, "tags": [], "regmd_legal": False,
+                })
+                continue
+            s = dict(s)
+            s["species_id"] = num
+            s["forme_id"] = forme_id
+            # abilities 以名稱→ID 轉換
+            ab_names = s.get("abilities") or [None, None, None]
+            s["abilities"] = [ab_names[0], ab_names[1], ab_names[2]]
+            entries.append(s)
+        species_by_id[num] = entries
+        for forme_id, s in enumerate(entries):
+            species_by_name[s["name"]] = {"species_id": num, "forme_id": forme_id}
+
+    # mega_item_id：由道具 megaStone 反推
+    for iid, it in items_by_id.items():
+        ms = it.get("megaStone")
+        if isinstance(ms, dict):
+            for holder, target_name in ms.items():
+                tgt = species_by_name.get(target_name)
+                if tgt:
+                    sid = tgt["species_id"]
+                    fid = tgt["forme_id"]
+                    if sid in species_by_id and fid < len(species_by_id[sid]):
+                        species_by_id[sid][fid]["_mega_item_id"] = iid
+
+    # 將 abilities 名稱轉為 ID 供打包
+    for num, entries in species_by_id.items():
+        for s in entries:
+            names = s.get("abilities") or [None, None, None]
+            s["abilities"] = [abilities_by_name.get(n, 0) if n else 0 for n in names]
+
+    blob, stats = _pack_bin(
+        dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, species_by_name
+    )
+
+    db_path = os.path.join(STATIC_DIR, "staticdb.bin")
+    with open(db_path, "wb") as f:
+        f.write(blob)
+
+    reg_md, all_dex = build_ruleset_mask(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id)
+    with open(os.path.join(STATIC_DIR, "ruleset_reg_md.bin"), "wb") as f:
+        f.write(reg_md)
+    with open(os.path.join(STATIC_DIR, "ruleset_all_dex.bin"), "wb") as f:
+        f.write(all_dex)
+
+    # --- ruleset_reg_md.json：人類可讀之賽季規則摘要（與 .bin 同源同步） ---
+    def _legal_count(mapping):
+        return sum(1 for m in mapping.values() if not m.get("isNonstandard"))
+    reg_md_meta = {
+        "format": "Gen 9 Champions VGC 2026 Reg M-D",
+        "upstream_commit": dex.get("meta", {}).get("upstream_commit", "unknown"),
+        "built_by": "data/scripts/build_static_db.py",
+        "bin": "ruleset_reg_md.bin",
+        "bin_size": len(reg_md),
+        "bin_sha256": hashlib.sha256(reg_md).hexdigest(),
+        "ruleset_flags": REG_MD_FLAGS,
+        "allow_tera": True,
+        "allow_mega": True,
+        "open_team_sheets": True,
+        "species_clause": True,
+        "item_clause": True,
+        "restricted_limit": REG_MD_RESTRICTED_LIMIT,
+        "bring_count": REG_MD_BRING_COUNT,
+        "legal_counts": {
+            "dex_entries": sum(1 for entries in species_by_id.values() for s in entries if s.get("regmd_legal")),
+            "species": sum(1 for entries in species_by_id.values() if any(s.get("regmd_legal") for s in entries)),
+            "moves": _legal_count(moves_by_id),
+            "abilities": _legal_count(abilities_by_id),
+            "items": _legal_count(items_by_id),
+        },
+    }
+    with open(os.path.join(STATIC_DIR, "ruleset_reg_md.json"), "w", encoding="utf-8") as f:
+        json.dump(reg_md_meta, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+    # --- CSV ---
+    write_csv(
+        os.path.join(STATIC_DIR, "species.csv"),
+        ["species_id", "forme_id", "speciesid", "name", "types", "base_stats", "weight_kg",
+         "gender_ratio", "abilities", "regmd_legal", "regmd_tier"],
+        [[s.get("species_id", ""), s.get("forme_id", ""), s.get("speciesid", ""), s.get("name", ""),
+          "/".join(s.get("types") or []), "/".join(str(x) for x in (s.get("baseStats") or [])),
+          s.get("weightkg", ""), s.get("genderRatio", ""), "/".join(str(a) for a in (s.get("abilities") or [])),
+          s.get("regmd_legal", False), s.get("regmd_effective_tier", "")] for entries in species_by_id.values() for s in entries],
+    )
+    write_csv(
+        os.path.join(STATIC_DIR, "moves.csv"),
+        ["move_id", "moveid", "name", "type", "category", "base_power", "accuracy", "pp", "priority", "target", "regmd_legal"],
+        [[mid, m.get("id", ""), m.get("name", ""), m.get("type", ""), m.get("category", ""),
+          m.get("basePower", ""), m.get("accuracy", ""), m.get("pp", ""), m.get("priority", ""),
+          m.get("target", ""), not m.get("isNonstandard")]
+         for mid, m in sorted(moves_by_id.items())],
+    )
+    write_csv(
+        os.path.join(STATIC_DIR, "abilities.csv"),
+        ["ability_id", "abilityid", "name", "regmd_legal"],
+        [[aid, a.get("id", ""), a.get("name", ""), not a.get("isNonstandard")]
+         for aid, a in sorted(abilities_by_id.items())],
+    )
+    write_csv(
+        os.path.join(STATIC_DIR, "items.csv"),
+        ["item_id", "itemid", "name", "megaStone", "regmd_legal"],
+        [[iid, it.get("id", ""), it.get("name", ""), json.dumps(it.get("megaStone") or {}, ensure_ascii=False),
+          not it.get("isNonstandard")]
+         for iid, it in sorted(items_by_id.items())],
+    )
+
+    # --- manifest.json ---
+    h = hashlib.sha256(blob).hexdigest()
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "built_by": "data/scripts/build_static_db.py",
+        "upstream_commit": dex.get("meta", {}).get("upstream_commit", "unknown"),
+        "vgc_mod": dex.get("meta", {}).get("vgc_mod", "champions"),
+        "staticdb_sha256": h,
+        "staticdb_bytes": len(blob),
+        "stats": stats,
+        "file_sha256": {
+            "staticdb.bin": h,
+            "ruleset_reg_md.bin": hashlib.sha256(reg_md).hexdigest(),
+            "ruleset_all_dex.bin": hashlib.sha256(all_dex).hexdigest(),
+            "registry_lock.json": hashlib.sha256(open(LOCK_PATH, "rb").read()).hexdigest(),
+        },
+    }
+    with open(os.path.join(STATIC_DIR, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+    print("=== build_static_db 完成 ===")
+    print(f"  staticdb.bin       : {len(blob)} bytes  sha256={h[:16]}…")
+    print(f"  dex_entries        : {stats['num_dex_entries']}")
+    print(f"  moves / abilities  : {stats['num_moves']} / {stats['num_abilities']}")
+    print(f"  items              : {stats['num_items']}  (num_species={stats['num_species']})")
+    print(f"  payload_crc32      : 0x{stats['payload_crc32']:08X}")
+    print(f"  ruleset_reg_md.bin : {len(reg_md)} bytes")
+    print(f"  ruleset_all_dex.bin: {len(all_dex)} bytes")
+
+
+def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, species_by_name):
+    forme_offset = [0xFFFF] * SPECIES_MAX
+    forme_count = [0] * SPECIES_MAX
+    dex_entries = []
+    for species_id in sorted(species_by_id.keys()):
+        entries = species_by_id[species_id]
+        start = len(dex_entries)
+        forme_offset[species_id] = start
+        forme_count[species_id] = len(entries)
+        for forme_id, s in enumerate(entries):
+            dex_entries.append((start + forme_id, species_id, forme_id, s))
+
+    if len(dex_entries) > DEX_ENTRY_MAX:
+        raise SystemExit(f"[FATAL] dex_entries 數 {len(dex_entries)} 超出 DEX_ENTRY_MAX={DEX_ENTRY_MAX}")
+
+    dex_payload = bytearray()
+    for dex_entry_id, species_id, forme_id, s in dex_entries:
+        abilities = s.get("abilities") or [0, 0, 0]
+        ab_ids = [int(a) if isinstance(a, int) else 0 for a in abilities]
+        while len(ab_ids) < 3:
+            ab_ids.append(0)
+        mega_item_id = int(s.get("_mega_item_id", 0) or 0)
+        bs = s.get("baseStats") or s.get("base_stats") or [0, 0, 0, 0, 0, 0]
+        t = list(s.get("types") or [])
+        t0 = map_type(t[0]) if len(t) > 0 else TYPE_NONE
+        t1 = map_type(t[1]) if len(t) > 1 else TYPE_NONE
+        weight = float(s.get("weightkg") if s.get("weightkg") is not None else 0.0)
+        gender = int(s.get("genderRatio") if s.get("genderRatio") is not None else 127) & 0xFF
+        flags = encode_species_flags(s)
+        dex_payload += struct.pack(
+            SPECIES_FMT,
+            dex_entry_id, species_id, ab_ids[0], ab_ids[1], ab_ids[2], mega_item_id,
+            weight, forme_id, t0, t1,
+            int(bs[0]) & 0xFF, int(bs[1]) & 0xFF, int(bs[2]) & 0xFF,
+            int(bs[3]) & 0xFF, int(bs[4]) & 0xFF, int(bs[5]) & 0xFF,
+            gender, flags, 0,
+        )
+
+    num_moves = (max(moves_by_id.keys()) + 1) if moves_by_id else 1
+    num_moves = max(num_moves, 1)
+    move_payload = bytearray()
+    for mid in range(num_moves):
+        mv = moves_by_id.get(mid)
+        if mv is None:
+            move_payload += struct.pack(MOVE_FMT, 0, 0, 0, TYPE_NONE, CATEGORY_STATUS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            continue
+        mtype = map_type(mv.get("type"))
+        cat = CATEGORY_MAP.get(mv.get("category", "Status"), CATEGORY_STATUS)
+        bp = mv.get("basePower") if isinstance(mv.get("basePower"), int) else 0
+        acc = int(mv.get("accuracy") or 0) & 0xFF
+        pp = int(mv.get("pp") or 0) & 0xFF
+        prio = int(mv.get("priority") or 0)
+        tgt = TARGET_ID.get(mv.get("target", "scripted"), len(MOVE_TARGETS) - 1)
+        move_payload += struct.pack(
+            MOVE_FMT, mid, bp & 0xFFFF, 0, mtype, cat, acc, pp, prio, tgt & 0xFF,
+            encode_secondary_chance(mv), encode_secondary_arg(mv),
+            encode_recoil_drain(mv), encode_crit_multihit(mv),
+            encode_move_flags(mv.get("flags")), 0,
+        )
+
+    num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1
+    ab_payload = bytearray()
+    for aid in range(num_abilities):
+        ab = abilities_by_id.get(aid)
+        if ab is None:
+            ab_payload += struct.pack(ABILITY_FMT, 0, 0, 0, 0)
+            continue
+        ab_payload += struct.pack(ABILITY_FMT, aid, 0, encode_ability_flags(ab), 0)
+
+    num_items = (max(items_by_id.keys()) + 1) if items_by_id else 1
+    item_payload = bytearray()
+    for iid in range(num_items):
+        it = items_by_id.get(iid)
+        if it is None:
+            item_payload += struct.pack(ITEM_FMT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            continue
+        mega_species_id = 0
+        mega_forme_id = 0
+        ms = it.get("megaStone")
+        if isinstance(ms, dict) and ms:
+            target_name = next(iter(ms.values()))
+            tgt = species_by_name.get(target_name)
+            if tgt:
+                mega_species_id = tgt["species_id"]
+                mega_forme_id = tgt["forme_id"]
+        ng = it.get("naturalGift") or {}
+        ng_type = map_type(ng.get("type")) if isinstance(ng, dict) and ng.get("type") else TYPE_NONE
+        ng_power = int(ng.get("basePower") or 0) if isinstance(ng, dict) else 0
+        fling = int(it.get("flingPower") or 0) & 0xFF
+        item_payload += struct.pack(
+            ITEM_FMT, iid, 0, mega_species_id, mega_forme_id, fling, ng_power & 0xFF, ng_type & 0xFF,
+            0, encode_item_flags(it), 0,
+        )
+
+    type_chart = pack_type_chart(dex)
+    payload = b"".join([
+        struct.pack("<%dH" % SPECIES_MAX, *forme_offset),
+        bytes(forme_count),
+        bytes(dex_payload),
+        bytes(move_payload),
+        bytes(ab_payload),
+        bytes(item_payload),
+        type_chart,
+    ])
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    header = struct.pack(
+        HDR_FMT, MAGIC_PKSD, SCHEMA_VERSION,
+        len(dex_entries), num_moves, num_abilities, num_items, crc,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    )
+    stats = {
+        "num_dex_entries": len(dex_entries),
+        "num_moves": num_moves,
+        "num_abilities": num_abilities,
+        "num_items": num_items,
+        "payload_crc32": crc,
+        "num_species": len(species_by_id),
+    }
+    return header + payload, stats
+
+
+if __name__ == "__main__":
+    main()

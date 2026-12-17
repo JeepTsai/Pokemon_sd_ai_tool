@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "build",
+  "agents": {
+    "plan": {
+      "mode": "primary",
+      "model": "opencode-go/gemini-4-argon",
+      "description": "唯讀架構規劃：C 模擬器結構體、全圖鑑狀態編碼、RL 演算法藍圖，設計文件寫入 .opencode/plans/"
+    },
+    "build": {
+      "mode": "primary",
+      "model": "opencode-go/qwen4-max",
+      "description": "主力程式撰寫：C 模擬器、PyTorch 模型、LoRA 匯出腳本、Showdown 連線介面"
+    },
+    "explore": {
+      "model": "opencode-go/deepseek-v4.1-flash"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+ "format": "Gen 9 Champions VGC 2026 Reg M-D",
+ "upstream_commit": "71f3f3178ae50583272f9686a29c6c3a877f3e6f",
+ "built_by": "data/scripts/build_static_db.py",
+ "bin": "ruleset_reg_md.bin",
+ "bin_size": 34184,
+ "bin_sha256": "7fca87a9d4caf728dd04fb70e352ac2515fb060144b655ad3644591354c87d3c",
+ "ruleset_flags": 31,
+ "allow_tera": true,
+ "allow_mega": true,
+ "open_team_sheets": true,
+ "species_clause": true,
+ "item_clause": true,
+ "restricted_limit": 0,
+ "bring_count": 4,
+ "legal_counts": {
+  "dex_entries": 390,
+  "species": 254,
+  "moves": 525,
+  "abilities": 229,
+  "items": 178
+ }
+}

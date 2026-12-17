@@ -1,0 +1,5304 @@
+{
+ "abilities": {
+  "adaptability": 91,
+  "aerilate": 184,
+  "aftermath": 106,
+  "airlock": 76,
+  "analytic": 148,
+  "angerpoint": 83,
+  "angershell": 271,
+  "anticipation": 107,
+  "arenatrap": 71,
+  "armortail": 296,
+  "aromaveil": 165,
+  "asoneglastrier": 266,
+  "asonespectrier": 267,
+  "aurabreak": 188,
+  "auraguard": 317,
+  "baddreams": 123,
+  "ballfetch": 237,
+  "battery": 217,
+  "battlearmor": 4,
+  "battlebond": 210,
+  "beadsofruin": 284,
+  "beastboost": 224,
+  "berserk": 201,
+  "bigpecks": 145,
+  "blaze": 66,
+  "bulletproof": 171,
+  "cheekpouch": 167,
+  "chillingneigh": 264,
+  "chlorophyll": 34,
+  "clearbody": 29,
+  "cloudnine": 13,
+  "colorchange": 16,
+  "comatose": 213,
+  "commander": 279,
+  "competitive": 172,
+  "compoundeyes": 14,
+  "contrary": 126,
+  "corrosion": 212,
+  "costar": 294,
+  "cottondown": 238,
+  "cudchew": 291,
+  "curiousmedicine": 261,
+  "cursedbody": 130,
+  "cutecharm": 56,
+  "damp": 6,
+  "dancer": 216,
+  "darkaura": 186,
+  "dauntlessshield": 235,
+  "dazzling": 219,
+  "defeatist": 129,
+  "defiant": 128,
+  "deltastream": 191,
+  "desolateland": 190,
+  "disguise": 209,
+  "download": 88,
+  "dragonize": 312,
+  "dragonsmaw": 263,
+  "drizzle": 2,
+  "drought": 70,
+  "dryskin": 87,
+  "earlybird": 48,
+  "eartheater": 297,
+  "eelevate": 313,
+  "effectspore": 27,
+  "electricsurge": 226,
+  "electromorphosis": 280,
+  "embodyaspectcornerstone": 304,
+  "embodyaspecthearthflame": 303,
+  "embodyaspectteal": 301,
+  "embodyaspectwellspring": 302,
+  "emergencyexit": 194,
+  "fairyaura": 187,
+  "filter": 111,
+  "firemane": 315,
+  "flamebody": 49,
+  "flareboost": 138,
+  "flashfire": 18,
+  "flowergift": 122,
+  "flowerveil": 166,
+  "fluffy": 218,
+  "forecast": 59,
+  "forewarn": 108,
+  "friendguard": 132,
+  "frisk": 119,
+  "fullmetalbody": 230,
+  "furcoat": 169,
+  "galewings": 177,
+  "galvanize": 206,
+  "gluttony": 82,
+  "goodasgold": 283,
+  "gooey": 183,
+  "gorillatactics": 255,
+  "grasspelt": 179,
+  "grassysurge": 229,
+  "grimneigh": 265,
+  "guarddog": 275,
+  "gulpmissile": 241,
+  "guts": 62,
+  "hadronengine": 289,
+  "harvest": 139,
+  "healer": 131,
+  "heatproof": 85,
+  "heavymetal": 134,
+  "honeygather": 118,
+  "hospitality": 299,
+  "hugepower": 37,
+  "hungerswitch": 258,
+  "hustle": 55,
+  "hydration": 93,
+  "hypercutter": 52,
+  "icebody": 115,
+  "iceface": 248,
+  "icescales": 246,
+  "illuminate": 35,
+  "illusion": 149,
+  "immunity": 17,
+  "imposter": 150,
+  "infiltrator": 151,
+  "innardsout": 215,
+  "innerfocus": 39,
+  "insomnia": 15,
+  "intimidate": 22,
+  "intrepidsword": 234,
+  "ironbarbs": 160,
+  "ironfist": 89,
+  "justified": 154,
+  "keeneye": 51,
+  "klutz": 103,
+  "leafguard": 102,
+  "levitate": 26,
+  "libero": 236,
+  "lightmetal": 135,
+  "lightningrod": 31,
+  "limber": 7,
+  "lingeringaroma": 268,
+  "liquidooze": 64,
+  "liquidvoice": 204,
+  "longreach": 203,
+  "magicbounce": 156,
+  "magicguard": 98,
+  "magician": 170,
+  "magmaarmor": 40,
+  "magnetpull": 42,
+  "marvelscale": 63,
+  "megalauncher": 178,
+  "megasol": 314,
+  "merciless": 196,
+  "mimicry": 250,
+  "mindseye": 300,
+  "minus": 58,
+  "mirrorarmor": 240,
+  "mistysurge": 228,
+  "moldbreaker": 104,
+  "moody": 141,
+  "motordrive": 78,
+  "mountaineer": 319,
+  "moxie": 153,
+  "multiscale": 136,
+  "multitype": 121,
+  "mummy": 152,
+  "myceliummight": 298,
+  "naturalcure": 30,
+  "neuroforce": 233,
+  "neutralizinggas": 256,
+  "noability": 320,
+  "noguard": 99,
+  "normalize": 96,
+  "oblivious": 12,
+  "opportunist": 290,
+  "orichalcumpulse": 288,
+  "overcoat": 142,
+  "overgrow": 65,
+  "owntempo": 20,
+  "parentalbond": 185,
+  "pastelveil": 257,
+  "perishbody": 253,
+  "persistent": 321,
+  "pickpocket": 124,
+  "pickup": 53,
+  "piercingdrill": 311,
+  "pixilate": 182,
+  "plus": 57,
+  "poisonheal": 90,
+  "poisonpoint": 38,
+  "poisonpuppeteer": 310,
+  "poisontouch": 143,
+  "powerconstruct": 211,
+  "powerofalchemy": 223,
+  "powerspot": 249,
+  "prankster": 158,
+  "pressure": 46,
+  "primordialsea": 189,
+  "prismarmor": 232,
+  "propellertail": 239,
+  "protean": 168,
+  "protosynthesis": 281,
+  "psychicsurge": 227,
+  "punkrock": 244,
+  "purepower": 74,
+  "purifyingsalt": 272,
+  "quarkdrive": 282,
+  "queenlymajesty": 214,
+  "quickdraw": 259,
+  "quickfeet": 95,
+  "raindish": 44,
+  "rattled": 155,
+  "rebound": 322,
+  "receiver": 222,
+  "reckless": 120,
+  "refrigerate": 174,
+  "regenerator": 144,
+  "ripen": 247,
+  "rivalry": 79,
+  "rkssystem": 225,
+  "rockhead": 69,
+  "rockypayload": 276,
+  "roughskin": 24,
+  "runaway": 50,
+  "sandforce": 159,
+  "sandrush": 146,
+  "sandspit": 245,
+  "sandstream": 45,
+  "sandveil": 8,
+  "sapsipper": 157,
+  "schooling": 208,
+  "scrappy": 113,
+  "screencleaner": 251,
+  "seedsower": 269,
+  "serenegrace": 32,
+  "shadowshield": 231,
+  "shadowtag": 23,
+  "sharpness": 292,
+  "shedskin": 61,
+  "sheerforce": 125,
+  "shellarmor": 75,
+  "shielddust": 19,
+  "shieldsdown": 197,
+  "simple": 86,
+  "skilllink": 92,
+  "slowstart": 112,
+  "slushrush": 202,
+  "sniper": 97,
+  "snowcloak": 81,
+  "snowwarning": 117,
+  "solarpower": 94,
+  "solidrock": 116,
+  "soulheart": 220,
+  "soundproof": 43,
+  "specialorder": 318,
+  "speedboost": 3,
+  "spicyspray": 316,
+  "stakeout": 198,
+  "stall": 100,
+  "stalwart": 242,
+  "stamina": 192,
+  "stancechange": 176,
+  "static": 9,
+  "steadfast": 80,
+  "steamengine": 243,
+  "steelworker": 200,
+  "steelyspirit": 252,
+  "stench": 1,
+  "stickyhold": 60,
+  "stormdrain": 114,
+  "strongjaw": 173,
+  "sturdy": 5,
+  "suctioncups": 21,
+  "superluck": 105,
+  "supersweetsyrup": 306,
+  "supremeoverlord": 293,
+  "surgesurfer": 207,
+  "swarm": 68,
+  "sweetveil": 175,
+  "swiftswim": 33,
+  "swordofruin": 287,
+  "symbiosis": 180,
+  "synchronize": 28,
+  "tabletsofruin": 285,
+  "tangledfeet": 77,
+  "tanglinghair": 221,
+  "technician": 101,
+  "telepathy": 140,
+  "teraformzero": 309,
+  "terashell": 308,
+  "terashift": 307,
+  "teravolt": 164,
+  "thermalexchange": 270,
+  "thickfat": 47,
+  "tintedlens": 110,
+  "torrent": 67,
+  "toughclaws": 181,
+  "toxicboost": 137,
+  "toxicchain": 305,
+  "toxicdebris": 295,
+  "trace": 36,
+  "transistor": 262,
+  "triage": 205,
+  "truant": 54,
+  "turboblaze": 163,
+  "unaware": 109,
+  "unburden": 84,
+  "unnerve": 127,
+  "unseenfist": 260,
+  "vesselofruin": 286,
+  "victorystar": 162,
+  "vitalspirit": 72,
+  "voltabsorb": 10,
+  "wanderingspirit": 254,
+  "waterabsorb": 11,
+  "waterbubble": 199,
+  "watercompaction": 195,
+  "waterveil": 41,
+  "weakarmor": 133,
+  "wellbakedbody": 273,
+  "whitesmoke": 73,
+  "wimpout": 193,
+  "windpower": 277,
+  "windrider": 274,
+  "wonderguard": 25,
+  "wonderskin": 147,
+  "zenmode": 161,
+  "zerotohero": 278
+ },
+ "items": {
+  "abilityshield": 525,
+  "abomasite": 292,
+  "absolite": 295,
+  "absolitez": 572,
+  "absorbbulb": 241,
+  "adamantcrystal": 517,
+  "adamantorb": 41,
+  "adrenalineorb": 358,
+  "aerodactylite": 290,
+  "aggronite": 285,
+  "aguavberry": 67,
+  "airballoon": 237,
+  "alakazite": 297,
+  "aloraichiumz": 353,
+  "altarianite": 313,
+  "ampharosite": 276,
+  "apicotberry": 110,
+  "armorfossil": 29,
+  "aspearberry": 52,
+  "assaultvest": 267,
+  "audinite": 315,
+  "auspiciousarmor": 531,
+  "babiriberry": 104,
+  "banettite": 286,
+  "barbaracite": 562,
+  "baxcalibrite": 582,
+  "beastball": 360,
+  "beedrillite": 326,
+  "belueberry": 88,
+  "berry": 56,
+  "berryjuice": 17,
+  "berrysweet": 398,
+  "berserkgene": 585,
+  "bignugget": 265,
+  "bigroot": 192,
+  "bindingband": 240,
+  "bitterberry": 58,
+  "blackaugurite": 515,
+  "blackbelt": 139,
+  "blackglasses": 138,
+  "blacksludge": 177,
+  "blankplate": 520,
+  "blastoisinite": 279,
+  "blazikenite": 282,
+  "blueorb": 232,
+  "blukberry": 70,
+  "blunderpolicy": 408,
+  "boosterenergy": 524,
+  "bottlecap": 346,
+  "brightpowder": 118,
+  "buggem": 254,
+  "buginiumz": 338,
+  "bugmemory": 372,
+  "burndrive": 39,
+  "burntberry": 53,
+  "cameruptite": 323,
+  "cellbattery": 242,
+  "chandelurite": 555,
+  "charcoal": 147,
+  "charizarditex": 278,
+  "charizarditey": 296,
+  "chartiberry": 100,
+  "cheriberry": 44,
+  "cherishball": 16,
+  "chesnaughtite": 556,
+  "chestoberry": 46,
+  "chilanberry": 105,
+  "chilldrive": 40,
+  "chimechite": 571,
+  "chippedpot": 512,
+  "choiceband": 123,
+  "choicescarf": 183,
+  "choicespecs": 193,
+  "chopleberry": 94,
+  "clawfossil": 25,
+  "clearamulet": 526,
+  "clefablite": 540,
+  "cloversweet": 399,
+  "cobaberry": 97,
+  "colburberry": 103,
+  "cornerstonemask": 536,
+  "cornnberry": 80,
+  "coverfossil": 262,
+  "covertcloak": 529,
+  "crabominite": 578,
+  "crackedpot": 511,
+  "crucibellite": 586,
+  "custapberry": 115,
+  "damprock": 181,
+  "darkgem": 258,
+  "darkiniumz": 342,
+  "darkmemory": 382,
+  "darkranite": 549,
+  "dawnstone": 34,
+  "decidiumz": 348,
+  "deepseascale": 128,
+  "deepseatooth": 127,
+  "delphoxite": 557,
+  "destinyknot": 176,
+  "diancite": 322,
+  "diveball": 7,
+  "domefossil": 27,
+  "dousedrive": 37,
+  "dracoplate": 207,
+  "dragalgite": 563,
+  "dragonfang": 148,
+  "dragongem": 257,
+  "dragoninite": 543,
+  "dragoniumz": 341,
+  "dragonmemory": 381,
+  "dragonscale": 133,
+  "drampanite": 566,
+  "dreadplate": 208,
+  "dreamball": 264,
+  "dubiousdisc": 218,
+  "durinberry": 87,
+  "duskball": 13,
+  "duskstone": 33,
+  "earthplate": 201,
+  "eelektrossite": 554,
+  "eeviumz": 355,
+  "ejectbutton": 243,
+  "ejectpack": 406,
+  "electirizer": 216,
+  "electricgem": 246,
+  "electricmemory": 378,
+  "electricseed": 363,
+  "electriumz": 330,
+  "emboarite": 550,
+  "enigmaberry": 113,
+  "eviolite": 234,
+  "excadrite": 551,
+  "expertbelt": 164,
+  "fairiumz": 344,
+  "fairyfeather": 532,
+  "fairygem": 309,
+  "fairymemory": 383,
+  "falinksite": 568,
+  "fastball": 222,
+  "feraligite": 545,
+  "fightinggem": 249,
+  "fightingmemory": 367,
+  "fightiniumz": 333,
+  "figyberry": 64,
+  "firegem": 244,
+  "firememory": 375,
+  "firestone": 20,
+  "firiumz": 328,
+  "fistplate": 199,
+  "flameorb": 169,
+  "flameplate": 194,
+  "floatstone": 235,
+  "floettite": 560,
+  "flowersweet": 400,
+  "flyinggem": 252,
+  "flyingmemory": 368,
+  "flyiniumz": 336,
+  "focusband": 129,
+  "focussash": 171,
+  "fossilizedbird": 392,
+  "fossilizeddino": 395,
+  "fossilizeddrake": 394,
+  "fossilizedfish": 393,
+  "friendball": 227,
+  "froslassite": 547,
+  "fullincense": 212,
+  "galaricacuff": 513,
+  "galaricawreath": 514,
+  "galladite": 314,
+  "ganlonberry": 107,
+  "garchompite": 301,
+  "garchompitez": 574,
+  "gardevoirite": 275,
+  "gengarite": 274,
+  "ghostgem": 256,
+  "ghostiumz": 340,
+  "ghostmemory": 373,
+  "glalitite": 321,
+  "glimmoranite": 584,
+  "goldberry": 62,
+  "goldbottlecap": 347,
+  "golisopite": 579,
+  "golurkite": 576,
+  "grassgem": 247,
+  "grassiumz": 331,
+  "grassmemory": 377,
+  "grassyseed": 366,
+  "greatball": 3,
+  "greninjite": 558,
+  "grepaberry": 78,
+  "gripclaw": 182,
+  "griseouscore": 519,
+  "griseousorb": 36,
+  "groundgem": 251,
+  "groundiumz": 335,
+  "groundmemory": 370,
+  "gyaradosite": 294,
+  "habanberry": 102,
+  "hardstone": 136,
+  "hawluchanite": 564,
+  "healball": 14,
+  "hearthflamemask": 538,
+  "heatranite": 548,
+  "heatrock": 180,
+  "heavyball": 225,
+  "heavydutyboots": 407,
+  "helixfossil": 26,
+  "heracronite": 298,
+  "hondewberry": 77,
+  "houndoominite": 284,
+  "iapapaberry": 68,
+  "iceberry": 50,
+  "icegem": 248,
+  "icememory": 380,
+  "icestone": 359,
+  "icicleplate": 198,
+  "iciumz": 332,
+  "icyrock": 178,
+  "inciniumz": 349,
+  "insectplate": 204,
+  "ironball": 174,
+  "ironplate": 209,
+  "jabocaberry": 116,
+  "jawfossil": 307,
+  "kangaskhanite": 293,
+  "kasibberry": 101,
+  "kebiaberry": 95,
+  "keeberry": 305,
+  "kelpsyberry": 75,
+  "kingsrock": 124,
+  "kommoniumz": 389,
+  "laggingtail": 175,
+  "lansatberry": 111,
+  "latiasite": 302,
+  "latiosite": 303,
+  "laxincense": 155,
+  "leafstone": 23,
+  "leek": 159,
+  "leftovers": 132,
+  "legendplate": 522,
+  "leppaberry": 54,
+  "levelball": 223,
+  "liechiberry": 106,
+  "lifeorb": 166,
+  "lightball": 134,
+  "lightclay": 165,
+  "loadeddice": 530,
+  "lopunnite": 324,
+  "loveball": 226,
+  "lovesweet": 397,
+  "lucarionite": 291,
+  "lucarionitez": 575,
+  "luckypunch": 156,
+  "lumberry": 60,
+  "luminousmoss": 271,
+  "lunaliumz": 385,
+  "lureball": 224,
+  "lustrousglobe": 518,
+  "lustrousorb": 42,
+  "luxuryball": 11,
+  "lycaniumz": 388,
+  "machobrace": 120,
+  "magearnite": 580,
+  "magmarizer": 217,
+  "magnet": 140,
+  "magoberry": 66,
+  "magostberry": 81,
+  "mail": 43,
+  "malamarite": 561,
+  "maliciousarmor": 523,
+  "manectite": 300,
+  "marangaberry": 306,
+  "marshadiumz": 352,
+  "masterball": 1,
+  "masterpieceteacup": 535,
+  "mawilite": 299,
+  "meadowplate": 197,
+  "medichamite": 283,
+  "meganiumite": 544,
+  "mentalherb": 122,
+  "meowsticite": 577,
+  "metagrossite": 316,
+  "metalalloy": 539,
+  "metalcoat": 131,
+  "metalpowder": 157,
+  "metronome": 173,
+  "mewniumz": 356,
+  "mewtwonitex": 280,
+  "mewtwonitey": 281,
+  "micleberry": 114,
+  "mimikiumz": 387,
+  "mindplate": 203,
+  "mintberry": 47,
+  "miracleberry": 61,
+  "miracleseed": 137,
+  "mirrorherb": 527,
+  "mistyseed": 365,
+  "moonball": 228,
+  "moonstone": 19,
+  "muscleband": 162,
+  "mysteryberry": 55,
+  "mysticwater": 141,
+  "nanabberry": 71,
+  "nestball": 8,
+  "netball": 6,
+  "nevermeltice": 144,
+  "nomelberry": 83,
+  "normalgem": 260,
+  "normaliumz": 327,
+  "occaberry": 89,
+  "oddincense": 210,
+  "oldamber": 28,
+  "oranberry": 57,
+  "ovalstone": 35,
+  "pamtreberry": 85,
+  "parkball": 230,
+  "passhoberry": 90,
+  "payapaberry": 98,
+  "peatblock": 516,
+  "pechaberry": 48,
+  "persimberry": 59,
+  "petayaberry": 109,
+  "pidgeotite": 320,
+  "pikaniumz": 345,
+  "pikashuniumz": 357,
+  "pinapberry": 73,
+  "pinkbow": 149,
+  "pinsirite": 289,
+  "pixieplate": 268,
+  "plumefossil": 263,
+  "poisonbarb": 143,
+  "poisongem": 250,
+  "poisoniumz": 334,
+  "poisonmemory": 369,
+  "pokeball": 4,
+  "polkadotbow": 150,
+  "pomegberry": 74,
+  "poweranklet": 189,
+  "powerband": 188,
+  "powerbelt": 186,
+  "powerbracer": 185,
+  "powerherb": 167,
+  "powerlens": 187,
+  "powerweight": 190,
+  "premierball": 12,
+  "prettyfeather": 261,
+  "primariumz": 350,
+  "prismscale": 233,
+  "protectivepads": 362,
+  "protector": 215,
+  "przcureberry": 45,
+  "psncureberry": 49,
+  "psychicgem": 253,
+  "psychicmemory": 379,
+  "psychicseed": 364,
+  "psychiumz": 337,
+  "punchingglove": 528,
+  "pyroarite": 559,
+  "qualotberry": 76,
+  "quickball": 15,
+  "quickclaw": 121,
+  "quickpowder": 170,
+  "rabutaberry": 82,
+  "raichunitex": 569,
+  "raichunitey": 570,
+  "rarebone": 31,
+  "rawstberry": 51,
+  "razorclaw": 220,
+  "razorfang": 221,
+  "razzberry": 69,
+  "reapercloth": 219,
+  "redcard": 238,
+  "redorb": 231,
+  "repeatball": 9,
+  "ribbonsweet": 402,
+  "rindoberry": 92,
+  "ringtarget": 239,
+  "rockgem": 255,
+  "rockincense": 211,
+  "rockiumz": 339,
+  "rockmemory": 371,
+  "rockyhelmet": 236,
+  "roomservice": 409,
+  "rootfossil": 24,
+  "roseincense": 214,
+  "roseliberry": 304,
+  "rowapberry": 117,
+  "rustedshield": 391,
+  "rustedsword": 390,
+  "sablenite": 312,
+  "sachet": 270,
+  "safariball": 5,
+  "safetygoggles": 273,
+  "sailfossil": 308,
+  "salacberry": 108,
+  "salamencite": 325,
+  "sceptilite": 311,
+  "scizorite": 288,
+  "scolipite": 552,
+  "scopelens": 130,
+  "scovillainite": 581,
+  "scraftinite": 553,
+  "seaincense": 154,
+  "sharpbeak": 142,
+  "sharpedonite": 317,
+  "shedshell": 191,
+  "shellbell": 153,
+  "shinystone": 32,
+  "shockdrive": 38,
+  "shucaberry": 96,
+  "silkscarf": 151,
+  "silverpowder": 125,
+  "sitrusberry": 63,
+  "skarmorite": 546,
+  "skullfossil": 30,
+  "skyplate": 202,
+  "slowbronite": 318,
+  "smoothrock": 179,
+  "snorliumz": 354,
+  "snowball": 272,
+  "softsand": 135,
+  "solganiumz": 384,
+  "souldew": 126,
+  "spelltag": 145,
+  "spelonberry": 84,
+  "splashplate": 195,
+  "spookyplate": 206,
+  "sportball": 229,
+  "staraptite": 573,
+  "starfberry": 112,
+  "starminite": 542,
+  "starsweet": 401,
+  "steelgem": 259,
+  "steeliumz": 343,
+  "steelixite": 319,
+  "steelmemory": 374,
+  "stick": 160,
+  "stickybarb": 184,
+  "stoneplate": 205,
+  "strangeball": 521,
+  "strawberrysweet": 396,
+  "sunstone": 18,
+  "swampertite": 310,
+  "sweetapple": 403,
+  "syrupyapple": 533,
+  "tamatoberry": 79,
+  "tangaberry": 99,
+  "tapuniumz": 351,
+  "tartapple": 404,
+  "tatsugirinite": 583,
+  "terrainextender": 361,
+  "thickclub": 158,
+  "throatspray": 405,
+  "thunderstone": 21,
+  "timerball": 10,
+  "toxicorb": 168,
+  "toxicplate": 200,
+  "tr00": 411,
+  "tr01": 412,
+  "tr02": 413,
+  "tr03": 414,
+  "tr04": 415,
+  "tr05": 416,
+  "tr06": 417,
+  "tr07": 418,
+  "tr08": 419,
+  "tr09": 420,
+  "tr10": 421,
+  "tr11": 422,
+  "tr12": 423,
+  "tr13": 424,
+  "tr14": 425,
+  "tr15": 426,
+  "tr16": 427,
+  "tr17": 428,
+  "tr18": 429,
+  "tr19": 430,
+  "tr20": 431,
+  "tr21": 432,
+  "tr22": 433,
+  "tr23": 434,
+  "tr24": 435,
+  "tr25": 436,
+  "tr26": 437,
+  "tr27": 438,
+  "tr28": 439,
+  "tr29": 440,
+  "tr30": 441,
+  "tr31": 442,
+  "tr32": 443,
+  "tr33": 444,
+  "tr34": 445,
+  "tr35": 446,
+  "tr36": 447,
+  "tr37": 448,
+  "tr38": 449,
+  "tr39": 450,
+  "tr40": 451,
+  "tr41": 452,
+  "tr42": 453,
+  "tr43": 454,
+  "tr44": 455,
+  "tr45": 456,
+  "tr46": 457,
+  "tr47": 458,
+  "tr48": 459,
+  "tr49": 460,
+  "tr50": 461,
+  "tr51": 462,
+  "tr52": 463,
+  "tr53": 464,
+  "tr54": 465,
+  "tr55": 466,
+  "tr56": 467,
+  "tr57": 468,
+  "tr58": 469,
+  "tr59": 470,
+  "tr60": 471,
+  "tr61": 472,
+  "tr62": 473,
+  "tr63": 474,
+  "tr64": 475,
+  "tr65": 476,
+  "tr66": 477,
+  "tr67": 478,
+  "tr68": 479,
+  "tr69": 480,
+  "tr70": 481,
+  "tr71": 482,
+  "tr72": 483,
+  "tr73": 484,
+  "tr74": 485,
+  "tr75": 486,
+  "tr76": 487,
+  "tr77": 488,
+  "tr78": 489,
+  "tr79": 490,
+  "tr80": 491,
+  "tr81": 492,
+  "tr82": 493,
+  "tr83": 494,
+  "tr84": 495,
+  "tr85": 496,
+  "tr86": 497,
+  "tr87": 498,
+  "tr88": 499,
+  "tr89": 500,
+  "tr90": 501,
+  "tr91": 502,
+  "tr92": 503,
+  "tr93": 504,
+  "tr94": 505,
+  "tr95": 506,
+  "tr96": 507,
+  "tr97": 508,
+  "tr98": 509,
+  "tr99": 510,
+  "twistedspoon": 146,
+  "tyranitarite": 287,
+  "ultraball": 2,
+  "ultranecroziumz": 386,
+  "unremarkableteacup": 534,
+  "upgrade": 152,
+  "utilityumbrella": 410,
+  "venusaurite": 277,
+  "victreebelite": 541,
+  "vilevial": 587,
+  "wacanberry": 91,
+  "watergem": 245,
+  "wateriumz": 329,
+  "watermemory": 376,
+  "waterstone": 22,
+  "watmelberry": 86,
+  "waveincense": 213,
+  "weaknesspolicy": 266,
+  "wellspringmask": 537,
+  "wepearberry": 72,
+  "whippeddream": 269,
+  "whiteherb": 119,
+  "widelens": 161,
+  "wikiberry": 65,
+  "wiseglasses": 163,
+  "yacheberry": 93,
+  "zapplate": 196,
+  "zeraorite": 567,
+  "zoomlens": 172,
+  "zygardite": 565
+ },
+ "moves": {
+  "10000000voltthunderbolt": 717,
+  "absorb": 71,
+  "accelerock": 707,
+  "acid": 51,
+  "acidarmor": 151,
+  "aciddownpour": 641,
+  "acidspray": 507,
+  "acrobatics": 528,
+  "acupressure": 383,
+  "aerialace": 348,
+  "aeroblast": 177,
+  "afteryou": 511,
+  "agility": 97,
+  "aircutter": 330,
+  "airslash": 419,
+  "alloutpummeling": 639,
+  "alluringvoice": 912,
+  "allyswitch": 518,
+  "amnesia": 133,
+  "anchorshot": 675,
+  "ancientpower": 262,
+  "appleacid": 785,
+  "aquacutter": 893,
+  "aquajet": 469,
+  "aquaring": 408,
+  "aquastep": 870,
+  "aquatail": 417,
+  "armorcannon": 888,
+  "armthrust": 308,
+  "aromatherapy": 328,
+  "aromaticmist": 613,
+  "assist": 290,
+  "assurance": 388,
+  "astonish": 326,
+  "astralbarrage": 823,
+  "attackorder": 470,
+  "attract": 213,
+  "aurasphere": 412,
+  "aurawheel": 781,
+  "aurorabeam": 62,
+  "auroraveil": 692,
+  "autotomize": 491,
+  "avalanche": 435,
+  "axekick": 851,
+  "babydolleyes": 624,
+  "baddybad": 735,
+  "banefulbunker": 659,
+  "barbbarrage": 837,
+  "barrage": 140,
+  "barrier": 112,
+  "batonpass": 226,
+  "beakblast": 688,
+  "beatup": 267,
+  "behemothbash": 780,
+  "behemothblade": 779,
+  "belch": 578,
+  "bellydrum": 187,
+  "bestow": 532,
+  "bide": 117,
+  "bind": 20,
+  "bite": 44,
+  "bitterblade": 889,
+  "bittermalice": 839,
+  "blackholeeclipse": 654,
+  "blastburn": 323,
+  "blazekick": 315,
+  "blazingtorque": 894,
+  "bleakwindstorm": 844,
+  "blizzard": 59,
+  "block": 351,
+  "bloodmoon": 899,
+  "bloomdoom": 649,
+  "blueflare": 567,
+  "bodypress": 774,
+  "bodyslam": 34,
+  "boltbeak": 752,
+  "boltstrike": 566,
+  "boneclub": 125,
+  "bonemerang": 155,
+  "bonerush": 198,
+  "boomburst": 602,
+  "bounce": 356,
+  "bouncybubble": 731,
+  "branchpoke": 783,
+  "bravebird": 429,
+  "breakingswipe": 782,
+  "breakneckblitz": 638,
+  "brickbreak": 296,
+  "brine": 378,
+  "brutalswing": 691,
+  "bubble": 145,
+  "bubblebeam": 61,
+  "bugbite": 466,
+  "bugbuzz": 421,
+  "bulkup": 355,
+  "bulldoze": 539,
+  "bulletpunch": 434,
+  "bulletseed": 347,
+  "burningbulwark": 906,
+  "burningjealousy": 805,
+  "burnup": 680,
+  "buzzybuzz": 732,
+  "calmmind": 363,
+  "camouflage": 309,
+  "captivate": 461,
+  "catastropika": 656,
+  "ceaselessedge": 843,
+  "celebrate": 622,
+  "charge": 284,
+  "chargebeam": 467,
+  "charm": 204,
+  "chatter": 464,
+  "chillingwater": 884,
+  "chillyreception": 879,
+  "chipaway": 514,
+  "chloroblast": 833,
+  "circlethrow": 525,
+  "clamp": 128,
+  "clangingscales": 689,
+  "clangoroussoul": 773,
+  "clangoroussoulblaze": 726,
+  "clearsmog": 515,
+  "closecombat": 386,
+  "coaching": 809,
+  "coil": 505,
+  "collisioncourse": 876,
+  "combattorque": 897,
+  "cometpunch": 4,
+  "comeuppance": 892,
+  "confide": 606,
+  "confuseray": 109,
+  "confusion": 93,
+  "constrict": 132,
+  "continentalcrush": 643,
+  "conversion": 160,
+  "conversion2": 176,
+  "copycat": 399,
+  "coreenforcer": 685,
+  "corkscrewcrash": 646,
+  "corrosivegas": 808,
+  "cosmicpower": 338,
+  "cottonguard": 554,
+  "cottonspore": 178,
+  "counter": 68,
+  "courtchange": 754,
+  "covet": 359,
+  "crabhammer": 152,
+  "craftyshield": 594,
+  "crosschop": 254,
+  "crosspoison": 456,
+  "crunch": 258,
+  "crushclaw": 322,
+  "crushgrip": 478,
+  "curse": 174,
+  "cut": 15,
+  "darkestlariat": 661,
+  "darkpulse": 415,
+  "darkvoid": 480,
+  "dazzlinggleam": 621,
+  "decorate": 775,
+  "defendorder": 471,
+  "defensecurl": 111,
+  "defog": 448,
+  "destinybond": 194,
+  "detect": 197,
+  "devastatingdrake": 653,
+  "diamondstorm": 607,
+  "dig": 91,
+  "direclaw": 825,
+  "disable": 50,
+  "disarmingvoice": 590,
+  "discharge": 451,
+  "dive": 307,
+  "dizzypunch": 146,
+  "doodle": 865,
+  "doomdesire": 369,
+  "doubleedge": 38,
+  "doublehit": 474,
+  "doubleironbash": 740,
+  "doublekick": 24,
+  "doubleshock": 890,
+  "doubleslap": 3,
+  "doubleteam": 104,
+  "dracometeor": 450,
+  "dragonascent": 636,
+  "dragonbreath": 225,
+  "dragoncheer": 911,
+  "dragonclaw": 353,
+  "dragondance": 365,
+  "dragondarts": 749,
+  "dragonenergy": 818,
+  "dragonhammer": 690,
+  "dragonpulse": 422,
+  "dragonrage": 82,
+  "dragonrush": 423,
+  "dragontail": 541,
+  "drainingkiss": 593,
+  "drainpunch": 425,
+  "dreameater": 138,
+  "drillpeck": 65,
+  "drillrun": 545,
+  "drumbeating": 776,
+  "dualchop": 546,
+  "dualwingbeat": 812,
+  "dynamaxcannon": 742,
+  "dynamicpunch": 223,
+  "earthpower": 430,
+  "earthquake": 89,
+  "echoedvoice": 513,
+  "eerieimpulse": 614,
+  "eeriespell": 824,
+  "eggbomb": 121,
+  "electricterrain": 620,
+  "electrify": 598,
+  "electroball": 502,
+  "electrodrift": 877,
+  "electroshot": 903,
+  "electroweb": 543,
+  "embargo": 389,
+  "ember": 52,
+  "encore": 227,
+  "endeavor": 299,
+  "endure": 203,
+  "energyball": 428,
+  "entrainment": 510,
+  "eruption": 300,
+  "esperwing": 838,
+  "eternabeam": 793,
+  "expandingforce": 795,
+  "explosion": 153,
+  "extrasensory": 342,
+  "extremeevoboost": 700,
+  "extremespeed": 261,
+  "facade": 279,
+  "fairylock": 603,
+  "fairywind": 600,
+  "fakeout": 268,
+  "faketears": 329,
+  "falsesurrender": 791,
+  "falseswipe": 206,
+  "featherdance": 313,
+  "feint": 380,
+  "feintattack": 185,
+  "fellstinger": 581,
+  "ficklebeam": 905,
+  "fierydance": 568,
+  "fierywrath": 820,
+  "filletaway": 866,
+  "finalgambit": 531,
+  "fireblast": 126,
+  "firefang": 440,
+  "firelash": 678,
+  "firepledge": 535,
+  "firepunch": 7,
+  "firespin": 83,
+  "firstimpression": 658,
+  "fishiousrend": 753,
+  "fissure": 90,
+  "flail": 175,
+  "flameburst": 497,
+  "flamecharge": 504,
+  "flamethrower": 53,
+  "flamewheel": 172,
+  "flareblitz": 410,
+  "flash": 148,
+  "flashcannon": 446,
+  "flatter": 276,
+  "fleurcannon": 703,
+  "fling": 390,
+  "flipturn": 810,
+  "floatyfall": 729,
+  "floralhealing": 664,
+  "flowershield": 595,
+  "flowertrick": 868,
+  "fly": 19,
+  "flyingpress": 576,
+  "focusblast": 427,
+  "focusenergy": 116,
+  "focuspunch": 280,
+  "followme": 282,
+  "forcepalm": 411,
+  "foresight": 193,
+  "forestscurse": 587,
+  "foulplay": 508,
+  "freezedry": 589,
+  "freezeshock": 569,
+  "freezingglare": 819,
+  "freezyfrost": 737,
+  "frenzyplant": 354,
+  "frostbreath": 540,
+  "frustration": 218,
+  "furyattack": 31,
+  "furycutter": 210,
+  "furyswipes": 154,
+  "fusionbolt": 575,
+  "fusionflare": 574,
+  "futuresight": 264,
+  "gastroacid": 396,
+  "geargrind": 560,
+  "gearup": 672,
+  "genesissupernova": 701,
+  "geomancy": 617,
+  "gigadrain": 202,
+  "gigaimpact": 432,
+  "gigatonhammer": 891,
+  "gigavolthavoc": 650,
+  "glaciallance": 822,
+  "glaciate": 565,
+  "glaiverush": 860,
+  "glare": 137,
+  "glitzyglow": 734,
+  "gmaxbefuddle": 919,
+  "gmaxcannonade": 920,
+  "gmaxcentiferno": 921,
+  "gmaxchistrike": 922,
+  "gmaxcuddle": 923,
+  "gmaxdepletion": 924,
+  "gmaxdrumsolo": 925,
+  "gmaxfinale": 926,
+  "gmaxfireball": 927,
+  "gmaxfoamburst": 928,
+  "gmaxgoldrush": 929,
+  "gmaxgravitas": 930,
+  "gmaxhydrosnipe": 931,
+  "gmaxmalodor": 932,
+  "gmaxmeltdown": 933,
+  "gmaxoneblow": 934,
+  "gmaxrapidflow": 935,
+  "gmaxreplenish": 936,
+  "gmaxresonance": 937,
+  "gmaxsandblast": 938,
+  "gmaxsmite": 939,
+  "gmaxsnooze": 940,
+  "gmaxsteelsurge": 941,
+  "gmaxstonesurge": 942,
+  "gmaxstunshock": 943,
+  "gmaxsweetness": 944,
+  "gmaxtartness": 945,
+  "gmaxterror": 946,
+  "gmaxvinelash": 947,
+  "gmaxvolcalith": 948,
+  "gmaxvoltcrash": 949,
+  "gmaxwildfire": 950,
+  "gmaxwindrage": 951,
+  "grassknot": 463,
+  "grasspledge": 536,
+  "grasswhistle": 336,
+  "grassyglide": 801,
+  "grassyterrain": 596,
+  "gravapple": 786,
+  "gravity": 372,
+  "growl": 45,
+  "growth": 74,
+  "grudge": 304,
+  "guardianofalola": 696,
+  "guardsplit": 486,
+  "guardswap": 401,
+  "guillotine": 12,
+  "gunkshot": 457,
+  "gust": 16,
+  "gyroball": 376,
+  "hail": 274,
+  "hammerarm": 375,
+  "happyhour": 619,
+  "harden": 106,
+  "hardpress": 910,
+  "haze": 114,
+  "headbutt": 29,
+  "headcharge": 559,
+  "headlongrush": 836,
+  "headsmash": 473,
+  "healbell": 215,
+  "healblock": 393,
+  "healingwish": 377,
+  "healorder": 472,
+  "healpulse": 521,
+  "heartstamp": 547,
+  "heartswap": 407,
+  "heatcrash": 551,
+  "heatwave": 273,
+  "heavyslam": 500,
+  "helpinghand": 286,
+  "hex": 522,
+  "hiddenpower": 237,
+  "hiddenpowerbug": 238,
+  "hiddenpowerdark": 239,
+  "hiddenpowerdragon": 240,
+  "hiddenpowerelectric": 241,
+  "hiddenpowerfighting": 242,
+  "hiddenpowerfire": 243,
+  "hiddenpowerflying": 244,
+  "hiddenpowerghost": 245,
+  "hiddenpowergrass": 246,
+  "hiddenpowerground": 247,
+  "hiddenpowerice": 248,
+  "hiddenpowerpoison": 249,
+  "hiddenpowerpsychic": 250,
+  "hiddenpowerrock": 251,
+  "hiddenpowersteel": 252,
+  "hiddenpowerwater": 253,
+  "highhorsepower": 665,
+  "highjumpkick": 136,
+  "holdback": 626,
+  "holdhands": 623,
+  "honeclaws": 484,
+  "hornattack": 30,
+  "horndrill": 32,
+  "hornleech": 548,
+  "howl": 352,
+  "hurricane": 558,
+  "hydrocannon": 324,
+  "hydropump": 56,
+  "hydrosteam": 874,
+  "hydrovortex": 648,
+  "hyperbeam": 63,
+  "hyperdrill": 885,
+  "hyperfang": 158,
+  "hyperspacefury": 637,
+  "hyperspacehole": 609,
+  "hypervoice": 320,
+  "hypnosis": 95,
+  "iceball": 317,
+  "icebeam": 58,
+  "iceburn": 570,
+  "icefang": 439,
+  "icehammer": 663,
+  "icepunch": 8,
+  "iceshard": 436,
+  "icespinner": 859,
+  "iciclecrash": 572,
+  "iciclespear": 349,
+  "icywind": 196,
+  "imprison": 302,
+  "incinerate": 526,
+  "infernalparade": 842,
+  "inferno": 533,
+  "infernooverdrive": 647,
+  "infestation": 627,
+  "ingrain": 291,
+  "instruct": 687,
+  "iondeluge": 585,
+  "irondefense": 350,
+  "ironhead": 458,
+  "irontail": 231,
+  "ivycudgel": 902,
+  "jawlock": 744,
+  "jetpunch": 855,
+  "judgment": 465,
+  "jumpkick": 26,
+  "junglehealing": 814,
+  "karatechop": 2,
+  "kinesis": 134,
+  "kingsshield": 604,
+  "knockoff": 298,
+  "kowtowcleave": 867,
+  "landswrath": 632,
+  "laserfocus": 671,
+  "lashout": 806,
+  "lastresort": 403,
+  "lastrespects": 852,
+  "lavaplume": 452,
+  "leafage": 668,
+  "leafblade": 364,
+  "leafstorm": 453,
+  "leaftornado": 552,
+  "leechlife": 141,
+  "leechseed": 73,
+  "leer": 43,
+  "letssnuggleforever": 724,
+  "lick": 122,
+  "lifedew": 789,
+  "lightofruin": 633,
+  "lightscreen": 113,
+  "lightthatburnsthesky": 721,
+  "liquidation": 708,
+  "lockon": 199,
+  "lovelykiss": 142,
+  "lowkick": 67,
+  "lowsweep": 506,
+  "luckychant": 397,
+  "luminacrash": 853,
+  "lunarblessing": 847,
+  "lunardance": 477,
+  "lunge": 677,
+  "lusterpurge": 311,
+  "machpunch": 183,
+  "magicalleaf": 361,
+  "magicaltorque": 898,
+  "magiccoat": 293,
+  "magicpowder": 748,
+  "magicroom": 494,
+  "magmastorm": 479,
+  "magnetbomb": 459,
+  "magneticflux": 618,
+  "magnetrise": 409,
+  "magnitude": 222,
+  "makeitrain": 872,
+  "maliciousmoonsault": 694,
+  "malignantchain": 917,
+  "matblock": 577,
+  "matchagotcha": 900,
+  "maxairstream": 764,
+  "maxdarkness": 770,
+  "maxflare": 755,
+  "maxflutterby": 756,
+  "maxgeyser": 763,
+  "maxguard": 741,
+  "maxhailstorm": 761,
+  "maxknuckle": 759,
+  "maxlightning": 757,
+  "maxmindstorm": 767,
+  "maxooze": 762,
+  "maxovergrowth": 771,
+  "maxphantasm": 760,
+  "maxquake": 769,
+  "maxrockfall": 768,
+  "maxstarfall": 765,
+  "maxsteelspike": 772,
+  "maxstrike": 758,
+  "maxwyrmwind": 766,
+  "meanlook": 212,
+  "meditate": 96,
+  "mefirst": 398,
+  "megadrain": 72,
+  "megahorn": 224,
+  "megakick": 25,
+  "megapunch": 5,
+  "memento": 278,
+  "menacingmoonrazemaelstrom": 723,
+  "metalburst": 384,
+  "metalclaw": 232,
+  "metalsound": 335,
+  "meteorassault": 792,
+  "meteorbeam": 798,
+  "meteormash": 325,
+  "metronome": 118,
+  "mightycleave": 908,
+  "milkdrink": 208,
+  "mimic": 102,
+  "mindblown": 718,
+  "mindreader": 170,
+  "minimize": 107,
+  "miracleeye": 373,
+  "mirrorcoat": 259,
+  "mirrormove": 119,
+  "mirrorshot": 445,
+  "mist": 54,
+  "mistball": 312,
+  "mistyexplosion": 800,
+  "mistyterrain": 597,
+  "moonblast": 601,
+  "moongeistbeam": 712,
+  "moonlight": 236,
+  "morningsun": 234,
+  "mortalspin": 864,
+  "mountaingale": 834,
+  "mudbomb": 442,
+  "muddywater": 346,
+  "mudshot": 357,
+  "mudslap": 189,
+  "mudsport": 316,
+  "multiattack": 716,
+  "mysticalfire": 611,
+  "mysticalpower": 830,
+  "nastyplot": 433,
+  "naturalgift": 379,
+  "naturepower": 283,
+  "naturesmadness": 715,
+  "needlearm": 318,
+  "neverendingnightmare": 645,
+  "nightdaze": 555,
+  "nightmare": 171,
+  "nightshade": 101,
+  "nightslash": 416,
+  "nihillight": 918,
+  "nobleroar": 584,
+  "noretreat": 746,
+  "noxioustorque": 896,
+  "nuzzle": 625,
+  "oblivionwing": 629,
+  "obstruct": 790,
+  "oceanicoperetta": 695,
+  "octazooka": 190,
+  "octolock": 751,
+  "odorsleuth": 332,
+  "ominouswind": 482,
+  "orderup": 854,
+  "originpulse": 634,
+  "outrage": 200,
+  "overdrive": 784,
+  "overheat": 331,
+  "painsplit": 220,
+  "paleowave": 952,
+  "paraboliccharge": 586,
+  "partingshot": 591,
+  "payback": 387,
+  "payday": 6,
+  "peck": 64,
+  "perishsong": 195,
+  "petalblizzard": 588,
+  "petaldance": 80,
+  "phantomforce": 582,
+  "photongeyser": 720,
+  "pikapapow": 730,
+  "pinmissile": 42,
+  "plasmafists": 719,
+  "playnice": 605,
+  "playrough": 599,
+  "pluck": 381,
+  "poisonfang": 321,
+  "poisongas": 139,
+  "poisonjab": 414,
+  "poisonpowder": 77,
+  "poisonsting": 40,
+  "poisontail": 358,
+  "polarflare": 953,
+  "pollenpuff": 674,
+  "poltergeist": 807,
+  "populationbomb": 858,
+  "pounce": 882,
+  "pound": 1,
+  "powder": 616,
+  "powdersnow": 181,
+  "powergem": 424,
+  "powershift": 827,
+  "powersplit": 487,
+  "powerswap": 400,
+  "powertrick": 395,
+  "powertrip": 679,
+  "poweruppunch": 628,
+  "powerwhip": 454,
+  "precipiceblades": 635,
+  "present": 217,
+  "prismaticlaser": 709,
+  "protect": 182,
+  "psybeam": 60,
+  "psyblade": 873,
+  "psychic": 94,
+  "psychicfangs": 704,
+  "psychicnoise": 915,
+  "psychicterrain": 676,
+  "psychoboost": 370,
+  "psychocut": 443,
+  "psychoshift": 391,
+  "psychup": 260,
+  "psyshieldbash": 826,
+  "psyshock": 489,
+  "psystrike": 556,
+  "psywave": 149,
+  "pulverizingpancake": 699,
+  "punishment": 402,
+  "purify": 683,
+  "pursuit": 228,
+  "pyroball": 778,
+  "quash": 527,
+  "quickattack": 98,
+  "quickguard": 517,
+  "quiverdance": 499,
+  "rage": 99,
+  "ragefist": 887,
+  "ragepowder": 492,
+  "ragingbull": 871,
+  "ragingfury": 831,
+  "raindance": 256,
+  "rapidspin": 229,
+  "razorleaf": 75,
+  "razorshell": 550,
+  "razorwind": 13,
+  "recover": 105,
+  "recycle": 294,
+  "reflect": 115,
+  "reflecttype": 529,
+  "refresh": 303,
+  "relicsong": 563,
+  "rest": 156,
+  "retaliate": 530,
+  "return": 216,
+  "revelationdance": 684,
+  "revenge": 295,
+  "reversal": 179,
+  "revivalblessing": 861,
+  "risingvoltage": 802,
+  "roar": 46,
+  "roaroftime": 475,
+  "rockblast": 366,
+  "rockclimb": 447,
+  "rockpolish": 413,
+  "rockslide": 157,
+  "rocksmash": 265,
+  "rockthrow": 88,
+  "rocktomb": 333,
+  "rockwrecker": 455,
+  "roleplay": 288,
+  "rollingkick": 27,
+  "rollout": 205,
+  "roost": 371,
+  "rototiller": 579,
+  "round": 512,
+  "ruination": 875,
+  "sacredfire": 221,
+  "sacredsword": 549,
+  "safeguard": 219,
+  "saltcure": 862,
+  "sandattack": 28,
+  "sandsearstorm": 846,
+  "sandstorm": 201,
+  "sandtomb": 344,
+  "sappyseed": 736,
+  "savagespinout": 644,
+  "scald": 519,
+  "scaleshot": 797,
+  "scaryface": 184,
+  "scorchingsands": 813,
+  "scratch": 10,
+  "screech": 103,
+  "searingshot": 561,
+  "searingsunrazesmash": 722,
+  "secretpower": 306,
+  "secretsword": 564,
+  "seedbomb": 418,
+  "seedflare": 481,
+  "seismictoss": 69,
+  "selfdestruct": 120,
+  "shadowball": 263,
+  "shadowbone": 706,
+  "shadowclaw": 437,
+  "shadowforce": 483,
+  "shadowpunch": 341,
+  "shadowsneak": 441,
+  "shadowstrike": 954,
+  "sharpen": 159,
+  "shatteredpsyche": 651,
+  "shedtail": 878,
+  "sheercold": 345,
+  "shellsidearm": 799,
+  "shellsmash": 520,
+  "shelltrap": 702,
+  "shelter": 840,
+  "shiftgear": 524,
+  "shockwave": 367,
+  "shoreup": 657,
+  "signalbeam": 340,
+  "silktrap": 850,
+  "silverwind": 334,
+  "simplebeam": 509,
+  "sing": 47,
+  "sinisterarrowraid": 693,
+  "sizzlyslide": 733,
+  "sketch": 166,
+  "skillswap": 301,
+  "skittersmack": 804,
+  "skullbash": 130,
+  "skyattack": 143,
+  "skydrop": 523,
+  "skyuppercut": 343,
+  "slackoff": 319,
+  "slam": 21,
+  "slash": 163,
+  "sleeppowder": 79,
+  "sleeptalk": 214,
+  "sludge": 124,
+  "sludgebomb": 188,
+  "sludgewave": 498,
+  "smackdown": 495,
+  "smartstrike": 682,
+  "smellingsalts": 281,
+  "smog": 123,
+  "smokescreen": 108,
+  "snaptrap": 777,
+  "snarl": 571,
+  "snatch": 305,
+  "snipeshot": 743,
+  "snore": 173,
+  "snowscape": 881,
+  "soak": 503,
+  "softboiled": 135,
+  "solarbeam": 76,
+  "solarblade": 667,
+  "sonicboom": 49,
+  "soulstealing7starstrike": 697,
+  "spacialrend": 476,
+  "spark": 209,
+  "sparklingaria": 662,
+  "sparklyswirl": 738,
+  "spectralthief": 710,
+  "speedswap": 681,
+  "spicyextract": 856,
+  "spiderweb": 169,
+  "spikecannon": 131,
+  "spikes": 191,
+  "spikyshield": 612,
+  "spinout": 857,
+  "spiritbreak": 787,
+  "spiritshackle": 660,
+  "spite": 180,
+  "spitup": 271,
+  "splash": 150,
+  "splinteredstormshards": 725,
+  "splishysplash": 728,
+  "spore": 147,
+  "spotlight": 669,
+  "springtidestorm": 829,
+  "stealthrock": 462,
+  "steameruption": 608,
+  "steamroller": 553,
+  "steelbeam": 794,
+  "steelroller": 796,
+  "steelwing": 211,
+  "stickyweb": 580,
+  "stockpile": 270,
+  "stokedsparksurfer": 698,
+  "stomp": 23,
+  "stompingtantrum": 705,
+  "stoneaxe": 828,
+  "stoneedge": 460,
+  "storedpower": 516,
+  "stormthrow": 496,
+  "strangesteam": 788,
+  "strength": 70,
+  "strengthsap": 666,
+  "stringshot": 81,
+  "struggle": 165,
+  "strugglebug": 538,
+  "stuffcheeks": 745,
+  "stunspore": 78,
+  "submission": 66,
+  "substitute": 164,
+  "subzeroslammer": 652,
+  "suckerpunch": 405,
+  "sunnyday": 257,
+  "sunsteelstrike": 711,
+  "supercellslam": 914,
+  "superfang": 162,
+  "superpower": 292,
+  "supersonic": 48,
+  "supersonicskystrike": 640,
+  "surf": 57,
+  "surgingstrikes": 816,
+  "swagger": 207,
+  "swallow": 272,
+  "sweetkiss": 186,
+  "sweetscent": 230,
+  "swift": 129,
+  "switcheroo": 431,
+  "swordsdance": 14,
+  "synchronoise": 501,
+  "synthesis": 235,
+  "syrupbomb": 901,
+  "tachyoncutter": 909,
+  "tackle": 33,
+  "tailglow": 310,
+  "tailslap": 557,
+  "tailwhip": 39,
+  "tailwind": 382,
+  "takedown": 36,
+  "takeheart": 848,
+  "tarshot": 747,
+  "taunt": 285,
+  "tearfullook": 713,
+  "teatime": 750,
+  "technoblast": 562,
+  "tectonicrage": 642,
+  "teeterdance": 314,
+  "telekinesis": 493,
+  "teleport": 100,
+  "temperflare": 913,
+  "terablast": 849,
+  "terastarstorm": 904,
+  "terrainpulse": 803,
+  "thief": 168,
+  "thousandarrows": 630,
+  "thousandwaves": 631,
+  "thrash": 37,
+  "throatchop": 673,
+  "thunder": 87,
+  "thunderbolt": 85,
+  "thundercage": 817,
+  "thunderclap": 907,
+  "thunderfang": 438,
+  "thunderouskick": 821,
+  "thunderpunch": 9,
+  "thundershock": 84,
+  "thunderwave": 86,
+  "tickle": 337,
+  "tidyup": 880,
+  "topsyturvy": 592,
+  "torchsong": 869,
+  "torment": 275,
+  "toxic": 92,
+  "toxicspikes": 406,
+  "toxicthread": 670,
+  "trailblaze": 883,
+  "transform": 144,
+  "triattack": 161,
+  "trick": 287,
+  "trickortreat": 583,
+  "trickroom": 449,
+  "triplearrows": 841,
+  "tripleaxel": 811,
+  "tripledive": 863,
+  "triplekick": 167,
+  "tropkick": 686,
+  "trumpcard": 392,
+  "twinbeam": 886,
+  "twineedle": 41,
+  "twinkletackle": 655,
+  "twister": 255,
+  "upperhand": 916,
+  "uproar": 269,
+  "uturn": 385,
+  "vacuumwave": 426,
+  "vcreate": 573,
+  "veeveevolley": 739,
+  "venomdrench": 615,
+  "venoshock": 490,
+  "victorydance": 835,
+  "vinewhip": 22,
+  "visegrip": 11,
+  "vitalthrow": 233,
+  "voltswitch": 537,
+  "volttackle": 360,
+  "wakeupslap": 374,
+  "waterfall": 127,
+  "watergun": 55,
+  "waterpledge": 534,
+  "waterpulse": 368,
+  "watershuriken": 610,
+  "watersport": 362,
+  "waterspout": 339,
+  "wavecrash": 832,
+  "weatherball": 327,
+  "whirlpool": 266,
+  "whirlwind": 18,
+  "wickedblow": 815,
+  "wickedtorque": 895,
+  "wideguard": 485,
+  "wildboltstorm": 845,
+  "wildcharge": 544,
+  "willowisp": 277,
+  "wingattack": 17,
+  "wish": 289,
+  "withdraw": 110,
+  "wonderroom": 488,
+  "woodhammer": 468,
+  "workup": 542,
+  "worryseed": 404,
+  "wrap": 35,
+  "wringout": 394,
+  "xscissor": 420,
+  "yawn": 297,
+  "zapcannon": 192,
+  "zenheadbutt": 444,
+  "zingzap": 714,
+  "zippyzap": 727
+ },
+ "schema": 1,
+ "species_formes": {
+  "1": [
+   "bulbasaur"
+  ],
+  "10": [
+   "caterpie"
+  ],
+  "100": [
+   "voltorb",
+   "voltorbhisui"
+  ],
+  "1000": [
+   "gholdengo"
+  ],
+  "1001": [
+   "wochien"
+  ],
+  "1002": [
+   "chienpao"
+  ],
+  "1003": [
+   "tinglu"
+  ],
+  "1004": [
+   "chiyu"
+  ],
+  "1005": [
+   "roaringmoon"
+  ],
+  "1006": [
+   "ironvaliant"
+  ],
+  "1007": [
+   "koraidon"
+  ],
+  "1008": [
+   "miraidon"
+  ],
+  "1009": [
+   "walkingwake"
+  ],
+  "101": [
+   "electrode",
+   "electrodehisui"
+  ],
+  "1010": [
+   "ironleaves"
+  ],
+  "1011": [
+   "dipplin"
+  ],
+  "1012": [
+   "poltchageist",
+   "poltchageistartisan"
+  ],
+  "1013": [
+   "sinistcha",
+   "sinistchamasterpiece"
+  ],
+  "1014": [
+   "okidogi"
+  ],
+  "1015": [
+   "munkidori"
+  ],
+  "1016": [
+   "fezandipiti"
+  ],
+  "1017": [
+   "ogerpon",
+   "ogerponcornerstone",
+   "ogerponcornerstonetera",
+   "ogerponhearthflame",
+   "ogerponhearthflametera",
+   "ogerpontealtera",
+   "ogerponwellspring",
+   "ogerponwellspringtera"
+  ],
+  "1018": [
+   "archaludon"
+  ],
+  "1019": [
+   "hydrapple"
+  ],
+  "102": [
+   "exeggcute"
+  ],
+  "1020": [
+   "gougingfire"
+  ],
+  "1021": [
+   "ragingbolt"
+  ],
+  "1022": [
+   "ironboulder"
+  ],
+  "1023": [
+   "ironcrown"
+  ],
+  "1024": [
+   "terapagos",
+   "terapagosstellar",
+   "terapagosterastal"
+  ],
+  "1025": [
+   "pecharunt"
+  ],
+  "103": [
+   "exeggutor",
+   "exeggutoralola"
+  ],
+  "104": [
+   "cubone"
+  ],
+  "105": [
+   "marowak",
+   "marowakalola",
+   "marowakalolatotem"
+  ],
+  "106": [
+   "hitmonlee"
+  ],
+  "107": [
+   "hitmonchan"
+  ],
+  "108": [
+   "lickitung"
+  ],
+  "109": [
+   "koffing"
+  ],
+  "11": [
+   "metapod"
+  ],
+  "110": [
+   "weezing",
+   "weezinggalar"
+  ],
+  "111": [
+   "rhyhorn"
+  ],
+  "112": [
+   "rhydon"
+  ],
+  "113": [
+   "chansey"
+  ],
+  "114": [
+   "tangela"
+  ],
+  "115": [
+   "kangaskhan",
+   "kangaskhanmega"
+  ],
+  "116": [
+   "horsea"
+  ],
+  "117": [
+   "seadra"
+  ],
+  "118": [
+   "goldeen"
+  ],
+  "119": [
+   "seaking"
+  ],
+  "12": [
+   "butterfree",
+   "butterfreegmax"
+  ],
+  "120": [
+   "staryu"
+  ],
+  "121": [
+   "starmie",
+   "starmiemega"
+  ],
+  "122": [
+   "mrmime",
+   "mrmimegalar"
+  ],
+  "123": [
+   "scyther"
+  ],
+  "124": [
+   "jynx"
+  ],
+  "125": [
+   "electabuzz"
+  ],
+  "126": [
+   "magmar"
+  ],
+  "127": [
+   "pinsir",
+   "pinsirmega"
+  ],
+  "128": [
+   "tauros",
+   "taurospaldeaaqua",
+   "taurospaldeablaze",
+   "taurospaldeacombat"
+  ],
+  "129": [
+   "magikarp"
+  ],
+  "13": [
+   "weedle"
+  ],
+  "130": [
+   "gyarados",
+   "gyaradosmega"
+  ],
+  "131": [
+   "lapras",
+   "laprasgmax"
+  ],
+  "132": [
+   "ditto"
+  ],
+  "133": [
+   "eevee",
+   "eeveegmax",
+   "eeveestarter"
+  ],
+  "134": [
+   "vaporeon"
+  ],
+  "135": [
+   "jolteon"
+  ],
+  "136": [
+   "flareon"
+  ],
+  "137": [
+   "porygon"
+  ],
+  "138": [
+   "omanyte"
+  ],
+  "139": [
+   "omastar"
+  ],
+  "14": [
+   "kakuna"
+  ],
+  "140": [
+   "kabuto"
+  ],
+  "141": [
+   "kabutops"
+  ],
+  "142": [
+   "aerodactyl",
+   "aerodactylmega"
+  ],
+  "143": [
+   "snorlax",
+   "snorlaxgmax"
+  ],
+  "144": [
+   "articuno",
+   "articunogalar"
+  ],
+  "145": [
+   "zapdos",
+   "zapdosgalar"
+  ],
+  "146": [
+   "moltres",
+   "moltresgalar"
+  ],
+  "147": [
+   "dratini"
+  ],
+  "148": [
+   "dragonair"
+  ],
+  "149": [
+   "dragonite",
+   "dragonitemega"
+  ],
+  "15": [
+   "beedrill",
+   "beedrillmega"
+  ],
+  "150": [
+   "mewtwo",
+   "mewtwomegax",
+   "mewtwomegay"
+  ],
+  "151": [
+   "mew"
+  ],
+  "152": [
+   "chikorita"
+  ],
+  "153": [
+   "bayleef"
+  ],
+  "154": [
+   "meganium",
+   "meganiummega"
+  ],
+  "155": [
+   "cyndaquil"
+  ],
+  "156": [
+   "quilava"
+  ],
+  "157": [
+   "typhlosion",
+   "typhlosionhisui"
+  ],
+  "158": [
+   "totodile"
+  ],
+  "159": [
+   "croconaw"
+  ],
+  "16": [
+   "pidgey"
+  ],
+  "160": [
+   "feraligatr",
+   "feraligatrmega"
+  ],
+  "161": [
+   "sentret"
+  ],
+  "162": [
+   "furret"
+  ],
+  "163": [
+   "hoothoot"
+  ],
+  "164": [
+   "noctowl"
+  ],
+  "165": [
+   "ledyba"
+  ],
+  "166": [
+   "ledian"
+  ],
+  "167": [
+   "spinarak"
+  ],
+  "168": [
+   "ariados"
+  ],
+  "169": [
+   "crobat"
+  ],
+  "17": [
+   "pidgeotto"
+  ],
+  "170": [
+   "chinchou"
+  ],
+  "171": [
+   "lanturn"
+  ],
+  "172": [
+   "pichu",
+   "pichuspikyeared"
+  ],
+  "173": [
+   "cleffa"
+  ],
+  "174": [
+   "igglybuff"
+  ],
+  "175": [
+   "togepi"
+  ],
+  "176": [
+   "togetic"
+  ],
+  "177": [
+   "natu"
+  ],
+  "178": [
+   "xatu"
+  ],
+  "179": [
+   "mareep"
+  ],
+  "18": [
+   "pidgeot",
+   "pidgeotmega"
+  ],
+  "180": [
+   "flaaffy"
+  ],
+  "181": [
+   "ampharos",
+   "ampharosmega"
+  ],
+  "182": [
+   "bellossom"
+  ],
+  "183": [
+   "marill"
+  ],
+  "184": [
+   "azumarill"
+  ],
+  "185": [
+   "sudowoodo"
+  ],
+  "186": [
+   "politoed"
+  ],
+  "187": [
+   "hoppip"
+  ],
+  "188": [
+   "skiploom"
+  ],
+  "189": [
+   "jumpluff"
+  ],
+  "19": [
+   "rattata",
+   "rattataalola"
+  ],
+  "190": [
+   "aipom"
+  ],
+  "191": [
+   "sunkern"
+  ],
+  "192": [
+   "sunflora"
+  ],
+  "193": [
+   "yanma"
+  ],
+  "194": [
+   "wooper",
+   "wooperpaldea"
+  ],
+  "195": [
+   "quagsire"
+  ],
+  "196": [
+   "espeon"
+  ],
+  "197": [
+   "umbreon"
+  ],
+  "198": [
+   "murkrow"
+  ],
+  "199": [
+   "slowking",
+   "slowkinggalar"
+  ],
+  "2": [
+   "ivysaur"
+  ],
+  "20": [
+   "raticate",
+   "raticatealola",
+   "raticatealolatotem"
+  ],
+  "200": [
+   "misdreavus"
+  ],
+  "201": [
+   "unown"
+  ],
+  "202": [
+   "wobbuffet"
+  ],
+  "203": [
+   "girafarig"
+  ],
+  "204": [
+   "pineco"
+  ],
+  "205": [
+   "forretress"
+  ],
+  "206": [
+   "dunsparce"
+  ],
+  "207": [
+   "gligar"
+  ],
+  "208": [
+   "steelix",
+   "steelixmega"
+  ],
+  "209": [
+   "snubbull"
+  ],
+  "21": [
+   "spearow"
+  ],
+  "210": [
+   "granbull"
+  ],
+  "211": [
+   "qwilfish",
+   "qwilfishhisui"
+  ],
+  "212": [
+   "scizor",
+   "scizormega"
+  ],
+  "213": [
+   "shuckle"
+  ],
+  "214": [
+   "heracross",
+   "heracrossmega"
+  ],
+  "215": [
+   "sneasel",
+   "sneaselhisui"
+  ],
+  "216": [
+   "teddiursa"
+  ],
+  "217": [
+   "ursaring"
+  ],
+  "218": [
+   "slugma"
+  ],
+  "219": [
+   "magcargo"
+  ],
+  "22": [
+   "fearow"
+  ],
+  "220": [
+   "swinub"
+  ],
+  "221": [
+   "piloswine"
+  ],
+  "222": [
+   "corsola",
+   "corsolagalar"
+  ],
+  "223": [
+   "remoraid"
+  ],
+  "224": [
+   "octillery"
+  ],
+  "225": [
+   "delibird"
+  ],
+  "226": [
+   "mantine"
+  ],
+  "227": [
+   "skarmory",
+   "skarmorymega"
+  ],
+  "228": [
+   "houndour"
+  ],
+  "229": [
+   "houndoom",
+   "houndoommega"
+  ],
+  "23": [
+   "ekans"
+  ],
+  "230": [
+   "kingdra"
+  ],
+  "231": [
+   "phanpy"
+  ],
+  "232": [
+   "donphan"
+  ],
+  "233": [
+   "porygon2"
+  ],
+  "234": [
+   "stantler"
+  ],
+  "235": [
+   "smeargle"
+  ],
+  "236": [
+   "tyrogue"
+  ],
+  "237": [
+   "hitmontop"
+  ],
+  "238": [
+   "smoochum"
+  ],
+  "239": [
+   "elekid"
+  ],
+  "24": [
+   "arbok"
+  ],
+  "240": [
+   "magby"
+  ],
+  "241": [
+   "miltank"
+  ],
+  "242": [
+   "blissey"
+  ],
+  "243": [
+   "raikou"
+  ],
+  "244": [
+   "entei"
+  ],
+  "245": [
+   "suicune"
+  ],
+  "246": [
+   "larvitar"
+  ],
+  "247": [
+   "pupitar"
+  ],
+  "248": [
+   "tyranitar",
+   "tyranitarmega"
+  ],
+  "249": [
+   "lugia"
+  ],
+  "25": [
+   "pikachu",
+   "pikachualola",
+   "pikachubelle",
+   "pikachucosplay",
+   "pikachugmax",
+   "pikachuhoenn",
+   "pikachukalos",
+   "pikachulibre",
+   "pikachuoriginal",
+   "pikachupartner",
+   "pikachuphd",
+   "pikachupopstar",
+   "pikachurockstar",
+   "pikachusinnoh",
+   "pikachustarter",
+   "pikachuunova",
+   "pikachuworld"
+  ],
+  "250": [
+   "hooh"
+  ],
+  "251": [
+   "celebi"
+  ],
+  "252": [
+   "treecko"
+  ],
+  "253": [
+   "grovyle"
+  ],
+  "254": [
+   "sceptile",
+   "sceptilemega"
+  ],
+  "255": [
+   "torchic"
+  ],
+  "256": [
+   "combusken"
+  ],
+  "257": [
+   "blaziken",
+   "blazikenmega"
+  ],
+  "258": [
+   "mudkip"
+  ],
+  "259": [
+   "marshtomp"
+  ],
+  "26": [
+   "raichu",
+   "raichualola",
+   "raichumegax",
+   "raichumegay"
+  ],
+  "260": [
+   "swampert",
+   "swampertmega"
+  ],
+  "261": [
+   "poochyena"
+  ],
+  "262": [
+   "mightyena"
+  ],
+  "263": [
+   "zigzagoon",
+   "zigzagoongalar"
+  ],
+  "264": [
+   "linoone",
+   "linoonegalar"
+  ],
+  "265": [
+   "wurmple"
+  ],
+  "266": [
+   "silcoon"
+  ],
+  "267": [
+   "beautifly"
+  ],
+  "268": [
+   "cascoon"
+  ],
+  "269": [
+   "dustox"
+  ],
+  "27": [
+   "sandshrew",
+   "sandshrewalola"
+  ],
+  "270": [
+   "lotad"
+  ],
+  "271": [
+   "lombre"
+  ],
+  "272": [
+   "ludicolo"
+  ],
+  "273": [
+   "seedot"
+  ],
+  "274": [
+   "nuzleaf"
+  ],
+  "275": [
+   "shiftry"
+  ],
+  "276": [
+   "taillow"
+  ],
+  "277": [
+   "swellow"
+  ],
+  "278": [
+   "wingull"
+  ],
+  "279": [
+   "pelipper"
+  ],
+  "28": [
+   "sandslash",
+   "sandslashalola"
+  ],
+  "280": [
+   "ralts"
+  ],
+  "281": [
+   "kirlia"
+  ],
+  "282": [
+   "gardevoir",
+   "gardevoirmega"
+  ],
+  "283": [
+   "surskit"
+  ],
+  "284": [
+   "masquerain"
+  ],
+  "285": [
+   "shroomish"
+  ],
+  "286": [
+   "breloom"
+  ],
+  "287": [
+   "slakoth"
+  ],
+  "288": [
+   "vigoroth"
+  ],
+  "289": [
+   "slaking"
+  ],
+  "29": [
+   "nidoranf"
+  ],
+  "290": [
+   "nincada"
+  ],
+  "291": [
+   "ninjask"
+  ],
+  "292": [
+   "shedinja"
+  ],
+  "293": [
+   "whismur"
+  ],
+  "294": [
+   "loudred"
+  ],
+  "295": [
+   "exploud"
+  ],
+  "296": [
+   "makuhita"
+  ],
+  "297": [
+   "hariyama"
+  ],
+  "298": [
+   "azurill"
+  ],
+  "299": [
+   "nosepass"
+  ],
+  "3": [
+   "venusaur",
+   "venusaurgmax",
+   "venusaurmega"
+  ],
+  "30": [
+   "nidorina"
+  ],
+  "300": [
+   "skitty"
+  ],
+  "301": [
+   "delcatty"
+  ],
+  "302": [
+   "sableye",
+   "sableyemega"
+  ],
+  "303": [
+   "mawile",
+   "mawilemega"
+  ],
+  "304": [
+   "aron"
+  ],
+  "305": [
+   "lairon"
+  ],
+  "306": [
+   "aggron",
+   "aggronmega"
+  ],
+  "307": [
+   "meditite"
+  ],
+  "308": [
+   "medicham",
+   "medichammega"
+  ],
+  "309": [
+   "electrike"
+  ],
+  "31": [
+   "nidoqueen"
+  ],
+  "310": [
+   "manectric",
+   "manectricmega"
+  ],
+  "311": [
+   "plusle"
+  ],
+  "312": [
+   "minun"
+  ],
+  "313": [
+   "volbeat"
+  ],
+  "314": [
+   "illumise"
+  ],
+  "315": [
+   "roselia"
+  ],
+  "316": [
+   "gulpin"
+  ],
+  "317": [
+   "swalot"
+  ],
+  "318": [
+   "carvanha"
+  ],
+  "319": [
+   "sharpedo",
+   "sharpedomega"
+  ],
+  "32": [
+   "nidoranm"
+  ],
+  "320": [
+   "wailmer"
+  ],
+  "321": [
+   "wailord"
+  ],
+  "322": [
+   "numel"
+  ],
+  "323": [
+   "camerupt",
+   "cameruptmega"
+  ],
+  "324": [
+   "torkoal"
+  ],
+  "325": [
+   "spoink"
+  ],
+  "326": [
+   "grumpig"
+  ],
+  "327": [
+   "spinda"
+  ],
+  "328": [
+   "trapinch"
+  ],
+  "329": [
+   "vibrava"
+  ],
+  "33": [
+   "nidorino"
+  ],
+  "330": [
+   "flygon"
+  ],
+  "331": [
+   "cacnea"
+  ],
+  "332": [
+   "cacturne"
+  ],
+  "333": [
+   "swablu"
+  ],
+  "334": [
+   "altaria",
+   "altariamega"
+  ],
+  "335": [
+   "zangoose"
+  ],
+  "336": [
+   "seviper"
+  ],
+  "337": [
+   "lunatone"
+  ],
+  "338": [
+   "solrock"
+  ],
+  "339": [
+   "barboach"
+  ],
+  "34": [
+   "nidoking"
+  ],
+  "340": [
+   "whiscash"
+  ],
+  "341": [
+   "corphish"
+  ],
+  "342": [
+   "crawdaunt"
+  ],
+  "343": [
+   "baltoy"
+  ],
+  "344": [
+   "claydol"
+  ],
+  "345": [
+   "lileep"
+  ],
+  "346": [
+   "cradily"
+  ],
+  "347": [
+   "anorith"
+  ],
+  "348": [
+   "armaldo"
+  ],
+  "349": [
+   "feebas"
+  ],
+  "35": [
+   "clefairy"
+  ],
+  "350": [
+   "milotic"
+  ],
+  "351": [
+   "castform",
+   "castformrainy",
+   "castformsnowy",
+   "castformsunny"
+  ],
+  "352": [
+   "kecleon"
+  ],
+  "353": [
+   "shuppet"
+  ],
+  "354": [
+   "banette",
+   "banettemega"
+  ],
+  "355": [
+   "duskull"
+  ],
+  "356": [
+   "dusclops"
+  ],
+  "357": [
+   "tropius"
+  ],
+  "358": [
+   "chimecho",
+   "chimechomega"
+  ],
+  "359": [
+   "absol",
+   "absolmega",
+   "absolmegaz"
+  ],
+  "36": [
+   "clefable",
+   "clefablemega"
+  ],
+  "360": [
+   "wynaut"
+  ],
+  "361": [
+   "snorunt"
+  ],
+  "362": [
+   "glalie",
+   "glaliemega"
+  ],
+  "363": [
+   "spheal"
+  ],
+  "364": [
+   "sealeo"
+  ],
+  "365": [
+   "walrein"
+  ],
+  "366": [
+   "clamperl"
+  ],
+  "367": [
+   "huntail"
+  ],
+  "368": [
+   "gorebyss"
+  ],
+  "369": [
+   "relicanth"
+  ],
+  "37": [
+   "vulpix",
+   "vulpixalola"
+  ],
+  "370": [
+   "luvdisc"
+  ],
+  "371": [
+   "bagon"
+  ],
+  "372": [
+   "shelgon"
+  ],
+  "373": [
+   "salamence",
+   "salamencemega"
+  ],
+  "374": [
+   "beldum"
+  ],
+  "375": [
+   "metang"
+  ],
+  "376": [
+   "metagross",
+   "metagrossmega"
+  ],
+  "377": [
+   "regirock"
+  ],
+  "378": [
+   "regice"
+  ],
+  "379": [
+   "registeel"
+  ],
+  "38": [
+   "ninetales",
+   "ninetalesalola"
+  ],
+  "380": [
+   "latias",
+   "latiasmega"
+  ],
+  "381": [
+   "latios",
+   "latiosmega"
+  ],
+  "382": [
+   "kyogre",
+   "kyogreprimal"
+  ],
+  "383": [
+   "groudon",
+   "groudonprimal"
+  ],
+  "384": [
+   "rayquaza",
+   "rayquazamega"
+  ],
+  "385": [
+   "jirachi"
+  ],
+  "386": [
+   "deoxys",
+   "deoxysattack",
+   "deoxysdefense",
+   "deoxysspeed"
+  ],
+  "387": [
+   "turtwig"
+  ],
+  "388": [
+   "grotle"
+  ],
+  "389": [
+   "torterra"
+  ],
+  "39": [
+   "jigglypuff"
+  ],
+  "390": [
+   "chimchar"
+  ],
+  "391": [
+   "monferno"
+  ],
+  "392": [
+   "infernape"
+  ],
+  "393": [
+   "piplup"
+  ],
+  "394": [
+   "prinplup"
+  ],
+  "395": [
+   "empoleon"
+  ],
+  "396": [
+   "starly"
+  ],
+  "397": [
+   "staravia"
+  ],
+  "398": [
+   "staraptor",
+   "staraptormega"
+  ],
+  "399": [
+   "bidoof"
+  ],
+  "4": [
+   "charmander"
+  ],
+  "40": [
+   "wigglytuff"
+  ],
+  "400": [
+   "bibarel"
+  ],
+  "401": [
+   "kricketot"
+  ],
+  "402": [
+   "kricketune"
+  ],
+  "403": [
+   "shinx"
+  ],
+  "404": [
+   "luxio"
+  ],
+  "405": [
+   "luxray"
+  ],
+  "406": [
+   "budew"
+  ],
+  "407": [
+   "roserade"
+  ],
+  "408": [
+   "cranidos"
+  ],
+  "409": [
+   "rampardos"
+  ],
+  "41": [
+   "zubat"
+  ],
+  "410": [
+   "shieldon"
+  ],
+  "411": [
+   "bastiodon"
+  ],
+  "412": [
+   "burmy"
+  ],
+  "413": [
+   "wormadam",
+   "wormadamsandy",
+   "wormadamtrash"
+  ],
+  "414": [
+   "mothim"
+  ],
+  "415": [
+   "combee"
+  ],
+  "416": [
+   "vespiquen"
+  ],
+  "417": [
+   "pachirisu"
+  ],
+  "418": [
+   "buizel"
+  ],
+  "419": [
+   "floatzel"
+  ],
+  "42": [
+   "golbat"
+  ],
+  "420": [
+   "cherubi"
+  ],
+  "421": [
+   "cherrim",
+   "cherrimsunshine"
+  ],
+  "422": [
+   "shellos"
+  ],
+  "423": [
+   "gastrodon"
+  ],
+  "424": [
+   "ambipom"
+  ],
+  "425": [
+   "drifloon"
+  ],
+  "426": [
+   "drifblim"
+  ],
+  "427": [
+   "buneary"
+  ],
+  "428": [
+   "lopunny",
+   "lopunnymega"
+  ],
+  "429": [
+   "mismagius"
+  ],
+  "43": [
+   "oddish"
+  ],
+  "430": [
+   "honchkrow"
+  ],
+  "431": [
+   "glameow"
+  ],
+  "432": [
+   "purugly"
+  ],
+  "433": [
+   "chingling"
+  ],
+  "434": [
+   "stunky"
+  ],
+  "435": [
+   "skuntank"
+  ],
+  "436": [
+   "bronzor"
+  ],
+  "437": [
+   "bronzong"
+  ],
+  "438": [
+   "bonsly"
+  ],
+  "439": [
+   "mimejr"
+  ],
+  "44": [
+   "gloom"
+  ],
+  "440": [
+   "happiny"
+  ],
+  "441": [
+   "chatot"
+  ],
+  "442": [
+   "spiritomb"
+  ],
+  "443": [
+   "gible"
+  ],
+  "444": [
+   "gabite"
+  ],
+  "445": [
+   "garchomp",
+   "garchompmega",
+   "garchompmegaz"
+  ],
+  "446": [
+   "munchlax"
+  ],
+  "447": [
+   "riolu"
+  ],
+  "448": [
+   "lucario",
+   "lucariomega",
+   "lucariomegaz"
+  ],
+  "449": [
+   "hippopotas"
+  ],
+  "45": [
+   "vileplume"
+  ],
+  "450": [
+   "hippowdon"
+  ],
+  "451": [
+   "skorupi"
+  ],
+  "452": [
+   "drapion"
+  ],
+  "453": [
+   "croagunk"
+  ],
+  "454": [
+   "toxicroak"
+  ],
+  "455": [
+   "carnivine"
+  ],
+  "456": [
+   "finneon"
+  ],
+  "457": [
+   "lumineon"
+  ],
+  "458": [
+   "mantyke"
+  ],
+  "459": [
+   "snover"
+  ],
+  "46": [
+   "paras"
+  ],
+  "460": [
+   "abomasnow",
+   "abomasnowmega"
+  ],
+  "461": [
+   "weavile"
+  ],
+  "462": [
+   "magnezone"
+  ],
+  "463": [
+   "lickilicky"
+  ],
+  "464": [
+   "rhyperior"
+  ],
+  "465": [
+   "tangrowth"
+  ],
+  "466": [
+   "electivire"
+  ],
+  "467": [
+   "magmortar"
+  ],
+  "468": [
+   "togekiss"
+  ],
+  "469": [
+   "yanmega"
+  ],
+  "47": [
+   "parasect"
+  ],
+  "470": [
+   "leafeon"
+  ],
+  "471": [
+   "glaceon"
+  ],
+  "472": [
+   "gliscor"
+  ],
+  "473": [
+   "mamoswine"
+  ],
+  "474": [
+   "porygonz"
+  ],
+  "475": [
+   "gallade",
+   "gallademega"
+  ],
+  "476": [
+   "probopass"
+  ],
+  "477": [
+   "dusknoir"
+  ],
+  "478": [
+   "froslass",
+   "froslassmega"
+  ],
+  "479": [
+   "rotom",
+   "rotomfan",
+   "rotomfrost",
+   "rotomheat",
+   "rotommow",
+   "rotomwash"
+  ],
+  "48": [
+   "venonat"
+  ],
+  "480": [
+   "uxie"
+  ],
+  "481": [
+   "mesprit"
+  ],
+  "482": [
+   "azelf"
+  ],
+  "483": [
+   "dialga",
+   "dialgaorigin"
+  ],
+  "484": [
+   "palkia",
+   "palkiaorigin"
+  ],
+  "485": [
+   "heatran",
+   "heatranmega"
+  ],
+  "486": [
+   "regigigas"
+  ],
+  "487": [
+   "giratina",
+   "giratinaorigin"
+  ],
+  "488": [
+   "cresselia"
+  ],
+  "489": [
+   "phione"
+  ],
+  "49": [
+   "venomoth"
+  ],
+  "490": [
+   "manaphy"
+  ],
+  "491": [
+   "darkrai",
+   "darkraimega"
+  ],
+  "492": [
+   "shaymin",
+   "shayminsky"
+  ],
+  "493": [
+   "arceus",
+   "arceusbug",
+   "arceusdark",
+   "arceusdragon",
+   "arceuselectric",
+   "arceusfairy",
+   "arceusfighting",
+   "arceusfire",
+   "arceusflying",
+   "arceusghost",
+   "arceusgrass",
+   "arceusground",
+   "arceusice",
+   "arceuspoison",
+   "arceuspsychic",
+   "arceusrock",
+   "arceussteel",
+   "arceuswater"
+  ],
+  "494": [
+   "victini"
+  ],
+  "495": [
+   "snivy"
+  ],
+  "496": [
+   "servine"
+  ],
+  "497": [
+   "serperior"
+  ],
+  "498": [
+   "tepig"
+  ],
+  "499": [
+   "pignite"
+  ],
+  "5": [
+   "charmeleon"
+  ],
+  "50": [
+   "diglett",
+   "diglettalola"
+  ],
+  "500": [
+   "emboar",
+   "emboarmega"
+  ],
+  "501": [
+   "oshawott"
+  ],
+  "502": [
+   "dewott"
+  ],
+  "503": [
+   "samurott",
+   "samurotthisui"
+  ],
+  "504": [
+   "patrat"
+  ],
+  "505": [
+   "watchog"
+  ],
+  "506": [
+   "lillipup"
+  ],
+  "507": [
+   "herdier"
+  ],
+  "508": [
+   "stoutland"
+  ],
+  "509": [
+   "purrloin"
+  ],
+  "51": [
+   "dugtrio",
+   "dugtrioalola"
+  ],
+  "510": [
+   "liepard"
+  ],
+  "511": [
+   "pansage"
+  ],
+  "512": [
+   "simisage"
+  ],
+  "513": [
+   "pansear"
+  ],
+  "514": [
+   "simisear"
+  ],
+  "515": [
+   "panpour"
+  ],
+  "516": [
+   "simipour"
+  ],
+  "517": [
+   "munna"
+  ],
+  "518": [
+   "musharna"
+  ],
+  "519": [
+   "pidove"
+  ],
+  "52": [
+   "meowth",
+   "meowthalola",
+   "meowthgalar",
+   "meowthgmax"
+  ],
+  "520": [
+   "tranquill"
+  ],
+  "521": [
+   "unfezant"
+  ],
+  "522": [
+   "blitzle"
+  ],
+  "523": [
+   "zebstrika"
+  ],
+  "524": [
+   "roggenrola"
+  ],
+  "525": [
+   "boldore"
+  ],
+  "526": [
+   "gigalith"
+  ],
+  "527": [
+   "woobat"
+  ],
+  "528": [
+   "swoobat"
+  ],
+  "529": [
+   "drilbur"
+  ],
+  "53": [
+   "persian",
+   "persianalola"
+  ],
+  "530": [
+   "excadrill",
+   "excadrillmega"
+  ],
+  "531": [
+   "audino",
+   "audinomega"
+  ],
+  "532": [
+   "timburr"
+  ],
+  "533": [
+   "gurdurr"
+  ],
+  "534": [
+   "conkeldurr"
+  ],
+  "535": [
+   "tympole"
+  ],
+  "536": [
+   "palpitoad"
+  ],
+  "537": [
+   "seismitoad"
+  ],
+  "538": [
+   "throh"
+  ],
+  "539": [
+   "sawk"
+  ],
+  "54": [
+   "psyduck"
+  ],
+  "540": [
+   "sewaddle"
+  ],
+  "541": [
+   "swadloon"
+  ],
+  "542": [
+   "leavanny"
+  ],
+  "543": [
+   "venipede"
+  ],
+  "544": [
+   "whirlipede"
+  ],
+  "545": [
+   "scolipede",
+   "scolipedemega"
+  ],
+  "546": [
+   "cottonee"
+  ],
+  "547": [
+   "whimsicott"
+  ],
+  "548": [
+   "petilil"
+  ],
+  "549": [
+   "lilligant",
+   "lilliganthisui"
+  ],
+  "55": [
+   "golduck"
+  ],
+  "550": [
+   "basculin",
+   "basculinbluestriped",
+   "basculinwhitestriped"
+  ],
+  "551": [
+   "sandile"
+  ],
+  "552": [
+   "krokorok"
+  ],
+  "553": [
+   "krookodile"
+  ],
+  "554": [
+   "darumaka",
+   "darumakagalar"
+  ],
+  "555": [
+   "darmanitan",
+   "darmanitangalar",
+   "darmanitangalarzen",
+   "darmanitanzen"
+  ],
+  "556": [
+   "maractus"
+  ],
+  "557": [
+   "dwebble"
+  ],
+  "558": [
+   "crustle"
+  ],
+  "559": [
+   "scraggy"
+  ],
+  "56": [
+   "mankey"
+  ],
+  "560": [
+   "scrafty",
+   "scraftymega"
+  ],
+  "561": [
+   "sigilyph"
+  ],
+  "562": [
+   "yamask",
+   "yamaskgalar"
+  ],
+  "563": [
+   "cofagrigus"
+  ],
+  "564": [
+   "tirtouga"
+  ],
+  "565": [
+   "carracosta"
+  ],
+  "566": [
+   "archen"
+  ],
+  "567": [
+   "archeops"
+  ],
+  "568": [
+   "trubbish"
+  ],
+  "569": [
+   "garbodor",
+   "garbodorgmax"
+  ],
+  "57": [
+   "primeape"
+  ],
+  "570": [
+   "zorua",
+   "zoruahisui"
+  ],
+  "571": [
+   "zoroark",
+   "zoroarkhisui"
+  ],
+  "572": [
+   "minccino"
+  ],
+  "573": [
+   "cinccino"
+  ],
+  "574": [
+   "gothita"
+  ],
+  "575": [
+   "gothorita"
+  ],
+  "576": [
+   "gothitelle"
+  ],
+  "577": [
+   "solosis"
+  ],
+  "578": [
+   "duosion"
+  ],
+  "579": [
+   "reuniclus"
+  ],
+  "58": [
+   "growlithe",
+   "growlithehisui"
+  ],
+  "580": [
+   "ducklett"
+  ],
+  "581": [
+   "swanna"
+  ],
+  "582": [
+   "vanillite"
+  ],
+  "583": [
+   "vanillish"
+  ],
+  "584": [
+   "vanilluxe"
+  ],
+  "585": [
+   "deerling"
+  ],
+  "586": [
+   "sawsbuck"
+  ],
+  "587": [
+   "emolga"
+  ],
+  "588": [
+   "karrablast"
+  ],
+  "589": [
+   "escavalier"
+  ],
+  "59": [
+   "arcanine",
+   "arcaninehisui"
+  ],
+  "590": [
+   "foongus"
+  ],
+  "591": [
+   "amoonguss"
+  ],
+  "592": [
+   "frillish"
+  ],
+  "593": [
+   "jellicent"
+  ],
+  "594": [
+   "alomomola"
+  ],
+  "595": [
+   "joltik"
+  ],
+  "596": [
+   "galvantula"
+  ],
+  "597": [
+   "ferroseed"
+  ],
+  "598": [
+   "ferrothorn"
+  ],
+  "599": [
+   "klink"
+  ],
+  "6": [
+   "charizard",
+   "charizardgmax",
+   "charizardmegax",
+   "charizardmegay"
+  ],
+  "60": [
+   "poliwag"
+  ],
+  "600": [
+   "klang"
+  ],
+  "601": [
+   "klinklang"
+  ],
+  "602": [
+   "tynamo"
+  ],
+  "603": [
+   "eelektrik"
+  ],
+  "604": [
+   "eelektross",
+   "eelektrossmega"
+  ],
+  "605": [
+   "elgyem"
+  ],
+  "606": [
+   "beheeyem"
+  ],
+  "607": [
+   "litwick"
+  ],
+  "608": [
+   "lampent"
+  ],
+  "609": [
+   "chandelure",
+   "chandeluremega"
+  ],
+  "61": [
+   "poliwhirl"
+  ],
+  "610": [
+   "axew"
+  ],
+  "611": [
+   "fraxure"
+  ],
+  "612": [
+   "haxorus"
+  ],
+  "613": [
+   "cubchoo"
+  ],
+  "614": [
+   "beartic"
+  ],
+  "615": [
+   "cryogonal"
+  ],
+  "616": [
+   "shelmet"
+  ],
+  "617": [
+   "accelgor"
+  ],
+  "618": [
+   "stunfisk",
+   "stunfiskgalar"
+  ],
+  "619": [
+   "mienfoo"
+  ],
+  "62": [
+   "poliwrath"
+  ],
+  "620": [
+   "mienshao"
+  ],
+  "621": [
+   "druddigon"
+  ],
+  "622": [
+   "golett"
+  ],
+  "623": [
+   "golurk",
+   "golurkmega"
+  ],
+  "624": [
+   "pawniard"
+  ],
+  "625": [
+   "bisharp"
+  ],
+  "626": [
+   "bouffalant"
+  ],
+  "627": [
+   "rufflet"
+  ],
+  "628": [
+   "braviary",
+   "braviaryhisui"
+  ],
+  "629": [
+   "vullaby"
+  ],
+  "63": [
+   "abra"
+  ],
+  "630": [
+   "mandibuzz"
+  ],
+  "631": [
+   "heatmor"
+  ],
+  "632": [
+   "durant"
+  ],
+  "633": [
+   "deino"
+  ],
+  "634": [
+   "zweilous"
+  ],
+  "635": [
+   "hydreigon"
+  ],
+  "636": [
+   "larvesta"
+  ],
+  "637": [
+   "volcarona"
+  ],
+  "638": [
+   "cobalion"
+  ],
+  "639": [
+   "terrakion"
+  ],
+  "64": [
+   "kadabra"
+  ],
+  "640": [
+   "virizion"
+  ],
+  "641": [
+   "tornadus",
+   "tornadustherian"
+  ],
+  "642": [
+   "thundurus",
+   "thundurustherian"
+  ],
+  "643": [
+   "reshiram"
+  ],
+  "644": [
+   "zekrom"
+  ],
+  "645": [
+   "landorus",
+   "landorustherian"
+  ],
+  "646": [
+   "kyurem",
+   "kyuremblack",
+   "kyuremwhite"
+  ],
+  "647": [
+   "keldeo",
+   "keldeoresolute"
+  ],
+  "648": [
+   "meloetta",
+   "meloettapirouette"
+  ],
+  "649": [
+   "genesect",
+   "genesectburn",
+   "genesectchill",
+   "genesectdouse",
+   "genesectshock"
+  ],
+  "65": [
+   "alakazam",
+   "alakazammega"
+  ],
+  "650": [
+   "chespin"
+  ],
+  "651": [
+   "quilladin"
+  ],
+  "652": [
+   "chesnaught",
+   "chesnaughtmega"
+  ],
+  "653": [
+   "fennekin"
+  ],
+  "654": [
+   "braixen"
+  ],
+  "655": [
+   "delphox",
+   "delphoxmega"
+  ],
+  "656": [
+   "froakie"
+  ],
+  "657": [
+   "frogadier"
+  ],
+  "658": [
+   "greninja",
+   "greninjaash",
+   "greninjabond",
+   "greninjamega"
+  ],
+  "659": [
+   "bunnelby"
+  ],
+  "66": [
+   "machop"
+  ],
+  "660": [
+   "diggersby"
+  ],
+  "661": [
+   "fletchling"
+  ],
+  "662": [
+   "fletchinder"
+  ],
+  "663": [
+   "talonflame"
+  ],
+  "664": [
+   "scatterbug"
+  ],
+  "665": [
+   "spewpa"
+  ],
+  "666": [
+   "vivillon",
+   "vivillonfancy",
+   "vivillonpokeball"
+  ],
+  "667": [
+   "litleo"
+  ],
+  "668": [
+   "pyroar",
+   "pyroarmega"
+  ],
+  "669": [
+   "flabebe"
+  ],
+  "67": [
+   "machoke"
+  ],
+  "670": [
+   "floette",
+   "floetteeternal",
+   "floettemega"
+  ],
+  "671": [
+   "florges"
+  ],
+  "672": [
+   "skiddo"
+  ],
+  "673": [
+   "gogoat"
+  ],
+  "674": [
+   "pancham"
+  ],
+  "675": [
+   "pangoro"
+  ],
+  "676": [
+   "furfrou"
+  ],
+  "677": [
+   "espurr"
+  ],
+  "678": [
+   "meowstic",
+   "meowsticf",
+   "meowsticfmega",
+   "meowsticmmega"
+  ],
+  "679": [
+   "honedge"
+  ],
+  "68": [
+   "machamp",
+   "machampgmax"
+  ],
+  "680": [
+   "doublade"
+  ],
+  "681": [
+   "aegislash",
+   "aegislashblade"
+  ],
+  "682": [
+   "spritzee"
+  ],
+  "683": [
+   "aromatisse"
+  ],
+  "684": [
+   "swirlix"
+  ],
+  "685": [
+   "slurpuff"
+  ],
+  "686": [
+   "inkay"
+  ],
+  "687": [
+   "malamar",
+   "malamarmega"
+  ],
+  "688": [
+   "binacle"
+  ],
+  "689": [
+   "barbaracle",
+   "barbaraclemega"
+  ],
+  "69": [
+   "bellsprout"
+  ],
+  "690": [
+   "skrelp"
+  ],
+  "691": [
+   "dragalge",
+   "dragalgemega"
+  ],
+  "692": [
+   "clauncher"
+  ],
+  "693": [
+   "clawitzer"
+  ],
+  "694": [
+   "helioptile"
+  ],
+  "695": [
+   "heliolisk"
+  ],
+  "696": [
+   "tyrunt"
+  ],
+  "697": [
+   "tyrantrum"
+  ],
+  "698": [
+   "amaura"
+  ],
+  "699": [
+   "aurorus"
+  ],
+  "7": [
+   "squirtle"
+  ],
+  "70": [
+   "weepinbell"
+  ],
+  "700": [
+   "sylveon"
+  ],
+  "701": [
+   "hawlucha",
+   "hawluchamega"
+  ],
+  "702": [
+   "dedenne"
+  ],
+  "703": [
+   "carbink"
+  ],
+  "704": [
+   "goomy"
+  ],
+  "705": [
+   "sliggoo",
+   "sliggoohisui"
+  ],
+  "706": [
+   "goodra",
+   "goodrahisui"
+  ],
+  "707": [
+   "klefki"
+  ],
+  "708": [
+   "phantump"
+  ],
+  "709": [
+   "trevenant"
+  ],
+  "71": [
+   "victreebel",
+   "victreebelmega"
+  ],
+  "710": [
+   "pumpkaboo",
+   "pumpkaboolarge",
+   "pumpkaboosmall",
+   "pumpkaboosuper"
+  ],
+  "711": [
+   "gourgeist",
+   "gourgeistlarge",
+   "gourgeistsmall",
+   "gourgeistsuper"
+  ],
+  "712": [
+   "bergmite"
+  ],
+  "713": [
+   "avalugg",
+   "avalugghisui"
+  ],
+  "714": [
+   "noibat"
+  ],
+  "715": [
+   "noivern"
+  ],
+  "716": [
+   "xerneas",
+   "xerneasneutral"
+  ],
+  "717": [
+   "yveltal"
+  ],
+  "718": [
+   "zygarde",
+   "zygarde10",
+   "zygardecomplete",
+   "zygardemega"
+  ],
+  "719": [
+   "diancie",
+   "dianciemega"
+  ],
+  "72": [
+   "tentacool"
+  ],
+  "720": [
+   "hoopa",
+   "hoopaunbound"
+  ],
+  "721": [
+   "volcanion"
+  ],
+  "722": [
+   "rowlet"
+  ],
+  "723": [
+   "dartrix"
+  ],
+  "724": [
+   "decidueye",
+   "decidueyehisui"
+  ],
+  "725": [
+   "litten"
+  ],
+  "726": [
+   "torracat"
+  ],
+  "727": [
+   "incineroar"
+  ],
+  "728": [
+   "popplio"
+  ],
+  "729": [
+   "brionne"
+  ],
+  "73": [
+   "tentacruel"
+  ],
+  "730": [
+   "primarina"
+  ],
+  "731": [
+   "pikipek"
+  ],
+  "732": [
+   "trumbeak"
+  ],
+  "733": [
+   "toucannon"
+  ],
+  "734": [
+   "yungoos"
+  ],
+  "735": [
+   "gumshoos",
+   "gumshoostotem"
+  ],
+  "736": [
+   "grubbin"
+  ],
+  "737": [
+   "charjabug"
+  ],
+  "738": [
+   "vikavolt",
+   "vikavolttotem"
+  ],
+  "739": [
+   "crabrawler"
+  ],
+  "74": [
+   "geodude",
+   "geodudealola"
+  ],
+  "740": [
+   "crabominable",
+   "crabominablemega"
+  ],
+  "741": [
+   "oricorio",
+   "oricoriopau",
+   "oricoriopompom",
+   "oricoriosensu"
+  ],
+  "742": [
+   "cutiefly"
+  ],
+  "743": [
+   "ribombee",
+   "ribombeetotem"
+  ],
+  "744": [
+   "rockruff",
+   "rockruffdusk"
+  ],
+  "745": [
+   "lycanroc",
+   "lycanrocdusk",
+   "lycanrocmidnight"
+  ],
+  "746": [
+   "wishiwashi",
+   "wishiwashischool"
+  ],
+  "747": [
+   "mareanie"
+  ],
+  "748": [
+   "toxapex"
+  ],
+  "749": [
+   "mudbray"
+  ],
+  "75": [
+   "graveler",
+   "graveleralola"
+  ],
+  "750": [
+   "mudsdale"
+  ],
+  "751": [
+   "dewpider"
+  ],
+  "752": [
+   "araquanid",
+   "araquanidtotem"
+  ],
+  "753": [
+   "fomantis"
+  ],
+  "754": [
+   "lurantis",
+   "lurantistotem"
+  ],
+  "755": [
+   "morelull"
+  ],
+  "756": [
+   "shiinotic"
+  ],
+  "757": [
+   "salandit"
+  ],
+  "758": [
+   "salazzle",
+   "salazzletotem"
+  ],
+  "759": [
+   "stufful"
+  ],
+  "76": [
+   "golem",
+   "golemalola"
+  ],
+  "760": [
+   "bewear"
+  ],
+  "761": [
+   "bounsweet"
+  ],
+  "762": [
+   "steenee"
+  ],
+  "763": [
+   "tsareena"
+  ],
+  "764": [
+   "comfey"
+  ],
+  "765": [
+   "oranguru"
+  ],
+  "766": [
+   "passimian"
+  ],
+  "767": [
+   "wimpod"
+  ],
+  "768": [
+   "golisopod",
+   "golisopodmega"
+  ],
+  "769": [
+   "sandygast"
+  ],
+  "77": [
+   "ponyta",
+   "ponytagalar"
+  ],
+  "770": [
+   "palossand"
+  ],
+  "771": [
+   "pyukumuku"
+  ],
+  "772": [
+   "typenull"
+  ],
+  "773": [
+   "silvally",
+   "silvallybug",
+   "silvallydark",
+   "silvallydragon",
+   "silvallyelectric",
+   "silvallyfairy",
+   "silvallyfighting",
+   "silvallyfire",
+   "silvallyflying",
+   "silvallyghost",
+   "silvallygrass",
+   "silvallyground",
+   "silvallyice",
+   "silvallypoison",
+   "silvallypsychic",
+   "silvallyrock",
+   "silvallysteel",
+   "silvallywater"
+  ],
+  "774": [
+   "minior",
+   "miniormeteor"
+  ],
+  "775": [
+   "komala"
+  ],
+  "776": [
+   "turtonator"
+  ],
+  "777": [
+   "togedemaru",
+   "togedemarutotem"
+  ],
+  "778": [
+   "mimikyu",
+   "mimikyubusted",
+   "mimikyubustedtotem",
+   "mimikyutotem"
+  ],
+  "779": [
+   "bruxish"
+  ],
+  "78": [
+   "rapidash",
+   "rapidashgalar"
+  ],
+  "780": [
+   "drampa",
+   "drampamega"
+  ],
+  "781": [
+   "dhelmise"
+  ],
+  "782": [
+   "jangmoo"
+  ],
+  "783": [
+   "hakamoo"
+  ],
+  "784": [
+   "kommoo",
+   "kommoototem"
+  ],
+  "785": [
+   "tapukoko"
+  ],
+  "786": [
+   "tapulele"
+  ],
+  "787": [
+   "tapubulu"
+  ],
+  "788": [
+   "tapufini"
+  ],
+  "789": [
+   "cosmog"
+  ],
+  "79": [
+   "slowpoke",
+   "slowpokegalar"
+  ],
+  "790": [
+   "cosmoem"
+  ],
+  "791": [
+   "solgaleo"
+  ],
+  "792": [
+   "lunala"
+  ],
+  "793": [
+   "nihilego"
+  ],
+  "794": [
+   "buzzwole"
+  ],
+  "795": [
+   "pheromosa"
+  ],
+  "796": [
+   "xurkitree"
+  ],
+  "797": [
+   "celesteela"
+  ],
+  "798": [
+   "kartana"
+  ],
+  "799": [
+   "guzzlord"
+  ],
+  "8": [
+   "wartortle"
+  ],
+  "80": [
+   "slowbro",
+   "slowbrogalar",
+   "slowbromega"
+  ],
+  "800": [
+   "necrozma",
+   "necrozmadawnwings",
+   "necrozmaduskmane",
+   "necrozmaultra"
+  ],
+  "801": [
+   "magearna",
+   "magearnamega",
+   "magearnaoriginal",
+   "magearnaoriginalmega"
+  ],
+  "802": [
+   "marshadow"
+  ],
+  "803": [
+   "poipole"
+  ],
+  "804": [
+   "naganadel"
+  ],
+  "805": [
+   "stakataka"
+  ],
+  "806": [
+   "blacephalon"
+  ],
+  "807": [
+   "zeraora",
+   "zeraoramega"
+  ],
+  "808": [
+   "meltan"
+  ],
+  "809": [
+   "melmetal",
+   "melmetalgmax"
+  ],
+  "81": [
+   "magnemite"
+  ],
+  "810": [
+   "grookey"
+  ],
+  "811": [
+   "thwackey"
+  ],
+  "812": [
+   "rillaboom",
+   "rillaboomgmax"
+  ],
+  "813": [
+   "scorbunny"
+  ],
+  "814": [
+   "raboot"
+  ],
+  "815": [
+   "cinderace",
+   "cinderacegmax"
+  ],
+  "816": [
+   "sobble"
+  ],
+  "817": [
+   "drizzile"
+  ],
+  "818": [
+   "inteleon",
+   "inteleongmax"
+  ],
+  "819": [
+   "skwovet"
+  ],
+  "82": [
+   "magneton"
+  ],
+  "820": [
+   "greedent"
+  ],
+  "821": [
+   "rookidee"
+  ],
+  "822": [
+   "corvisquire"
+  ],
+  "823": [
+   "corviknight",
+   "corviknightgmax"
+  ],
+  "824": [
+   "blipbug"
+  ],
+  "825": [
+   "dottler"
+  ],
+  "826": [
+   "orbeetle",
+   "orbeetlegmax"
+  ],
+  "827": [
+   "nickit"
+  ],
+  "828": [
+   "thievul"
+  ],
+  "829": [
+   "gossifleur"
+  ],
+  "83": [
+   "farfetchd",
+   "farfetchdgalar"
+  ],
+  "830": [
+   "eldegoss"
+  ],
+  "831": [
+   "wooloo"
+  ],
+  "832": [
+   "dubwool"
+  ],
+  "833": [
+   "chewtle"
+  ],
+  "834": [
+   "drednaw",
+   "drednawgmax"
+  ],
+  "835": [
+   "yamper"
+  ],
+  "836": [
+   "boltund"
+  ],
+  "837": [
+   "rolycoly"
+  ],
+  "838": [
+   "carkol"
+  ],
+  "839": [
+   "coalossal",
+   "coalossalgmax"
+  ],
+  "84": [
+   "doduo"
+  ],
+  "840": [
+   "applin"
+  ],
+  "841": [
+   "flapple",
+   "flapplegmax"
+  ],
+  "842": [
+   "appletun",
+   "appletungmax"
+  ],
+  "843": [
+   "silicobra"
+  ],
+  "844": [
+   "sandaconda",
+   "sandacondagmax"
+  ],
+  "845": [
+   "cramorant",
+   "cramorantgorging",
+   "cramorantgulping"
+  ],
+  "846": [
+   "arrokuda"
+  ],
+  "847": [
+   "barraskewda"
+  ],
+  "848": [
+   "toxel"
+  ],
+  "849": [
+   "toxtricity",
+   "toxtricitygmax",
+   "toxtricitylowkey",
+   "toxtricitylowkeygmax"
+  ],
+  "85": [
+   "dodrio"
+  ],
+  "850": [
+   "sizzlipede"
+  ],
+  "851": [
+   "centiskorch",
+   "centiskorchgmax"
+  ],
+  "852": [
+   "clobbopus"
+  ],
+  "853": [
+   "grapploct"
+  ],
+  "854": [
+   "sinistea",
+   "sinisteaantique"
+  ],
+  "855": [
+   "polteageist",
+   "polteageistantique"
+  ],
+  "856": [
+   "hatenna"
+  ],
+  "857": [
+   "hattrem"
+  ],
+  "858": [
+   "hatterene",
+   "hatterenegmax"
+  ],
+  "859": [
+   "impidimp"
+  ],
+  "86": [
+   "seel"
+  ],
+  "860": [
+   "morgrem"
+  ],
+  "861": [
+   "grimmsnarl",
+   "grimmsnarlgmax"
+  ],
+  "862": [
+   "obstagoon"
+  ],
+  "863": [
+   "perrserker"
+  ],
+  "864": [
+   "cursola"
+  ],
+  "865": [
+   "sirfetchd"
+  ],
+  "866": [
+   "mrrime"
+  ],
+  "867": [
+   "runerigus"
+  ],
+  "868": [
+   "milcery"
+  ],
+  "869": [
+   "alcremie",
+   "alcremiegmax"
+  ],
+  "87": [
+   "dewgong"
+  ],
+  "870": [
+   "falinks",
+   "falinksmega"
+  ],
+  "871": [
+   "pincurchin"
+  ],
+  "872": [
+   "snom"
+  ],
+  "873": [
+   "frosmoth"
+  ],
+  "874": [
+   "stonjourner"
+  ],
+  "875": [
+   "eiscue",
+   "eiscuenoice"
+  ],
+  "876": [
+   "indeedee",
+   "indeedeef"
+  ],
+  "877": [
+   "morpeko",
+   "morpekohangry"
+  ],
+  "878": [
+   "cufant"
+  ],
+  "879": [
+   "copperajah",
+   "copperajahgmax"
+  ],
+  "88": [
+   "grimer",
+   "grimeralola"
+  ],
+  "880": [
+   "dracozolt"
+  ],
+  "881": [
+   "arctozolt"
+  ],
+  "882": [
+   "dracovish"
+  ],
+  "883": [
+   "arctovish"
+  ],
+  "884": [
+   "duraludon",
+   "duraludongmax"
+  ],
+  "885": [
+   "dreepy"
+  ],
+  "886": [
+   "drakloak"
+  ],
+  "887": [
+   "dragapult"
+  ],
+  "888": [
+   "zacian",
+   "zaciancrowned"
+  ],
+  "889": [
+   "zamazenta",
+   "zamazentacrowned"
+  ],
+  "89": [
+   "muk",
+   "mukalola"
+  ],
+  "890": [
+   "eternatus",
+   "eternatuseternamax"
+  ],
+  "891": [
+   "kubfu"
+  ],
+  "892": [
+   "urshifu",
+   "urshifugmax",
+   "urshifurapidstrike",
+   "urshifurapidstrikegmax"
+  ],
+  "893": [
+   "zarude",
+   "zarudedada"
+  ],
+  "894": [
+   "regieleki"
+  ],
+  "895": [
+   "regidrago"
+  ],
+  "896": [
+   "glastrier"
+  ],
+  "897": [
+   "spectrier"
+  ],
+  "898": [
+   "calyrex",
+   "calyrexice",
+   "calyrexshadow"
+  ],
+  "899": [
+   "wyrdeer"
+  ],
+  "9": [
+   "blastoise",
+   "blastoisegmax",
+   "blastoisemega"
+  ],
+  "90": [
+   "shellder"
+  ],
+  "900": [
+   "kleavor"
+  ],
+  "901": [
+   "ursaluna",
+   "ursalunabloodmoon"
+  ],
+  "902": [
+   "basculegion",
+   "basculegionf"
+  ],
+  "903": [
+   "sneasler"
+  ],
+  "904": [
+   "overqwil"
+  ],
+  "905": [
+   "enamorus",
+   "enamorustherian"
+  ],
+  "906": [
+   "sprigatito"
+  ],
+  "907": [
+   "floragato"
+  ],
+  "908": [
+   "meowscarada"
+  ],
+  "909": [
+   "fuecoco"
+  ],
+  "91": [
+   "cloyster"
+  ],
+  "910": [
+   "crocalor"
+  ],
+  "911": [
+   "skeledirge"
+  ],
+  "912": [
+   "quaxly"
+  ],
+  "913": [
+   "quaxwell"
+  ],
+  "914": [
+   "quaquaval"
+  ],
+  "915": [
+   "lechonk"
+  ],
+  "916": [
+   "oinkologne",
+   "oinkolognef"
+  ],
+  "917": [
+   "tarountula"
+  ],
+  "918": [
+   "spidops"
+  ],
+  "919": [
+   "nymble"
+  ],
+  "92": [
+   "gastly"
+  ],
+  "920": [
+   "lokix"
+  ],
+  "921": [
+   "pawmi"
+  ],
+  "922": [
+   "pawmo"
+  ],
+  "923": [
+   "pawmot"
+  ],
+  "924": [
+   "tandemaus"
+  ],
+  "925": [
+   "maushold",
+   "mausholdfour"
+  ],
+  "926": [
+   "fidough"
+  ],
+  "927": [
+   "dachsbun"
+  ],
+  "928": [
+   "smoliv"
+  ],
+  "929": [
+   "dolliv"
+  ],
+  "93": [
+   "haunter"
+  ],
+  "930": [
+   "arboliva"
+  ],
+  "931": [
+   "squawkabilly",
+   "squawkabillyblue",
+   "squawkabillywhite",
+   "squawkabillyyellow"
+  ],
+  "932": [
+   "nacli"
+  ],
+  "933": [
+   "naclstack"
+  ],
+  "934": [
+   "garganacl"
+  ],
+  "935": [
+   "charcadet"
+  ],
+  "936": [
+   "armarouge"
+  ],
+  "937": [
+   "ceruledge"
+  ],
+  "938": [
+   "tadbulb"
+  ],
+  "939": [
+   "bellibolt"
+  ],
+  "94": [
+   "gengar",
+   "gengargmax",
+   "gengarmega"
+  ],
+  "940": [
+   "wattrel"
+  ],
+  "941": [
+   "kilowattrel"
+  ],
+  "942": [
+   "maschiff"
+  ],
+  "943": [
+   "mabosstiff"
+  ],
+  "944": [
+   "shroodle"
+  ],
+  "945": [
+   "grafaiai"
+  ],
+  "946": [
+   "bramblin"
+  ],
+  "947": [
+   "brambleghast"
+  ],
+  "948": [
+   "toedscool"
+  ],
+  "949": [
+   "toedscruel"
+  ],
+  "95": [
+   "onix"
+  ],
+  "950": [
+   "klawf"
+  ],
+  "951": [
+   "capsakid"
+  ],
+  "952": [
+   "scovillain",
+   "scovillainmega"
+  ],
+  "953": [
+   "rellor"
+  ],
+  "954": [
+   "rabsca"
+  ],
+  "955": [
+   "flittle"
+  ],
+  "956": [
+   "espathra"
+  ],
+  "957": [
+   "tinkatink"
+  ],
+  "958": [
+   "tinkatuff"
+  ],
+  "959": [
+   "tinkaton"
+  ],
+  "96": [
+   "drowzee"
+  ],
+  "960": [
+   "wiglett"
+  ],
+  "961": [
+   "wugtrio"
+  ],
+  "962": [
+   "bombirdier"
+  ],
+  "963": [
+   "finizen"
+  ],
+  "964": [
+   "palafin",
+   "palafinhero"
+  ],
+  "965": [
+   "varoom"
+  ],
+  "966": [
+   "revavroom"
+  ],
+  "967": [
+   "cyclizar"
+  ],
+  "968": [
+   "orthworm"
+  ],
+  "969": [
+   "glimmet"
+  ],
+  "97": [
+   "hypno"
+  ],
+  "970": [
+   "glimmora",
+   "glimmoramega"
+  ],
+  "971": [
+   "greavard"
+  ],
+  "972": [
+   "houndstone"
+  ],
+  "973": [
+   "flamigo"
+  ],
+  "974": [
+   "cetoddle"
+  ],
+  "975": [
+   "cetitan"
+  ],
+  "976": [
+   "veluza"
+  ],
+  "977": [
+   "dondozo"
+  ],
+  "978": [
+   "tatsugiri",
+   "tatsugiricurlymega",
+   "tatsugiridroopy",
+   "tatsugiridroopymega",
+   "tatsugiristretchy",
+   "tatsugiristretchymega"
+  ],
+  "979": [
+   "annihilape"
+  ],
+  "98": [
+   "krabby"
+  ],
+  "980": [
+   "clodsire"
+  ],
+  "981": [
+   "farigiraf"
+  ],
+  "982": [
+   "dudunsparce",
+   "dudunsparcethreesegment"
+  ],
+  "983": [
+   "kingambit"
+  ],
+  "984": [
+   "greattusk"
+  ],
+  "985": [
+   "screamtail"
+  ],
+  "986": [
+   "brutebonnet"
+  ],
+  "987": [
+   "fluttermane"
+  ],
+  "988": [
+   "slitherwing"
+  ],
+  "989": [
+   "sandyshocks"
+  ],
+  "99": [
+   "kingler",
+   "kinglergmax"
+  ],
+  "990": [
+   "irontreads"
+  ],
+  "991": [
+   "ironbundle"
+  ],
+  "992": [
+   "ironhands"
+  ],
+  "993": [
+   "ironjugulis"
+  ],
+  "994": [
+   "ironmoth"
+  ],
+  "995": [
+   "ironthorns"
+  ],
+  "996": [
+   "frigibax"
+  ],
+  "997": [
+   "arctibax"
+  ],
+  "998": [
+   "baxcalibur",
+   "baxcaliburmega"
+  ],
+  "999": [
+   "gimmighoul",
+   "gimmighoulroaming"
+  ]
+ }
+}
