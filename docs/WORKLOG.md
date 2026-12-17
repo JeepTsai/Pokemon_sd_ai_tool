@@ -6,7 +6,35 @@
 
 ---
 
-## 2026-12-18｜M2b-2：災禍四神獸 / Psyshock 系 / Parental Bond（340 案例 5440 檢查零誤差）
+## 2026-12-18｜M2b-3：動態威力招式（basePowerCallback）＋ Brine/Electro Ball hook（363 案例 5808 檢查零誤差）
+
+- **摘要**：支援全部「威力由 basePowerCallback 決定」的常見招式（Showdown 端由
+  getDamage 內自行呼叫 callback；C 端以 callback 結果作為 bp 覆寫吃同一數值），
+  並補上兩個招式級 onBasePower hook。案例擴至 363（+23）。
+- **變更**：
+  - `sim/src/damage.c`：`calc_type_mod` 提前至 BasePower 事件之前（typeMod 與威力無關，
+    Electro Ball 的 champions onBasePower hook 需要）。
+  - `sim/src/effects.c`：priority 0 招式級 onBasePower——Facade（既有）、
+    **Brine**（守方 HP ≤ 半 → chainModify(2)）、**Electro Ball**（champions mod：
+    超倍命中 → chainModify([5461,4096)]）。
+  - 產生器：通用 `basePowerCallback` 抽取（以 battle 為 this 呼叫、套用已解析
+    type/category；Tera Blast 非星晶 = 80 與 DB 同值）。支援招式：
+    Gyro Ball / Heavy Slam / Low Kick / Electro Ball / Eruption / Water Spout /
+    Dragon Energy / Hex / Rising Voltage / Payback / Flail / Reversal。
+    注入 `def.newlySwitched`（Payback 條件）。
+- **新案例**：Gyro Ball（快攻/慢攻）、Heavy Slam（重/輕）、Low Kick（大/小）、
+  Electro Ball（快攻/超倍含 champions hook）、Eruption/Water Spout/Dragon Energy
+  （滿血/低血）、Hex（中毒/無異常）、Brine（半血觸發/滿血）、Rising Voltage
+  （電場接地/不接地）、Payback（已行動 2x/剛換上無加成）、Flail/Reversal（低血 200）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **363 cases / 5808 roll-checks / fail=0**；sanitize-trap PASS。
+- **Commit**：`1e08f11`（M2b-1）、`de9e0c8`（M2b-2）＋本次提交。
+- **M2b/M2c 剩餘**：staticdb `effect_id/event_mask` 回填與 .rodata 分發表；
+  多段命中 / 固定傷害 / OHKO / 混亂自傷（16-bit context）；場地型招式
+  （Weather Ball/Terrain Pulse/Hidden Power/Pollen Puff 等非 callback 動態型）；
+  吞吐量基準（M4 前置）。
+
+
 
 - **摘要**：新增場地級 Ruin 系特性與招式特殊屬性支援，案例擴至 340（+12）。
 - **變更**：

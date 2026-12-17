@@ -141,7 +141,10 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     p->ctx.move_category = move_category;
     p->ctx.crit = p->crit;
     p->ctx.infiltrates = (mv->infiltrates != 0) || (atk->ability_id == ABILITY_INFILTRATOR);
-    p->ctx.type_mod = 0;
+
+    /* 屬性相剋位移（與 BP 無關；champions Electro Ball 等 onBasePower hook 需要） */
+    p->type_mod = calc_type_mod(in, move_type);
+    p->ctx.type_mod = p->type_mod;
 
     /* Battle Armor / Shell Armor：取消要害（Showdown onCriticalHit 回 false） */
     if (p->crit && effects_crit_blocked(&p->ctx)) {
@@ -244,9 +247,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
         p->base = (uint32_t)((p->base * 3u) / 2u);        /* tr(baseDamage * 1.5) */
     }
 
-    /* --- 屬性相剋位移（runEffectiveness；隨機前無需，條件僅依 ctx） --- */
-    p->type_mod = calc_type_mod(in, move_type);
-    p->ctx.type_mod = p->type_mod;
+    /* 屬性相剋位移（runEffectiveness；已在 BasePower 前計入 ctx） */
 
     /* --- STAB / Tera / Stellar（判定一次；倍率隨逐段亂數套用） --- */
     if (move_type != TYPE_TYPELESS) {

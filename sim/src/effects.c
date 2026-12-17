@@ -325,10 +325,19 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     }
 
     /* --- priority 0：招式自身 onBasePower（subOrder 0，最後套用） ---
-     * Facade（champions mod）：攻方帶異常（非睡眠）→ chainModify(2) */
+     * Facade（champions mod）：攻方帶異常（非睡眠）→ chainModify(2)
+     * Brine：守方 HP ≤ 半 → chainModify(2)
+     * Electro Ball（champions mod）：命中超倍 → chainModify([5461,4096]) */
     if (entry != NULL && entry->move_id == MOVE_FACADE &&
         atk->status != 0 && !(atk->status & STATUS_SLEEP_TURNS_MASK)) {
         acc = effect_chain(acc, 2, 1);
+    }
+    if (entry != NULL && entry->move_id == MOVE_BRINE &&
+        (uint32_t)def->hp * 2u <= (uint32_t)def->max_hp) {
+        acc = effect_chain(acc, 2, 1);
+    }
+    if (entry != NULL && entry->move_id == MOVE_ELECTROBALL && ctx->type_mod > 0) {
+        acc = effect_chain(acc, 5461, 4096);
     }
 
     bp = effect_final(bp, acc);

@@ -153,6 +153,7 @@ function runCase(c) {
   if (d.status) def.setStatus(d.status, null);
   if (a.activeTurns !== undefined) atk.activeTurns = a.activeTurns;
   if (d.activeTurns !== undefined) def.activeTurns = d.activeTurns;
+  if (d.newlySwitched !== undefined) def.newlySwitched = d.newlySwitched;
   if (a.fallen !== undefined) atk.abilityState.fallen = a.fallen;
   if (atk.ability === 'slowstart' && (a.activeTurns ?? 1) < 5) {
     atk.abilityState.counter = 5;   // Slow Start 前 5 回合（onResidual 遞減）
@@ -229,8 +230,15 @@ function runCase(c) {
   const overrideDefensiveStat = ['psyshock', 'psystrike', 'secretsword'].includes(moveId) ? 2 : 255;
   /* Parental Bond：第二擊（move.hit>1 且 multihitType=parentalbond）→ 0.25x */
   const pbond = c.pbond === true;
-  /* Tera Blast 星晶威力：basePowerCallback → 100 */
-  if (moveId === 'terablast' && a.tera === 'Stellar') bpOverride = 100;
+  /* 動態威力招式：以 Showdown basePowerCallback 結果作為 C 端 bp 覆寫。
+   * Showdown 端 getDamage 內自行呼叫 callback，C 端吃同一數值。 */
+  if (typeof moveData.basePowerCallback === 'function') {
+    const probe = battle.dex.getActiveMove(moveId);
+    if (changerApplies || moveId === 'terablast') probe.type = resolvedTypeName;
+    if (categoryOverride !== 255) probe.category = categoryOverride === 0 ? 'Physical' : 'Special';
+    bpOverride = Math.trunc(moveData.basePowerCallback.call(battle, atk, def, probe));
+    if (bpOverride <= 0) throw new Error(`basePowerCallback 回傳 ${bpOverride}：${c.name}`);
+  }
 
   /* 期望值收集；免疫 → getDamage 回傳 false → 0 */
   const expected = [];
@@ -1241,6 +1249,123 @@ addCase('pbond_second_hit_se', {
   move: 'dracometeor', pbond: true,
   attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], ability: 'parentalbond' },
   defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- M2b-3：動態威力招式（basePowerCallback） ------------------------ */
+addCase('dyn_gyroball_fast_attacker', {
+  move: 'gyroball',
+  attacker: { species: 'aggron', evs: { atk: 32 }, moves: ['gyroball'] },
+  defender: { species: 'blissey', evs: { hp: 32, spd: 16 }, moves: ['softboiled'] },
+});
+addCase('dyn_gyroball_slow_attacker', {
+  move: 'gyroball',
+  attacker: { species: 'shuckle', evs: { atk: 32, spe: 0 }, moves: ['gyroball'] },
+  defender: { species: 'electrode', evs: { hp: 32, spd: 16 }, nature: 'Jolly', moves: ['thunderbolt'] },
+});
+addCase('dyn_heavyslam_heavy', {
+  move: 'heavyslam',
+  attacker: { species: 'aggron', evs: { atk: 32 }, moves: ['heavyslam'] },
+  defender: { species: 'blissey', evs: { hp: 32, def: 16 }, moves: ['softboiled'] },
+});
+addCase('dyn_heavyslam_light', {
+  move: 'heavyslam',
+  attacker: { species: 'flittle', evs: { atk: 32 }, moves: ['heavyslam'] },
+  defender: { species: 'wailord', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('dyn_lowkick_big', {
+  move: 'lowkick',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['lowkick'] },
+  defender: { species: 'wailord', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('dyn_lowkick_small', {
+  move: 'lowkick',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['lowkick'] },
+  defender: { species: 'flittle', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('dyn_electroball_fast', {
+  move: 'electroball',
+  attacker: { species: 'electrode', evs: { spa: 32 }, nature: 'Modest', moves: ['electroball'] },
+  defender: { species: 'shuckle', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_electroball_se', {
+  move: 'electroball',
+  attacker: { species: 'electrode', evs: { spa: 32 }, nature: 'Modest', moves: ['electroball'] },
+  defender: { species: 'quagsire', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_eruption_full', {
+  move: 'eruption',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['eruption'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_eruption_low', {
+  move: 'eruption',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['eruption'], hp: 60 },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_waterspout_low', {
+  move: 'waterspout',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['waterspout'], hp: 80 },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_dragonenergy_full', {
+  move: 'dragonenergy',
+  attacker: { species: 'regigigas', evs: { spa: 32 }, nature: 'Modest', moves: ['dragonenergy'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_dragonenergy_low', {
+  move: 'dragonenergy',
+  attacker: { species: 'regigigas', evs: { spa: 32 }, nature: 'Modest', moves: ['dragonenergy'], hp: 70 },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_hex_psn', {
+  move: 'hex',
+  attacker: { species: 'gengar', evs: { spa: 32 }, nature: 'Modest', moves: ['hex'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'], status: 'psn' },
+});
+addCase('dyn_hex_clean', {
+  move: 'hex',
+  attacker: { species: 'gengar', evs: { spa: 32 }, nature: 'Modest', moves: ['hex'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_brine_half', {
+  move: 'brine',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['brine'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'], hp: 100 },
+});
+addCase('dyn_brine_full', {
+  move: 'brine',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['brine'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_risingvoltage_terrain', {
+  move: 'risingvoltage', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['risingvoltage'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_risingvoltage_terrain_ungrounded', {
+  move: 'risingvoltage', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['risingvoltage'] },
+  defender: { species: 'noivern', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('dyn_payback_boosted', {
+  move: 'payback',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['payback'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'], newlySwitched: false },
+});
+addCase('dyn_payback_no_boost', {
+  move: 'payback',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['payback'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'], newlySwitched: true },
+});
+addCase('dyn_flail_low', {
+  move: 'flail',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['flail'], hp: 8 },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('dyn_reversal_low', {
+  move: 'reversal',
+  attacker: { species: 'machop', evs: { atk: 32 }, moves: ['reversal'], hp: 5 },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
 });
 
 /* --- 組合案例 -------------------------------------------------------- */
