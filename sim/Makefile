@@ -1,9 +1,14 @@
-# sim/Makefile — M1 建置與驗證（Windows MinGW-w64 / Linux GCC / Clang）
+# sim/Makefile — M1/M2 建置與驗證（Windows MinGW-w64 / Linux GCC / Clang）
 #
 # 用法（工作目錄 = sim/）：
-#   make test       -O3 + OpenMP + 零警告，編譯並執行 test_staticdb
-#   make sanitize   -O1 + ASAN/UBSAN，編譯並執行 test_staticdb
-#   make clean      清除建置產物
+#   make test            -O3 + OpenMP + 零警告，編譯並執行 test_staticdb 與 test_damage
+#   make sanitize        -O1 + ASAN/UBSAN，編譯並執行兩個測試
+#   make sanitize-trap   本機 Windows MinGW 替代（UBSAN trap 模式）
+#   make clean           清除建置產物
+#
+# 傷害校準案例由 data/scripts/gen_calibration_cases.mjs 產生：
+#   node data/scripts/gen_calibration_cases.mjs > sim/tests/cases/damage_cases.txt
+# test_damage 執行時讀取 tests/cases/damage_cases.txt（預設路徑，可由 argv[1] 覆寫）。
 
 ifeq ($(origin CC),default)
 CC := gcc
@@ -26,35 +31,50 @@ CFLAGS_SAN  := -std=c11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-poin
 LDFLAGS_SAN := -fsanitize=address,undefined
 CFLAGS_TRAP := -std=c11 -O1 -g -fsanitize=undefined -fsanitize-undefined-trap-on-error -fno-omit-frame-pointer $(WARN) $(INCLUDES)
 
-LIB_SRCS := src/rng.c src/staticdb.c
+LIB_SRCS := src/rng.c src/staticdb.c src/damage.c src/effects.c
 TEST_BIN := test_staticdb$(EXE)
+DMG_BIN  := test_damage$(EXE)
 SAN_BIN  := test_staticdb_san$(EXE)
+SAN_DMG  := test_damage_san$(EXE)
 TRAP_BIN := test_staticdb_trap$(EXE)
+TRAP_DMG := test_damage_trap$(EXE)
 
 .PHONY: all test sanitize sanitize-trap clean
 
 all: test
 
-test: $(TEST_BIN)
+test: $(TEST_BIN) $(DMG_BIN)
 	$(RUN)$(TEST_BIN)
+	$(RUN)$(DMG_BIN)
 
-$(TEST_BIN): $(LIB_SRCS) tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
-	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) tests/test_staticdb.c -o $@
+$(TEST_BIN): src/rng.c src/staticdb.c tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
+	$(CC) $(CFLAGS_TEST) src/rng.c src/staticdb.c tests/test_staticdb.c -o $@
 
-sanitize: $(SAN_BIN)
+$(DMG_BIN): $(LIB_SRCS) tests/test_damage.c include/ids.h include/rng.h include/state.h include/staticdb.h include/damage.h include/effects.h include/registry_ids.h
+	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) tests/test_damage.c -o $@
+
+sanitize: $(SAN_BIN) $(SAN_DMG)
 	$(RUN)$(SAN_BIN)
+	$(RUN)$(SAN_DMG)
 
-$(SAN_BIN): $(LIB_SRCS) tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
-	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) tests/test_staticdb.c -o $@ $(LDFLAGS_SAN)
+$(SAN_BIN): src/rng.c src/staticdb.c tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
+	$(CC) $(CFLAGS_SAN) src/rng.c src/staticdb.c tests/test_staticdb.c -o $@ $(LDFLAGS_SAN)
+
+$(SAN_DMG): $(LIB_SRCS) tests/test_damage.c include/ids.h include/rng.h include/state.h include/staticdb.h include/damage.h include/effects.h include/registry_ids.h
+	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) tests/test_damage.c -o $@ $(LDFLAGS_SAN)
 
 # 無 libasan/libubsan runtime 的 Windows MinGW-w64 GCC 替代方案：
 # UBSAN 以 trap 模式運作（不需 runtime；偵測到 UB 直接異常終止）。ASAN 仍建議在 Linux/Clang 執行。
-sanitize-trap: $(TRAP_BIN)
+sanitize-trap: $(TRAP_BIN) $(TRAP_DMG)
 	$(RUN)$(TRAP_BIN)
+	$(RUN)$(TRAP_DMG)
 
-$(TRAP_BIN): $(LIB_SRCS) tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
-	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) tests/test_staticdb.c -o $@
+$(TRAP_BIN): src/rng.c src/staticdb.c tests/test_staticdb.c include/ids.h include/rng.h include/state.h include/staticdb.h
+	$(CC) $(CFLAGS_TRAP) src/rng.c src/staticdb.c tests/test_staticdb.c -o $@
+
+$(TRAP_DMG): $(LIB_SRCS) tests/test_damage.c include/ids.h include/rng.h include/state.h include/staticdb.h include/damage.h include/effects.h include/registry_ids.h
+	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) tests/test_damage.c -o $@
 
 clean:
-	-$(RM_CMD) $(TEST_BIN) $(SAN_BIN) $(TRAP_BIN)
+	-$(RM_CMD) $(TEST_BIN) $(DMG_BIN) $(SAN_BIN) $(SAN_DMG) $(TRAP_BIN) $(TRAP_DMG)
 	-$(RM_CMD) staticdb_corrupt_test.bin

@@ -6,7 +6,87 @@
 
 ---
 
-## 2026-12-17｜建立工作日誌制度，準備 M2a
+## 2026-12-18｜M2a 傷害計算核心 + Showdown Oracle 校準（5008 檢查零誤差）
+
+- **摘要**：完成 M2a——C 傷害計算核心（`damage.h/.c` + `effects.h/.c`）、本機 Showdown
+  Oracle 校準案例產生器（`gen_calibration_cases.mjs`）與 `test_damage.c`，
+  313 案例 × 16 段亂數 = **5008 檢查全數整數一致（誤差 = 0）**。
+- **交付物**：
+  - `sim/include/damage.h`：`DamageInput` / `DamageMon` / `DamageMove` / `DamageField`
+    已解析輸入結構；API `damage_calc_all_rolls`（介面 A，升冪 85%..100%）、
+    `damage_calc_roll`（介面 B 單 roll）、`damage_is_immune`。純函式、不改動輸入狀態
+    （Stellar 增幅遮罩由呼叫端更新）。
+  - `sim/include/effects.h` + `sim/src/effects.c`：4096 定點數工具
+    （`effect_modify` = Showdown `+2047` 常數、`effect_chain` = `(acc*next+2048)>>12`）；
+    M2a 基本 Hook 集——BasePower（Technician/Rivalry/屬性變化特性/Iron Fist/Reckless/
+    Tough Claws/Analytic/Sheer Force/Sand Force/Supreme Overlord/Strong Jaw/Mega Launcher/
+    Sharpness/Toxic·Flare Boost/Muscle Band/Wise Glasses/屬性強化道具表/Punk Rock/場地/
+    champions Facade onBasePower 2x）、ModifyAtk·SpA（Huge·Pure Power/Guts/天性激勵系/
+    Defeatist/Hustle 直改/Stakeout/Slow Start/Dragon's Maw/Rocky Payload/Steelworker/
+    Transistor/Orichalcum Pulse/Solar Power/Hadron Engine/Choice Band·Specs/Light Ball/
+    Thick Club/Gorilla Tactics/Water Bubble 雙向）、ModifyDef·SpD（雪天冰防/沙暴岩特防
+    priority 10 直改/Fur Coat/Marvel Scale/Grass Pelt/Eviolite/Deep Sea Scale/Metal Powder/
+    Assault Vest）、WeatherModifyDamage（晴/大晴/雨/大雨 + Hydro Steam）、ModifyDamage
+    （Sniper/Tinted Lens/Neuroforce/Life Orb/Expert Belt/Filter·Solid Rock·Prism Armor/
+    Multiscale·Shadow Shield/Ice Scales/Fluffy/Punk Rock/Aura Guard + 事件鏈依 priority/
+    holder speed/subOrder 排序）、反牆（Reflect/光牆/極光幕；雙打 2732、要害與穿透無效）、
+    要害封鎖（Battle Armor/Shell Armor）、免疫（runImmunity 語意：Ground 吃 grounded 旗標、
+    相剋表 0 倍；typeless 永不免疫）。
+  - `sim/src/damage.c`：getDamage/modifyDamage 1:1 轉譯——免疫 → 基礎威力（覆寫 →
+    BasePower 事件 → 太晶化 BP<60→60 事件後規則）→ Unaware 扣階 + 階級乘表
+    （`stage_stat`，floor 語意）→ ModifyAtk/Def/SpA/SpD 事件 → 主幹
+    `tr(tr(tr(tr(2L/5+2)·BP·Atk)/Def)/50)` → `+2` → 分散 0.75x / Parental Bond 0.25x →
+    WeatherModifyDamage → 要害 1.5x → 亂數 `tr(tr(d·f)/100)`（f = 85+roll_idx）→
+    STAB/Tera（2x）/Stellar（本系 2x、非本系 4915/4096 一次性）→ 相剋位移（typeMod、
+    免疫貢獻 0）→ 灼傷 0.5x（Guts/Facade 除外）→ ModifyDamage+反牆鏈式 finalModify →
+    保底 1 → 16-bit 截斷。`DamageMon.boosts[]` 為能力階級序（Atk 起頭），
+    與 `STAT_*`（HP 起頭）不同軸，`boost_index()` 轉換。
+  - `sim/tests/test_damage.c`：逐行解析案例檔（MON 33 欄 / MOVE 19 欄 / F 8 欄 / E 16 欄），
+    同時驗證介面 A 與介面 B 完全一致。
+  - `data/scripts/gen_registry_header.py` → `sim/include/registry_ids.h`（由
+    `registry_lock.json` 自動產生並提交，1866 條 `MOVE_/ABILITY_/ITEM_` 巨集；C 端不硬編 ID）。
+  - `data/scripts/gen_calibration_cases.mjs`：Oracle 產生器——本機建置 Showdown 引擎
+    （`dist/sim`，`gen9championsdoublescustomgame@@@!Team Preview`，2 mons/side），
+    逐 roll 覆寫 `battle.randomizer` 產出 85%..100% 精確整數；確定性輸出
+    `sim/tests/cases/damage_cases.txt`（106 KB，重跑 sha256 前 16 = `cbff48f0351cd40c` 不變）。
+    覆蓋：19 屬性 × 9 種守方、雙屬性/免疫（Levitate/Air Balloon/Iron Ball 對照 Flying）、
+    階級 ±1..±6 + 要害忽略階級 + Unaware 雙向、Body Press（overrideOffensiveStat=Def）、
+    要害（含 Battle Armor 取消）、雙打分散 + 反牆、四天氣 + 兩極端天氣、雪防/沙防、
+    四場地（含不接地對照）、反牆×要害/穿透、灼傷/Guts/Facade、道具 11 種、特性 ~40 種、
+    STAB/太晶/星晶（含 Terapagos-Stellar 與已消耗星晶增幅）、Tera Blast（太晶屬性/物理轉換/
+    星晶威力 100）、屬性變化特性 ×4、Struggle typeless、多 Hook 組合。
+  - `data/raw/hook_audit.json`：champions 全特性/道具傷害 Hook 清單（含 priority），
+    作為 M2b 擴充依據。
+- **驗證**：
+  - `mingw32-make test`：`gcc 8.1.0 -O3 -fopenmp -Wall -Wextra -Werror` **0 警告**；
+    test_staticdb **PASS=187 / FAIL=0**；test_damage **313 cases / 5008 roll-checks /
+    fail=0 / 免疫案例 30 / RESULT: PASS**。
+  - `mingw32-make sanitize-trap`（本機 UBSAN trap 替代）：兩測試皆 **PASS**。
+  - 產生器確定性：連續重跑輸出 sha256 前 16 = `cbff48f0351cd40c` 不變。
+  - 修正過程記錄：階級索引軸（boost vs STAT）、Thick Fat 系 SpA priority、
+    要害封鎖漏呼叫、facade champions onBasePower、Oracle 端
+    `activePokemon/activeTarget` 需設為實戰 useMove 情境（Unaware）、屬性變化
+    `typeChangerBoosted`、Iron Ball 接地順序、Tera Blast/Tera Starstorm 型別預套用。
+- **Commit**：`344bbf4 feat(sim): M2a damage core + Showdown oracle calibration`
+- **已知限制 / M2b 待辦**：
+  - Oracle 以 `actions.getDamage()` 直呼（非完整 useMove 管線），已用
+    `activePokemon/activeTarget` 與預套用 `move.type/hasSheerForce/infiltrates` 貼近實戰；
+    多段命中、固定傷害、OHKO、混亂自傷（16-bit context）留 M2c。
+  - champions 引擎中 `AllyBasePower` 事件**從未派發**（Battery/Power Spot/Steely Spirit
+    為 no-op）——勿實作。Friend Guard/Flower Gift/Ruin 系（onAny/onAlly）需隊友狀態
+    欄位，留 M2b。Guard 食用莓果（Occa 系）、寶石（Gem）、Punching Glove、Ogerpon 面具、
+    伏特替換類動態威力（Weather Ball/Terrain Pulse/Hidden Power/Pollen Puff）、
+    Parental Bond 多段留 M2b/M2c。
+  - `staticdb.bin` 之 `effect_id/event_mask` 仍未回填（M2b 決定：回填靜態表 or 維持
+    registry ID 條件分派）。
+  - 完整 ASAN（`make sanitize`）仍需 Linux CI；本 session 無第二編譯器
+    （NDK clang 不在環境中），交叉編譯驗證留待後續（M1 曾以 NDK clang 17 通過）。
+  - **c-sim-verifier subagent 中止**：免費 DeepSeek 額度已耗盡
+    （「Free usage limit reached」），M2a 未完成獨立驗收；已以本機 GCC + UBSAN trap
+    自我複核，待額度恢復後補跑驗收。
+  - 本 session 免費 DeepSeek 額度用量估約 6–8m tokens / 90 steps（低於 M2a 預估 8–12m）。
+
+
 
 - **摘要**：整理 M1 至目前的專案狀態；在 `AGENTS.md` 加入強制工作日誌規範（新 agent 先讀日誌、任務完成/交接必寫日誌、commit 前確認日誌已更新）。
 - **變更檔案**：`docs/WORKLOG.md`（新增）、`AGENTS.md`

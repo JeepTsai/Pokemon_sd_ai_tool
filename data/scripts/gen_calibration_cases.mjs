@@ -1,0 +1,1086 @@
+#!/usr/bin/env node
+/**
+ * gen_calibration_cases.mjs — M2a 傷害校準 Oracle 產生器
+ *
+ * 以本機建置之 Pokémon Showdown 引擎（data/vendor/pokemon-showdown/dist/sim）
+ * 為唯一真理來源：對每個案例用 actions.getDamage() + 逐段覆寫 battle.randomizer
+ * 產出全 16 段亂數（85%..100%）之精確整數傷害，輸出供 sim/tests/test_damage.c
+ * 比對（鐵則 #5：整數誤差 = 0）。
+ *
+ * 用法：
+ *   node data/scripts/gen_calibration_cases.mjs > sim/tests/cases/damage_cases.txt
+ *
+ * 輸出格式（空白分隔、每案例多行）：
+ *   CASE <name>
+ *   MOVE <id> <bp_ovr> <type_ovr> <cat_ovr> <crit> <spread> <pbond> <stellar>
+ *        <force_stab> <ign_imm> <ign_neg_off> <ign_pos_def> <ign_off> <ign_def>
+ *        <ovr_atk_stat> <ovr_def_stat> <infiltrates> <analytic> <sheer_force>
+ *   A/D <level> <t1> <t2> <bt1> <bt2> <terastate> <teratype> <ability> <item>
+ *       <species> <hp> <maxhp> <stats×6> <boosts×7> <status> <gender> <speed>
+ *       <active_turns> <fallen> <nfe> <terapagos_stellar> <stellar_mask>
+ *   F <weather> <terrain> <doubles> <screens> <aground> <dground> <ally_a> <ally_d>
+ *   E <16 個期望傷害（升冪 85%..100%；免疫=全 0）>
+ *   END
+ *
+ * 備註（M2a 範圍限制）：
+ *   - 不含 OHKO、固定傷害、多段命中、Confusion damage（M2c）。
+ *   - 屬性變化特性（Pixilate 等）由本腳本預先套用 move.type 變更
+ *     （等同 Showdown onModifyMove 在 getDamage 前完成），並設定
+ *     move.typeChangerBoosted 以觸發 Showdown 端 1.2x；C 端依同條件補 1.2x。
+ *   - Sheer Force：move.hasSheerForce 由本腳本依「DB 有 secondary」條件設定，
+ *     C 端以同條件（MoveEntry.secondary_chance>0 → 輸入旗標）判定。
+ *   - Slow Start 以 abilityState.counter=5 模擬前 5 回合（C 端用 active_turns<5）。
+ */
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+process.chdir(ROOT);
+
+const require = createRequire(import.meta.url);
+const showdownSim = require(path.join(ROOT, 'data', 'vendor', 'pokemon-showdown', 'dist', 'sim', 'index.js'));
+const BattleCtor = showdownSim.Battle;
+const Dex = showdownSim.Dex;
+
+const REGISTRY = JSON.parse(readFileSync('data/static/registry_lock.json', 'utf8'));
+const CHAMPS = Dex.mod('champions');
+
+/* 屬性順序：與 sim/include/ids.h TypeID、build_static_db.py TYPE_ORDER 一致 */
+const TYPE_ORDER = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting',
+  'Poison', 'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark',
+  'Steel', 'Fairy'];
+const TYPE = Object.fromEntries(TYPE_ORDER.map((n, i) => [n, i]));
+TYPE.Stellar = 18;
+TYPE['???'] = 19;
+const TYPE_NONE = 255;
+
+const STATUS = { brn: 8, par: 16, psn: 32, tox: 64, slp: 0, frz: 0 }; // 睡眠/冰凍不影響傷害段
+const GENDER = { '': 0, M: 1, F: 2 };
+const WEATHER = {
+  none: 0, sunnyday: 1, raindance: 2, sandstorm: 3, snowscape: 4,
+  desolateland: 5, primordialsea: 6,
+};
+const TERRAIN = { none: 0, electricterrain: 1, grassyterrain: 2, psychicterrain: 3, mistyterrain: 4 };
+const SCREENS = { reflect: 1, lightscreen: 2, auroraveil: 4 };
+
+const idOf = (table, key) => {
+  const v = REGISTRY[table][key];
+  if (v === undefined) throw new Error(`registry_lock 缺少 ${table}:${key}`);
+  return v;
+};
+
+/* ------------------------------------------------------------------ */
+/* Showdown 戰場建構                                                    */
+/* ------------------------------------------------------------------ */
+
+function makeTeam(specs) {
+  return specs.map((s) => ({
+    name: s.species,
+    species: s.species,
+    level: s.level ?? 50,
+    evs: s.evs ?? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    nature: s.nature ?? 'Serious',
+    ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 },
+    moves: s.moves ?? ['splash'],
+    ability: s.ability ?? 'pressure',
+    item: s.item ?? '',
+    gender: s.gender ?? 'N',
+    teraType: s.teraType,
+  }));
+}
+
+function newBattle(specsA, specsB) {
+  return new BattleCtor({
+    formatid: 'gen9championsdoublescustomgame@@@!Team Preview',
+    seed: [1, 2, 3, 4],
+    p1: { name: 'A', team: makeTeam(specsA) },
+    p2: { name: 'B', team: makeTeam(specsB) },
+  });
+}
+
+/* isGrounded() 之案例子集複刻（重力/半隱形等 M2a 不使用；順序對齊 Showdown） */
+function isGrounded(mon) {
+  if (mon.item === 'ironball') return true;
+  if (mon.types.includes('Flying')) return false;
+  if (mon.ability === 'levitate') return false;
+  if (mon.item === 'airballoon') return false;
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 案例產生                                                            */
+/* ------------------------------------------------------------------ */
+
+const CASES = [];
+const addCase = (name, opts) => CASES.push({ name, ...opts });
+
+/** 攻/守單體預設：無修正（pressure 無傷害 Hook） */
+function buildMonSpec(side, spec) {
+  return {
+    species: spec.species ?? 'Ditto',
+    ability: spec.ability ?? 'pressure',
+    item: spec.item ?? '',
+    evs: spec.evs ?? {},
+    nature: spec.nature ?? 'Serious',
+    moves: spec.moves ?? ['splash'],
+    gender: spec.gender ?? 'N',
+    teraType: spec.teraType,
+    level: spec.level ?? 50,
+  };
+}
+
+const DUMMY = { species: 'Ditto', ability: 'pressure', moves: ['splash'] };
+
+/** 產生一組案例：對每個 case 建 Showdown 戰場、16 段亂數、輸出 */
+function runCase(c) {
+  const a = c.attacker;
+  const d = c.defender;
+  const battle = newBattle(
+    [buildMonSpec(0, a), DUMMY],
+    [buildMonSpec(1, d), DUMMY],
+  );
+  const atk = battle.sides[0].active[0];
+  const def = battle.sides[1].active[0];
+  if (!atk || !def) throw new Error(`battle active 缺失：${c.name}`);
+
+  /* 狀態注入 */
+  for (const [stat, v] of Object.entries(a.boosts ?? {})) atk.boosts[stat] = v;
+  for (const [stat, v] of Object.entries(d.boosts ?? {})) def.boosts[stat] = v;
+  if (a.hp !== undefined) { atk.hp = Math.min(a.hp, atk.maxhp); }
+  if (d.hp !== undefined) { def.hp = Math.min(d.hp, def.maxhp); }
+  if (a.status) atk.setStatus(a.status, null);
+  if (d.status) def.setStatus(d.status, null);
+  if (a.activeTurns !== undefined) atk.activeTurns = a.activeTurns;
+  if (d.activeTurns !== undefined) def.activeTurns = d.activeTurns;
+  if (a.fallen !== undefined) atk.abilityState.fallen = a.fallen;
+  if (atk.ability === 'slowstart' && (a.activeTurns ?? 1) < 5) {
+    atk.abilityState.counter = 5;   // Slow Start 前 5 回合（onResidual 遞減）
+  }
+  if (a.tera) {
+    atk.terastallized = a.tera === 'Stellar' ? 'Stellar' : a.tera;
+    if (a.tera === 'Stellar' && a.stellarBoosted) {
+      atk.stellarBoostedTypes = a.stellarBoosted.slice();
+    }
+  }
+  if (d.tera) def.terastallized = d.tera === 'Stellar' ? 'Stellar' : d.tera;
+
+  /* 場地 */
+  if (c.weather) {
+    battle.field.setWeather(CHAMPS.conditions.get(c.weather), atk);
+  }
+  if (c.terrain) {
+    battle.field.setTerrain(CHAMPS.conditions.get(c.terrain), atk);
+  }
+  if (c.defScreens) {
+    for (const s of c.defScreens) {
+      battle.sides[1].addSideCondition(s, def);
+    }
+  }
+
+  /* 招式（每次呼叫 getDamage 用全新 ActiveMove，避免 stellarBoosted 帶入） */
+  const moveId = c.move;
+  const moveData = CHAMPS.moves.get(moveId);
+
+  /* useMove 前置情境（Unaware / Mold Breaker 類 handler 依 activePokemon/activeTarget 判定） */
+  battle.activePokemon = atk;
+  battle.activeTarget = def;
+
+  /* Sheer Force：C 端以 DB secondary 條件判定；此處同條件設定 hasSheerForce */
+  const sheerForceActive = atk.ability === 'sheerforce' &&
+    (moveData.secondaries?.length || moveData.secondary);
+  /* Infiltrator：onModifyMove 在 getDamage 前設定 move.infiltrates */
+  const infiltrates = c.infiltrates || atk.ability === 'infiltrator';
+  /* 屬性變化特性：預先套用（等同 onModifyMove 在 getDamage 前完成） */
+  const CHANGER = { pixilate: 'Fairy', aerilate: 'Flying', refrigerate: 'Ice', galvanize: 'Electric', normalize: 'Normal' };
+  const changerType = CHANGER[atk.ability];
+  const TYPECHANGER_EXC = ['judgment', 'multiattack', 'naturalgift', 'revelationdance',
+    'technoblast', 'terrainpulse', 'weatherball'];
+  const changerApplies = changerType && moveData.type === 'Normal' &&
+      !TYPECHANGER_EXC.includes(moveId) &&
+      !(moveId === 'hiddenpower' && atk.ability === 'normalize') &&
+      !(moveId === 'terablast' && a.tera);
+  /* Tera Blast：太晶化時改為太晶屬性；unboosted atk > spa → 物理 */
+  let categoryOverride = 255;
+  let bpOverride = 0;
+  let typeOverride = 255;
+  let resolvedTypeName = moveData.type;
+  if (moveId === 'terablast' && a.tera) {
+    resolvedTypeName = a.tera === 'Stellar' ? 'Stellar' : a.tera;
+    typeOverride = TYPE[resolvedTypeName];
+    if (atk.getStat('atk', false, true) > atk.getStat('spa', false, true)) {
+      categoryOverride = 0; // Physical
+    }
+  } else if (changerApplies) {
+    resolvedTypeName = changerType;
+    typeOverride = TYPE[resolvedTypeName];
+  } else if (moveId === 'terastarstorm' &&
+             (a.species ?? '') === 'terapagos-stellar' && a.tera) {
+    /* Terapagos-Stellar 專屬招式轉星晶屬性（onModifyType 在 getDamage 前完成） */
+    resolvedTypeName = 'Stellar';
+    typeOverride = TYPE.Stellar;
+  }
+  /* Body Press：資料欄位 overrideOffensiveStat: 'def'（STAT_DEF = 2） */
+  const overrideOffensiveStat = moveId === 'bodypress' ? 2 : 255;
+  /* Tera Blast 星晶威力：basePowerCallback → 100 */
+  if (moveId === 'terablast' && a.tera === 'Stellar') bpOverride = 100;
+
+  /* 期望值收集；免疫 → getDamage 回傳 false → 0 */
+  const expected = [];
+
+  for (let r = 0; r < 16; r++) {
+    const factor = 85 + r; // 升冪
+    battle.randomizer = (base) => Math.trunc(Math.trunc(base * factor) / 100);
+    const move = battle.dex.getActiveMove(moveId);
+    move.willCrit = c.crit === true;
+    if (c.spread) move.spreadHit = true;
+    if (sheerForceActive) move.hasSheerForce = true;
+    if (infiltrates) move.infiltrates = true;
+    if (changerApplies) {
+      move.typeChangerBoosted = CHAMPS.abilities.get(atk.ability);
+    }
+    if (resolvedTypeName !== moveData.type) {
+      move.type = resolvedTypeName;
+    }
+    if (categoryOverride !== 255) move.category = categoryOverride === 0 ? 'Physical' : 'Special';
+    /* Stellar 一次性增幅：每段亂數前還原 */
+    const sbtSnapshot = atk.stellarBoostedTypes ? atk.stellarBoostedTypes.slice() : null;
+    const dmg = battle.actions.getDamage(atk, def, move);
+    if (sbtSnapshot) atk.stellarBoostedTypes = sbtSnapshot;
+    if (dmg === false || dmg === undefined || dmg === null) {
+      expected.push(0);
+    } else if (typeof dmg !== 'number') {
+      throw new Error(`getDamage 回傳非數值 ${dmg}：${c.name}`);
+    } else {
+      expected.push(dmg);
+    }
+  }
+
+  /* --- 組 C 端輸入 --- */
+  const monOut = (mon, spec, isAttacker) => {
+    const sp = CHAMPS.species.get(spec.species ?? 'Ditto');
+    const types = mon.getTypes().slice();
+    const baseTypes = mon.getTypes(false, true).slice();
+    const t = (name) => (name === undefined || name === '???' ? TYPE_NONE : TYPE[name]);
+    let teraState = 0;
+    let teraType = TYPE_NONE;
+    if (mon.terastallized === 'Stellar') {
+      teraState = 2;
+      teraType = TYPE.Stellar;
+    } else if (mon.terastallized) {
+      teraState = 1;
+      teraType = TYPE[mon.terastallized];
+    }
+    const status = STATUS[mon.status] ?? 0;
+    const stats = [mon.storedStats.hp ?? sp.baseStats.hp, mon.storedStats.atk, mon.storedStats.def,
+      mon.storedStats.spa, mon.storedStats.spd, mon.storedStats.spe];
+    const hp = isAttacker ? (a.hp !== undefined ? Math.min(a.hp, mon.maxhp) : mon.hp)
+      : (d.hp !== undefined ? Math.min(d.hp, mon.maxhp) : mon.hp);
+    const boostList = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion']
+      .map((k) => mon.boosts[k] ?? 0);
+    const stellarMask = (mon.stellarBoostedTypes ?? [])
+      .reduce((m, ty) => m | (1 << TYPE[ty]), 0);
+    return [
+      mon.level ?? 50,
+      t(types[0]), t(types[1]),
+      t(baseTypes[0]), t(baseTypes[1]),
+      teraState, teraType,
+      idOf('abilities', mon.ability || 'pressure'),
+      spec.item ? idOf('items', spec.item) : 0,
+      sp.num,
+      hp, mon.maxhp,
+      ...stats,
+      ...boostList,
+      status,
+      GENDER[mon.gender] ?? 0,
+      mon.getStat('spe'),
+      mon.activeTurns ?? 0,
+      (isAttacker ? (a.fallen ?? 0) : 0),
+      sp.nfe ? 1 : 0,
+      (spec.species ?? '') === 'Terapagos-Stellar' ? 1 : 0,
+      stellarMask,
+    ];
+  };
+
+  const aLine = monOut(atk, a, true);
+  const dLine = monOut(def, d, false);
+
+  const screens = (c.defScreens ?? []).reduce((m, s) => m | SCREENS[s], 0);
+  const fLine = [
+    WEATHER[c.weather ?? 'none'],
+    TERRAIN[c.terrain ?? 'none'],
+    1, // doubles（本引擎雙打）
+    screens,
+    isGrounded(atk) ? 1 : 0,
+    isGrounded(def) ? 1 : 0,
+    a.allyAbility ? idOf('abilities', a.allyAbility) : 0,
+    d.allyAbility ? idOf('abilities', d.allyAbility) : 0,
+  ];
+
+  const mLine = [
+    idOf('moves', moveId),
+    bpOverride,
+    typeOverride,
+    categoryOverride,
+    c.crit ? 1 : 0,
+    c.spread ? 1 : 0,
+    c.pbond ? 1 : 0,
+    c.stellarBoosted ? 1 : 0,
+    0, 0, 0, 0, 0, 0, // force_stab / ignore_* （M2a 案例不使用）
+    overrideOffensiveStat,
+    255,              // override_defensive_stat
+    infiltrates ? 1 : 0,
+    c.analytic ? 1 : 0,
+    sheerForceActive ? 1 : 0,
+  ];
+
+  CASES_OUT.push({ name: c.name, m: mLine, a: aLine, d: dLine, f: fLine, e: expected });
+}
+
+const CASES_OUT = [];
+
+/* ================================================================== */
+/* 案例集                                                              */
+/* ================================================================== */
+
+/* --- 基礎公式（無特性/道具修正） ---------------------------------- */
+addCase('base_flamethrower', {
+  move: 'flamethrower',
+  attacker: { species: 'Charizard', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'Garchomp', evs: { hp: 32, spd: 4 }, nature: 'Jolly', moves: ['earthquake'] },
+});
+
+/* --- 19 屬性全覆蓋（典型 Reg M-D 招式 vs 單/雙屬性守方） ----------- */
+const atkMovesByType = {
+  Normal: 'doubleedge', Fire: 'flamethrower', Water: 'hydropump', Electric: 'thunderbolt',
+  Grass: 'energyball', Ice: 'icebeam', Fighting: 'closecombat', Poison: 'sludgebomb',
+  Ground: 'earthquake', Flying: 'airslash', Psychic: 'psychic', Bug: 'xscissor',
+  Rock: 'stoneedge', Ghost: 'shadowball', Dragon: 'dracometeor', Dark: 'knockoff',
+  Steel: 'ironhead', Fairy: 'moonblast',
+};
+const defenders = ['garchomp', 'tyranitar', 'skarmory', 'gengar', 'ferrothorn',
+  'dragapult', 'sylveon', 'heatran', 'ursaluna'];
+for (const [ty, mv] of Object.entries(atkMovesByType)) {
+  for (const dName of defenders) {
+    addCase(`type_${ty.toLowerCase()}_vs_${dName}`, {
+      move: mv,
+      attacker: { species: 'Salamence', evs: { atk: 32, spa: 32 }, nature: 'Serious', moves: [mv] },
+      defender: { species: dName, evs: { hp: 32 }, moves: ['rest'] },
+    });
+  }
+}
+
+/* --- 雙屬性守方（相剋疊乘 / 免疫） --------------------------------- */
+for (const mv of ['earthquake', 'icebeam', 'closecombat', 'shadowball', 'dracometeor']) {
+  addCase(`dual_${mv}`, {
+    move: mv,
+    attacker: { species: 'Salamence', evs: { atk: 32, spa: 32 }, moves: [mv] },
+    defender: { species: 'dragonite', evs: { hp: 32 }, moves: ['rest'] },
+  });
+}
+
+/* --- 階級（±1..±6；要害忽略攻負/守正） ----------------------------- */
+for (const boost of [-6, -3, -1, 0, 1, 3, 6]) {
+  addCase(`boost_atk${boost >= 0 ? '+' : ''}${boost}_closecombat`, {
+    move: 'closecombat',
+    attacker: { species: 'zarude', evs: { atk: 32 }, moves: ['closecombat'], boosts: { atk: boost } },
+    defender: { species: 'miltank', evs: { hp: 32, def: 32 }, moves: ['rest'] },
+  });
+  addCase(`boost_def${boost >= 0 ? '+' : ''}${boost}_closecombat`, {
+    move: 'closecombat',
+    attacker: { species: 'zarude', evs: { atk: 32 }, moves: ['closecombat'] },
+    defender: { species: 'miltank', evs: { hp: 32, def: 32 }, moves: ['rest'], boosts: { def: boost } },
+  });
+  addCase(`boost_spa${boost >= 0 ? '+' : ''}${boost}_psychic`, {
+    move: 'psychic',
+    attacker: { species: 'mesprit', evs: { spa: 32 }, moves: ['psychic'], boosts: { spa: boost } },
+    defender: { species: 'golisopod', evs: { hp: 32, spd: 32 }, moves: ['rest'] },
+  });
+}
+addCase('boost_crit_ignores', {
+  move: 'stoneedge',
+  crit: true,
+  attacker: { species: 'lycanroc', evs: { atk: 32 }, moves: ['stoneedge'], boosts: { atk: -3 } },
+  defender: { species: 'conkeldurr', evs: { hp: 32, def: 32 }, moves: ['rest'], boosts: { def: +3 } },
+});
+addCase('boost_unaware_attacker_boosts', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], boosts: { atk: 3 } },
+  defender: { species: 'miltank', evs: { hp: 32, def: 32 }, moves: ['rest'], ability: 'unaware' },
+});
+addCase('boost_unaware_defender_boosts', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'miltank', evs: { hp: 32, def: 32 }, moves: ['rest'], ability: 'unaware', boosts: { def: 3 } },
+});
+addCase('bodypress', {
+  move: 'bodypress',
+  attacker: { species: 'corviknight', evs: { def: 32 }, moves: ['bodypress'], ability: 'mirrorarmor' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- 要害 --------------------------------------------------------- */
+addCase('crit_stoneedge', {
+  move: 'stoneedge', crit: true,
+  attacker: { species: 'lycanroc', evs: { atk: 32 }, moves: ['stoneedge'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('crit_flowertrick_battlearmor', {
+  move: 'flowertrick', crit: true,
+  attacker: { species: 'meowscarada', evs: { spa: 32 }, moves: ['flowertrick'] },
+  defender: { species: 'kangaskhan', evs: { hp: 32, spd: 16 }, moves: ['rest'], ability: 'battlearmor' },
+});
+addCase('crit_sniper', {
+  move: 'stoneedge', crit: true,
+  attacker: { species: 'dodrio', evs: { atk: 32 }, moves: ['drillpeck'], ability: 'sniper' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- 雙打分散 ------------------------------------------------------ */
+addCase('spread_earthquake', {
+  move: 'earthquake', spread: true,
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('spread_hypervoice', {
+  move: 'hypervoice', spread: true,
+  attacker: { species: 'sylveon', evs: { spa: 32 }, nature: 'Modest', moves: ['hypervoice'] },
+  defender: { species: 'garchomp', evs: { hp: 32, spd: 16 }, moves: ['rest'] },
+});
+addCase('spread_reflect', {
+  move: 'closecombat', spread: true,
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defScreens: ['reflect'],
+});
+
+/* --- 天氣 ---------------------------------------------------------- */
+addCase('sun_fire_vs_water', {
+  move: 'flamethrower', weather: 'sunnyday',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'blastoise', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('sun_fire_vs_fire', {
+  move: 'flamethrower', weather: 'sunnyday',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'charizard', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('sun_water', {
+  move: 'hydropump', weather: 'sunnyday',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['hydropump'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('sun_hydrosteam', {
+  move: 'hydrosteam', weather: 'sunnyday',
+  attacker: { species: 'volcanion', evs: { spa: 32 }, nature: 'Modest', moves: ['hydrosteam'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('rain_water', {
+  move: 'hydropump', weather: 'raindance',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['hydropump'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('rain_fire', {
+  move: 'flamethrower', weather: 'raindance',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('harsh_sun_fire', {
+  move: 'flamethrower', weather: 'desolateland',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('heavy_rain_water', {
+  move: 'hydropump', weather: 'primordialsea',
+  attacker: { species: 'blastoise', evs: { spa: 32 }, nature: 'Modest', moves: ['hydropump'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('sand_rock_spd', {
+  move: 'psychic', weather: 'sandstorm',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('snow_ice_def', {
+  move: 'icebeam', weather: 'snowscape',
+  attacker: { species: 'weavile', evs: { spa: 32 }, nature: 'Modest', moves: ['icebeam'] },
+  defender: { species: 'lapras', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('snow_ice_def_special', {
+  move: 'moonblast', weather: 'snowscape',
+  attacker: { species: 'sylveon', evs: { spa: 32 }, nature: 'Modest', moves: ['moonblast'] },
+  defender: { species: 'lapras', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- 場地 ---------------------------------------------------------- */
+addCase('terrain_electric', {
+  move: 'thunderbolt', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrain_electric_ungrounded', {
+  move: 'thunderbolt', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'], item: 'airballoon' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrain_grassy', {
+  move: 'energyball', terrain: 'grassyterrain',
+  attacker: { species: 'rillaboom', evs: { spa: 32 }, nature: 'Modest', moves: ['energyball'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrain_grassy_eq', {
+  move: 'earthquake', terrain: 'grassyterrain',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('terrain_grassy_eq_ungrounded', {
+  move: 'earthquake', terrain: 'grassyterrain',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'noivern', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('terrain_psychic', {
+  move: 'psychic', terrain: 'psychicterrain',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrain_misty_dragon', {
+  move: 'dracometeor', terrain: 'mistyterrain',
+  attacker: { species: 'hydreigon', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terrain_misty_dragon_ungrounded', {
+  move: 'dracometeor', terrain: 'mistyterrain',
+  attacker: { species: 'hydreigon', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'] },
+  defender: { species: 'noivern', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- 反牆 ---------------------------------------------------------- */
+addCase('screen_reflect_phys', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defScreens: ['reflect'],
+});
+addCase('screen_lightscreen_spec', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  defScreens: ['lightscreen'],
+});
+addCase('screen_veil_phys', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defScreens: ['auroraveil'],
+});
+addCase('screen_veil_spec', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+  defScreens: ['auroraveil'],
+});
+addCase('screen_reflect_crit', {
+  move: 'stoneedge', crit: true,
+  attacker: { species: 'lycanroc', evs: { atk: 32 }, moves: ['stoneedge'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defScreens: ['reflect'],
+});
+addCase('screen_reflect_infiltrator', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], ability: 'infiltrator' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+  defScreens: ['reflect'],
+});
+
+/* --- 異常（灼傷） --------------------------------------------------- */
+addCase('burn_physical', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], status: 'brn' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('burn_guts', {
+  move: 'closecombat',
+  attacker: { species: ' Ursaluna'.trim(), evs: { atk: 32 }, moves: ['closecombat'], status: 'brn', ability: 'guts' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('burn_facade', {
+  move: 'facade',
+  attacker: { species: 'dodrio', evs: { atk: 32 }, moves: ['facade'], status: 'brn' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('burn_special_ignored', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], status: 'brn' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- 道具 ---------------------------------------------------------- */
+addCase('item_choiceband', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], item: 'choiceband' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('item_choicespecs', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], item: 'choicespecs' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_lifeorb', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], item: 'lifeorb' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_expertbelt_se', {
+  move: 'icebeam',
+  attacker: { species: 'weavile', evs: { spa: 32 }, nature: 'Modest', moves: ['icebeam'], item: 'expertbelt' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_expertbelt_resisted', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'], item: 'expertbelt' },
+  defender: { species: 'charizard', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_muscleband', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], item: 'muscleband' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('item_wiseglasses', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], item: 'wiseglasses' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_charcoal', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'], item: 'charcoal' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('item_assaultvest', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'], item: 'assaultvest' },
+});
+addCase('item_eviolite', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'munchlax', evs: { hp: 32, def: 16 }, moves: ['rest'], item: 'eviolite' },
+});
+addCase('item_lightball_pikachu', {
+  move: 'thunderbolt',
+  attacker: { species: 'pikachu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'], item: 'lightball' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- 特性：攻方 BP 系 ---------------------------------------------- */
+addCase('ab_technician', {
+  move: 'machpunch',
+  attacker: { species: 'scizor', evs: { atk: 32 }, moves: ['machpunch'], ability: 'technician' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_technician_terrain', {
+  move: 'machpunch', terrain: 'electricterrain',
+  attacker: { species: 'pikachu', evs: { atk: 32 }, moves: ['thunderpunch'], ability: 'technician' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_toughclaws', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['furyswipes'], ability: 'toughclaws' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_ironfist', {
+  move: 'thunderpunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['thunderpunch'], ability: 'ironfist' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_strongjaw', {
+  move: 'crunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['crunch'], ability: 'strongjaw' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_megalauncher', {
+  move: 'darkpulse',
+  attacker: { species: 'bidoof', evs: { spa: 32 }, nature: 'Modest', moves: ['darkpulse'], ability: 'megalauncher' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_sharpness', {
+  move: 'nightslash',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['nightslash'], ability: 'sharpness' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_reckless', {
+  move: 'bravebird',
+  attacker: { species: 'staraptor', evs: { atk: 32 }, moves: ['bravebird'], ability: 'reckless' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_punkrock_sound', {
+  move: 'boomburst',
+  attacker: { species: 'exploud', evs: { spa: 32 }, nature: 'Modest', moves: ['boomburst'], ability: 'punkrock' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_sheerforce', {
+  move: 'icepunch',
+  attacker: { species: 'darmanitan', evs: { atk: 32 }, moves: ['icepunch'], ability: 'sheerforce' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_analytic', {
+  move: 'psychic', analytic: true,
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'analytic' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_supremeoverlord', {
+  move: 'closecombat',
+  attacker: { species: 'kingambit', evs: { atk: 32 }, moves: ['closecombat'], ability: 'supremeoverlord', fallen: 3 },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_rivalry_same', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], ability: 'rivalry', gender: 'M' },
+  defender: { species: 'nidoking', evs: { hp: 32, def: 16 }, moves: ['rest'], gender: 'M' },
+});
+addCase('ab_rivalry_diff', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], ability: 'rivalry', gender: 'M' },
+  defender: { species: 'nidoqueen', evs: { hp: 32, def: 16 }, moves: ['rest'], gender: 'F' },
+});
+
+/* --- 特性：攻方 Atk/SpA 系 ----------------------------------------- */
+addCase('ab_hugepower', {
+  move: 'closecombat',
+  attacker: { species: 'azumarill', evs: { atk: 32 }, moves: ['closecombat'], ability: 'hugepower' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_guts', {
+  move: 'closecombat',
+  attacker: { species: ' Ursaluna'.trim(), evs: { atk: 32 }, moves: ['closecombat'], ability: 'guts', status: 'psn' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_blaze', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'], ability: 'blaze', hp: 30 },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_waterbubble_water', {
+  move: 'liquidation',
+  attacker: { species: 'araquanid', evs: { atk: 32 }, moves: ['liquidation'], ability: 'waterbubble' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_waterbubble_fire_halved', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'araquanid', evs: { hp: 32 }, moves: ['rest'], ability: 'waterbubble' },
+});
+addCase('ab_transistor', {
+  move: 'thunderbolt',
+  attacker: { species: 'raichu', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'], ability: 'transistor' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_slowstart', {
+  move: 'closecombat',
+  attacker: { species: 'regigigas', evs: { atk: 32 }, moves: ['closecombat'], ability: 'slowstart', activeTurns: 0 },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_defeatist', {
+  move: 'wingattack',
+  attacker: { species: 'archen', evs: { atk: 32 }, moves: ['wingattack'], ability: 'defeatist', hp: 40 },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_stakeout', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], ability: 'stakeout' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'], activeTurns: 0 },
+});
+addCase('ab_solarpower', {
+  move: 'thunderbolt', weather: 'sunnyday',
+  attacker: { species: 'heliolisk', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'], ability: 'solarpower' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_hadronengine', {
+  move: 'thunderbolt', terrain: 'electricterrain',
+  attacker: { species: 'miraidon', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'], ability: 'hadronengine' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_orichalcumpulse', {
+  move: 'closecombat', weather: 'sunnyday',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], ability: 'orichalcumpulse' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* --- 特性：守方系 --------------------------------------------------- */
+addCase('ab_furcoat', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'delibird', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'furcoat' },
+});
+addCase('ab_thickfat', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'ursaring', evs: { hp: 32 }, moves: ['rest'], ability: 'thickfat' },
+});
+addCase('ab_thickfat_ice', {
+  move: 'icebeam',
+  attacker: { species: 'weavile', evs: { spa: 32 }, nature: 'Modest', moves: ['icebeam'] },
+  defender: { species: 'ursaring', evs: { hp: 32 }, moves: ['rest'], ability: 'thickfat' },
+});
+addCase('ab_heatproof', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'bronzong', evs: { hp: 32 }, moves: ['rest'], ability: 'heatproof' },
+});
+addCase('ab_filter', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'mudsdale', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'filter' },
+});
+addCase('ab_multiscale', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'dragonite', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'multiscale' },
+});
+addCase('ab_multiscale_damaged', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'dragonite', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'multiscale', hp: 30 },
+});
+addCase('ab_icescales', {
+  move: 'psychic',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
+  defender: { species: 'flittle', evs: { hp: 32 }, moves: ['rest'], ability: 'icescales' },
+});
+addCase('ab_icescales_phys', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'flittle', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'icescales' },
+});
+addCase('ab_fluffy_fire', {
+  move: 'flamethrower',
+  attacker: { species: 'torkoal', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'lurantis', evs: { hp: 32 }, moves: ['rest'], ability: 'fluffy' },
+});
+addCase('ab_fluffy_contact', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'lurantis', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'fluffy' },
+});
+addCase('ab_fluffy_fire_contact', {
+  move: 'firepunch',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['firepunch'] },
+  defender: { species: 'lurantis', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'fluffy' },
+});
+addCase('ab_tintedlens', {
+  move: 'psychic',
+  attacker: { species: 'butterfree', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'tintedlens' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_neuroforce', {
+  move: 'psychic',
+  attacker: { species: 'necrozma', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'], ability: 'neuroforce' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('ab_solidrock', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'carracosta', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'solidrock' },
+});
+addCase('ab_marvelscale', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'miltank', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'marvelscale', status: 'par' },
+});
+addCase('ab_grasspelt', {
+  move: 'closecombat', terrain: 'grassyterrain',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'] },
+  defender: { species: 'quagsire', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'grasspelt' },
+});
+
+/* --- STAB / 太晶化 / 星晶 ------------------------------------------- */
+addCase('stab_single', {
+  move: 'flamethrower',
+  attacker: { species: 'charizard', evs: { spa: 32 }, nature: 'Modest', moves: ['flamethrower'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('stab_dual_type_match', {
+  move: 'dracometeor',
+  attacker: { species: 'hydreigon', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('tera_atacker_new_type', {
+  move: 'moonblast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['moonblast'], tera: 'Fairy' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('tera_attacker_base_type', {
+  move: 'dracometeor',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], tera: 'Dragon' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('tera_defender', {
+  move: 'moonblast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['moonblast'] },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'], tera: 'Fairy' },
+});
+addCase('tera_defender_resist', {
+  move: 'moonblast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['moonblast'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'], tera: 'Steel' },
+});
+addCase('stellar_attacker_base_type', {
+  move: 'dracometeor',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], tera: 'Stellar' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('stellar_attacker_consumed', {
+  move: 'dracometeor',
+  attacker: {
+    species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'],
+    tera: 'Stellar', stellarBoosted: ['Dragon'],
+  },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('stellar_attacker_new_type', {
+  move: 'moonblast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['moonblast'], tera: 'Stellar' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('stellar_terapagos', {
+  move: 'terastarstorm',
+  attacker: { species: 'terapagos-stellar', evs: { spa: 32 }, nature: 'Modest', moves: ['terastarstorm'], tera: 'Stellar' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terablast_normal', {
+  move: 'terablast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['terablast'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terablast_tera_fairy', {
+  move: 'terablast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['terablast'], tera: 'Fairy' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terablast_tera_stellar', {
+  move: 'terablast',
+  attacker: { species: 'salamence', evs: { spa: 32 }, nature: 'Modest', moves: ['terablast'], tera: 'Stellar' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('terablast_physical', {
+  move: 'terablast',
+  attacker: { species: ' Zarude'.trim(), evs: { atk: 32, spa: 4 }, moves: ['terablast'], tera: 'Grass' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- 屬性變化特性 --------------------------------------------------- */
+addCase('ab_pixilate_normal', {
+  move: 'doubleedge',
+  attacker: { species: 'sylveon', evs: { atk: 32, spa: 32 }, nature: 'Serious', moves: ['doubleedge'], ability: 'pixilate' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_aerilate_normal', {
+  move: 'doubleedge',
+  attacker: { species: 'salamence', evs: { atk: 32 }, moves: ['doubleedge'], ability: 'aerilate' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_refrigerate_normal', {
+  move: 'doubleedge',
+  attacker: { species: 'aurorus', evs: { atk: 32 }, moves: ['doubleedge'], ability: 'refrigerate' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_galvanize_normal', {
+  move: 'doubleedge',
+  attacker: { species: 'geodude', evs: { atk: 32 }, moves: ['doubleedge'], ability: 'galvanize' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_normalize_scratch', {
+  move: 'scratch',
+  attacker: { species: 'skitty', evs: { atk: 32 }, moves: ['scratch'], ability: 'normalize' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('ab_pixilate_stab', {
+  move: 'doubleedge',
+  attacker: { species: 'sylveon', evs: { spa: 32 }, nature: 'Modest', moves: ['return'], ability: 'pixilate' },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+
+/* --- 免疫 ----------------------------------------------------------- */
+addCase('immune_electric_ground', {
+  move: 'thunderbolt',
+  attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['thunderbolt'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('immune_levitate', {
+  move: 'earthquake',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'chimecho', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'levitate' },
+});
+addCase('immune_airballoon', {
+  move: 'earthquake',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'], item: 'airballoon' },
+});
+addCase('immune_flying', {
+  move: 'earthquake',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'noivern', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('immune_ironball_flying', {
+  move: 'earthquake',
+  attacker: { species: 'excadrill', evs: { atk: 32 }, moves: ['earthquake'] },
+  defender: { species: 'noivern', evs: { hp: 32, def: 16 }, moves: ['rest'], item: 'ironball' },
+});
+addCase('struggle_typeless', {
+  move: 'struggle',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['struggle'] },
+  defender: { species: 'gengar', evs: { hp: 32, def: 16 }, moves: ['rest'], tera: 'Ghost' },
+});
+
+/* --- 組合案例 -------------------------------------------------------- */
+addCase('combo_lifeorb_filter_reflect', {
+  move: 'closecombat',
+  attacker: { species: 'bidoof', evs: { atk: 32 }, moves: ['closecombat'], item: 'lifeorb' },
+  defender: { species: 'mudsdale', evs: { hp: 32, def: 16 }, moves: ['rest'], ability: 'filter' },
+  defScreens: ['reflect'],
+});
+addCase('combo_specs_adaptability', {
+  move: 'dracometeor',
+  attacker: { species: 'porygonz', evs: { spa: 32 }, nature: 'Modest', moves: ['dracometeor'], ability: 'adaptability', item: 'choicespecs' },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('combo_band_hugepower', {
+  move: 'closecombat',
+  attacker: { species: 'azumarill', evs: { atk: 32 }, moves: ['closecombat'], ability: 'hugepower', item: 'choiceband' },
+  defender: { species: 'tyranitar', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('combo_crit_sniper_lifeorb', {
+  move: 'stoneedge', crit: true,
+  attacker: { species: 'dodrio', evs: { atk: 32 }, moves: ['drillpeck'], ability: 'sniper', item: 'lifeorb' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('combo_tech_terablast_punch', {
+  move: 'icepunch',
+  attacker: { species: 'scizor', evs: { atk: 32 }, moves: ['icepunch'], ability: 'technician', item: 'lifeorb' },
+  defender: { species: 'garchomp', evs: { hp: 32, def: 16 }, moves: ['rest'] },
+});
+
+/* ================================================================== */
+/* 輸出                                                                */
+/* ================================================================== */
+
+for (const c of CASES) runCase(c);
+
+const lines = [];
+lines.push('# damage_cases.txt — 由 data/scripts/gen_calibration_cases.mjs 自動產生');
+lines.push('# Oracle：本機建置 Pokémon Showdown 引擎（gen9championsdoublescustomgame）');
+lines.push('# 期望值 = actions.getDamage() 全 16 段亂數（升冪 85%..100%；免疫 = 0）');
+lines.push(`# count ${CASES_OUT.length}`);
+for (const c of CASES_OUT) {
+  lines.push(`CASE ${c.name}`);
+  lines.push(`MOVE ${c.m.join(' ')}`);
+  lines.push(`A ${c.a.join(' ')}`);
+  lines.push(`D ${c.d.join(' ')}`);
+  lines.push(`F ${c.f.join(' ')}`);
+  lines.push(`E ${c.e.join(' ')}`);
+  lines.push('END');
+}
+lines.push('');
+
+mkdirSync('sim/tests/cases', { recursive: true });
+writeFileSync('sim/tests/cases/damage_cases.txt', lines.join('\n'), 'utf8');
+console.error(`wrote sim/tests/cases/damage_cases.txt: ${CASES_OUT.length} cases`);

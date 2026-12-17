@@ -1,0 +1,689 @@
+/*
+ * effects.c — 傷害相關效果 Hook（M2a 基本集）
+ *
+ * 全部 Hook 之條件與套用順序 1:1 對照 data/vendor/pokemon-showdown 的
+ * data/abilities.ts / data/items.ts / data/conditions.ts（champions mod 後），
+ * 事件 handler 排序遵循 Battle.runEvent → speedSort：
+ *   priority 降冪 → 持有者 speed 降冪 → subOrder 升冪（Condition 2 / Side 4 /
+ *   Weather 5 / Ability 7 / Item 8），同 holder 內 ability 先於 item。
+ * 4096 定點鏈式語意與 Battle.chainModify / finalModify 完全一致。
+ *
+ * M2a 尚未回填 staticdb effect_id/event_mask；此檔以 registry ID 條件判斷，
+ * M2b 接上 .rodata 分發表時僅重寫內部、不動 damage.h ABI。
+ */
+#include <stdint.h>
+#include <string.h>
+
+#include "effects.h"
+#include "registry_ids.h"
+
+/* ------------------------------------------------------------------ */
+/* 4096 定點數工具                                                      */
+/* ------------------------------------------------------------------ */
+
+static inline uint32_t tr32(uint64_t x) {
+    /* Showdown Utils.trunc：num >>> 0（正值時 = floor；溢位時 mod 2^32） */
+    return (uint32_t)x;
+}
+
+uint32_t effect_modify_frac(uint32_t value, int32_t num, int32_t den) {
+    /* Showdown Battle.modify(value, num, den)：
+     *   modifier = tr(num * 4096 / den)
+     *   return tr((tr(value * modifier) + 2048 - 1) / 4096)   ← 常數 +2047 */
+    uint64_t modifier = (uint64_t)(uint32_t)num * 4096u / (uint64_t)(uint32_t)den;
+    uint64_t product = (uint64_t)value * modifier;
+    return (uint32_t)((tr32(product) + 2047u) / 4096u);
+}
+
+uint32_t effect_modify(uint32_t value, uint32_t mod_4096) {
+    uint64_t product = (uint64_t)value * mod_4096;
+    return (uint32_t)((tr32(product) + 2047u) / 4096u);
+}
+
+int32_t effect_chain(int32_t acc, int32_t num, int32_t den) {
+    /* Showdown Battle.chainModify：
+     *   nextMod = tr(num * 4096 / den)
+     *   event.modifier = ((previousMod * nextMod + 2048) >> 12) / 4096
+     * previousMod/nextMod 均為 4096 定點整數，故 acc 即 ((acc*next + 2048) >> 12)。 */
+    uint64_t next = (uint64_t)(uint32_t)num * 4096u / (uint64_t)(uint32_t)den;
+    uint64_t prev = (uint64_t)(uint32_t)acc;
+    return (int32_t)((prev * next + 2048u) >> 12);
+}
+
+uint32_t effect_final(uint32_t value, int32_t acc) {
+    if (acc == 4096) return value;   /* modify(value, 1) 恆等（tr(value*4096)+2047)/4096 = value） */
+    return effect_modify(value, (uint32_t)acc);
+}
+
+/* ------------------------------------------------------------------ */
+/* 小工具                                                               */
+/* ------------------------------------------------------------------ */
+
+static inline const DamageMon* attacker_mon(const EffectCtx* ctx) { return &ctx->in->attacker; }
+static inline const DamageMon* defender_mon(const EffectCtx* ctx) { return &ctx->in->defender; }
+
+static inline int has_type(const uint8_t types[2], uint8_t type) {
+    return types[0] == type || types[1] == type;
+}
+
+static inline int has_flag(const MoveEntry* entry, uint32_t flag) {
+    return entry != NULL && (entry->effect_flags & flag) != 0;
+}
+
+static inline uint8_t move_type(const EffectCtx* ctx) { return ctx->move_type; }
+static inline uint8_t move_category(const EffectCtx* ctx) { return ctx->move_category; }
+
+/* ------------------------------------------------------------------ */
+/* BasePower 事件                                                       */
+/* ------------------------------------------------------------------ */
+
+/* 屬性變化特性例外清單（onModifyType noModifyType，除 Normalize 額外含 hiddenpower） */
+static int typechanger_exception(uint16_t move_id, int is_normalize) {
+    switch (move_id) {
+    case MOVE_JUDGMENT:
+    case MOVE_MULTIATTACK:
+    case MOVE_NATURALGIFT:
+    case MOVE_REVELATIONDANCE:
+    case MOVE_TECHNOBLAST:
+    case MOVE_TERRAINPULSE:
+    case MOVE_WEATHERBALL:
+        return 1;
+    case MOVE_HIDDENPOWER:
+        return is_normalize;
+    default:
+        return 0;
+    }
+}
+
+/* 屬性強化道具表（onBasePowerPriority 15，[4915,4096]；species 限定者另標） */
+typedef struct {
+    uint16_t item_id;
+    uint8_t  type;
+    uint16_t species_a;   /* 0 = 不限物種 */
+    uint16_t species_b;
+} TypeBoostItem;
+
+static const TypeBoostItem TYPE_BOOST_ITEMS[] = {
+    { ITEM_CHARCOAL,     TYPE_FIRE,     0, 0 },
+    { ITEM_MYSTICWATER,  TYPE_WATER,    0, 0 },
+    { ITEM_NEVERMELTICE, TYPE_ICE,      0, 0 },
+    { ITEM_MAGNET,       TYPE_ELECTRIC, 0, 0 },
+    { ITEM_MIRACLESEED,  TYPE_GRASS,    0, 0 },
+    { ITEM_BLACKBELT,    TYPE_FIGHTING, 0, 0 },
+    { ITEM_BLACKGLASSES, TYPE_DARK,     0, 0 },
+    { ITEM_SHARPBEAK,    TYPE_FLYING,   0, 0 },
+    { ITEM_SILVERPOWDER, TYPE_BUG,      0, 0 },
+    { ITEM_HARDSTONE,    TYPE_ROCK,     0, 0 },
+    { ITEM_SOFTSAND,     TYPE_GROUND,   0, 0 },
+    { ITEM_POISONBARB,   TYPE_POISON,   0, 0 },
+    { ITEM_SPELLTAG,     TYPE_GHOST,    0, 0 },
+    { ITEM_TWISTEDSPOON, TYPE_PSYCHIC,  0, 0 },
+    { ITEM_DRAGONFANG,   TYPE_DRAGON,   0, 0 },
+    { ITEM_METALCOAT,    TYPE_STEEL,    0, 0 },
+    { ITEM_SILKSCARF,    TYPE_NORMAL,   0, 0 },
+    { ITEM_FAIRYFEATHER, TYPE_FAIRY,    0, 0 },
+    { ITEM_ODDINCENSE,   TYPE_PSYCHIC,  0, 0 },
+    { ITEM_ROCKINCENSE,  TYPE_ROCK,     0, 0 },
+    { ITEM_ROSEINCENSE,  TYPE_GRASS,    0, 0 },
+    { ITEM_SEAINCENSE,   TYPE_WATER,    0, 0 },
+    { ITEM_WAVEINCENSE,  TYPE_WATER,    0, 0 },
+    { ITEM_FLAMEPLATE,   TYPE_FIRE,     0, 0 },
+    { ITEM_SPLASHPLATE,  TYPE_WATER,    0, 0 },
+    { ITEM_ZAPPLATE,     TYPE_ELECTRIC, 0, 0 },
+    { ITEM_MEADOWPLATE,  TYPE_GRASS,    0, 0 },
+    { ITEM_ICICLEPLATE,  TYPE_ICE,      0, 0 },
+    { ITEM_FISTPLATE,    TYPE_FIGHTING, 0, 0 },
+    { ITEM_TOXICPLATE,   TYPE_POISON,   0, 0 },
+    { ITEM_EARTHPLATE,   TYPE_GROUND,   0, 0 },
+    { ITEM_SKYPLATE,     TYPE_FLYING,   0, 0 },
+    { ITEM_MINDPLATE,    TYPE_PSYCHIC,  0, 0 },
+    { ITEM_INSECTPLATE,  TYPE_BUG,      0, 0 },
+    { ITEM_STONEPLATE,   TYPE_ROCK,     0, 0 },
+    { ITEM_SPOOKYPLATE,  TYPE_GHOST,    0, 0 },
+    { ITEM_DRACOPLATE,   TYPE_DRAGON,   0, 0 },
+    { ITEM_DREADPLATE,   TYPE_DARK,     0, 0 },
+    { ITEM_IRONPLATE,    TYPE_STEEL,    0, 0 },
+    { ITEM_PIXIEPLATE,   TYPE_FAIRY,    0, 0 },
+    /* 神獸限定寶珠（species 條件；同 item 支援兩屬性 → 多筆） */
+    { ITEM_ADAMANTORB,   TYPE_STEEL,    483, 0 },
+    { ITEM_ADAMANTORB,   TYPE_DRAGON,   483, 0 },
+    { ITEM_LUSTROUSORB,  TYPE_WATER,    484, 0 },
+    { ITEM_LUSTROUSORB,  TYPE_DRAGON,   484, 0 },
+    { ITEM_GRISEOUSORB,  TYPE_GHOST,    487, 0 },
+    { ITEM_GRISEOUSORB,  TYPE_DRAGON,   487, 0 },
+    { ITEM_SOULDEW,      TYPE_PSYCHIC,  380, 381 },
+    { ITEM_SOULDEW,      TYPE_DRAGON,   380, 381 },
+};
+
+static int type_boost_item_match(const DamageMon* holder, uint8_t move_type) {
+    size_t i;
+    for (i = 0; i < sizeof(TYPE_BOOST_ITEMS) / sizeof(TYPE_BOOST_ITEMS[0]); i++) {
+        const TypeBoostItem* e = &TYPE_BOOST_ITEMS[i];
+        if (e->item_id != holder->item_id) continue;
+        if (e->type != move_type) continue;
+        if (e->species_a != 0 && holder->species_id != e->species_a &&
+            holder->species_id != e->species_b) continue;
+        return 1;
+    }
+    return 0;
+}
+
+/* 屬性變化特性 → 目標屬性；回傳 1 = 該特性存在 */
+static int typechanger_type(uint16_t ability_id, uint8_t* out) {
+    switch (ability_id) {
+    case ABILITY_PIXILATE:    *out = TYPE_FAIRY;    return 1;
+    case ABILITY_AERILATE:    *out = TYPE_FLYING;   return 1;
+    case ABILITY_REFRIGERATE: *out = TYPE_ICE;      return 1;
+    case ABILITY_GALVANIZE:   *out = TYPE_ELECTRIC; return 1;
+    case ABILITY_NORMALIZE:   *out = TYPE_NORMAL;   return 1;
+    default: return 0;
+    }
+}
+
+uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
+    const DamageMon* atk = attacker_mon(ctx);
+    const DamageMon* def = defender_mon(ctx);
+    const MoveEntry* entry = ctx->move_entry;
+    uint32_t bp = base_power;
+    int32_t acc = 4096;
+
+    /* --- priority 30：Technician（檢查用 bp = modify(bp, 目前 acc)；首位時 = bp 本身） --- */
+    if (atk->ability_id == ABILITY_TECHNICIAN) {
+        if (effect_modify(bp, (uint32_t)acc) <= 60) {
+            acc = effect_chain(acc, 3, 2);
+        }
+    }
+
+    /* --- priority 24：Rivalry（雙方皆有性別；同 → 1.25x，異 → 0.75x） --- */
+    if (atk->ability_id == ABILITY_RIVALRY &&
+        atk->gender != GENDER_NONE && def->gender != GENDER_NONE) {
+        if (atk->gender == def->gender) {
+            acc = effect_chain(acc, 5, 4);
+        } else {
+            acc = effect_chain(acc, 3, 4);
+        }
+    }
+
+    /* --- priority 23：屬性變化特性 / Iron Fist / Reckless --- */
+    if (entry != NULL && entry->type == TYPE_NORMAL) {
+        uint8_t changed = 0;
+        if (typechanger_type(atk->ability_id, &changed) &&
+            ctx->move_type == changed &&
+            !typechanger_exception(entry->move_id, atk->ability_id == ABILITY_NORMALIZE) &&
+            !(entry->move_id == MOVE_TERABLAST && atk->tera_state != TERA_STATE_NONE)) {
+            /* Showdown onModifyMove 已將 move.type 改為能力屬性；
+             * 本函式不重複改型（ctx->move_type 由輸入解析決定），僅補 1.2x 威力。 */
+            acc = effect_chain(acc, 4915, 4096);
+        }
+    }
+    if (atk->ability_id == ABILITY_IRONFIST && has_flag(entry, MOVE_FLAG_PUNCH)) {
+        acc = effect_chain(acc, 4915, 4096);
+    }
+    if (atk->ability_id == ABILITY_RECKLESS && entry != NULL &&
+        (entry->recoil_drain_pct & MOVE_RECOIL_FLAG)) {
+        acc = effect_chain(acc, 4915, 4096);
+    }
+
+    /* --- priority 21：Tough Claws / Analytic / Sheer Force / Sand Force / Supreme Overlord --- */
+    if (atk->ability_id == ABILITY_TOUGHCLAWS && has_flag(entry, MOVE_FLAG_CONTACT)) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+    if (atk->ability_id == ABILITY_ANALYTIC && ctx->in->move.analytic_active) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+    if (atk->ability_id == ABILITY_SHEERFORCE && ctx->in->move.sheer_force_boosted) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+    if (atk->ability_id == ABILITY_SANDFORCE && ctx->in->field.weather == WEATHER_SANDSTORM &&
+        (move_type(ctx) == TYPE_ROCK || move_type(ctx) == TYPE_GROUND || move_type(ctx) == TYPE_STEEL)) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+    if (atk->ability_id == ABILITY_SUPREMEOVERLORD && atk->fallen >= 1 && atk->fallen <= 5) {
+        static const uint16_t POW_MOD[6] = { 4096, 4506, 4915, 5325, 5734, 6144 };
+        acc = effect_chain(acc, POW_MOD[atk->fallen], 4096);
+    }
+
+    /* --- priority 19：Strong Jaw / Mega Launcher / Sharpness / Toxic Boost / Flare Boost --- */
+    if (atk->ability_id == ABILITY_STRONGJAW && has_flag(entry, MOVE_FLAG_BITE)) {
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (atk->ability_id == ABILITY_MEGALAUNCHER && has_flag(entry, MOVE_FLAG_PULSE)) {
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (atk->ability_id == ABILITY_SHARPNESS && has_flag(entry, MOVE_FLAG_SLICING)) {
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (atk->ability_id == ABILITY_TOXICBOOST && move_category(ctx) == CATEGORY_PHYSICAL &&
+        (atk->status & (STATUS_PSN | STATUS_TOX))) {
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (atk->ability_id == ABILITY_FLAREBOOST && move_category(ctx) == CATEGORY_SPECIAL &&
+        (atk->status & STATUS_BRN)) {
+        acc = effect_chain(acc, 3, 2);
+    }
+
+    /* --- priority 16：Muscle Band（物理）/ Wise Glasses（特殊）→ [4505,4096] --- */
+    if (atk->item_id == ITEM_MUSCLEBAND && move_category(ctx) == CATEGORY_PHYSICAL) {
+        acc = effect_chain(acc, 4505, 4096);
+    }
+    if (atk->item_id == ITEM_WISEGLASSES && move_category(ctx) == CATEGORY_SPECIAL) {
+        acc = effect_chain(acc, 4505, 4096);
+    }
+
+    /* --- priority 15：屬性強化道具 → [4915,4096] --- */
+    if (type_boost_item_match(atk, move_type(ctx))) {
+        acc = effect_chain(acc, 4915, 4096);
+    }
+
+    /* --- priority 7：Punk Rock（sound）→ [5325,4096] --- */
+    if (atk->ability_id == ABILITY_PUNKROCK && has_flag(entry, MOVE_FLAG_SOUND)) {
+        acc = effect_chain(acc, 5325, 4096);
+    }
+
+    /* --- priority 6：場地（Terrain condition onBasePowerPriority 6） --- */
+    switch (ctx->in->field.terrain) {
+    case TERRAIN_ELECTRIC:
+        if (move_type(ctx) == TYPE_ELECTRIC && ctx->in->field.attacker_grounded) {
+            acc = effect_chain(acc, 5325, 4096);
+        }
+        break;
+    case TERRAIN_GRASSY:
+        /* weakenedMoves 先判斷（earthquake/bulldoze/magnitude 且守方接地 → 0.5x） */
+        if ((entry != NULL && (entry->move_id == MOVE_EARTHQUAKE ||
+                               entry->move_id == MOVE_BULLDOZE ||
+                               entry->move_id == MOVE_MAGNITUDE)) &&
+            ctx->in->field.defender_grounded) {
+            acc = effect_chain(acc, 1, 2);
+        } else if (move_type(ctx) == TYPE_GRASS && ctx->in->field.attacker_grounded) {
+            acc = effect_chain(acc, 5325, 4096);
+        }
+        break;
+    case TERRAIN_PSYCHIC:
+        if (move_type(ctx) == TYPE_PSYCHIC && ctx->in->field.attacker_grounded) {
+            acc = effect_chain(acc, 5325, 4096);
+        }
+        break;
+    case TERRAIN_MISTY:
+        if (move_type(ctx) == TYPE_DRAGON && ctx->in->field.defender_grounded) {
+            acc = effect_chain(acc, 1, 2);
+        }
+        break;
+    default:
+        break;
+    }
+
+    /* --- priority 0：招式自身 onBasePower（subOrder 0，最後套用） ---
+     * Facade（champions mod）：攻方帶異常（非睡眠）→ chainModify(2) */
+    if (entry != NULL && entry->move_id == MOVE_FACADE &&
+        atk->status != 0 && !(atk->status & STATUS_SLEEP_TURNS_MASK)) {
+        acc = effect_chain(acc, 2, 1);
+    }
+
+    bp = effect_final(bp, acc);
+    if (bp == 0) return 0;
+    if (bp < 1) bp = 1;
+    return bp;
+}
+
+/* ------------------------------------------------------------------ */
+/* 進攻端能力值修正：ModifyAtk / ModifySpA + onSourceModifyAtk / SpA      */
+/* ------------------------------------------------------------------ */
+
+int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_special) {
+    const DamageMon* atk = attacker_mon(ctx);
+    const DamageMon* def = defender_mon(ctx);
+    int32_t stat = atk_in;
+    int32_t acc = 4096;
+
+    /* ---- onSourceModifyAtk（priority 6，僅物理）／onSourceModifySpA（priority 5）----
+     *   Thick Fat（Ice/Fire 0.5x）、Heatproof（Fire 0.5x）、Purifying Salt（Ghost 0.5x） */
+    if (def->ability_id == ABILITY_THICKFAT &&
+        (move_type(ctx) == TYPE_ICE || move_type(ctx) == TYPE_FIRE)) {
+        acc = effect_chain(acc, 1, 2);
+    }
+    if (def->ability_id == ABILITY_HEATPROOF && move_type(ctx) == TYPE_FIRE) {
+        acc = effect_chain(acc, 1, 2);
+    }
+    if (def->ability_id == ABILITY_PURIFYINGSALT && move_type(ctx) == TYPE_GHOST) {
+        acc = effect_chain(acc, 1, 2);
+    }
+
+    /* ---- priority 5：攻方特性 / 守方 Water Bubble（Fire 0.5x）---- */
+    if (def->ability_id == ABILITY_WATERBUBBLE && move_type(ctx) == TYPE_FIRE) {
+        acc = effect_chain(acc, 1, 2);
+    }
+        /* 攻方 onModifyAtk/SpA prio 5 */
+        if (atk->ability_id == ABILITY_HUGEPOWER || atk->ability_id == ABILITY_PUREPOWER) {
+            acc = effect_chain(acc, 2, 1);
+        }
+        if (atk->ability_id == ABILITY_GUTS && atk->status != 0) {
+            acc = effect_chain(acc, 3, 2);
+        }
+        if ((atk->ability_id == ABILITY_BLAZE   && move_type(ctx) == TYPE_FIRE) ||
+            (atk->ability_id == ABILITY_TORRENT && move_type(ctx) == TYPE_WATER) ||
+            (atk->ability_id == ABILITY_OVERGROW && move_type(ctx) == TYPE_GRASS) ||
+            (atk->ability_id == ABILITY_SWARM   && move_type(ctx) == TYPE_BUG)) {
+            if ((uint32_t)atk->hp * 3u <= (uint32_t)atk->max_hp) {
+                acc = effect_chain(acc, 3, 2);
+            }
+        }
+        if (atk->ability_id == ABILITY_DEFEATIST &&
+            (uint32_t)atk->hp * 2u <= (uint32_t)atk->max_hp) {
+            acc = effect_chain(acc, 1, 2);
+        }
+        if (atk->ability_id == ABILITY_HUSTLE) {
+            /* Showdown：return this.modify(atk, 1.5)（直接取整，非鏈式） */
+            stat = (int32_t)effect_modify_frac((uint32_t)stat, 3, 2);
+        }
+        if (atk->ability_id == ABILITY_STAKEOUT && def->active_turns == 0) {
+            acc = effect_chain(acc, 2, 1);
+        }
+        if (atk->ability_id == ABILITY_SLOWSTART && atk->active_turns < 5) {
+            acc = effect_chain(acc, 1, 2);
+        }
+        if ((atk->ability_id == ABILITY_DRAGONSMAW && move_type(ctx) == TYPE_DRAGON) ||
+            (atk->ability_id == ABILITY_ROCKYPAYLOAD && move_type(ctx) == TYPE_ROCK) ||
+            (atk->ability_id == ABILITY_STEELWORKER  && move_type(ctx) == TYPE_STEEL)) {
+            acc = effect_chain(acc, 3, 2);
+        }
+        if (atk->ability_id == ABILITY_TRANSISTOR && move_type(ctx) == TYPE_ELECTRIC) {
+            acc = effect_chain(acc, 5325, 4096);
+        }
+        if (atk->ability_id == ABILITY_ORICHALCUMPULSE &&
+            (ctx->in->field.weather == WEATHER_SUNNY ||
+             ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+            acc = effect_chain(acc, 5461, 4096);
+        }
+        if (is_special) {
+            if (atk->ability_id == ABILITY_SOLARPOWER &&
+                (ctx->in->field.weather == WEATHER_SUNNY ||
+                 ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+                acc = effect_chain(acc, 3, 2);
+            }
+            if (atk->ability_id == ABILITY_HADRONENGINE &&
+                ctx->in->field.terrain == TERRAIN_ELECTRIC) {
+                acc = effect_chain(acc, 5461, 4096);
+            }
+        }
+
+    /* priority 1：攻方道具 / Gorilla Tactics */
+    if (!is_special) {
+        if (atk->item_id == ITEM_CHOICEBAND) acc = effect_chain(acc, 3, 2);
+    } else {
+        if (atk->item_id == ITEM_CHOICESPECS) acc = effect_chain(acc, 3, 2);
+    }
+    if (atk->item_id == ITEM_LIGHTBALL && atk->species_id == 25) {
+        acc = effect_chain(acc, 2, 1);
+    }
+    if (atk->item_id == ITEM_THICKCLUB &&
+        (atk->species_id == 104 || atk->species_id == 105)) {
+        acc = effect_chain(acc, 2, 1);
+    }
+    if (atk->item_id == ITEM_DEEPSEATOOTH && atk->species_id == 366) {
+        acc = effect_chain(acc, 2, 1);
+    }
+    if (atk->ability_id == ABILITY_GORILLATACTICS) {
+        acc = effect_chain(acc, 3, 2);
+    }
+
+    /* priority 0：Water Bubble（Water 2x；onModifyAtk/SpA 無 priority） */
+    if (atk->ability_id == ABILITY_WATERBUBBLE && move_type(ctx) == TYPE_WATER) {
+        acc = effect_chain(acc, 2, 1);
+    }
+
+    stat = (int32_t)effect_final((uint32_t)stat, acc);
+    if (stat < 1) stat = 1;
+    return stat;
+}
+
+/* ------------------------------------------------------------------ */
+/* 防守端能力值修正：ModifyDef / ModifySpD（+ 天氣 priority 10 直改）      */
+/* ------------------------------------------------------------------ */
+
+int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_special) {
+    const DamageMon* def = defender_mon(ctx);
+    int32_t stat = def_in;
+    int32_t acc = 4096;
+
+    /* priority 10：天氣直改（this.modify(...) 非 chainModify）
+     *   雪天（snowscape）冰系 Def 1.5x；沙暴岩系 SpD 1.5x */
+    if (ctx->in->field.weather == WEATHER_SNOW && !is_special &&
+        has_type(def->types, TYPE_ICE)) {
+        stat = (int32_t)effect_modify_frac((uint32_t)stat, 3, 2);
+    }
+    if (ctx->in->field.weather == WEATHER_SANDSTORM && is_special &&
+        has_type(def->types, TYPE_ROCK)) {
+        stat = (int32_t)effect_modify_frac((uint32_t)stat, 3, 2);
+    }
+
+    /* priority 6：Fur Coat / Marvel Scale / Grass Pelt */
+    if (!is_special) {
+        if (def->ability_id == ABILITY_FURCOAT) {
+            acc = effect_chain(acc, 2, 1);
+        }
+        if (def->ability_id == ABILITY_MARVELSCALE && def->status != 0) {
+            acc = effect_chain(acc, 3, 2);
+        }
+        if (def->ability_id == ABILITY_GRASSPELT &&
+            ctx->in->field.terrain == TERRAIN_GRASSY) {
+            acc = effect_chain(acc, 3, 2);
+        }
+    }
+
+    /* priority 2：Eviolite（NFE）/ Deep Sea Scale / Metal Powder */
+    if (def->item_id == ITEM_EVIOLITE && def->is_nfe) {
+        acc = effect_chain(acc, 3, 2);
+    }
+    if (is_special) {
+        if (def->item_id == ITEM_DEEPSEASCALE && def->species_id == 366) {
+            acc = effect_chain(acc, 2, 1);
+        }
+    } else {
+        if (def->item_id == ITEM_METALPOWDER && def->species_id == 132) {
+            acc = effect_chain(acc, 2, 1);
+        }
+    }
+
+    /* priority 1：Assault Vest（SpD 1.5x） */
+    if (is_special && def->item_id == ITEM_ASSAULTVEST) {
+        acc = effect_chain(acc, 3, 2);
+    }
+
+    stat = (int32_t)effect_final((uint32_t)stat, acc);
+    if (stat < 1) stat = 1;
+    return stat;
+}
+
+/* ------------------------------------------------------------------ */
+/* WeatherModifyDamage（priorityEvent）                                 */
+/* ------------------------------------------------------------------ */
+
+uint32_t effects_weather_modify_damage(const EffectCtx* ctx, uint32_t damage) {
+    const DamageInput* in = ctx->in;
+    uint8_t weather = in->field.weather;
+    uint8_t type = ctx->move_type;
+    int32_t acc = 4096;
+
+    switch (weather) {
+    case WEATHER_SUNNY:
+        /* sunnyday handler：hydrosteam 先判斷（attacker 視角 sunny），再守方視角 */
+        if (in->move.move_id == MOVE_HYDROSTEAM) {
+            acc = effect_chain(acc, 3, 2);
+            break;
+        }
+        if (type == TYPE_FIRE) {
+            acc = effect_chain(acc, 3, 2);
+        } else if (type == TYPE_WATER) {
+            acc = effect_chain(acc, 1, 2);
+        }
+        break;
+    case WEATHER_HARSH_SUNSHINE:
+        if (type == TYPE_FIRE) acc = effect_chain(acc, 3, 2);
+        break;
+    case WEATHER_RAIN:
+        if (type == TYPE_WATER) {
+            acc = effect_chain(acc, 3, 2);
+        } else if (type == TYPE_FIRE) {
+            acc = effect_chain(acc, 1, 2);
+        }
+        break;
+    case WEATHER_HEAVY_RAIN:
+        if (type == TYPE_WATER) acc = effect_chain(acc, 3, 2);
+        break;
+    default:
+        break;
+    }
+    return effect_final(damage, acc);
+}
+
+/* ------------------------------------------------------------------ */
+/* ModifyDamage（最終修正事件；鏈式 acc 由呼叫端併入反牆後一次套用）        */
+/* ------------------------------------------------------------------ */
+
+/* 攻方 / 守方群組依 speed 降冪排序（priority 皆 0）；
+ * 同 speed 平手時 Showdown 以 PRNG 洗牌（非確定），本引擎固定攻方先 —
+ * 校準案例避免此平手組合。 */
+uint32_t effects_modify_damage(const EffectCtx* ctx, uint32_t damage) {
+    const DamageMon* atk = attacker_mon(ctx);
+    const DamageMon* def = defender_mon(ctx);
+    uint32_t dmg = damage;
+    int32_t acc = 4096;
+    int attacker_first = atk->speed >= def->speed;
+
+    /* --- 攻方群組（ability subOrder 7 → item 8） --- */
+    if (attacker_first) {
+        if (ctx->crit && atk->ability_id == ABILITY_SNIPER) {
+            acc = effect_chain(acc, 3, 2);
+        }
+        if (ctx->type_mod < 0 && atk->ability_id == ABILITY_TINTEDLENS) {
+            acc = effect_chain(acc, 2, 1);
+        }
+        if (ctx->type_mod > 0 && atk->ability_id == ABILITY_NEUROFORCE) {
+            acc = effect_chain(acc, 5120, 4096);
+        }
+        if (atk->item_id == ITEM_LIFEORB) {
+            acc = effect_chain(acc, 5324, 4096);
+        }
+        if (atk->item_id == ITEM_EXPERTBELT && ctx->type_mod > 0) {
+            acc = effect_chain(acc, 4915, 4096);
+        }
+    }
+
+    /* --- 守方群組（ability） --- */
+    if (ctx->type_mod > 0 &&
+        (def->ability_id == ABILITY_FILTER ||
+         def->ability_id == ABILITY_SOLIDROCK ||
+         def->ability_id == ABILITY_PRISMARMOR)) {
+        acc = effect_chain(acc, 3, 4);
+    }
+    if ((uint32_t)def->hp >= (uint32_t)def->max_hp &&
+        (def->ability_id == ABILITY_MULTISCALE ||
+         def->ability_id == ABILITY_SHADOWSHIELD)) {
+        acc = effect_chain(acc, 1, 2);
+    }
+    if (def->ability_id == ABILITY_ICESCALES && move_category(ctx) == CATEGORY_SPECIAL) {
+        acc = effect_chain(acc, 1, 2);
+    }
+    if (def->ability_id == ABILITY_FLUFFY) {
+        /* mod = 1; Fire → *2; contact → /2（單一 chainModify） */
+        if (move_type(ctx) == TYPE_FIRE) {
+            if (has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
+                /* 2 / 2 = 1：不觸發 */
+            } else {
+                acc = effect_chain(acc, 2, 1);
+            }
+        } else if (has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
+            acc = effect_chain(acc, 1, 2);
+        }
+    }
+    if (def->ability_id == ABILITY_PUNKROCK && has_flag(ctx->move_entry, MOVE_FLAG_SOUND)) {
+        acc = effect_chain(acc, 1, 2);
+    }
+    if (def->ability_id == ABILITY_AURAGUARD && has_flag(ctx->move_entry, MOVE_FLAG_CONTACT)) {
+        acc = effect_chain(acc, 1, 2);
+    }
+
+    /* --- 攻方群組後置（speed 較低時） --- */
+    if (!attacker_first) {
+        if (ctx->crit && atk->ability_id == ABILITY_SNIPER) {
+            acc = effect_chain(acc, 3, 2);
+        }
+        if (ctx->type_mod < 0 && atk->ability_id == ABILITY_TINTEDLENS) {
+            acc = effect_chain(acc, 2, 1);
+        }
+        if (ctx->type_mod > 0 && atk->ability_id == ABILITY_NEUROFORCE) {
+            acc = effect_chain(acc, 5120, 4096);
+        }
+        if (atk->item_id == ITEM_LIFEORB) {
+            acc = effect_chain(acc, 5324, 4096);
+        }
+        if (atk->item_id == ITEM_EXPERTBELT && ctx->type_mod > 0) {
+            acc = effect_chain(acc, 4915, 4096);
+        }
+    }
+
+    dmg = effect_final(dmg, acc);
+    return dmg;
+}
+
+/* ------------------------------------------------------------------ */
+/* 反牆（防守側 Reflect / 光牆 / 極光幕；onAnyModifyDamage，speed 0 最後） */
+/* ------------------------------------------------------------------ */
+
+int32_t effects_screen_modify(const EffectCtx* ctx, int32_t acc) {
+    const DamageInput* in = ctx->in;
+    uint8_t screens = in->field.defender_screens;
+    int doubles = in->field.doubles != 0;
+    int blocked = ctx->crit || ctx->infiltrates;
+    int is_physical = move_category(ctx) == CATEGORY_PHYSICAL;
+    int is_special = move_category(ctx) == CATEGORY_SPECIAL;
+
+    if (screens == 0 || blocked) return acc;
+
+    /* Aurora Veil：符合 Reflect/光牆之該類招式讓位（onAnyModifyDamage 開頭 return） */
+    if ((screens & SCREEN_REFLECT) && is_physical) {
+        return effect_chain(acc, doubles ? 2732 : 2048, 4096);
+    }
+    if ((screens & SCREEN_LIGHT_SCREEN) && is_special) {
+        return effect_chain(acc, doubles ? 2732 : 2048, 4096);
+    }
+    if ((screens & SCREEN_AURORA_VEIL)) {
+        return effect_chain(acc, doubles ? 2732 : 2048, 4096);
+    }
+    return acc;
+}
+
+/* ------------------------------------------------------------------ */
+/* 要害封鎖 / 免疫                                                      */
+/* ------------------------------------------------------------------ */
+
+int effects_crit_blocked(const EffectCtx* ctx) {
+    const DamageMon* def = defender_mon(ctx);
+    return def->ability_id == ABILITY_BATTLEARMOR ||
+           def->ability_id == ABILITY_SHELLARMOR;
+}
+
+int effects_immune(const EffectCtx* ctx) {
+    const DamageInput* in = ctx->in;
+    const DamageMon* def = defender_mon(ctx);
+    uint8_t type = ctx->move_type;
+    uint8_t d0 = def->types[0];
+    uint8_t d1 = def->types[1];
+
+    if (in->move.ignore_immunity) return 0;
+    if (type == TYPE_TYPELESS) return 0;   /* '???' 永不免疫 */
+
+    if (type == TYPE_GROUND) {
+        /* Ground：isGrounded() 完全取代相剋表（鐵球/重力下飛行系照吃） */
+        return in->field.defender_grounded ? 0 : 1;
+    }
+    if (d0 != TYPE_NONE && d0 < TYPE_CHART_DIM &&
+        staticdb_type_multiplier_q2(in->db, d0, type) == TYPE_CHART_IMMUNE) {
+        return 1;
+    }
+    if (d1 != TYPE_NONE && d1 < TYPE_CHART_DIM &&
+        staticdb_type_multiplier_q2(in->db, d1, type) == TYPE_CHART_IMMUNE) {
+        return 1;
+    }
+    return 0;
+}

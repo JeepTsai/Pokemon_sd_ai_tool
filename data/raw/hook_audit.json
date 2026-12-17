@@ -1,0 +1,1371 @@
+{
+ "abilities": [
+  {
+   "id": "auraguard",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "battery",
+   "hooks": {
+    "onAllyBasePower": 22
+   }
+  },
+  {
+   "id": "defeatist",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "dragonize",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "firemane",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "flareboost",
+   "hooks": {
+    "onBasePower": 19
+   }
+  },
+  {
+   "id": "flashfire",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "galvanize",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "gorillatactics",
+   "hooks": {
+    "onModifyAtk": 1,
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "hadronengine",
+   "hooks": {
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "iceface",
+   "hooks": {
+    "onCriticalHit": 0
+   }
+  },
+  {
+   "id": "icescales",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "megasol",
+   "hooks": {
+    "onWeatherModifyDamage": 1
+   }
+  },
+  {
+   "id": "mindseye",
+   "hooks": {
+    "onModifyMove": -5
+   }
+  },
+  {
+   "id": "myceliummight",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "neuroforce",
+   "hooks": {
+    "onModifyDamage": 0
+   }
+  },
+  {
+   "id": "normalize",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "orichalcumpulse",
+   "hooks": {
+    "onModifyAtk": 5
+   }
+  },
+  {
+   "id": "powerspot",
+   "hooks": {
+    "onAllyBasePower": 22
+   }
+  },
+  {
+   "id": "prismarmor",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "propellertail",
+   "hooks": {
+    "onModifyMove": 1
+   }
+  },
+  {
+   "id": "rockypayload",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "serenegrace",
+   "hooks": {
+    "onModifyMove": -2
+   }
+  },
+  {
+   "id": "shadowshield",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "stalwart",
+   "hooks": {
+    "onModifyMove": 1
+   }
+  },
+  {
+   "id": "steelworker",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "teravolt",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "tintedlens",
+   "hooks": {
+    "onModifyDamage": 0
+   }
+  },
+  {
+   "id": "toxicboost",
+   "hooks": {
+    "onBasePower": 19
+   }
+  },
+  {
+   "id": "turboblaze",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "wellbakedbody",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "windrider",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "wonderguard",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "adaptability",
+   "hooks": {
+    "onModifySTAB": 0
+   }
+  },
+  {
+   "id": "aerilate",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "analytic",
+   "hooks": {
+    "onBasePower": 21
+   }
+  },
+  {
+   "id": "battlearmor",
+   "hooks": {
+    "onCriticalHit": 0
+   }
+  },
+  {
+   "id": "battlebond",
+   "hooks": {
+    "onModifyMove": -1
+   }
+  },
+  {
+   "id": "blaze",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "bulletproof",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "chlorophyll",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "disguise",
+   "hooks": {
+    "onCriticalHit": 0
+   }
+  },
+  {
+   "id": "dragonsmaw",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "dryskin",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "eartheater",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "filter",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "fluffy",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "friendguard",
+   "hooks": {
+    "onAnyModifyDamage": 0
+   }
+  },
+  {
+   "id": "furcoat",
+   "hooks": {
+    "onModifyDef": 6
+   }
+  },
+  {
+   "id": "goodasgold",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "grasspelt",
+   "hooks": {
+    "onModifyDef": 6
+   }
+  },
+  {
+   "id": "guts",
+   "hooks": {
+    "onModifyAtk": 5
+   }
+  },
+  {
+   "id": "heatproof",
+   "hooks": {
+    "onSourceModifyAtk": 6,
+    "onSourceModifySpA": 5
+   }
+  },
+  {
+   "id": "hugepower",
+   "hooks": {
+    "onModifyAtk": 5
+   }
+  },
+  {
+   "id": "hustle",
+   "hooks": {
+    "onModifyAtk": 5
+   }
+  },
+  {
+   "id": "illuminate",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "infiltrator",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "ironfist",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "keeneye",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "lightningrod",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "longreach",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "magicbounce",
+   "hooks": {
+    "onTryHit": 1
+   }
+  },
+  {
+   "id": "marvelscale",
+   "hooks": {
+    "onModifyDef": 6
+   }
+  },
+  {
+   "id": "megalauncher",
+   "hooks": {
+    "onBasePower": 19
+   }
+  },
+  {
+   "id": "merciless",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "minus",
+   "hooks": {
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "moldbreaker",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "motordrive",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "multiscale",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "oblivious",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "overcoat",
+   "hooks": {
+    "onTryHit": 1
+   }
+  },
+  {
+   "id": "overgrow",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "pixilate",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "plus",
+   "hooks": {
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "punkrock",
+   "hooks": {
+    "onBasePower": 7,
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "purepower",
+   "hooks": {
+    "onModifyAtk": 5
+   }
+  },
+  {
+   "id": "purifyingsalt",
+   "hooks": {
+    "onSourceModifyAtk": 6,
+    "onSourceModifySpA": 5
+   }
+  },
+  {
+   "id": "quickfeet",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "reckless",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "refrigerate",
+   "hooks": {
+    "onBasePower": 23
+   }
+  },
+  {
+   "id": "ripen",
+   "hooks": {
+    "onSourceModifyDamage": -1
+   }
+  },
+  {
+   "id": "rivalry",
+   "hooks": {
+    "onBasePower": 24
+   }
+  },
+  {
+   "id": "sandforce",
+   "hooks": {
+    "onBasePower": 21
+   }
+  },
+  {
+   "id": "sandrush",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "sapsipper",
+   "hooks": {
+    "onTryHit": 1
+   }
+  },
+  {
+   "id": "scrappy",
+   "hooks": {
+    "onModifyMove": -5
+   }
+  },
+  {
+   "id": "sharpness",
+   "hooks": {
+    "onBasePower": 19
+   }
+  },
+  {
+   "id": "sheerforce",
+   "hooks": {
+    "onBasePower": 21,
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "shellarmor",
+   "hooks": {
+    "onCriticalHit": 0
+   }
+  },
+  {
+   "id": "skilllink",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "slowstart",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "slushrush",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "sniper",
+   "hooks": {
+    "onModifyDamage": 0
+   }
+  },
+  {
+   "id": "solarpower",
+   "hooks": {
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "solidrock",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "soundproof",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "stakeout",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "stancechange",
+   "hooks": {
+    "onModifyMove": 1
+   }
+  },
+  {
+   "id": "steelyspirit",
+   "hooks": {
+    "onAllyBasePower": 22
+   }
+  },
+  {
+   "id": "stench",
+   "hooks": {
+    "onModifyMove": -1
+   }
+  },
+  {
+   "id": "stormdrain",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "strongjaw",
+   "hooks": {
+    "onBasePower": 19
+   }
+  },
+  {
+   "id": "sturdy",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "superluck",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "supremeoverlord",
+   "hooks": {
+    "onBasePower": 21
+   }
+  },
+  {
+   "id": "surgesurfer",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "swarm",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "swiftswim",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "technician",
+   "hooks": {
+    "onBasePower": 30
+   }
+  },
+  {
+   "id": "telepathy",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "thickfat",
+   "hooks": {
+    "onSourceModifyAtk": 6,
+    "onSourceModifySpA": 5
+   }
+  },
+  {
+   "id": "torrent",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "toughclaws",
+   "hooks": {
+    "onBasePower": 21
+   }
+  },
+  {
+   "id": "transistor",
+   "hooks": {
+    "onModifyAtk": 5,
+    "onModifySpA": 5
+   }
+  },
+  {
+   "id": "voltabsorb",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "waterabsorb",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "waterbubble",
+   "hooks": {
+    "onModifyAtk": 0,
+    "onModifySpA": 0,
+    "onSourceModifyAtk": 5,
+    "onSourceModifySpA": 5
+   }
+  },
+  {
+   "id": "mountaineer",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "rebound",
+   "hooks": {
+    "onTryHit": 1
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "adamantcrystal",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "adamantorb",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "cornerstonemask",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "dracoplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "dreadplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "earthplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "eviolite",
+   "hooks": {
+    "onModifyDef": 2,
+    "onModifySpD": 2
+   }
+  },
+  {
+   "id": "fistplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "flameplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "griseouscore",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "griseousorb",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "hearthflamemask",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "icicleplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "insectplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "ironplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "leek",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "loadeddice",
+   "hooks": {
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "lustrousglobe",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "lustrousorb",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "meadowplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "mindplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "pixieplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "poweranklet",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "powerband",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "powerbelt",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "powerbracer",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "powerlens",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "powerweight",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "punchingglove",
+   "hooks": {
+    "onBasePower": 23,
+    "onModifyMove": 1
+   }
+  },
+  {
+   "id": "razorclaw",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "razorfang",
+   "hooks": {
+    "onModifyMove": -1
+   }
+  },
+  {
+   "id": "safetygoggles",
+   "hooks": {
+    "onTryHit": 0
+   }
+  },
+  {
+   "id": "skyplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "souldew",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "spelltag",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "splashplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "spookyplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "stoneplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "toxicplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "wellspringmask",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "zapplate",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "assaultvest",
+   "hooks": {
+    "onModifySpD": 1
+   }
+  },
+  {
+   "id": "babiriberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "blackbelt",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "blackglasses",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "charcoal",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "chartiberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "chilanberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "choiceband",
+   "hooks": {
+    "onModifyAtk": 1,
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "choicescarf",
+   "hooks": {
+    "onModifySpe": 0,
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "choicespecs",
+   "hooks": {
+    "onModifySpA": 1,
+    "onModifyMove": 0
+   }
+  },
+  {
+   "id": "chopleberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "cobaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "colburberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "deepseascale",
+   "hooks": {
+    "onModifySpD": 2
+   }
+  },
+  {
+   "id": "deepseatooth",
+   "hooks": {
+    "onModifySpA": 1
+   }
+  },
+  {
+   "id": "dragonfang",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "expertbelt",
+   "hooks": {
+    "onModifyDamage": 0
+   }
+  },
+  {
+   "id": "fairyfeather",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "habanberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "hardstone",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "ironball",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "kasibberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "kebiaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "kingsrock",
+   "hooks": {
+    "onModifyMove": -1
+   }
+  },
+  {
+   "id": "lifeorb",
+   "hooks": {
+    "onModifyDamage": 0
+   }
+  },
+  {
+   "id": "lightball",
+   "hooks": {
+    "onModifyAtk": 1,
+    "onModifySpA": 1
+   }
+  },
+  {
+   "id": "luckypunch",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "machobrace",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "magnet",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "metalcoat",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "metalpowder",
+   "hooks": {
+    "onModifyDef": 2
+   }
+  },
+  {
+   "id": "miracleseed",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "muscleband",
+   "hooks": {
+    "onBasePower": 16
+   }
+  },
+  {
+   "id": "mysticwater",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "nevermeltice",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "occaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "oddincense",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "passhoberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "payapaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "poisonbarb",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "quickpowder",
+   "hooks": {
+    "onModifySpe": 0
+   }
+  },
+  {
+   "id": "rindoberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "rockincense",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "roseincense",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "roseliberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "scopelens",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "seaincense",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "sharpbeak",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "shucaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "silkscarf",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "silverpowder",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "softsand",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "stick",
+   "hooks": {
+    "onModifyCritRatio": 0
+   }
+  },
+  {
+   "id": "tangaberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "thickclub",
+   "hooks": {
+    "onModifyAtk": 1
+   }
+  },
+  {
+   "id": "twistedspoon",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "wacanberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "waveincense",
+   "hooks": {
+    "onBasePower": 15
+   }
+  },
+  {
+   "id": "wiseglasses",
+   "hooks": {
+    "onBasePower": 16
+   }
+  },
+  {
+   "id": "yacheberry",
+   "hooks": {
+    "onSourceModifyDamage": 0
+   }
+  },
+  {
+   "id": "pinkbow",
+   "hooks": {
+    "onBasePower": 0
+   }
+  },
+  {
+   "id": "polkadotbow",
+   "hooks": {
+    "onBasePower": 0
+   }
+  },
+  {
+   "id": "vilevial",
+   "hooks": {
+    "onBasePower": 15
+   }
+  }
+ ]
+}
