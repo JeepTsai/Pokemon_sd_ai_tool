@@ -1,7 +1,7 @@
 ---
 description: 雲端訓練管理員。透過 vastai / kaggle CLI 與 rsync / ssh 打包上傳訓練程式碼、啟動雲端任務、監控進度、抓回權重與 Checkpoint 並銷毀實例。
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/glm-5.3-flash
 permissions:
   - action: edit
     resource: "training/**"
