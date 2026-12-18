@@ -10,7 +10,10 @@
  *   4. sim_rollout_batch：1T vs 4T 結果逐 byte 一致（OpenMP 確定性）、
  *      重跑一致、異 seed 相異、choice_retries 恆 0（合法過濾器完備）、
  *      終局統計（雙方勝場>0、回合數界內）、參數驗證錯誤碼。
- *   5. shutdown 後 API 拒用（SIM_ERR_NOT_INIT）與再 init 可用。
+ *   5. sim_legal_actions：開局/手術態遮罩位元（pp/fakeout/死者板凳/
+ *      tera side 旗標/mega 石）、遮罩⇔-3 逐一等價窮舉、隨機策略重構
+ *      不變性（256 場聚合指紋釘死）、錯誤碼。
+ *   6. shutdown 後 API 拒用（SIM_ERR_NOT_INIT）與再 init 可用。
  *
  * 用法：test_api [static_dir]（預設 ../data/static——載入 staticdb.bin 與
  * ruleset_reg_md.bin）。
@@ -439,7 +442,88 @@ int main(int argc, char** argv) {
     check(rc == SIM_ERR_ILLEGAL, "rollout 非法種 → -5，實得 %d", rc);
 
     /* ------------------------------------------------------------------ */
-    section("5. shutdown 後拒用與可重 init");
+    section("5. sim_legal_actions：遮罩語意與 -3 等價");
+    /* ------------------------------------------------------------------ */
+    rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 42u, &st);
+    check(rc == SIM_OK, "遮罩前置 reset");
+    SideActionMask ma;
+    rc = sim_legal_actions(&st, 0, &ma);
+    check(rc == SIM_OK, "sim_legal_actions == 0，實得 %d", rc);
+    check(ma.move_mask[0] == 0x0Fu && ma.move_mask[1] == 0x0Fu,
+          "開局雙 slot 全 4 招合法（%02x %02x）", (unsigned)ma.move_mask[0],
+          (unsigned)ma.move_mask[1]);
+    check(ma.switch_mask[0] == 0x3Cu && ma.switch_mask[1] == 0x3Cu,
+          "開局換入＝備援 4 隻 bit2..5（%02x）",
+          (unsigned)ma.switch_mask[0]);
+    check(ma.mega_mask == 0x00u, "無 Mega 石 → mega_mask 0");
+    check(ma.tera_mask == 0x03u, "未太晶 → 雙 slot 可宣告（%02x）",
+          (unsigned)ma.tera_mask);
+
+    /* 手術態：pp 耗盡 / fakeout 禁用 / 板凳擊倒 / side 已太晶 / 帶 Mega 石 */
+    st.mons[0][0].pp[0] = 0u;                    /* Garchomp 招 0 pp 盡 */
+    st.mons[0][0].cfg.moves[1] = MOVE_FAKEOUT;   /* 招 1 換成 fakeout */
+    st.mons[0][0].vol.active_move_actions = 1u;  /* 同回合已行動 → 禁用 */
+    st.mons[0][2].hp = 0u;                       /* 板凳 Gyarados 標死 */
+    st.sides[0].team_mechanic_flags |= 1u;       /* 本側已太晶 */
+    st.mons[0][0].current_item_id = 301u;        /* Garchompite */
+    rc = sim_legal_actions(&st, 0, &ma);
+    check(rc == SIM_OK, "手術態遮罩 == 0");
+    check(ma.move_mask[0] == 0x0Cu,
+          "pp 盡清 bit0＋fakeout 禁用清 bit1 → 0x0C（實得 %02x）",
+          (unsigned)ma.move_mask[0]);
+    check(ma.switch_mask[0] == 0x38u,
+          "死者板凳清 bit2 → 0x38（實得 %02x）",
+          (unsigned)ma.switch_mask[0]);
+    check(ma.tera_mask == 0x00u, "本側已太晶 → tera_mask 0（實得 %02x）",
+          (unsigned)ma.tera_mask);
+    check(ma.mega_mask == 0x01u,
+          "Garchompite×Garchomp → 僅 slot0 可 Mega（實得 %02x）",
+          (unsigned)ma.mega_mask);
+
+    /* 遮罩 ⇔ -3 逐一等價：單招硬送（其餘 pass）於狀態副本——
+     * mask bit set → rc==0；bit clear → rc==-3（M4-b 契約之窮舉證） */
+    int prop_fail = 0;
+    for (int slot = 0; slot < 2; slot++) {
+        for (int ms = 0; ms < MOVE_SLOTS; ms++) {
+            JointChoice probe_ch;
+            memset(&probe_ch, 0, sizeof(probe_ch));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    probe_ch.act[s2][k2].target_side = 0xFFu;
+            probe_ch.act[0][slot].kind = (uint8_t)JOINT_MOVE;
+            probe_ch.act[0][slot].move_slot = (uint8_t)ms;
+            BattleState probe_st = st;
+            const int rc_p = sim_step(&probe_st, &probe_ch, NULL);
+            const int bit_set =
+                (ma.move_mask[slot] & (uint8_t)(1u << ms)) != 0;
+            if (bit_set && rc_p == -3) prop_fail++;
+            if (!bit_set && rc_p != -3) prop_fail++;
+        }
+    }
+    check(prop_fail == 0, "8 招位遮罩⇔-3 逐一等價（fail=%d）", prop_fail);
+
+    /* 遮罩重構不變性：random_choice 改為消費遮罩（M4-b），候選枚舉序
+     * 不變 → 同 seed 同對局。256 場聚合指紋釘死；日後意圖變更策略時
+     * 重釘並記 WORKLOG（同案例檔 sha 基準慣例）。 */
+    uint32_t agg256 = 0x811C9DC5u;
+    {
+        const uint8_t* p = (const uint8_t*)r1;
+        for (size_t i = 0; i < sizeof(r1); i++) {
+            agg256 ^= (uint32_t)p[i];
+            agg256 *= 0x01000193u;
+        }
+    }
+    printf("  [FINGERPRINT] rollout 256 場聚合指紋 = %08x\n", agg256);
+    check(agg256 == 0x719B49F0u,
+          "rollout 256 場聚合指紋釘死（M4-b 重構不變；實得 %08x）", agg256);
+
+    rc = sim_legal_actions(&st, 2, &ma);
+    check(rc == SIM_ERR_ARGS, "side 界外 → -6，實得 %d", rc);
+    rc = sim_legal_actions(NULL, 0, &ma);
+    check(rc == SIM_ERR_ARGS, "state NULL → -6，實得 %d", rc);
+
+    /* ------------------------------------------------------------------ */
+    section("6. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();
     check(sim_db() == NULL && sim_ruleset_active() == 0, "shutdown 清空 handle");
@@ -447,6 +531,8 @@ int main(int argc, char** argv) {
     check(rc == SIM_ERR_NOT_INIT, "shutdown 後 reset → -100，實得 %d", rc);
     check(sim_step(&st, &ch, NULL) == SIM_ERR_NOT_INIT,
           "shutdown 後 step → -100");
+    check(sim_legal_actions(&st, 0, &ma) == SIM_ERR_NOT_INIT,
+          "shutdown 後 legal_actions → -100");
     rc = sim_rollout_batch(API_TEAM_A, API_TEAM_B, API_LEADS, 1u, 8, 300, r4);
     check(rc == SIM_ERR_NOT_INIT, "shutdown 後 rollout → -100，實得 %d", rc);
     rc = sim_init(db_path, ruleset_path);

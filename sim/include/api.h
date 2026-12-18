@@ -92,6 +92,44 @@ int  sim_replace_apply(BattleState* s, int side, int slot, int team_idx);
 int  sim_replace_commit(BattleState* s);
 
 /* ------------------------------------------------------------------------- */
+/* 合法行動遮罩（M4-b：policy logit masking 之單一合法性真相來源）              */
+/* ------------------------------------------------------------------------- */
+
+/* 單側合法行動（8 bytes）。move_mask/switch_mask 之 bit：
+ *   move_mask[slot]   bit i（0..3）＝ active slot 之 move_slot i 可選——
+ *     引擎 -3 條件之鏡像（turn.c：pp>0、fakeout×active_move_actions!=0 排除）
+ *     ＋招式存在於 staticdb（move_id==0/查無 → 不可選）。
+ *   switch_mask[slot] bit t（0..5）＝ 換入 team_idx t 可選——已配置
+ *     （species_id!=0）、hp>0、非本側現任雙槽。引擎對死目標換入不設防
+ *     （exec_switch 照跑），遮罩依 Showdown server 語意從嚴。
+ *   mega_mask bit0/1 ＝ slot0/slot1 可宣告 Mega——持有對應 Mega 石
+ *     （ItemEntry.mega_species_id==cfg.species_id）、未 MON_PERM_MEGA、
+ *     本側 team_mechanic_flags bit1 未用、Mega 型態存在（exec_mega 同柵）。
+ *   tera_mask bit0/1 ＝ slot0/slot1 可宣告太晶——未 MON_PERM_TERA、
+ *     cfg.tera_type 界內（<=TYPE_STELLAR）、**本側 bit0 未用（Showdown
+ *     每邊每場限一次）**。注意：引擎執行層僅攔 per-mon 重複太晶，未攔
+ *     本側二次太晶（硬送仍會執行）——遮罩為 server 語意，呼叫端不應產生
+ *     遮罩外宣告（同 turn.h「policy 之 action mask 不應產生 -3 輸入」契約）。
+ * 空位（active_slots<0）或未替換之死者：該 slot 全 bit 0（僅 pass）。
+ * 已知未建模之 server 端合法層（引擎選擇層不攔、遮罩 v1 不含）：
+ *   挑釁（taunt_turns）禁變化技、encore/disable 鎖招、choice 道具鎖招、
+ *   slp/frz 之強制行動——vol 欄位已在 state.h，待其 request 層建模後併入。
+ */
+typedef struct {
+    uint8_t move_mask[2];
+    uint8_t switch_mask[2];
+    uint8_t mega_mask;
+    uint8_t tera_mask;
+    uint8_t reserved[2];
+} SideActionMask;
+
+_Static_assert(sizeof(SideActionMask) == 8, "SideActionMask must be 8 bytes");
+
+/* 填 side（0/1）之合法行動遮罩。隨機策略 random_choice 內部同源消費
+ * （重構後唯一合法性實作點）。回傳 SIM_OK；SIM_ERR_NOT_INIT／SIM_ERR_ARGS。 */
+int  sim_legal_actions(const BattleState* s, uint8_t side, SideActionMask* out);
+
+/* ------------------------------------------------------------------------- */
 /* OpenMP 批次 rollout（內建合法隨機策略）                                      */
 /* ------------------------------------------------------------------------- */
 

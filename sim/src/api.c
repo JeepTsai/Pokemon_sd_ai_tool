@@ -216,6 +216,73 @@ int sim_replace_commit(BattleState* s) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* 合法行動遮罩（M4-b：policy logit masking 之單一合法性真相來源）              */
+/* ------------------------------------------------------------------------- */
+
+/* 遮罩核心（sim_legal_actions 與 random_choice 同源消費）。
+ * 語意與 engine/server 差距之完整清單見 api.h SideActionMask 註解。 */
+static void fill_action_mask(const BattleState* s, int side,
+                              SideActionMask* out) {
+    memset(out, 0, sizeof(*out));
+    for (int slot = 0; slot < 2; slot++) {
+        const int8_t ti = s->active_slots[side][slot];
+        if (ti < 0) continue;                    /* 空位 → 全 bit 0 */
+        const MonState* mon = &s->mons[side][ti];
+        if (mon->hp == 0u) continue;             /* 未替換之死者 → 全 bit 0 */
+
+        /* 出招：turn_step -3 條件之鏡像（turn.c 約 2053-2066）＋存在性。 */
+        for (int ms = 0; ms < MOVE_SLOTS; ms++) {
+            const uint16_t mv_id = mon->cfg.moves[ms];
+            if (mv_id == MOVE_NONE) continue;
+            if (mon->pp[ms] == 0u) continue;
+            if (mv_id == MOVE_FAKEOUT && mon->vol.active_move_actions != 0u) {
+                continue;
+            }
+            if (staticdb_get_move(&g_db, mv_id) == NULL) continue;
+            out->move_mask[slot] |= (uint8_t)(1u << ms);
+        }
+        /* 換入：已配置、hp>0、非本側現任雙槽（Showdown server 語意）。 */
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            if (t == (int)s->active_slots[side][0] ||
+                t == (int)s->active_slots[side][1]) continue;
+            const MonState* m = &s->mons[side][t];
+            if (m->cfg.species_id == SPECIES_NONE || m->hp == 0u) continue;
+            out->switch_mask[slot] |= (uint8_t)(1u << t);
+        }
+        /* Mega：exec_mega（turn.c 約 386-408）之同柵——item 取 current（拍落
+         * /戲法後 cfg 與 current 可能分歧，以執行層讀取之欄位為準）。 */
+        if (mon->current_item_id != ITEM_NONE &&
+            (mon->volatile_flags & MON_PERM_MEGA) == 0u &&
+            (s->sides[side].team_mechanic_flags & 2u) == 0u) {
+            const ItemEntry* it =
+                staticdb_get_item(&g_db, mon->current_item_id);
+            if (it != NULL && it->mega_species_id != 0u &&
+                it->mega_species_id == mon->cfg.species_id &&
+                staticdb_get_species(&g_db, it->mega_species_id,
+                                     it->mega_forme_id) != NULL) {
+                out->mega_mask |= (uint8_t)(1u << slot);
+            }
+        }
+        /* 太晶：per-mon 未太晶＋**本側每場限一次（Showdown server 語意；
+         * 引擎執行層僅攔 per-mon——遮罩從嚴，差異見 api.h 註）**＋
+         * tera_type 界內（0xFF 等雜值防禦）。 */
+        if ((mon->volatile_flags & MON_PERM_TERA) == 0u &&
+            (s->sides[side].team_mechanic_flags & 1u) == 0u &&
+            mon->cfg.tera_type <= TYPE_STELLAR) {
+            out->tera_mask |= (uint8_t)(1u << slot);
+        }
+    }
+}
+
+int sim_legal_actions(const BattleState* s, uint8_t side,
+                      SideActionMask* out) {
+    if (!g_inited) return SIM_ERR_NOT_INIT;
+    if (s == NULL || out == NULL || side >= SIDE_COUNT) return SIM_ERR_ARGS;
+    fill_action_mask(s, (int)side, out);
+    return SIM_OK;
+}
+
+/* ------------------------------------------------------------------------- */
 /* 隨機合法策略                                                                 */
 /* ------------------------------------------------------------------------- */
 
@@ -225,56 +292,37 @@ static int move_needs_foe_target(uint8_t target) {
            target == TARGET_ADJACENT_FOE;
 }
 
-static int count_live_foes(const BattleState* s, int side) {
-    int n = 0;
-    for (int k = 0; k < 2; k++) {
-        const int8_t ti = s->active_slots[1 - side][k];
-        if (ti >= 0 && s->mons[1 - side][ti].hp > 0) n++;
-    }
-    return n;
-}
-
-/* 隨機合法 JointChoice：出招候選過濾 = turn_step -3 條件之鏡像
- * （turn.c：pp==0、fakeout 且 active_move_actions!=0）+ staticdb 存在性 +
- * 需活敵目標類之活敵存在性。過濾器完備 → turn_step 恆不回 -3（choice_retries
- * 為回歸指標，test_api §4 鎖定恆 0）。 */
+/* 隨機合法 JointChoice：候選集直取 SideActionMask（M4-b 重構——唯一合法
+ * 性實作點；重構前後之候選枚舉序/計數完全一致 → 同 seed 同對局）。
+ * 遮罩完備 → turn_step 恆不回 -3（choice_retries 為回歸指標，
+ * test_api §4 鎖定恆 0）。 */
 static void random_choice(const BattleState* s, PCG32_Rng* pr,
                           JointChoice* out) {
     memset(out, 0, sizeof(*out));
     for (int side = 0; side < SIDE_COUNT; side++) {
-        const int live_foes = count_live_foes(s, side);
+        SideActionMask mask;
+        fill_action_mask(s, side, &mask);
         for (int slot = 0; slot < 2; slot++) {
             JointAction* ja = &out->act[side][slot];
             ja->target_side = 0xFFu;   /* 案例慣例：無顯式目標哨兵 */
+            if (s->active_slots[side][slot] < 0) continue;   /* 空位 → pass */
             const int8_t ti = s->active_slots[side][slot];
-            if (ti < 0) continue;                 /* 空位 → pass */
             const MonState* mon = &s->mons[side][ti];
-            if (mon->hp == 0u) continue;          /* 防禦：未替換之死者 → pass */
+            if (mon->hp == 0u) continue;   /* 防禦：未替換之死者 → pass */
 
-            /* 換入候選：已配置、未擊倒、非現任 */
-            uint8_t sw[TEAM_SIZE];
-            int n_sw = 0;
-            for (int t = 0; t < TEAM_SIZE; t++) {
-                if (t == (int)s->active_slots[side][0] ||
-                    t == (int)s->active_slots[side][1]) continue;
-                const MonState* m = &s->mons[side][t];
-                if (m->cfg.species_id == SPECIES_NONE || m->hp == 0u) continue;
-                sw[n_sw++] = (uint8_t)t;
-            }
-            /* 出招候選（-3 條件鏡像） */
             uint8_t mv_cand[MOVE_SLOTS];
             int n_mv = 0;
             for (int ms = 0; ms < MOVE_SLOTS; ms++) {
-                const uint16_t mv_id = mon->cfg.moves[ms];
-                if (mv_id == MOVE_NONE) continue;
-                if (mon->pp[ms] == 0u) continue;
-                if (mv_id == MOVE_FAKEOUT && mon->vol.active_move_actions != 0u) {
-                    continue;
+                if ((mask.move_mask[slot] & (uint8_t)(1u << ms)) != 0u) {
+                    mv_cand[n_mv++] = (uint8_t)ms;
                 }
-                const MoveEntry* mv = staticdb_get_move(&g_db, mv_id);
-                if (mv == NULL) continue;
-                if (move_needs_foe_target(mv->target) && live_foes == 0) continue;
-                mv_cand[n_mv++] = (uint8_t)ms;
+            }
+            uint8_t sw[TEAM_SIZE];
+            int n_sw = 0;
+            for (int t = 0; t < TEAM_SIZE; t++) {
+                if ((mask.switch_mask[slot] & (uint8_t)(1u << t)) != 0u) {
+                    sw[n_sw++] = (uint8_t)t;
+                }
             }
             if (n_mv == 0 && n_sw == 0) continue;  /* 無合法行動 → pass */
 
@@ -282,7 +330,8 @@ static void random_choice(const BattleState* s, PCG32_Rng* pr,
                                    (n_sw == 0 || pcg32_bounded(pr, 100u) < 70u);
             if (prefer_move) {
                 const uint8_t ms = mv_cand[pcg32_bounded(pr, (uint32_t)n_mv)];
-                const MoveEntry* mv = staticdb_get_move(&g_db, mon->cfg.moves[ms]);
+                const MoveEntry* mv =
+                    staticdb_get_move(&g_db, mon->cfg.moves[ms]);
                 ja->kind = (uint8_t)JOINT_MOVE;
                 ja->move_slot = ms;
                 if (move_needs_foe_target(mv->target)) {
@@ -294,8 +343,12 @@ static void random_choice(const BattleState* s, PCG32_Rng* pr,
                             foes[nf++] = (uint8_t)k;
                         }
                     }
-                    ja->target_side = (uint8_t)(1 - side);
-                    ja->target_slot = foes[pcg32_bounded(pr, (uint32_t)nf)];
+                    if (nf > 0) {
+                        /* 0 活敵屬不可達瞬態（無備援即 game_over）；
+                         * 防禦下留 0xFF 交引擎 nominal 解。 */
+                        ja->target_side = (uint8_t)(1 - side);
+                        ja->target_slot = foes[pcg32_bounded(pr, (uint32_t)nf)];
+                    }
                 }
             } else {
                 ja->kind = (uint8_t)JOINT_SWITCH;

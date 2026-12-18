@@ -5,6 +5,47 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-b：sim_legal_actions（SideActionMask 8B）——policy logit 遮罩之單一合法性真相來源＋random_choice 重構同源消費（bench 指紋 1794fad4 不變證重構等價；test_api 60→76 斷言）
+
+- **交付（M4 第二批；銜接 M4-a 關帳）**：
+  - `api.h`＋`api.c`：`SideActionMask`（8 bytes：move_mask[2]/switch_mask[2]/
+    mega_mask/tera_mask）＋ `sim_legal_actions(s, side, out)`——policy 網路
+    logit masking 直接消費之遮罩；`fill_action_mask` 為唯一合法性實作點。
+  - **遮罩語意（與引擎/server 差距全數註明於 api.h）**：
+    - move bit＝turn_step -3 條件鏡像（pp>0、fakeout×
+      active_move_actions!=0）＋招式存在性（move_id 0/查無 → 不可選）。
+    - switch bit＝已配置＋hp>0＋非現任雙槽（**Showdown server 語意從嚴**——
+      引擎對死目標換入不設防，遮罩不允許）。
+    - mega bit＝exec_mega 同柵（**item 讀 current_item_id**——拍落/戲法後
+      與 cfg 分歧時以執行層欄位為準）＋Mega 型態存在。
+    - tera bit＝per-mon 未太晶＋**本側每場限一次（Showdown 規則）**——
+      **引擎執行層僅攔 per-mon、未攔本側二次太晶**（已知差距，遮罩從嚴，
+      硬送仍會執行；同 turn.h「policy 不應產生 -3 輸入」契約）。
+    - 已知未建模 server 層（遮罩 v1 不含、api.h 列明）：挑釁禁變化技、
+      encore/disable 鎖招、choice 道具鎖、slp/frz 強制行動。
+  - **random_choice 重構為消費遮罩**（候選集枚舉序完全保持）——
+    重構等價之機械證：**bench 20000 場聚合指紋 1794fad4 不變**
+    （同 seed 同對局）；另釘 256 場指紋 719b49f0 於 test_api（日後意圖
+    變更策略 → 重釘＋記 WORKLOG，同案例檔 sha 基準慣例）。
+- **test_api §5 新增（60→76 斷言）**：開局遮罩（4 招全合法/備援
+  bit2..5/無 Mega/tera 0x03）＋手術態位元（pp 盡清 bit0、fakeout 禁用清
+  bit1→0x0C；板凳標死→0x38；side 已太晶→0；Garchompite(301)×Garchomp
+  →mega 僅 slot0）＋**遮罩⇔-3 逐一等價窮舉**（8 招位單招硬送於狀態
+  副本：bit set→rc 0、bit clear→rc -3）＋side 界外/NULL/-100 錯誤碼。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  **test_api 76 斷言 fail=0**；`make sanitize-trap` 全綠（76/0）；
+  bench 20000 場：1T 19980／4T 53763／**8T 88496 場/秒**、agg=1794fad4
+  四檔位一致（重構等價鐵證）、retries=0、draw=0；repo_guard PASS。
+- **OKF 回寫**：lessons-process §1 規則 5 補 cmd 單行
+  %ERRORLEVEL% 解析期展開之假 OK 實錄（狀態回報一律 && echo OK || echo FAIL）。
+- **M4 剩餘**：M4-c `encode.h/.c`（NN 觀測編碼＋SIM_OBS_SCHEMA_VERSION＋
+  CTS 遮蔽）；M4-d Python bindings（ctypes＋numpy 零拷貝，對接 sim.dll——
+  SideActionMask 8B 已可直出）。既有備註：ASAN 待 Linux/Clang 補跑。
+- **Commit**：本 commit（M4-b）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-a 複驗 re-confirm PASS（全閉環）：B1 指紋 1794fad4 跨行程重現、突變 b/c 全被捕獲、N1 trap 無 UB——M4-a 關帳
 
 - **複驗（c-sim-verifier，對 fix `e314c25`）針對性複確認 PASS**：

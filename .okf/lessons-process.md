@@ -31,7 +31,11 @@
 5. 驗證指令的輸出**禁止接 `| Select-Object -First N`**（2026-12-18 M4-a
    實錄：Select-Object 收滿 N 行即關閉管線，mingw32-make 被中途殺掉 →
    假 exit 1、整套測試「看起來失敗」，差點誤判回歸）。長跑命令一律
-   `cmd /c "... > temp檔 2>&1"` 完整落盤再讀，判讀以檔案＋exit code 為準。
+   `cmd /c "... > temp檔 2>&1 && echo OK || echo FAIL"` 完整落盤再讀，
+   判讀以檔案＋exit code 為準。**同日第二實錄**：同一行 cmd 內
+   `... & echo EXIT:%ERRORLEVEL%` 之 %ERRORLEVEL% 於解析期展開——
+   編譯失敗仍印 EXIT:0（M4-b 首編 static_assert 爆時險些誤判綠）；
+   狀態回報一律 `&& echo OK || echo FAIL`，不得內插 %ERRORLEVEL%。
 
 ## §2 並行隔離——背景有人在跑，你在改什麼？
 
