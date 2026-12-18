@@ -5,6 +5,35 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 第一批：nopp choice 層鐵證（同 fakeout「選不了」模式）＋ PPi 注入行 ＋ -3 錯誤碼文件化（14 案例 / 4469 檢查零誤差）
+
+- **複驗 N2/N3 收斂**：
+  - **nopp 是 choice 層事件（四層實測，與 fakeout 同模式）**：pp 歸 0 之
+    招在 **request 端即 `disabled:true`**（getMoveRequestData）、硬送
+    choice → `choose` 回 false、`choice.error="Can't move: … is
+    disabled"`、turnLoop 不啟動（整場 no-op）——**`exec_move_damage`
+    之 nopp 早退因此為 defensive 路徑**（request 擋不到之繞過輸入，
+    同 frz t==0 分支性質）。C 端 choice 驗證段擴充
+    `pp[move_slot]==0 → return -3`。
+  - **N3 文件化**：turn.h 錯誤碼註解 -1/-2/-3 三碼表；-3 明標
+    「非終局、可重送、policy action mask 不應產生」。
+  - **N2 案例**：`mt_nopp_exhaust`（PP 注入行 `PPi <side> <slot> <mslot>
+    <pp>`——自然耗盡需 8+ 回合不經濟）：Garchomp protect pp 壓 1 →
+    R1 用畢成功（首用無骰）→ R2/R3 choice 無效 no-op（黃金：零快照、
+    W/Stx 與 R1 末全同）。**突變自查**：移除 pp 檢查 → mt_nopp FAIL
+    （rc=0 vs 期望 -3）→ 還原全綠。
+- **產生器**：applyInject 加 pp 注入（moveSlot.pp 直寫）、PPi 行輸出；
+  --check byte-identical PASS。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  單回合 138/12465 fail=0、**multiturn 14 案例/4469 檢查 fail=0**；
+  sanitize-trap 兩檔 PASS。
+- **M3d-2 剩餘待辦**：擊倒後強制換人（replacement switch——最大塊）；
+  Instruct 同回合二次行動；foeSide Pressure 例外+mustpressure（需
+  hazard 類招式路徑）；MonState maxpp[] 欄位（N4 ABI）。
+- **Commit**：本 commit（feat M3d-2 批一）。
+
+---
+
 ## 2026-12-18｜M3d-1 複驗 PASS（4 Oracle 抽查＋5 突變自查全重現）→ N1 記載錯誤即時更正（frz defensive-only）
 
 - **c-sim-verifier 判定 PASS——可進 M3d-2**：

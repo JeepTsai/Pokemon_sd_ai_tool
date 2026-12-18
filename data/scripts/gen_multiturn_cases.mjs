@@ -282,7 +282,7 @@ function choiceLines(choices, sideN, key) {
 /* ------------------------------------------------------------------ */
 
 /* 注入（runCase 與 scanSeed 共用——掃描若不注入，依賴注入的述詞恆 false） */
-function applyInject(battle, c) {
+const applyInject = (battle, c) => {
   const inj = {
     status: c.status ?? [],
     boosts: c.boosts ?? [],
@@ -290,10 +290,18 @@ function applyInject(battle, c) {
     trickRoom: !!c.trickRoom,
     hp: c.hp ?? [],
     flashfire: c.flashfire ?? [],
+    pp: c.pp ?? [],
   };
   if (inj.status.length || inj.boosts.length || inj.tailwind.length ||
       inj.trickRoom || inj.hp.length || inj.flashfire.length) {
     injectState(battle, inj);
+  }
+  /* PP 注入（M3d-2 N2：nopp 路徑錨定——低 PP 跨 0 需人工壓 pp；
+   * 自然耗盡需 maxpp 8+ 回合不經濟）。Showdown moveSlot.pp 直寫。 */
+  for (const [sideN, slot, mslot, pp] of inj.pp) {
+    const ms = battle.sides[sideN].active[slot]?.moveSlots?.[mslot];
+    if (!ms) throw new Error(`PP 注入失敗（${sideN}/${slot}/${mslot}）`);
+    ms.pp = pp;
   }
   /* frz：於注入當下快取 statusState.time（champions onStart 設 3）——
    * U 行 dump 在全部回合跑完後才組行，屆時可能已痊癒（time undefined
@@ -309,7 +317,7 @@ function applyInject(battle, c) {
     battle.sides[side].active[slot].addVolatile('flashfire', null);
   }
   return inj;
-}
+};
 
 function runCase(c, seed) {
   const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), seed);
@@ -385,6 +393,9 @@ function runCase(c, seed) {
     }
     if (bits === undefined) throw new Error(`U 注入不支援狀態 '${status}'（案例 ${c.name}）`);
     lines.push(`U ${sideN} ${slot} ${bits}`);
+  }
+  for (const [sideN, slot, mslot, pp] of inj.pp ?? []) {
+    lines.push(`PPi ${sideN} ${slot} ${mslot} ${pp}`);
   }
 
   for (let r = 0; r < rounds.length; r++) {
@@ -677,6 +688,19 @@ addCase({
   rounds: [
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+  ],
+});
+
+/* --- 14. nopp 耗盡（複驗 N2：nopp 路徑零覆蓋——PP 注入壓 1，R1 用畢
+ *     R2/R3 cant nopp：無骰、無行動、streak 語意 dump 對齊） --- */
+addCase({
+  name: 'mt_nopp_exhaust',
+  a: A_TEAM(), b: B_TEAM(),
+  pp: [[0, 0, 1, 1]],   /* Garchomp protect slot 之 pp 壓 1 */
+  rounds: [
+    { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R1：protect 用畢（pp 1→0；首用無骰成功） */
+    { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R2：nopp cant */
+    { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R3：nopp cant */
   ],
 });
 

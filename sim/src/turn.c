@@ -1763,12 +1763,14 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
     if (s->phase != PHASE_TURN_ACTION) return -1;
     if (s->game_over) return -2;
 
-    /* champions fakeout choice 驗證（M3d-1；mt_fakeout_first_only 黃金鐵證）：
-     * 上回合（或更早）行動過之個體（active_move_actions ≠ 0——switchIn 歸零、
-     * endTurn 不歸零）再選 Fake Out = 選了 disabled move → 該 side choice 無效
-     * → 雙方未同時提交 → turnLoop 不啟動 → **整回合 no-op（連 PRNG/turn/
-     * active_turns 都不動）**。onDisableMove（endTurn 每回合重判）以動態
-     * 條件等價建模，無需持久 disabled flag。 */
+    /* champions fakeout / nopp choice 驗證（M3d-1/2；Oracle 四層實測）：
+     * 「選不了」作用層＝request 端 moveSlot.disabled——fakeout 由
+     * onDisableMove 標記（active_move_actions ≠ 0）、**pp 歸 0 之招亦然**
+     * （getMoveRequestData 對 pp=0 之招 disabled:true，實測 choice.error
+     * = "Can't move: ... is disabled"、choose 回 false）→ 硬送非法 choice
+     * 由 server 驗證層拒 → turnLoop 不啟動 → **整回合 no-op**。
+     * exec_move_damage 之 nopp 早退因此為 defensive 路徑（request 擋不到
+     * 的繞過輸入），如 frz t==0 分支。 */
     for (int side = 0; side < SIDE_COUNT; side++) {
         for (int slot = 0; slot < 2; slot++) {
             const JointAction* ja = &choice->act[side][slot];
@@ -1776,8 +1778,9 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
             const MonState* mon = &s->mons[side][ti];
-            if (mon->cfg.moves[ja->move_slot] == MOVE_FAKEOUT &&
-                mon->vol.active_move_actions != 0u) {
+            if ((mon->cfg.moves[ja->move_slot] == MOVE_FAKEOUT &&
+                 mon->vol.active_move_actions != 0u) ||
+                mon->pp[ja->move_slot] == 0u) {
                 return -3;   /* choice 無效：回合不執行（狀態完全不動） */
             }
         }

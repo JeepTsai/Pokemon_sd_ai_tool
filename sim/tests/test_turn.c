@@ -107,6 +107,7 @@ typedef struct {
     long boost_inj[16][4]; int n_boost;
     long hp_inj[8][3]; int n_hp;
     long status_inj[8][3]; int n_status;
+    long pp_inj[8][4]; int n_pp;   /* PPi：<side> <slot> <move_slot> <pp>（M3d-2 N2） */
     uint8_t quark_inj[SIDE_COUNT][2];
     uint8_t flashfire_inj[SIDE_COUNT][2];   /* F 行：Flash Fire volatile 注入 */
     /* HPe：回合末場上 HP 期望 */
@@ -183,6 +184,12 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
         const int s = (int)c->status_inj[i][0], slot = (int)c->status_inj[i][1];
         const int ti = st.active_slots[s][slot];
         if (ti >= 0) st.mons[s][ti].status = (uint8_t)c->status_inj[i][2];
+    }
+    for (int i = 0; i < c->n_pp; i++) {
+        const int s = (int)c->pp_inj[i][0], slot = (int)c->pp_inj[i][1];
+        const int ms = (int)c->pp_inj[i][2];
+        const int ti = st.active_slots[s][slot];
+        if (ti >= 0 && ms < MOVE_SLOTS) st.mons[s][ti].pp[ms] = (uint8_t)c->pp_inj[i][3];
     }
     for (int s = 0; s < SIDE_COUNT; s++) {
         for (int slot = 0; slot < 2; slot++) {
@@ -370,6 +377,12 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
         const int s = (int)c->status_inj[i][0], slot = (int)c->status_inj[i][1];
         const int ti = st.active_slots[s][slot];
         if (ti >= 0) st.mons[s][ti].status = (uint8_t)c->status_inj[i][2];
+    }
+    for (int i = 0; i < c->n_pp; i++) {
+        const int s = (int)c->pp_inj[i][0], slot = (int)c->pp_inj[i][1];
+        const int ms = (int)c->pp_inj[i][2];
+        const int ti = st.active_slots[s][slot];
+        if (ti >= 0 && ms < MOVE_SLOTS) st.mons[s][ti].pp[ms] = (uint8_t)c->pp_inj[i][3];
     }
     for (int s = 0; s < SIDE_COUNT; s++) {
         for (int slot = 0; slot < 2; slot++) {
@@ -653,6 +666,12 @@ int main(int argc, char** argv) {
             cd.status_inj[cd.n_status][1] = v[1];
             cd.status_inj[cd.n_status][2] = v[2];
             cd.n_status++;
+        } else if (strcmp(tag, "PPi") == 0 && n >= 4) {
+            cd.pp_inj[cd.n_pp][0] = v[0];
+            cd.pp_inj[cd.n_pp][1] = v[1];
+            cd.pp_inj[cd.n_pp][2] = v[2];
+            cd.pp_inj[cd.n_pp][3] = v[3];
+            cd.n_pp++;
         } else if (strcmp(tag, "A") == 0 && n >= 9) {
             const int s = (int)v[0], slot = (int)v[1];
             if (cd.is_mt && g_mt_after_w) {

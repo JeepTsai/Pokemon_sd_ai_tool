@@ -177,7 +177,15 @@ void build_damage_input(const BattleState* s,
  *   - 逐 action 執行；每 action 後 Gen 8+ 動態重排（下一個 action 為 move 時）
  *   - 回合結束：turn++、場上 active_turns++
  * trace 非 NULL 時輸出每個 action 執行前之佇列快照（校準用）。
- * 回傳 0 成功；負值 = 錯誤（佇列溢位等）。 */
+ * 回傳 0 成功；負值 = 錯誤碼：
+ *   -1  phase 非 PHASE_TURN_ACTION（呼叫序錯誤）
+ *   -2  game_over（終局，不可再 step）
+ *   -3  choice 無效（M3d-1：如 champions fakeout 已 disable 仍被選）——
+ *       **非終局、可重送**：狀態完全不動（PRNG/turn/PP 零變動），呼叫端
+ *       重組合法 JointChoice 後再 step 即可。Showdown 對應：server 驗證層
+ *       拒該 side 之 choice（actions:[]、choice.error），turnLoop 不啟動。
+ *       注意真實 server 為「僅該 side 未提交、對方提交可沿用」；本無狀態
+ *       API 要求呼叫端整組重送。policy 之 action mask 不應產生 -3 輸入。 */
 int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, TurnTrace* trace);
 
 #ifdef __cplusplus
