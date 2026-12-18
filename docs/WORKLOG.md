@@ -5,6 +5,37 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批二複驗 PASS ＋ 批三加固（複驗 N1/N2/N3/N5 收斂：apply/commit 拆分、同雙佔防護、choice remap 反查、Rp/between 文件化）
+
+- **批二複驗（c-sim-verifier）判定 PASS**：
+  - 全基準獨立重現（0 警告、138/12465、15/4796、sanitize-trap 兩檔、
+    --check、單回合 sha `FC58445F…` 不變）。
+  - **獨立 Oracle 逐段重跑 mt_faint_replace**：R1 快照 6 個/words、
+    requestState switch、擊倒回合凍結（Garchomp/Chansey turns=1）、
+    替換零 PRNG、R2（114/51）、R3（Lucario 死、無備援 endTurn 照跑
+    turn=4）——與黃金逐項一致。
+  - **突變 4/4**：補跑 endTurn 移除 → R2 爆；needs_replace 恆 0 → R1 爆
+    （恆 1 → R2 爆，雙向覆蓋）；keep_turns 移除 → 死者 Stx 爆；
+    remap 邏輯靜態審查正確（關閉會令 R2 team 欄 1≠2）。
+  - 吞吐 microbench：1T 68 萬回合/秒、8T 235 萬（×3.46）。
+- **批三（本 commit）：複驗 N 級全數收斂**：
+  - **N1**：`battle_replace` 拆 `apply`（×N 逐死槽）＋ `commit`（×1
+    補跑 endTurn）——雙替換不再雙計；`battle_replace` 保留為
+    apply+commit 便捷單次；test 端 mt_run 改 apply 批次＋單 commit。
+  - **N2**：apply 加「換入者不得為已上場個體」防護（同雙佔，回 -4）。
+  - **N3**：產生器 between 之 choice 編號改**當前 remap 反查 position**
+    （`remap[side].indexOf(team)`——單替換等價舊行為、二次起防錯位）。
+  - **N5**：`Rp` 行與 `between` spec 文件化（產生器檔頭格式清單＋
+    002 §4 M3d-2 進度節）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 12465＋4796 fail=0；sanitize-trap 兩檔 PASS；`--check`
+  byte-identical（N3 單替換等價→案例檔不變）；repo_guard PASS。
+- **M3d-2 批四候選**：Instruct 同回合二次行動；MonState maxpp[]（N4）；
+  多替換（雙側同回合擊倒）案例；foeSide Pressure+mustpressure。
+- **Commit**：本 commit（批三加固）；複驗隨後。
+
+---
+
 ## 2026-12-18｜M3d-2 批二：擊倒後強制替換（battle_replace ＋ mt_faint_replace）——擊倒回合 endTurn 語意/position swap remap/開局謎統一解（15 案例 / 4796 檢查零誤差）
 
 - **交付：`battle_replace(side, slot, team_idx)` API ＋ `Rp` 案例行 ＋

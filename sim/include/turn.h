@@ -153,15 +153,20 @@ int32_t mon_effective_speed(const BattleState* s, int side, int slot, const Stat
 
 /* 擊倒後替換（M3d-2；Showdown 回合間 switch request 階段之 1:1）。
  * 時機：上一回合 turn_step 結束（resolve_faints 已標 PERM）之後、下一回合
- * turn_step 之前。Oracle 實測（2026-12-18 dbg_faint）：
+ * turn_step 之前。Oracle 實測（2026-12-18 dbg_faint/複驗 N1）：
  *   - PRNG 零消耗（request/switchIn 全程無骰）；
- *   - 換入者 active_turns = 1（與開局 lead 同構——兩者皆經 request 階段；
- *     回合內 switch action 之換入為 0。request 階段 +1 之內部行未考古，
- *     以 dump 對齊為準）、active_move_actions = 0（換入回合可用 Fake Out）；
+ *   - 換入者 active_turns = 0 → **替換 commit 補跑 endTurn**（++ → 1；
+ *     與開局 lead 同構——ctor 期 commit 跑 endTurn）；
  *   - 死者無 SwitchOut/Update 事件、無清理（僅 active_slots 覆寫）；
  *   - 換入者於下一回合正常行動（與主動 switch「當回合不行動」不同）。
+ * API（複驗 N1：同回合雙替換之 endTurn 僅補跑一次）：
+ *   battle_replace_apply()  ×N（逐死槽；多次呼叫安全）
+ *   battle_replace_commit() ×1（補跑 endTurn；整批僅一次）
+ *   battle_replace()        = apply + commit（單次便捷）
  * 返回 0 成功；-1/-2 = 參數界外；-3 = 現任個體未 faint；-4 = 換入者不可用
- * （已 faint / hp 0）。*/
+ * （已 faint / hp 0）；-5（commit）= 無 apply 記錄。*/
+int battle_replace_apply(BattleState* s, int side, int slot, int team_idx);
+int battle_replace_commit(BattleState* s);
 int battle_replace(BattleState* s, int side, int slot, int team_idx);
 
 /* champions statModify：由 MonConfig + SpeciesEntry 重算 MonState 實算能力值

@@ -537,16 +537,20 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
             }
         }
         if (mr->n_rp > 0) {
-            /* 擊倒替換（回合邊界）：比對完回合末後執行，再進下一回合 */
+            /* 擊倒替換（回合邊界）：比對完回合末後執行，再進下一回合。
+             * 複驗 N1：apply ×N + commit ×1（endTurn 整批補跑一次）。 */
             for (int i = 0; i < mr->n_rp && g_case_fail == 0; i++) {
-                const int rc2 = battle_replace(&st, (int)mr->rp_expect[i][0],
-                                              (int)mr->rp_expect[i][1],
-                                              (int)mr->rp_expect[i][2]);
+                const int rc2 = battle_replace_apply(&st, (int)mr->rp_expect[i][0],
+                                                    (int)mr->rp_expect[i][1],
+                                                    (int)mr->rp_expect[i][2]);
                 if (rc2 != 0) {
                     failf("回合 %d 後替換失敗：side=%ld slot=%ld team=%ld rc=%d",
                           r + 1, mr->rp_expect[i][0], mr->rp_expect[i][1],
                           mr->rp_expect[i][2], rc2);
                 }
+            }
+            if (g_case_fail == 0) {
+                battle_replace_commit(&st);
             }
         }
         if (g_case_fail != 0) return;   /* 首敗即止：後續回合比對無意義 */

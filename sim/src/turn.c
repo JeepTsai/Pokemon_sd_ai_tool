@@ -496,7 +496,9 @@ static void faint_mon(BattleState* s, int side, int team_idx) {
     /* Faint 事件：M3c。后備替換：battle_replace（M3d-2）。 */
 }
 
-int battle_replace(BattleState* s, int side, int slot, int team_idx) {
+/* 複驗 N1/N2：apply/commit 拆分（同回合雙替換 endTurn 僅補跑一次）＋
+ * 防呆加固（換入者不得為已上場個體——同雙佔防護）。 */
+int battle_replace_apply(BattleState* s, int side, int slot, int team_idx) {
     if (side < 0 || side >= SIDE_COUNT || slot < 0 || slot >= 2) return -1;
     if (team_idx < 0 || team_idx >= TEAM_SIZE) return -2;
     const int8_t cur = s->active_slots[side][slot];
@@ -507,13 +509,21 @@ int battle_replace(BattleState* s, int side, int slot, int team_idx) {
     if (mon->hp == 0u || (mon->volatile_flags & MON_PERM_FAINTED) != 0u) {
         return -4;   /* 換入者不可用 */
     }
+    if (team_idx == s->active_slots[side][0] || team_idx == s->active_slots[side][1]) {
+        return -4;   /* 換入者已在場（N2 同雙佔防護） */
+    }
     s->active_slots[side][slot] = (int8_t)team_idx;
+    /* 換入語意（Oracle dbg_seq2/dbg_sw 實測）：switchIn 設 active_turns=0
+     * （battle-actions:155）；補跑 endTurn 在 commit（++ → 1）。 */
     mon->vol.active_turns = 0u;
     mon->vol.active_move_actions = 0u;
-    /* 換入語意（Oracle dbg_seq2/dbg_sw 實測）：switchIn 設 active_turns=0
-     * （battle-actions:155）；**替換 commit 補跑 endTurn**（turnLoop 續至
-     * 空 → endTurn）——turn++、場上（含剛換入者）active_turns++。
-     * 開局 lead=1 之謎同構（ctor 期 commit 跑 endTurn）。 */
+    return 0;
+}
+
+int battle_replace_commit(BattleState* s) {
+    /* 替換 commit 補跑 endTurn（Oracle：turn++、場上含剛換入者 ++）。
+     * 開局 lead=1 之謎同構（ctor 期 commit 跑 endTurn）。整批僅一次
+     * （複驗 N1：雙替換不得雙計）。*/
     s->turn++;
     for (int sd = 0; sd < SIDE_COUNT; sd++) {
         for (int sl = 0; sl < 2; sl++) {
@@ -525,6 +535,12 @@ int battle_replace(BattleState* s, int side, int slot, int team_idx) {
         }
     }
     return 0;
+}
+
+int battle_replace(BattleState* s, int side, int slot, int team_idx) {
+    const int rc = battle_replace_apply(s, side, slot, team_idx);
+    if (rc != 0) return rc;
+    return battle_replace_commit(s);
 }
 
 static int resolve_faints(BattleState* s) {

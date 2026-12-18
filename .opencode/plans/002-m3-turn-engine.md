@@ -151,6 +151,16 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
   （`test_turn` 依案例內 `N <rounds>` 行自動切換多回合路徑）；全案例每回合
   PRNG words + Stx 16 欄 + HPe/Sld/Fld 逐位元零誤差；sanitize-trap PASS；
   產生器重跑逐位元相同。
+- **M3d-2 進度（批二後，2026-12-18）**：
+  - ✅ nopp＝choice 層事件（`PPi` 注入行 + `mt_nopp_exhaust`）；
+  - ✅ 擊倒後強制替換（`battle_replace_apply/commit` API、`Rp` 案例行、
+    `mt_faint_replace` 三回合、擊倒回合 endTurn 雙分支（有備援凍結待
+    commit 補跑／無備援照跑）、開局 turns=1 之謎統一解、position-swap
+    remap、複驗 N1-N3 加固（apply/commit 拆分、同雙佔防護、choice 編號
+    remap 反查）；
+  - 批三候選：Instruct 同回合二次行動（base fakeout onTry>1）、
+    MonState maxpp[]（N4）、多替換（雙側同回合擊倒）案例、
+    foeSide Pressure 例外+mustpressure（需 hazard 路徑）。
 
 ## 5. 風險與既有債務連結
 

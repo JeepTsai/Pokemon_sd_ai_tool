@@ -31,20 +31,32 @@
  *   H <side> <slot> <hp>                     注入：HP
  *   U <side> <slot> <status_code>            注入：異常（16=par 8=brn 32=psn 64=tox
  *                                            128+n=frz+倒數；slp 不支援注入）
+ *   PPi <side> <slot> <move_slot> <pp>      注入：PP 直寫（M3d-2 N2 nopp 路徑）
  *   F <side> <slot>                          注入：Flash Fire volatile
  *   ＜回合 n 段落（重複 rounds 次）＞
  *   A <side> <slot> <kind> <move_slot> <tgt_side> <tgt_slot> <mega> <tera> <switch_team>
  *     （每回合 4 行：雙方各 2 個場上位置；kind 0=pass 1=move 2=switch）
  *   P <count> / Q <order> <prio_x10> <speed> <kind> <side> <slot> <team> <move_id>
  *     / R <w0..w3>                           本回合每個 action 執行前快照（runAction
- *                                            monkey-patch；分歧點定位用）
+ *                                            monkey-patch；分歧點定位用；Q 之 team 欄
+ *                                            一律 remap 回 M 行原始編號——Showdown
+ *                                            替換會 swap side.pokemon position）
  *   W <w0> <w1> <w2> <w3>                    回合末 PRNG 狀態（回合結束觸發比對）
  *   HPe <side> <slot> <hp> ×4                回合末場上 HP
  *   Stx <side> <slot> <status> <vol_lo32> <vol_hi24> <boost×7> <streak_n>
  *     <stall_turns> <active_turns> <last_move_id> <maxpp×4> <pp×4> ×4
  *   Sld <side> <tailwind> <reflect> <lightscreen> <aurora> <safeguard> <mist> ×2
  *   Fld <trickroom> <weather> <weather_turns> <terrain> <terrain_turns>
+ *   Rp <side> <slot> <team>                  擊倒替換（M3d-2；屬剛結束之回合；
+ *                                            test 於回合末比對後執行 battle_replace_
+ *                                            apply（整批）＋commit（一次）；team 欄
+ *                                            = M 行原始編號；目前每回合單一替換）
  *   END
+ *
+ * 案例 spec 之 between（1-based 回合鍵）：
+ *   between: { 1: [[side, slot, team]] }     「第 1 回合結束後」之替換清單
+ *   （Oracle 走 choose(side,'pass, switch N') 兩段式——N 以當前 remap 反查
+ *    position，二次替換防錯位。）
  *
  * M3d-1 範圍限制（產生器端保證）：
  *   - 不出現擊倒（HP 高 / 威力低；強制換人與擊倒後備援屬 M3d-2）。
@@ -372,7 +384,12 @@ function runCase(c, seed) {
     const between = c.between?.[r + 1] ?? [];
     for (const [side, slot, team] of between) {
       const key = `p${side + 1}`;
-      const sw = `switch ${team + 1}`;
+      /* 複驗 N3：choice 編號＝當前 side.pokemon position（Oracle 以陣列
+       * 索引解析），以 remap 反查原始 team → 當前 position；單次替換時
+       * remap=identity（pos=team）與舊行為同，二次起防錯位。 */
+      const pos = remap[side].indexOf(team);
+      if (pos < 0) throw new Error(`remap 反查失敗（team ${team}）案例 ${c.name}`);
+      const sw = `switch ${pos + 1}`;
       const choiceStr = slot === 0 ? `${sw}, pass` : `pass, ${sw}`;
       const rr = battle.choose(key, choiceStr);
       if (rr !== true) throw new Error(`案例 ${c.name} 替換 choice 被拒（${key} '${choiceStr}'）`);
