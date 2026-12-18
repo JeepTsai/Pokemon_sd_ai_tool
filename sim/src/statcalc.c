@@ -253,5 +253,9 @@ void build_damage_input(const BattleState* s,
     if (def_side->aurora_veil_turns > 0u) out->field.defender_screens |= SCREEN_AURORA_VEIL;
     out->field.attacker_grounded = (uint8_t)mon_is_grounded(attacker);
     out->field.defender_grounded = (uint8_t)mon_is_grounded(defender);
-    /* M3b 範圍外（恒 0）：ally/ruin 類修正（案例不使用） */
+    /* 戰鬥易變旗標子集（DMON_VOL_FLAG_*；M3c-3） */
+    if ((attacker->volatile_flags & VOL_FLASH_FIRE) != 0u) {
+        out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_FLASHFIRE;
+    }
+    /* M3c 範圍外（恒 0）：ally/ruin 類修正（案例不使用） */
 }

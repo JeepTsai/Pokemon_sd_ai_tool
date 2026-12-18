@@ -6,6 +6,42 @@
 
 ---
 
+## 2026-12-18｜M3c-3 交付：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向 + Flash Fire 強化（94 案例 / 8129 檢查零誤差）
+
+- **摘要**：M3c-3 完成——`turn.c` TryHit 步驟新增特性 onTryHit 派發
+  （回 null → 目標過濾/-immune；副作用無骰）：
+  - **回復系**：Water Absorb（水）/ Volt Absorb（電）/ Dry Skin（水）/
+    Earth Eater（地面）→ heal(baseMaxhp/4)（trunc+clamp≥1；滿血 → -immune 訊息仍擋）。
+  - **強化系**：Lightning Rod/Storm Drain（spa+1）、Motor Drive（spe+1）、
+    Sap Sipper（atk+1）、Well-Baked Body（def+2）、Wind Rider（atk+1，wind 旗標）。
+  - **易變狀態**：Flash Fire → `VOL_FLASH_FIRE`（持久 volatile；攻擊端 Fire 招
+    ×1.5 之 `onModifyAtk/SpA` 接入 `effects_modify_attack`——`DamageMon.reserved[0]`
+    重命名為 `battle_volatile_flags`（`DMON_VOL_FLAG_FLASHFIRE`），
+    `build_damage_input` 由 MonState 填入，零 ABI/案例格式變更）。
+  - **無副作用免疫**：Bulletproof（bullet）/ Soundproof（sound）/ Overcoat
+    （powder；草系由天然粉末免疫路徑攔）/ Sturdy（OHKO，先於命中骰 → 零骰）/
+    Good as Gold（變化技）/ Telepathy（隊友非變化技）。
+  - **Levitate**：hitStepTypeImmunity 路徑（isGrounded → null → -immune）——
+    Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；Gravity/Smack Down
+    接地屬 M3c-4。
+  - **特性重導向**：Lightning Rod（Electric）/ Storm Drain（Water）之
+    `onAnyRedirectTarget`（priority 0，低於 followme/ragepowder 之 1；
+    全場掃描 speed desc；validTarget 檢查）併入 getMoveTargets 重導向。
+- **校準**：案例 84 → **94**（+10：abs_flashfire、abs_waterabsorb、abs_voltabsorb、
+  abs_eartheater、abs_lightningrod_redirect、abs_levitate、abs_sapsipper、
+  abs_sturdy_ohko、abs_goodasgold、abs_wellbakedbody）；首次運行即全數零誤差；
+  產生器確定（sha `BBDDC7D1…` 重跑逐位元相同）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=189/FAIL=0；
+  damage 409/13056 fail=0；**turn 94 案例/8129 檢查 fail=0**；sanitize-trap PASS。
+- **未處理（M3c-4 待辦）**：weather/terrain 招式（setWeather/setTerrain + 天氣殘留
+  傷害 + duration）、多重能力階級招式（MoveEntry schema 擴充）、psywave/
+  其餘 damageCallback、Wonder Guard（需 TryHit 前之 typeMod 預算）、
+  Simple/Contrary 之 ModifyBoost、Inverse Battle 系、接地條件（Gravity 等）、
+  複驗員 M3c-2 報告之後續修復、tox stage 7 上限、吞吐量基準（M4）。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-2 交付：重導向/spread/flinch/Endure/heal/damageCallback ＋ 複驗員 5 項阻斷修復（84 案例 / 7269 檢查零誤差）
 
 - **複驗員（M3c-1）判定 FAIL → 全數修復**：

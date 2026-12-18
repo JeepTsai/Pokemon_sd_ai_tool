@@ -601,6 +601,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
          * ragepowder：另需攻方 runStatusImmunity('powder')（草系 → 不吸）。
          * 重導向對傷害/變化技皆生效；self/ally 目標不適用。 */
         if (t_side != act->side) {
+            int redirected = 0;
             /* compareRedirectOrder：priority(1) desc → speed desc → effectOrder；
              * 以 speed_cache 排序敵方兩槽（同速平局之 effectOrder 近似 = slot 序，
              * 案例範圍單一重導向者不受影響） */
@@ -623,7 +624,48 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 t_side = 1 - act->side;
                 t_slot = slot;
                 t_team = ti;
+                redirected = 1;
                 break;
+            }
+            /* 特性 onAnyRedirectTarget（priority 0，全場掃描；speed desc）：
+             * Lightning Rod（Electric）/ Storm Drain（Water）——
+             * priority 低於 followme/ragepowder（1） */
+            if (!redirected) {
+                int order[4];
+                int nord = 0;
+                for (int side = 0; side < SIDE_COUNT; side++) {
+                    for (int slot = 0; slot < 2; slot++) {
+                        if (s->active_slots[side][slot] < 0) continue;
+                        order[nord++] = side * 2 + slot;
+                    }
+                }
+                /* speed desc 插入排序（nord ≤ 4） */
+                for (int a = 1; a < nord; a++) {
+                    int tmp = order[a];
+                    int b = a - 1;
+                    while (b >= 0 && speed_cache[order[b] / 2][order[b] % 2] <
+                                     speed_cache[tmp / 2][tmp % 2]) {
+                        order[b + 1] = order[b];
+                        b--;
+                    }
+                    order[b + 1] = tmp;
+                }
+                for (int oi = 0; oi < nord; oi++) {
+                    const int rside = order[oi] / 2, rslot = order[oi] % 2;
+                    const int8_t rti = s->active_slots[rside][rslot];
+                    const uint16_t rab =
+                        s->mons[rside][rti].current_ability_id;
+                    int is_rod = 0;
+                    if (rab == ABILITY_LIGHTNINGROD && mv->type == TYPE_ELECTRIC) is_rod = 1;
+                    if (rab == ABILITY_STORMDRAIN && mv->type == TYPE_WATER) is_rod = 1;
+                    if (!is_rod) continue;
+                    /* validTarget(redirector, source, redirectTarget)：
+                     * normal/any 目標可指向任一存活個體（案例範圍） */
+                    t_side = (int8_t)rside;
+                    t_slot = (int8_t)rslot;
+                    t_team = rti;
+                    break;
+                }
             }
         }
         tgts[0].mon = &s->mons[t_side][t_team];
@@ -711,8 +753,87 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 continue;
             }
         }
+        /* --- TryHit 事件：特性 onTryHit（absorb/immune 型；M3c-3）---
+         * 條件成立 → 副作用（heal/boost/volatile，無 PRNG）+ 回 null →
+         * 目標被過濾（-immune）。target !== source；失敗之 heal/boost 僅
+         * 產生 -immune 訊息、仍擋下。Wonder Guard（需事前 typeMod）屬 M3c-4。 */
+        if (target != attacker && target->hp != 0u) {
+            const uint16_t ab = target->current_ability_id;
+            const uint8_t mt = mv->type;
+            int blocked = 0;
+            if ((ab == ABILITY_WATERABSORB && mt == TYPE_WATER) ||
+                (ab == ABILITY_VOLTABSORB && mt == TYPE_ELECTRIC) ||
+                (ab == ABILITY_DRYSKIN && mt == TYPE_WATER) ||
+                (ab == ABILITY_EARTHEATER && mt == TYPE_GROUND)) {
+                /* this.heal(baseMaxhp / 4)：trunc+clamp≥1；滿血 → healed 0 →
+                 * -immune 訊息（仍回 null 擋下） */
+                if (target->hp < target->max_hp) {
+                    uint32_t amt = target->max_hp / 4u;
+                    uint32_t healed = target->max_hp - target->hp;
+                    if (amt < 1u) amt = 1u;
+                    if (healed > amt) healed = amt;
+                    target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                }
+                blocked = 1;
+            } else if (ab == ABILITY_FLASHFIRE && mt == TYPE_FIRE) {
+                /* move.accuracy = true（無骰意義；已被擋）+ addVolatile flashfire */
+                target->volatile_flags |= VOL_FLASH_FIRE;
+                blocked = 1;
+            } else if ((ab == ABILITY_LIGHTNINGROD && mt == TYPE_ELECTRIC) ||
+                       (ab == ABILITY_STORMDRAIN && mt == TYPE_WATER)) {
+                apply_boost(target, 2, 1);   /* boost({spa:1})（失敗 → 訊息，仍擋） */
+                blocked = 1;
+            } else if (ab == ABILITY_MOTORDRIVE && mt == TYPE_ELECTRIC) {
+                apply_boost(target, 4, 1);   /* boost({spe:1}) */
+                blocked = 1;
+            } else if (ab == ABILITY_SAPSIPPER && mt == TYPE_GRASS) {
+                apply_boost(target, 0, 1);   /* boost({atk:1}) */
+                blocked = 1;
+            } else if (ab == ABILITY_WELLBAKEDBODY && mt == TYPE_FIRE) {
+                apply_boost(target, 1, 2);   /* boost({def:2}) */
+                blocked = 1;
+            } else if (ab == ABILITY_WINDRIDER &&
+                       (mv->effect_flags & MOVE_FLAG_WIND) != 0u) {
+                apply_boost(target, 0, 1);   /* boost({atk:1}, target, target) */
+                blocked = 1;
+            } else if (ab == ABILITY_BULLETPROOF &&
+                       (mv->effect_flags & MOVE_FLAG_BULLET) != 0u) {
+                blocked = 1;
+            } else if (ab == ABILITY_SOUNDPROOF &&
+                       (mv->effect_flags & MOVE_FLAG_SOUND) != 0u) {
+                blocked = 1;
+            } else if (ab == ABILITY_OVERCOAT &&
+                       (mv->effect_flags & MOVE_FLAG_POWDER) != 0u &&
+                       !mon_has_type(target, TYPE_GRASS)) {
+                /* getImmunity('powder', target)：草系已被天然粉末免疫攔（M3b 路徑） */
+                blocked = 1;
+            } else if (ab == ABILITY_STURDY && mv->effect_id == 2u) {
+                /* OHKO 招式 → 擋下（先於命中骰；accuracy 30 不擲） */
+                blocked = 1;
+            } else if (ab == ABILITY_GOODASGOLD && is_status_move) {
+                /* 變化技（target !== source）→ 擋下 */
+                blocked = 1;
+            } else if (ab == ABILITY_TELEPATHY &&
+                       tgts[i].side == act->side && !is_status_move) {
+                /* 隊友之非變化技 → 擋下 */
+                blocked = 1;
+            }
+            if (blocked) {
+                alive[i] = 0;
+                continue;
+            }
+        }
         /* --- hitStepTypeImmunity --- */
         {
+            /* Levitate（isGrounded → null → -immune [from] ability）：
+             * Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；
+             * Gravity/Smack Down 等接地條件屬 M3c-4 */
+            if (mv->type == TYPE_GROUND &&
+                target->current_ability_id == ABILITY_LEVITATE &&
+                !mon_has_type(target, TYPE_FLYING)) {
+                alive[i] = 0;
+                continue;
+            }
             DamageInput din0;
             build_damage_input(s, attacker, act->side, target, tgts[i].side, mv, 0, db, &din0);
             /* status 招式預設 ignoreImmunity=true；例外旗標照走型別免疫 */

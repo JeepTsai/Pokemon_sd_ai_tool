@@ -455,6 +455,13 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
         if (atk->ability_id == ABILITY_TRANSISTOR && move_type(ctx) == TYPE_ELECTRIC) {
             acc = effect_chain(acc, 5325, 4096);
         }
+        /* Flash Fire volatile（被火招命中後；onModifyAtk/SpAPriority 5）：
+         * 持有者攻擊 Fire 招 → chainModify 1.5 */
+        if (atk->ability_id == ABILITY_FLASHFIRE &&
+            (atk->battle_volatile_flags & DMON_VOL_FLAG_FLASHFIRE) != 0u &&
+            move_type(ctx) == TYPE_FIRE) {
+            acc = effect_chain(acc, 3, 2);
+        }
         if (atk->ability_id == ABILITY_ORICHALCUMPULSE &&
             (ctx->in->field.weather == WEATHER_SUNNY ||
              ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {

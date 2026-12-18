@@ -818,6 +818,80 @@ addCase('st_confuseray_selfhit', {
   scanConfusionHit: [1, 0, 1],
 });
 
+/* ================================================================== */
+/* M3c-3：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向       */
+/* ================================================================== */
+
+/* --- Flash Fire：火招命中 → flashfire volatile（後續火招 1.5x 屬 M3d 多回合）--- */
+addCase('abs_flashfire', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Heatran', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Water Absorb：水招 → 回復 baseMaxhp/4 + 免疫 --- */
+addCase('abs_waterabsorb', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['scald'] }), mon('Chansey')],
+  b: [mon('Vaporeon', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Volt Absorb：電招 → 回復 --- */
+addCase('abs_voltabsorb', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderbolt'] }), mon('Chansey')],
+  b: [mon('Jolteon', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Earth Eater：地面招 → 回復 --- */
+addCase('abs_eartheater', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
+  b: [mon('Ursaluna', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Lightning Rod：重導向（onAnyRedirectTarget）+ 免疫 + spa+1 --- */
+addCase('abs_lightningrod_redirect', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderbolt'] }), mon('Chansey')],
+  b: [mon('Pikachu', { evs: { hp: 16 }, ability: 'lightningrod' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Levitate：Ground 招式 -immune（非飛行系路徑）--- */
+addCase('abs_levitate', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
+  b: [mon('Mismagius', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Sap Sipper：草招 → atk+1 + 免疫 --- */
+addCase('abs_sapsipper', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['energyball'] }), mon('Chansey')],
+  b: [mon('Skwovet', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Sturdy：OHKO 免疫（TryHit 攔截，先於命中骰 → 零骰）--- */
+addCase('abs_sturdy_ohko', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fissure'] }), mon('Chansey')],
+  b: [mon('Donphan', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Good as Gold：變化技免疫 --- */
+addCase('abs_goodasgold', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Gholdengo', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Well-Baked Body：火招 → def+2 + 免疫 --- */
+addCase('abs_wellbakedbody', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Dachsbun', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */

@@ -41,6 +41,9 @@ extern "C" {
 #define GENDER_MALE        1
 #define GENDER_FEMALE      2
 
+/* DamageMon.battle_volatile_flags（MonState.volatile_flags 之子集） */
+#define DMON_VOL_FLAG_FLASHFIRE  0x01u   /* Flash Fire volatile：火招 1.5x */
+
 /* 防守側反牆（SideState 反射壁/光牆/極光幕）位元 */
 #define SCREEN_REFLECT      (1u << 0)
 #define SCREEN_LIGHT_SCREEN (1u << 1)
@@ -97,7 +100,11 @@ typedef struct {
     /* 屬性寶石 volatile（gem）當回合已掛上：BasePower [5325,4096]（M2b） */
     uint8_t  gem_active;
 
-    uint8_t  reserved[2];
+    /* 戰鬥易變旗標（MonState.volatile_flags 之子集，DMON_VOL_FLAG_*）：
+     * Flash Fire（火招 1.5x）等。build_damage_input 由 MonState 填入。 */
+    uint8_t  battle_volatile_flags;
+
+    uint8_t  reserved;
 } DamageMon;
 
 /* ------------------------------------------------------------------ */
