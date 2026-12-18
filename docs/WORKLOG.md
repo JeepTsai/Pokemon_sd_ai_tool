@@ -41,7 +41,7 @@
   消費端；BRN 家族讀點謂詞化）。
 - **待辦**：複驗 B3 批次；其後 M4-d Python bindings（M4 收官）。
   既有備註：完整 ASAN 待 Linux/Clang 補跑。
-- **Commit**：本 commit（B3）；hash 待回填。
+- **Commit**：`59db18b`（B3）。
 
 ---
 
