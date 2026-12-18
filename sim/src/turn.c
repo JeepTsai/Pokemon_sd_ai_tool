@@ -1498,16 +1498,26 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             /* 狀態 handler：holder 瀕死 → skip（無倒數、無傷害） */
             MonState* mon = &s->mons[rh->side][rh->slot];
             if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            /* 複驗員 B7：Magic Guard onDamage 對非直接傷害免疫——brn/psn/tox
+             * 回合末傷害一併攔（與沙暴路徑同語意；damage() 內 runEvent('Damage')
+             * → onDamage false）。tox 之 stage++ 於 damage 前置，仍照做。 */
+            const int mguard = (mon->current_ability_id == ABILITY_MAGICGUARD);
             switch (rh->kind) {
-            case 0u: residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 8u); break;    /* psn 1/8 */
-            case 1u: residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 16u); break;   /* brn 1/16 */
+            case 0u:   /* psn 1/8 */
+                if (!mguard) residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 8u);
+                break;
+            case 1u:   /* brn 1/16 */
+                if (!mguard) residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 16u);
+                break;
             case 2u: {   /* tox：stage++ 後 clamp(maxhp/16,1) × stage */
                 MonState* tm = &s->mons[rh->side][rh->slot];
                 int stage = (int)(tm->status & STATUS_SLEEP_TURNS_MASK);
                 if (stage < 7) stage++;
                 tm->status = (uint8_t)((tm->status & ~STATUS_SLEEP_TURNS_MASK) | (uint8_t)stage);
-                const uint32_t per = (tm->max_hp / 16u) < 1u ? 1u : (tm->max_hp / 16u);
-                residual_direct_damage(s, rh->side, rh->slot, per * (uint32_t)stage);
+                if (!mguard) {
+                    const uint32_t per = (tm->max_hp / 16u) < 1u ? 1u : (tm->max_hp / 16u);
+                    residual_direct_damage(s, rh->side, rh->slot, per * (uint32_t)stage);
+                }
                 break;
             }
             default: break;

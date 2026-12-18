@@ -1165,16 +1165,37 @@ addCase('b2_ff_spread_reversed', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- B3：Levitate 於場地（Electric Terrain 上 Thunderbolt 不得加成；
- *     Misty Terrain 上 Dragon Claw 不得減半）--- */
+/* --- B3：Levitate 於場地（複驗員 M3c 全量複驗 B3——原案例空測：choices 全選
+ *     slot 0 場地招、攻擊招從未使用。重寫為真實路徑：較快個體先放場地，
+ *     Levitate 個體同回合之後行動，突變 mon_is_grounded 恆 1 時 atk 案吃
+ *     Electric 1.3x、def 案吃 Misty 0.5x → HPe 必變 → 案例 FAIL）--- */
 addCase('b3_terrain_levitate_atk', {
-  a: [mon('Mismagius', { evs: { spa: 32 }, ability: 'levitate', moves: ['electricterrain', 'thunderbolt'] }), mon('Chansey')],
-  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
-  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+  /* Heliolisk(109) 先放 Electric Terrain → Mismagius(105, Levitate) Thunderbolt
+   * 打 Blissey：Levitate → ungrounded → 電招不得吃場地 1.3x。 */
+  a: [mon('Mismagius', { evs: { spa: 32 }, ability: 'levitate', moves: ['thunderbolt', 'splash'] }), mon('Chansey', { evs: {} })],
+  b: [mon('Heliolisk', { evs: {}, moves: ['electricterrain', 'splash'] }), mon('Blissey', { evs: {} })],
+  choices: { p1: `move 1 2, move 1`, p2: `move 1, move 1` },
 });
 addCase('b3_terrain_levitate_def', {
-  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['mistyterrain', 'dragonclaw'] }), mon('Chansey')],
-  b: [mon('Mismagius', { evs: {}, ability: 'levitate' }), mon('Ferrothorn')],
+  /* Mismagius(105, Levitate) 先放 Misty Terrain → Garchomp(102) Dragon Claw
+   * 打 Mismagius：Misty 減半條件為「防守者 grounded」——Levitate → 不減半。 */
+  a: [mon('Mismagius', { evs: {}, ability: 'levitate', moves: ['mistyterrain', 'splash'] }), mon('Chansey', { evs: {} })],
+  b: [mon('Garchomp', { evs: {}, moves: ['dragonclaw', 'splash'] }), mon('Ferrothorn', { evs: {} })],
+  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+});
+
+/* --- B7：Magic Guard 對回合末 brn/psn/tox 殘留傷害免疫（複驗員 M3c 全量
+ *     複驗 B7 阻斷；tox 之 stage++ 照 Showdown 前置、僅傷害被攔）--- */
+addCase('abs_magicguard_brn', {
+  a: [mon('Clefable', { evs: {}, ability: 'magicguard', moves: ['splash', 'protect'] }), mon('Chansey', { evs: {} })],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn', { evs: {} })],
+  status: [[0, 0, 'brn']],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+addCase('abs_magicguard_tox', {
+  a: [mon('Clefable', { evs: {}, ability: 'magicguard', moves: ['splash', 'protect'] }), mon('Chansey', { evs: {} })],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn', { evs: {} })],
+  status: [[0, 0, 'tox']],
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
