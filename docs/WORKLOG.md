@@ -47,7 +47,7 @@
 - **待辦（依優先序）**：B3 引擎級修復批次（先補深度 toxic 校準案例：
   gen_multiturn_cases.mjs 產生 Oracle 黃金 → BRN 讀點謂詞修 →
   全套綠 → 複驗）；複驗員 re-confirm M4-c 收斂；其後 M4-d bindings。
-- **Commit**：本 commit（M4-c 複驗收斂）；hash 待回填。
+- **Commit**：`bb9200f`（M4-c 複驗收斂）。
 
 ---
 
