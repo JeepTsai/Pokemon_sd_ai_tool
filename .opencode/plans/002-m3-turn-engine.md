@@ -13,7 +13,7 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
 |---|---|---|---|
 | M3a | 行動佇列與速度線 | **✅ 完成** | `turn.h/turn.c/statcalc.c` + Gen5 PRNG + `test_turn.c`（22 案例） |
 | M3b | 命中與免疫管線 | **✅ 結案**（驗證員宣告無剩餘阻斷，38 案例/995 檢查 + 38/38 獨立 Oracle 比對）| move 執行主幹（目標/命中/免疫/多擊/反傷/固定傷害/瀕死標記）+ effect_id 編碼 + HPe 比對（案例擴至 36） |
-| M3c | 異常/易變狀態與守住 | 🚧 開工 | 異常/易變狀態、守住家族、回合末 residual |
+| M3c | 異常/易變狀態與守住 | 🚧 M3c-1 ✅（secondary/異常施加/能力升降/守住家族/場地狀態/residual 基礎；64 案例/5549 檢查，`e509e56`）；M3c-2 待開工（flinch/spread/重導向/absorb/Endure/替身/heal/damageCallback） | 異常/易變狀態、守住家族、回合末 residual |
 | M3d | 同種子多回合校準 | 待開工 | Showdown PRNG C 移植 ✅（Gen5 已移植）+ 多回合狀態逐位元比對 |
 
 ---
