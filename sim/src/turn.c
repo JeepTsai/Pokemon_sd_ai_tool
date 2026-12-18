@@ -722,6 +722,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
      * 逐目標（目標序 = targets 陣列序；每步過濾 → targets[i]=false）。 */
     int alive[4];
     for (int i = 0; i < n_tgts; i++) alive[i] = 1;
+    int acc_true_all = 0;   /* Flash Fire 之 move.accuracy = true（共享 mutation；
+                             * 後續目標之命中骰跳過——複驗員 B12） */
     for (int i = 0; i < n_tgts; i++) {
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
@@ -763,7 +765,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         /* --- TryHit 事件：特性 onTryHit（absorb/immune 型；M3c-3）---
          * 條件成立 → 副作用（heal/boost/volatile，無 PRNG）+ 回 null →
          * 目標被過濾（-immune）。target !== source；失敗之 heal/boost 僅
-         * 產生 -immune 訊息、仍擋下。Wonder Guard（需事前 typeMod）屬 M3c-4。 */
+         * 產生 -immune 訊息、仍擋下。Wonder Guard（需事前 typeMod）屬 M3c-5。
+         *（註：Bulletproof/Sturdy 之 Showdown handler 不檢查 target !== source；
+         *  本處統一納入 guard——自我目標之 bullet/OHKO 招不存在。） */
         if (target != attacker && target->hp != 0u) {
             const uint16_t ab = target->current_ability_id;
             const uint8_t mt = mv->type;
@@ -783,7 +787,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 }
                 blocked = 1;
             } else if (ab == ABILITY_FLASHFIRE && mt == TYPE_FIRE) {
-                /* move.accuracy = true（無骰意義；已被擋）+ addVolatile flashfire */
+                /* move.accuracy = true（共享 mutation——複驗員 B12）+
+                 * addVolatile flashfire */
+                acc_true_all = 1;
                 target->volatile_flags |= VOL_FLASH_FIRE;
                 blocked = 1;
             } else if ((ab == ABILITY_LIGHTNINGROD && mt == TYPE_ELECTRIC) ||
@@ -860,8 +866,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
         /* --- hitStepAccuracy（OHKO 特例；每目標一骰）--- */
         int acc_true = 0;
-        if (mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
-            acc_true = 1;  /* self-target status 或 accuracy:true → 必中、不擲骰 */
+        if (acc_true_all ||
+            mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
+            acc_true = 1;  /* flashfire mutation / self-target status / accuracy:true */
         }
         if (!acc_true) {
             int accuracy = (int)mv->accuracy;

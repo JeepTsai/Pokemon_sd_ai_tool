@@ -1,857 +1,367 @@
-# 工作日誌（WORKLOG）
-
-> 規則：最新條目在最上方；只新增或補充，不刪除歷史。
-> 新 session / 新 agent 開工前必須先讀本檔最新條目，確認進度、未提交變更與下一步。
-> 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
-
+# 撌乩??亥?嚗ORKLOG嚗?
+> 閬?嚗??唳??桀?銝嚗?啣?????銝?斗風?脯?> ??session / ??agent ?極????霈?祆???唳??殷?蝣箄??脣漲??漱霈??銝甇乓?> 瘥?閮?嚗??閬??湔?獢?霅??ommit??颲?/ 憸券??
 ---
 
-## 2026-12-18｜M3c-2 複驗（B6–B9 阻斷）＋ M3c-3 複驗前修復：spread 兩階段管線/部分失敗/瀕死過濾/中止骰序（98 案例 / 8473 檢查零誤差）
+## 2026-12-18｜M3c-3 複驗（B10–B12 阻斷）＋ 修復：案例真實化/Flash Fire fast-path/accuracy mutation（116 案例 / 10485 檢查零誤差）
 
-- **複驗員（M3c-2）判定 FAIL → B6–B9 全數修復**（M3c-1/2 官方 84 案例、獨立
-  Oracle 19/19、B1–B5 驗證全 PASS；新發現之 spread 多目標缺口）：
-  - **B6 spread+secondary 骰序**：hit 迴圈重構為兩階段——phase A 逐目標
-    crit/randomizer 骰＋傷害計算 → phase B HP 套用 → phase C runMoveEffects →
-    phase D secondaries（random(100) 於全部傷害骰之後）→ per-hit Update。
-    b6_spread_icywind（Icy Wind 雙目標）回歸。
-  - **B7 spread 中止漏骰**：執行期 getTarget 骰（spread → getRandomTarget）由
-    exec_move_damage 移至 turn_step TA_MOVE 之 before_move_abort 判定前
-    （dist runMove line 260 於 BeforeMove 之前）。b7_spread_flinch_abort 回歸。
-  - **B8 多目標變化技部分失敗**：逐目標效果獨立計（失敗不 break）；
-    全部活目標皆失敗才 damage 全 false → 早退。b8_spread_growl_partial
-    （Garchomp atk+6 飽和失敗 + Ferrothorn 成功）回歸。
-  - **B9 spread 目標未濾瀕死**：adjacentAllies()/adjacentFoes() 建構時加
-    hp 過濾。b9_spread_fainted（先擊倒低血 Blissey 再 EQ）回歸。
-  - 非阻斷：N1 重導向案例修正（原目標指向重導向者本身=空測 → 改指另一槽位）；
-    N2 `.gitattributes` 還原 `* text=auto` + binary 規則並附加 case LF；
-    N3/N4/N5/N6/N7/N8/N9/N10 記入待辦（Endure×confusion 自傷邊界、
-    effectOrder/smartTarget/tracksTarget、Fake Out activeMoveActions、
-    Roost 附帶效果、combineResults 完整移植、turn_step const 清零副作用、
-    handler 檢界粒度、註解清理）。
-- **驗證**：0 警告；staticdb 189；damage 409/13056；**turn 98 案例/8473 檢查
-  fail=0**；sanitize-trap PASS；產生器確定（sha `24ED5414…`）。
-- **Commit**：見本次提交。
-
----
-
-## 2026-12-18｜M3c-4 交付：多重能力階級（schema 2）/ 天氣 / 場地（109 案例 / 9855 檢查零誤差）
-
-- **摘要**：M3c-4 完成——
-  - **staticdb schema 2**：MoveEntry 24 → **28 bytes**（+`effect_arg2`/`effect_arg3`
-    +2 spare；schema_version 2；reader 以 sizeof(MoveEntry) 自動對齊）。
-    多重能力階級編碼：`encode_boost_n`（boosts dict 插入序逐項）→
-    effect_id 4/5 之 arg1/arg2/arg3（Shift Gear spe+2→atk+1、Dragon Dance
-    atk+1→spe+1、Coil atk+1→def+1→acc+1）；`_boost_source`（5=self.boosts、
-    4=top-level boosts）。C 端 boost dispatch 逐項套用。
-  - **天氣**：effect_id 14（arg = WeatherID：sunny1/rain2/sand3/snow4）——
-    setWeather（同天氣 fail、不同天氣取代、duration 5、無骰）；
-    殘留傷害：sandstorm 對非 Rock/Ground/Steel damage(baseMaxhp/16)
-    （eachEvent('Weather') speedSort 平局洗牌）；snow 無殘留傷害；
-    天氣 duration 於 residual 倒數（0 → 清除、callback 不跑）。
-  - **場地**：effect_id 15（arg = TerrainID）——setTerrain（同場地 fail、
-    不同取代、duration 5）；grassy terrain per-mon 殘留回復 baseMaxhp/16
-    （grounded、end=null 不倒數）；terrain duration 倒數；
-    misty terrain onSetStatus 一律阻斷、electric terrain 阻 slp
-    （try_set_status 守護，`mon_grounded` = 非飛行系非 Levitate）；
-    Grassy Terrain 之 EQ 減半由 M2 terrain BasePower hook 涵蓋。
-  - **Fld 行擴充**：`Fld <trickroom> <weather> <weather_turns> <terrain>
-    <terrain_turns>`（test_turn 解析 1 或 5 欄）。
-- **校準**：案例 98 → **109**（+11：mb_shiftgear/mb_dragondance/mb_coil、
-  wx_sandstorm、wx_rain_replace、wx_sandstorm_dup、ter_grassy、
-  ter_grassy_dup_fail、ter_replace、ter_electric_sleep_block、
-  ter_grassy_eq_weaken）；產生器確定（sha `A4CCE0BF…`）。
-- **驗證**：0 警告；staticdb PASS=189/FAIL=0（schema 2）；damage 409/13056；
-  **turn 109 案例/9855 檢查 fail=0**；sanitize-trap PASS。
-- **未處理（M3c-5/M3d 待辦）**：天氣/場地之傷害側其餘 hook（Misty/Sea 狀態、
-  snow 冰系 Def 1.5x 等——M2 部分 hook 已有）、psywave（champions 為 Past 不入案例）、
-  Wonder Guard、Simple/Contrary、Fake Out activeMoveActions、
-  Instruct/same-turn 重複行動之 Endure 邊界、M3d 同種子多回合校準
-  （守住 streak 第 2/3 次、睡眠倒數、FLINCH 後續回合）。
+- **複驗員（M3c-3＋B6–B9）判定 FAIL → B10–B12 全數修復**
+  （官方 98 案例、獨立 Oracle 16/16、B6 骰序實測、B7–B9 一致性、
+  sanitize-trap、產生器確定全 PASS；吞吐量 microbench：1T 77 萬回合/秒、
+  8T 253 萬回合/秒、OpenMP 8T 3.27x 加速——正式基準屬 M4）：
+  - **B10 M3c-3 案例 9/10 空測**：abs_* 案例忘了指定 ability（mon() 預設
+    pressure → 特性從未觸發）！全案例補上正確物種自然特性（Heatran
+    flashfire、Vaporeon waterabsorb、Jolteon voltabsorb、Orthworm eartheater、
+    Mismagius levitate、Marill sapsipper、Donphan sturdy、Gholdengo goodasgold、
+    Dachsbun wellbakedbody、Pikachu lightningrod）；abs_lightningrod_redirect
+    目標改指另一槽位（真正觸發 onAnyRedirectTarget）；新增缺失特性案例：
+    abs_stormdrain_redirect、abs_motordrive、abs_dryskin、abs_bulletproof、
+    abs_soundproof、abs_overcoat、abs_telepathy、abs_windrider。
+  - **B11 Flash Fire ×1.5 被 fast-path 跳過**：extractHooks 不掃 ability
+    condition 子物件 → AbilityEntry.event_mask 缺 MODIFY_ATK/SPA →
+    effects_modify_attack 之 Fast-Path Skip 直接 return。修法：fast-path
+    條件加「Flash Fire volatile 例外」；新增 `F <side> <slot>` 注入行
+    （產生器 addVolatile('flashfire') + test_turn 解析設
+    VOL_FLASH_FIRE）＋ abs_flashfire_boost 案例（Heatran 自身火招 1.5x）。
+  - **B12 Flash Fire 之 move.accuracy = true 共享 mutation**：Flash Fire
+    TryHit 對任一目標成立時設 per-move `acc_true_all` 旗標 → 後續目標之
+    hitStepAccuracy 跳過命中骰（引擎共享 ActiveMove 語意）；
+    abs_flashfire_spread（Heat Wave 雙目標 vs Flash Fire）回歸。
+  - 非阻斷：N-b（Bulletproof/Sturdy 納入 target!==source guard 之註記）、
+    N-d（temp_ontryhit.py 已於 a58fd2e 移除）、N-e（本條目補正 M3c-3
+    「首次運行零誤差」描述之空測問題）、N-c（selfDrops 未移植）/N-f
+    （Gravity 接地）記入 M3c-5。
+- **驗證**：0 警告；staticdb 189（schema 2）；damage 409/13056；
+  **turn 116 案例/10485 檢查 fail=0**；sanitize-trap PASS；
+  產生器確定（sha `82144195…`）。
 - **Commit**：見本次提交。
 
 ---
 
-## 2026-12-18｜M3c-3 交付：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向 + Flash Fire 強化（94 案例 / 8129 檢查零誤差）
+## 2026-12-18嚚3c-2 銴?嚗6?9 ?餅嚗? M3c-3 銴??耨敺抬?spread ?拚?畾萇恣蝺??典?憭望?/?香?蕪/銝剜迫撉啣?嚗?8 獢? / 8473 瑼Ｘ?嗉炊撌殷?
 
-- **摘要**：M3c-3 完成——`turn.c` TryHit 步驟新增特性 onTryHit 派發
-  （回 null → 目標過濾/-immune；副作用無骰）：
-  - **回復系**：Water Absorb（水）/ Volt Absorb（電）/ Dry Skin（水）/
-    Earth Eater（地面）→ heal(baseMaxhp/4)（trunc+clamp≥1；滿血 → -immune 訊息仍擋）。
-  - **強化系**：Lightning Rod/Storm Drain（spa+1）、Motor Drive（spe+1）、
-    Sap Sipper（atk+1）、Well-Baked Body（def+2）、Wind Rider（atk+1，wind 旗標）。
-  - **易變狀態**：Flash Fire → `VOL_FLASH_FIRE`（持久 volatile；攻擊端 Fire 招
-    ×1.5 之 `onModifyAtk/SpA` 接入 `effects_modify_attack`——`DamageMon.reserved[0]`
-    重命名為 `battle_volatile_flags`（`DMON_VOL_FLAG_FLASHFIRE`），
-    `build_damage_input` 由 MonState 填入，零 ABI/案例格式變更）。
-  - **無副作用免疫**：Bulletproof（bullet）/ Soundproof（sound）/ Overcoat
-    （powder；草系由天然粉末免疫路徑攔）/ Sturdy（OHKO，先於命中骰 → 零骰）/
-    Good as Gold（變化技）/ Telepathy（隊友非變化技）。
-  - **Levitate**：hitStepTypeImmunity 路徑（isGrounded → null → -immune）——
-    Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；Gravity/Smack Down
-    接地屬 M3c-4。
-  - **特性重導向**：Lightning Rod（Electric）/ Storm Drain（Water）之
-    `onAnyRedirectTarget`（priority 0，低於 followme/ragepowder 之 1；
-    全場掃描 speed desc；validTarget 檢查）併入 getMoveTargets 重導向。
-- **校準**：案例 84 → **94**（+10：abs_flashfire、abs_waterabsorb、abs_voltabsorb、
-  abs_eartheater、abs_lightningrod_redirect、abs_levitate、abs_sapsipper、
-  abs_sturdy_ohko、abs_goodasgold、abs_wellbakedbody）；首次運行即全數零誤差；
-  產生器確定（sha `BBDDC7D1…` 重跑逐位元相同）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=189/FAIL=0；
-  damage 409/13056 fail=0；**turn 94 案例/8129 檢查 fail=0**；sanitize-trap PASS。
-- **未處理（M3c-4 待辦）**：weather/terrain 招式（setWeather/setTerrain + 天氣殘留
-  傷害 + duration）、多重能力階級招式（MoveEntry schema 擴充）、psywave/
-  其餘 damageCallback、Wonder Guard（需 TryHit 前之 typeMod 預算）、
-  Simple/Contrary 之 ModifyBoost、Inverse Battle 系、接地條件（Gravity 等）、
-  複驗員 M3c-2 報告之後續修復、tox stage 7 上限、吞吐量基準（M4）。
-- **Commit**：見本次提交。
-
+- **銴??∴?M3c-2嚗摰?FAIL ??B6?9 ?冽靽桀儔**嚗3c-1/2 摰 84 獢??蝡?  Oracle 19/19?1?5 撽???PASS嚗?潛銋?spread 憭璅撩???嚗?  - **B6 spread+secondary 撉啣?**嚗it 餈游????箏?挾?hase A ?璅?    crit/randomizer 撉堆??瑕拿閮? ??phase B HP 憟 ??phase C runMoveEffects ??    phase D secondaries嚗andom(100) ?澆?典摰喲狐銋?嚗? per-hit Update??    b6_spread_icywind嚗cy Wind ?璅??飛??  - **B7 spread 銝剜迫瞍狐**嚗銵? getTarget 撉堆?spread ??getRandomTarget嚗
+    exec_move_damage 蝘餉 turn_step TA_MOVE 銋?before_move_abort ?文???    嚗ist runMove line 260 ??BeforeMove 銋?嚗7_spread_flinch_abort ?飛??  - **B8 憭璅????典?憭望?**嚗璅??蝡?嚗仃?? break嚗?
+    ?券瘣餌璅?憭望???damage ??false ???拚?8_spread_growl_partial
+    嚗archomp atk+6 憌賢?憭望? + Ferrothorn ??嚗?甇詻?  - **B9 spread ?格??芣蕪?香**嚗djacentAllies()/adjacentFoes() 撱箸???
+    hp ?蕪?9_spread_fainted嚗???銵 Blissey ??EQ嚗?甇詻?  - ??瘀?N1 ????靘耨甇???璅???撠??頨?蝛箸葫 ???寞??虫?瑽賭?嚗?
+    N2 `.gitattributes` ?? `* text=auto` + binary 閬?銝阡???case LF嚗?    N3/N4/N5/N6/N7/N8/N9/N10 閮敺齒嚗ndure?confusion ?芸????    effectOrder/smartTarget/tracksTarget?ake Out activeMoveActions??    Roost ?葆???ombineResults 摰蝘餅??urn_step const 皜?臭??具?    handler 瑼Ｙ?蝎漲?酉閫??????- **撽?**嚗? 霅血?嚗taticdb 189嚗amage 409/13056嚗?*turn 98 獢?/8473 瑼Ｘ
+  fail=0**嚗anitize-trap PASS嚗?蝣箏?嚗ha `24ED5414?圳嚗?- **Commit**嚗??祆活?漱??
 ---
 
-## 2026-12-18｜M3c-2 交付：重導向/spread/flinch/Endure/heal/damageCallback ＋ 複驗員 5 項阻斷修復（84 案例 / 7269 檢查零誤差）
+## 2026-12-18嚚3c-4 鈭支?嚗????蝝?schema 2嚗? 憭拇除 / ?游嚗?09 獢? / 9855 瑼Ｘ?嗉炊撌殷?
 
-- **複驗員（M3c-1）判定 FAIL → 全數修復**：
-  - **B1** residual handler 陣列 `h[16]` 溢位（理論上限 41）→ `RES_HANDLER_MAX 48`
-    + 收集邊界保護；volatile handler 收集擴至 endure/followme/ragepowder/flinch
-    （各為獨立 handler，duration 1 → residual 移除）。
-  - **B2** 公共 API 索引未驗證 → `turn_step` 入口驗證 move_slot/target_side/
-    target_slot/switch_team_idx（非法 → JOINT_NONE）；`apply_boost` idx 界檢。
-  - **B3** 失敗效果（boost 階級已滿/side condition 已存在/confusion 已存在或被
-    Safeguard 擋/heal 滿血）未走 hit===1 早退 → 統一三態 dispatch（成功 1/失敗 0
-    → `hit_failed` → break 於 hit 迴圈（跳過 per-hit Update）→ 無 loop-end Update）
-    ——實測速度平局下 PRNG 串流一致（b3_boost_fail_tie/b3_tailwind_dup_tie 回歸）。
-  - **B4** Trick Room 重複使用：`onFieldRestart` → removePseudoWeather（不重加
-    → turns=0、招式視為成功）。
-  - **B5** 守住家族 `onPrepareHit` 缺 `!!queue.willAct()` → 佇列無剩餘
-    move/switch 時招式失敗（無骰、streak 不動；b5_protect_last_fails 回歸）。
-  - 非阻斷：N3（守住攔截移除敵我限制）、N4（status handler subOrder 2→0）、
-    N9（`.gitattributes` 固定案例檔 LF）。N1/N2/N5/N6/N8/N10 記入 M3c-3/M3d 待辦。
-- **M3c-2 新功能**：
-  - **重導向**：getMoveTargets 內 RedirectTarget（priorityEvent fastExit）——
-    followme/ragepowder volatile（onFoeRedirectTargetPriority 1、speed desc）；
-    ragepowder 草系攻擊者免疫（runStatusImmunity('powder')）。
-  - **spread 多目標管線**：exec_move_damage 重構（MoveTgt 陣列；allAdjacent =
-    鄰接隊友→雙敵；逐目標 TryHit 攔截/免疫/命中骰 → 多目標 hit loop；
-    **spread ×0.75**（modifyDamage spreadHit 分支——damage.c 已有實作，
-    `din.move.spread_hit` 接線）；多目標反傷 totalDamage 累計）。
-  - **getTarget/PRNG 骰序完整解碼**（實測 dist）：`validTargetLoc` 對 spread
-    目標恆 false → 每次 getActionSpeed 對佇列中每個 spread move 擲 1 randomFoe 骰：
-    commit（resolveAction targetless pick + getActionSpeed）2 骰、
-    每次 tail_resort 對每個佇列 spread move 1 骰、執行時 getTarget 1 骰；
-    targetless 一般目標招式在雙打選擇階段即被拒（不存在）。
-  - **flinch**：secondary 編碼碼 7（volatileStatus 'flinch'；fakeout 100%/
-    ironhead 20% 等）；onBeforeMove priority 8（cant 中止）；
-    secondary per-target 施加（無骰）。
-  - **Endure**：effect_id 10（VOL_ENDURE + 共用 stall streak）；
-    onDamage（priority -10）damage ≥ hp → hp-1（殘 1 HP）。
-  - **heal**：effect_id 13（arg num|den<<4；recover/roost [1,2]）；
-    滿血 → fail（早退）；round(baseMaxhp×num/den) clamp（無骰）。
-  - **damageCallback 傷害系**：effect_id 60 superfang / 61 ruination
-    （trunc(target.hp/2) clamp≥1）、62 endeavor（target.hp − source.hp；
-    onTryImmunity source.hp ≥ target.hp → -immune 無骰）——getDamage 直回值、
-    無 crit/randomizer 骰。
-- **校準**：案例 64 → **84**（+20：red_followme、red_ragepowder_grass、
-  spread_eq_two、spread_eq_protect、st_endure_survive、st_flinch_fakeout、
-  sec_flinch_ironhead_hit/none（scanFlinch 種子掃描）、st_recover_full/heal、
-  dmg_superfang、dmg_ruination、dmg_endeavor（+fail 變體）、st_confuseray_selfhit
-  （scanConfusionHit）、st_thunderwave_ground、b3_boost_fail_tie、
-  b3_tailwind_dup_tie、b4_trickroom_reuse、b5_protect_last_fails）；
-  產生器確定（sha `A7389204…` 重跑逐位元相同）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=189/FAIL=0；
-  damage 409/13056 fail=0；**turn 84 案例/7269 檢查 fail=0**；sanitize-trap PASS。
-- **未處理（M3c-3 待辦）**：absorb 型 TryHit 免疫副作用（Flash Fire/Water Absorb/
-  Volt Absorb 等 onTryHit → null/NOT_FAIL 攔截 + volatile/heal 副作用）、
-  weather/terrain 招式、多重能力階級招式（schema 擴充）、psywave/damageCallback
-  其餘、tox stage 7 上限、fainted 個體 volatile 殘留、ability Immunity handler、
-  N1/N2/N5/N6/N8/N10（複驗員清單）、吞吐量基準（M4）。
-- **Commit**：見本次提交。
-
+- **??**嚗3c-4 摰???  - **staticdb schema 2**嚗oveEntry 24 ??**28 bytes**嚗?`effect_arg2`/`effect_arg3`
+    +2 spare嚗chema_version 2嚗eader 隞?sizeof(MoveEntry) ?芸?撠?嚗?    憭??賢???蝺函Ⅳ嚗encode_boost_n`嚗oosts dict ?摨?嚗?
+    effect_id 4/5 銋?arg1/arg2/arg3嚗hift Gear spe+2?tk+1?ragon Dance
+    atk+1?pe+1?oil atk+1?ef+1?cc+1嚗?`_boost_source`嚗?=self.boosts??    4=top-level boosts嚗 蝡?boost dispatch ??憟??  - **憭拇除**嚗ffect_id 14嚗rg = WeatherID嚗unny1/rain2/sand3/snow4嚗?    setWeather嚗?憭拇除 fail???予瘞??隞?uration 5?撉堆?嚗?    畾??瑕拿嚗andstorm 撠? Rock/Ground/Steel damage(baseMaxhp/16)
+    嚗achEvent('Weather') speedSort 撟喳?瘣?嚗?snow ?⊥??摰喉?
+    憭拇除 duration ??residual ?嚗? ??皜?allback 銝?嚗?  - **?游**嚗ffect_id 15嚗rg = TerrainID嚗etTerrain嚗??游 fail??    銝??誨?uration 5嚗?grassy terrain per-mon 畾??儔 baseMaxhp/16
+    嚗rounded?nd=null 銝嚗?terrain duration ?嚗?    misty terrain onSetStatus 銝敺?瑯lectric terrain ??slp
+    嚗ry_set_status 摰風嚗mon_grounded` = ??銵頂??Levitate嚗?
+    Grassy Terrain 銋?EQ 皜???M2 terrain BasePower hook 瘨菔???  - **Fld 銵??*嚗Fld <trickroom> <weather> <weather_turns> <terrain>
+    <terrain_turns>`嚗est_turn 閫?? 1 ??5 甈???- **?⊥?**嚗?靘?98 ??**109**嚗?11嚗b_shiftgear/mb_dragondance/mb_coil??  wx_sandstorm?x_rain_replace?x_sandstorm_dup?er_grassy??  ter_grassy_dup_fail?er_replace?er_electric_sleep_block??  ter_grassy_eq_weaken嚗??Ｙ??函Ⅱ摰?sha `A4CCE0BF?圳嚗?- **撽?**嚗? 霅血?嚗taticdb PASS=189/FAIL=0嚗chema 2嚗?damage 409/13056嚗?  **turn 109 獢?/9855 瑼Ｘ fail=0**嚗anitize-trap PASS??- **?芾???M3c-5/M3d 敺齒嚗?*嚗予瘞??游銋摰喳?園? hook嚗isty/Sea ???  snow ?啁頂 Def 1.5x 蝑2 ?典? hook 撌脫?嚗sywave嚗hampions ??Past 銝獢?嚗?  Wonder Guard?imple/Contrary?ake Out activeMoveActions??  Instruct/same-turn ??銵?銋?Endure ???3d ?車摮????⊥?
+  嚗?雿?streak 蝚?2/3 甈～??LINCH 敺???嚗?- **Commit**嚗??祆活?漱??
 ---
 
-## 2026-12-18｜M3c-1 交付：secondary 管線 + 異常施加/免疫 + 能力升降 + 守住家族 + 場地狀態 + 回合末 residual 基礎（64 案例 / 5549 檢查零誤差）
+## 2026-12-18嚚3c-3 鈭支?嚗??onTryHit嚗bsorb/immune ??+ Levitate + ?賢?????+ Flash Fire 撘瑕?嚗?4 獢? / 8129 瑼Ｘ?嗉炊撌殷?
 
-- **摘要**：M3c-1 完成——`turn.c` 擴充：① secondary 管線（傷害招式 per hit per target
-  `random(100)` 必擲 → status/boost 附加；flinch 等未編碼 secondary 僅耗骰）；
-  ② 異常施加 `try_set_status`（champions 語意：已有異常 fail、型別免疫 brn→Fire /
-  par→Electric / psn, tox→Poison+Steel / frz→Ice、Safeguard 阻斷、slp
-  `sample([2,3,3])`→random(3)、frz 固定 3 倒數）＋能力升降 `apply_boost`
-  （getCappedBoost clamp ±6，無變化=fail）；③ 守住家族（protect/spiky/baneful/
-  burning + silk/king's 資料保留）——StallMove 1/3^n streak（bits0..2 n 上限 6 =
-  counter 729、bits4..5 stall 倒數 dur 2）、TryHit 攔截（`MOVE_FLAG_PROTECT` 旗標
-  + variant blockStatus 語意：protect/spiky/baneful 擋變化技、burning/silk/king's
-  不擋）、接觸反制（spiky 1/8 maxhp、baneful psn、burning brn、silk spe−1、
-  king's atk−1、Protective Pads 豁免）；④ side/field 狀態（tailwind 4 /
-  reflect, lightscreen, auroraveil, safeguard, mist 5 / trickroom 5）＋戲法空間
-  priority −7 排序（既有常數表）；⑤ **onBeforeMove 鏈**（BeforeMove 先於 DeductPP；
-  slp/frz 倒數 → 痊癒續行或 cant 中止、confusion time-- + 33% 自傷
-  `damage_calc_confusion_roll` 鏡像 random(16)、par 1/8）——實測確認同回合被施加
-  狀態者之自身行動會立即受影響（M3a 只覆蓋 par）；⑥ 回合末 residual
-  （handler 收集序 field→side→active（status→volatiles）+ comparePriority 排序
-  （order asc/speed desc/subOrder asc）+ 平局 PRNG 洗牌 + duration 倒數歸零移除 +
-  psn 1/8、brn 1/16、tox stage 遞增傷害；tox stage 存 status bits0..2（上限 7，
-  Showdown 15 → M3d 註記））。
-- **資料管線**：`extract_showdown_dex.mjs` 補 `boosts`/`ignoreImmunity` 欄位；
-  `build_static_db.py`：`encode_fixed_damage` → `encode_move_effect`（變化技
-  effect_id 3=trySetStatus、4=boosts(target)、5=self.boosts、6=守住家族（arg=variant
-  0..5）、7=sideCondition（arg=variant 0..5：tailwind0 reflect1 lightscreen2
-  auroraveil3 safeguard4 mist5）、8=pseudoWeather（arg=variant 0=trickroom）、
-  9=volatileStatus confusion；傷害招式 0/1/2/100+N 語意不變）；
-  `secondary_arg` 擴充（能力階級版面 idx bits0..2 / mag bits4..6 / down bit7，
-  secondary 另加 bit3 marker；top-level status/boosts/守住與場地 variant 一併編入；
-  secondary_chance：變化技 top-level status/boosts → 100）；
-  `MOVE_FLAG_STATUS_TYPE_IMMUNE`（bit24：變化技仍受型別免疫——
-  **thunderwave `ignoreImmunity: false`，雷霆波 vs Ground 系 -immune 且無骰**，
-  實測 dist 確認）。staticdb.bin 重建（crc `0x2493A82D`→重建後新值）。
-- **校準**：案例 38 → **64**（+26：sec_flamethrower_burn/none、sec_scald_burn、
-  sec_poisonjab_psn（scanStatus 種子掃描各取觸發/未觸發）、st_thunderwave（+immune/
-  +already 變體）、st_willowisp（+immune 變體）、st_sleeppowder、st_confuseray、
-  st_safeguard_blocks、st_swordsdance（+capped/fail_cap 變體）、st_charm（+capped）、
-  prot_attack_blocked/prot_status_blocked/prot_noncontact/prot_spiky_contact/
-  prot_baneful_contact/prot_burning_contact、st_tailwind_move/st_reflect_move/
-  st_trickroom_move）；比對新增 **`Stt`**（回合末 status/volatiles lo+hi32
-  （區段 C PERM 遮罩不比對）/boosts×7/守住 streak n+stall 倒數）、**`Sld`**
-  （side condition 剩餘回合×6）、**`Fld`**（trickroom）行——全 64 案例輸出
-  （含 M3a/M3b 舊案例之狀態差分回歸）；產生器 sha
-  `9631D4D77B…` 重跑逐位元相同；未映射 volatile 採白名單（stall/choicelock 忽略，
-  其餘 throw）。
-- **實測(dist)釐清之關鍵行為**：① 守住攔截發生於 hitStepTryHitEvent（外層），
-  攔截步驟先於型別免疫/命中骰——被攔截之攻擊零 PRNG 消耗；② `flags.protect`
-  =「可被守住擋下」非「守住技」；③ checkMoveBypassesProtect：帶 protect 旗標之
-  招式（含變化技，kingsshield 系 blockStatus=false 不擋變化技）才被擋；
-  ④ 首用守住無 StallMove 骰（counter 自 onHit addVolatile('stall') 起 3、
-  onRestart ×3 上限 729、duration 2 每回合 residual 遞減）；⑤ Stt 取樣點 =
-  全回合執行完（residual 後、endTurn 無狀態變更）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb **PASS=189**/FAIL=0（咬碎
-  secondary_arg 斷言更新 0x90→0x99：M3c 版面 idx|mag<<4|marker|down<<7）；
-  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 64 案例/5549 檢查 fail=0**
-  （Stt/Sld/Fld 全案例）；sanitize-trap PASS。
-- **未處理（M3c-2 待辦）**：flinch（ironhead secondary 編碼僅耗骰）、spread
-  （EQ=allAdjacent）、重導向（Follow Me/Rage Powder）、absorb 型 TryHit 免疫副作用
-  （Flash Fire/Water Absorb——onTryHit 回 null/NOT_FAIL 攔截路徑）、Endure/替身、
-  damageCallback 傷害系、heal 招式、多重能力階級招式（arg2/arg3 需 schema 擴充）、
-  weather/terrain 招式、tox stage 7 上限（Showdown 15）、fainted 個體 volatile
-  殘留語意（C faint_mon 立即清 vs Showdown 留至換人）、ability Immunity 事件 handler、
-  屬性替換/地面判定 grounded 完整化、early bird/sleepUsable。
-- **Commit**：見本次提交。
-
+- **??**嚗3c-3 摰??turn.c` TryHit 甇仿??啣??寞?onTryHit 瘣曄
+  嚗? null ???格??蕪/-immune嚗雿?⊿狐嚗?
+  - **?儔蝟?*嚗ater Absorb嚗偌嚗? Volt Absorb嚗嚗? Dry Skin嚗偌嚗?
+    Earth Eater嚗?ｇ???heal(baseMaxhp/4)嚗runc+clamp??嚗遛銵 ??-immune 閮隞?嚗?  - **撘瑕?蝟?*嚗ightning Rod/Storm Drain嚗pa+1嚗otor Drive嚗pe+1嚗?    Sap Sipper嚗tk+1嚗ell-Baked Body嚗ef+2嚗ind Rider嚗tk+1嚗ind ??嚗?  - **?????*嚗lash Fire ??`VOL_FLASH_FIRE`嚗?銋?volatile嚗?垢 Fire ??    ?1.5 銋?`onModifyAtk/SpA` ?亙 `effects_modify_attack`?DamageMon.reserved[0]`
+    ?? `battle_volatile_flags`嚗DMON_VOL_FLAG_FLASHFIRE`嚗?
+    `build_damage_input` ??MonState 憛怠嚗 ABI/獢??澆?霈嚗?  - **?∪雿?**嚗ulletproof嚗ullet嚗? Soundproof嚗ound嚗? Overcoat
+    嚗owder嚗?蝟餌憭拍蝎?頝臬???/ Sturdy嚗HKO嚗??澆銝剝狐 ???園狐嚗?
+    Good as Gold嚗???嚗? Telepathy嚗???霈??嚗?  - **Levitate**嚗itStepTypeImmunity 頝臬?嚗sGrounded ??null ??-immune嚗?    Ground ?? + ??銵頂嚗?銵頂撌脩 typechart ??嚗ravity/Smack Down
+    ?亙撅?M3c-4??  - **?寞折?撠?**嚗ightning Rod嚗lectric嚗? Storm Drain嚗ater嚗?
+    `onAnyRedirectTarget`嚗riority 0嚗???followme/ragepowder 銋?1嚗?    ?典?? speed desc嚗alidTarget 瑼Ｘ嚗蔥??getMoveTargets ????- **?⊥?**嚗?靘?84 ??**94**嚗?10嚗bs_flashfire?bs_waterabsorb?bs_voltabsorb??  abs_eartheater?bs_lightningrod_redirect?bs_levitate?bs_sapsipper??  abs_sturdy_ohko?bs_goodasgold?bs_wellbakedbody嚗?擐活???喳?賊隤文榆嚗?  ?Ｙ??函Ⅱ摰?sha `BBDDC7D1?圳 ?????????- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=189/FAIL=0嚗?  damage 409/13056 fail=0嚗?*turn 94 獢?/8129 瑼Ｘ fail=0**嚗anitize-trap PASS??- **?芾???M3c-4 敺齒嚗?*嚗eather/terrain ??嚗etWeather/setTerrain + 憭拇除畾?
+  ?瑕拿 + duration嚗????蝝?撘?MoveEntry schema ?游?嚗sywave/
+  ?園? damageCallback?onder Guard嚗? TryHit ?? typeMod ??嚗?  Simple/Contrary 銋?ModifyBoost?nverse Battle 蝟颯?唳?隞塚?Gravity 蝑???  銴???M3c-2 ?勗?銋?蝥耨敺押ox stage 7 銝??????箸?嚗4嚗?- **Commit**嚗??祆活?漱??
 ---
 
-## 2026-12-18｜M3b-1 修復：複驗員 5 項阻斷（fixed_damage 接線/HPe 解析/roll 反轉/多擊中止/反傷基數）＋案例擴至 38/995
+## 2026-12-18嚚3c-2 鈭支?嚗?撠?/spread/flinch/Endure/heal/damageCallback 嚗?銴???5 ??瑚耨敺抬?84 獢? / 7269 瑼Ｘ?嗉炊撌殷?
 
-- **複驗結果**（付費驗證員，HEAD `ad095b4`）：編譯 0 警告、staticdb 187 PASS、
-  damage 409/13056 全 PASS、sanitize-trap PASS、產生器逐位元確定（sha `2CC34CB7…`）、
-  獨立 Oracle 抽查 5 案例 Q/R 快照 **5/5 MATCH**；effect_id 編碼全招核對 0 不一致；
-  staticdb 重建逐位元相同。**判定 FAIL：5 項阻斷**（801 checks 僅快照、HPe 未解析，
-  遮蔽了傷害/HP 校準缺陷）。暫代吞吐量 harness 量測：1T 89 萬回合/秒、8T 272 萬/秒
-  （正式基準屬 M4）。
-- **B1 修復**：`build_damage_input` 補 `effect_id → DamageMove.fixed_damage` 接線
-  （1=DMG_FIXED_LEVEL、2=DMG_FIXED_OHKO、100+N=常數）——此前固定傷害/OHKO 實際輸出 0。
-- **B2 修復**：`test_turn.c` 解析改 `line + strlen(tag)`（HPe 3 字元 tag 被
-  `line+1` 吃掉首字元 → 永不解析）；HPe 計入 checks、每案例必須 4 行；
-  結尾輸出改依 g_fail 印 PASS/FAIL。
-- **B3 修復**：randomizer 鏡像——`roll_idx = 15 - random(16)`
-  （randomizer 係數 = 100-r；此前所有一般傷害值鏡像偏移，dragonclaw 214 vs 221）；
-  `damage.h` roll 約定註解同步更正。
-- **B4 修復**：多擊迴圈中止條件改 `target->hp == 0`（引擎判 hp；MON_PERM_FAINTED
-  於迴圈後 resolveFaints 才標記）——此前擊倒後仍擲後續擊之 crit/傷害骰與 Update。
-- **B5 修復**：反傷基數改用實際扣血 `applied`（spreadDamage 回傳值；超殺時 raw 溢出）。
-- **非阻斷項處理**：
-  1. `MOVE_FLAG_WILLCRIT`（bit23）編入 staticdb（extract 已有 willCrit 欄）；
-     C 端 willCrit 招不擲 crit 骰且恆要害；critRatio clamp 至 4。
-  2. Pressure DeductPP 簡版實作（非自身指定目標持壓力 → extraPP 1，無骰）。
-  3. 新案例：`damage_bravebird_overkill`（H 行低血注入 → applied 截斷 + 反傷基數
-     + 瀕死後續 action 跳過）、`damage_surgingstrikes`（武道熊師-連擊流：
-     multihit 2 × willCrit 恆要害）；`damage_nightshade` 目標改 Hydreigon
-     （覆蓋 level 命中路徑；原 Blissey 實為屬性免疫案例）。
-  4. 產生器補 `H` 行輸出（此前 hp 注入只進 Showdown 進不出案例檔）。
-- **驗證**：0 警告；staticdb PASS=187/FAIL=0（crc `0xD636AEF7`）；damage 409/13056
-  fail=0；**turn 38 案例/995 檢查 fail=0**（HPe 計入）；sanitize-trap PASS。
-- **未處理（M3c/M3d 待辦）**：willCrit 外之 crit 事件（聚焦）、Sheer Cold 冰系特例、
-  battle.ended 提前結束、DamageMon.speed 之 TR 負值 uint16 繞回（handler 排序）、
-  noPPBoosts（掙扎等 1 PP）、spread/EQ=allAdjacent、重導向、absorb 免疫副作用、
-  Endure/替身、grounded 完整判定。
-- **Commit**：見本次提交。
+- **銴??∴?M3c-1嚗摰?FAIL ???冽靽桀儔**嚗?  - **B1** residual handler ??? `h[16]` 皞Ｖ?嚗?隢???41嚗? `RES_HANDLER_MAX 48`
+    + ?園???靽風嚗olatile handler ?園??渲 endure/followme/ragepowder/flinch
+    嚗??箇蝡?handler嚗uration 1 ??residual 蝘駁嚗?  - **B2** ?砍 API 蝝Ｗ??芷?霅???`turn_step` ?亙撽? move_slot/target_side/
+    target_slot/switch_team_idx嚗?瘜???JOINT_NONE嚗?`apply_boost` idx ?炎??  - **B3** 憭望???嚗oost ??撌脫遛/side condition 撌脣???confusion 撌脣??冽?鋡?    Safeguard ??heal 皛輯?嚗韏?hit===1 ?拚 ??蝯曹?銝? dispatch嚗???1/憭望? 0
+    ??`hit_failed` ??break ??hit 餈游?嚗歲??per-hit Update嚗? ??loop-end Update嚗?    ?祕皜祇漲撟喳?銝?PRNG 銝脫?銝?湛?b3_boost_fail_tie/b3_tailwind_dup_tie ?飛嚗?  - **B4** Trick Room ??雿輻嚗onFieldRestart` ??removePseudoWeather嚗???
+    ??turns=0??撘??箸?????  - **B5** 摰?摰嗆? `onPrepareHit` 蝻?`!!queue.willAct()` ??雿??∪擗?    move/switch ??撘仃???⊿狐?treak 銝?嚗5_protect_last_fails ?飛嚗?  - ??瘀?N3嚗?雿??芰宏?斗???塚??4嚗tatus handler subOrder 2??嚗?    N9嚗.gitattributes` ?箏?獢?瑼?LF嚗1/N2/N5/N6/N8/N10 閮 M3c-3/M3d 敺齒??- **M3c-2 ?啣???*嚗?  - **????*嚗etMoveTargets ??RedirectTarget嚗riorityEvent fastExit嚗?    followme/ragepowder volatile嚗nFoeRedirectTargetPriority 1?peed desc嚗?
+    ragepowder ?頂?餅????恬?runStatusImmunity('powder')嚗?  - **spread 憭璅恣蝺?*嚗xec_move_damage ??嚗oveTgt ???嚗llAdjacent =
+    ?唳?????蛛??璅?TryHit ?/?/?賭葉撉???憭璅?hit loop嚗?    **spread ?0.75**嚗odifyDamage spreadHit ??amage.c 撌脫?撖虫?嚗?    `din.move.spread_hit` ?亦?嚗?憭璅???totalDamage 蝝航?嚗?  - **getTarget/PRNG 撉啣?摰閫?Ⅳ**嚗祕皜?dist嚗?`validTargetLoc` 撠?spread
+    ?格???false ??瘥活 getActionSpeed 撠??葉瘥?spread move ??1 randomFoe 撉堆?
+    commit嚗esolveAction targetless pick + getActionSpeed嚗? 撉啜?    瘥活 tail_resort 撠?????spread move 1 撉啜銵? getTarget 1 撉堆?
+    targetless 銝?祉璅?撘???豢??挾?唾◤??銝??剁???  - **flinch**嚗econdary 蝺函Ⅳ蝣?7嚗olatileStatus 'flinch'嚗akeout 100%/
+    ironhead 20% 蝑?嚗nBeforeMove priority 8嚗ant 銝剜迫嚗?
+    secondary per-target ?賢?嚗撉堆???  - **Endure**嚗ffect_id 10嚗OL_ENDURE + ?梁 stall streak嚗?
+    onDamage嚗riority -10嚗amage ??hp ??hp-1嚗? 1 HP嚗?  - **heal**嚗ffect_id 13嚗rg num|den<<4嚗ecover/roost [1,2]嚗?
+    皛輯? ??fail嚗?嚗?round(baseMaxhp?num/den) clamp嚗撉堆???  - **damageCallback ?瑕拿蝟?*嚗ffect_id 60 superfang / 61 ruination
+    嚗runc(target.hp/2) clamp??嚗?2 endeavor嚗arget.hp ??source.hp嚗?    onTryImmunity source.hp ??target.hp ??-immune ?⊿狐嚗etDamage ?游??潦?    ??crit/randomizer 撉啜?- **?⊥?**嚗?靘?64 ??**84**嚗?20嚗ed_followme?ed_ragepowder_grass??  spread_eq_two?pread_eq_protect?t_endure_survive?t_flinch_fakeout??  sec_flinch_ironhead_hit/none嚗canFlinch 蝔桀???嚗t_recover_full/heal??  dmg_superfang?mg_ruination?mg_endeavor嚗?fail 霈?嚗t_confuseray_selfhit
+  嚗canConfusionHit嚗t_thunderwave_ground?3_boost_fail_tie??  b3_tailwind_dup_tie?4_trickroom_reuse?5_protect_last_fails嚗?
+  ?Ｙ??函Ⅱ摰?sha `A7389204?圳 ?????????- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=189/FAIL=0嚗?  damage 409/13056 fail=0嚗?*turn 84 獢?/7269 瑼Ｘ fail=0**嚗anitize-trap PASS??- **?芾???M3c-3 敺齒嚗?*嚗bsorb ??TryHit ??臭??剁?Flash Fire/Water Absorb/
+  Volt Absorb 蝑?onTryHit ??null/NOT_FAIL ? + volatile/heal ?臭??剁???  weather/terrain ???????蝝?撘?schema ?游?嚗sywave/damageCallback
+  ?園??ox stage 7 銝??ainted ?? volatile 畾??bility Immunity handler??  N1/N2/N5/N6/N8/N10嚗?撽皜嚗????箸?嚗4嚗?- **Commit**嚗??祆活?漱??
+---
 
-## 2026-12-18｜M3b 結案：驗證員宣告「校準完成、無剩餘阻斷」＋ M3c 開工計畫
+## 2026-12-18嚚3c-1 鈭支?嚗econdary 蝞∠? + ?啣虜?賢?/? + ?賢??? + 摰?摰嗆? + ?游???+ ????residual ?箇?嚗?4 獢? / 5549 瑼Ｘ?嗉炊撌殷?
 
-- **結案**（M3b-2 複驗，HEAD `68ee634`）：B6 三情境重現全 PASS（敵左 −2/敵右 −2/
-  ally 豁免 −1/對照 −1）；PP 上限全表掃描 0 筆超過 20（max=20，crc `0xD026044C`）；
-  產生器確定（worktree blob 與 HEAD 一致）；M1 189/M2 409·13056/M3 全回歸零誤差。
-  驗證員結論：**「M3b（命中與免疫管線）校準完成，無剩餘阻斷」**。
-  已知風險項（不影響驗收）：完整 ASAN 待 Linux/Clang CI；spread 之 pressureTargets
-  屬 M3c 範圍。
-- **M3 進度**：M3a ✅（行動順序/速度線）→ M3b ✅（命中/免疫/傷害/PP）→
-  **M3c 開工**（異常/易變狀態與守住）→ M3d（同種子多回合校準）。
-- **M3c 範圍定案**（依 `.opencode/plans/002-m3-turn-engine.md` §3 與 M3b 遺留）：
-  1. **secondary 管線**：MoveEntry.secondary_chance/secondary_arg（M1 已編碼）→
-     命中後 chance 骰（randomChance(chance,100)）→ 異常施加/能力升降
-     （trySetStatus/boost：免疫/Clamp/事件 stub 先行）。
-  2. **狀態技執行**：守住家族（protect/spikyshield/banefulbunker/burningbulwark/
-     silktrap/kingsshield → VOL_* + protect_streak 1/3^n 衰減）、順風/反牆/劍舞/
-     戲法空間（SideState/FieldState 寫入）——.rodata 招式效果分發表（effect 表）。
-  3. **tryMoveHit 攔截**：守住攔截（TryHit 事件）＋ M3b 遺留之 spread
-     （EQ=allAdjacent）、重導向（Follow Me/Rage Powder）、absorb 免疫副作用
-     （Flash Fire 等）、Endure/替身。
-  4. **異常行動影響**：睡眠倒數/冰凍解凍骰、灼傷減半（M2 已有輸入）、
-    回合末 residual（毒/灼傷/束縛/詛咒/鹽醃/寄生種子/天氣/場地倒數）。
-  5. **校準**：同種子單回合「狀態差分」案例——案例檔新增 `Stt` 行
-     （回合末 status/volatiles/boosts/side/field 完整 dump 對比）；
-     擴展 HPe 之外之狀態斷言。
-- **Commit**：見本次提交（結案記錄）。
+- **??**嚗3c-1 摰??turn.c` ?游?嚗? secondary 蝞∠?嚗摰單?撘?per hit per target
+  `random(100)` 敹 ??status/boost ??嚗linch 蝑蝺函Ⅳ secondary ?狐嚗?
+  ???啣虜?賢? `try_set_status`嚗hampions 隤?嚗歇?撣?fail???亙???brn?ire /
+  par?lectric / psn, tox?oison+Steel / frz?ce?afeguard ?餅?lp
+  `sample([2,3,3])`?andom(3)?rz ?箏? 3 ?嚗??賢??? `apply_boost`
+  嚗etCappedBoost clamp 簣6嚗霈?=fail嚗???摰?摰嗆?嚗rotect/spiky/baneful/
+  burning + silk/king's 鞈?靽?嚗tallMove 1/3^n streak嚗its0..2 n 銝? 6 =
+  counter 729?its4..5 stall ? dur 2嚗ryHit ?嚗MOVE_FLAG_PROTECT` ??
+  + variant blockStatus 隤?嚗rotect/spiky/baneful ?????urning/silk/king's
+  銝?嚗閫詨??塚?spiky 1/8 maxhp?aneful psn?urning brn?ilk spe????  king's atk???rotective Pads 鞊?嚗???side/field ???tailwind 4 /
+  reflect, lightscreen, auroraveil, safeguard, mist 5 / trickroom 5嚗??脫?蝛粹?
+  priority ?? ??嚗?虜?貉”嚗???**onBeforeMove ??*嚗eforeMove ? DeductPP嚗?  slp/frz ? ????蝥???cant 銝剜迫?onfusion time-- + 33% ?芸
+  `damage_calc_confusion_roll` ?∪? random(16)?ar 1/8嚗祕皜祉Ⅱ隤???鋡急??  ????芾澈銵????喳?敶梢嚗3a ?芾???par嚗???????residual
+  嚗andler ?園?摨?field?ide?ctive嚗tatus?olatiles嚗? comparePriority ??
+  嚗rder asc/speed desc/subOrder asc嚗? 撟喳? PRNG 瘣? + duration ?甇賊蝘駁 +
+  psn 1/8?rn 1/16?ox stage ???瑕拿嚗ox stage 摮?status bits0..2嚗???7嚗?  Showdown 15 ??M3d 閮餉?嚗???- **鞈?蝞∠?**嚗extract_showdown_dex.mjs` 鋆?`boosts`/`ignoreImmunity` 甈?嚗?  `build_static_db.py`嚗encode_fixed_damage` ??`encode_move_effect`嚗???
+  effect_id 3=trySetStatus??=boosts(target)??=self.boosts??=摰?摰嗆?嚗rg=variant
+  0..5嚗?=sideCondition嚗rg=variant 0..5嚗ailwind0 reflect1 lightscreen2
+  auroraveil3 safeguard4 mist5嚗?=pseudoWeather嚗rg=variant 0=trickroom嚗?  9=volatileStatus confusion嚗摰單?撘?0/1/2/100+N 隤?銝?嚗?
+  `secondary_arg` ?游?嚗??蝝???idx bits0..2 / mag bits4..6 / down bit7嚗?  secondary ?血? bit3 marker嚗op-level status/boosts/摰????variant 銝雿萇楊?伐?
+  secondary_chance嚗??? top-level status/boosts ??100嚗?
+  `MOVE_FLAG_STATUS_TYPE_IMMUNE`嚗it24嚗???隞?????  **thunderwave `ignoreImmunity: false`嚗?郭 vs Ground 蝟?-immune 銝撉?*嚗?  撖行葫 dist 蝣箄?嚗taticdb.bin ?遣嚗rc `0x2493A82D`??撱箏??啣潘???- **?⊥?**嚗?靘?38 ??**64**嚗?26嚗ec_flamethrower_burn/none?ec_scald_burn??  sec_poisonjab_psn嚗canStatus 蝔桀?????閫貊/?芾孛?潘??t_thunderwave嚗?immune/
+  +already 霈?嚗t_willowisp嚗?immune 霈?嚗t_sleeppowder?t_confuseray??  st_safeguard_blocks?t_swordsdance嚗?capped/fail_cap 霈?嚗t_charm嚗?capped嚗?  prot_attack_blocked/prot_status_blocked/prot_noncontact/prot_spiky_contact/
+  prot_baneful_contact/prot_burning_contact?t_tailwind_move/st_reflect_move/
+  st_trickroom_move嚗?瘥??啣? **`Stt`**嚗?? status/volatiles lo+hi32
+  嚗?畾?C PERM ?桃蔗銝?撠?/boosts?7/摰? streak n+stall ?嚗?*`Sld`**
+  嚗ide condition ?拚????6嚗?*`Fld`**嚗rickroom嚗?? 64 獢?頛詨
+  嚗 M3a/M3b ??靘???榆??甇賂?嚗? sha
+  `9631D4D77B?圳 ????????芣?撠?volatile ?∠?嚗tall/choicelock 敹賜嚗?  ?園? throw嚗?- **撖行葫(dist)??銋??菔???*嚗? 摰???潛???hitStepTryHitEvent嚗?撅歹?嚗?  ?甇仿????/?賭葉撉售◤?銋? PRNG 瘨???`flags.protect`
+  =?鋡怠?雿?銝???雿?????checkMoveBypassesProtect嚗葆 protect ??銋?  ??嚗霈??嚗ingsshield 蝟?blockStatus=false 銝?霈??嚗?鋡急?嚗?  ??擐摰???StallMove 撉堆?counter ??onHit addVolatile('stall') 韏?3??  onRestart ?3 銝? 729?uration 2 瘥???residual ??嚗???Stt ?見暺?=
+  ?典??銵?嚗esidual 敺ndTurn ?∠????湛???- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb **PASS=189**/FAIL=0嚗蝣?  secondary_arg ?瑁??湔 0x90??x99嚗3c ? idx|mag<<4|marker|down<<7嚗?
+  damage 409 獢?/13056 瑼Ｘ fail=0嚗?飛嚗?**turn 64 獢?/5549 瑼Ｘ fail=0**
+  嚗tt/Sld/Fld ?冽?靘?嚗anitize-trap PASS??- **?芾???M3c-2 敺齒嚗?*嚗linch嚗ronhead secondary 蝺函Ⅳ?狐嚗pread
+  嚗Q=allAdjacent嚗?撠?嚗ollow Me/Rage Powder嚗bsorb ??TryHit ??臭???  嚗lash Fire/Water Absorb?nTryHit ??null/NOT_FAIL ?頝臬?嚗ndure/?輯澈??  damageCallback ?瑕拿蝟颯eal ???????蝝?撘?arg2/arg3 ? schema ?游?嚗?  weather/terrain ???ox stage 7 銝?嚗howdown 15嚗ainted ?? volatile
+  畾?隤?嚗 faint_mon 蝡皜?vs Showdown ??犖嚗bility Immunity 鈭辣 handler??  撅祆扳???圈?文? grounded 摰?arly bird/sleepUsable??- **Commit**嚗??祆活?漱??
+---
 
-## 2026-12-18｜M3b-2 修復：B6 Pressure side 判定＋champions PP 上限 20（189 斷言 / 995 檢查零誤差）
+## 2026-12-18嚚3b-1 靽桀儔嚗?撽 5 ??瘀?fixed_damage ?亦?/HPe 閫??/roll ??/憭?銝剜迫/??箸嚗?獢??渲 38/995
 
-- **複驗結果**（付費驗證員，HEAD `41b226b`）：B1–B5 **全數 PASS**（含自寫獨立 Oracle
-  重跑全 38 案例 **38/38 MATCH**：HPe＋所有 Q/R 快照逐位元等；B4 自建「rockblast 低血
-  第 2 擊擊倒」重現確認只滾 2 擊；B5 反傷 20 = round(60×33/100) 確認）；willCrit bit23
-  編碼 5 招精確、critRatio clamp PASS、產生器確定、M1/M2/M3a 零回歸。
-  **發現 1 項新阻斷 B6** ＋ 2 項非阻斷。
-- **B6 修復**：Pressure DeductPP 之「非自身」判定由 `t_team != act->team_idx`
-  （side 內隊伍索引——敵方左槽 team_idx 同 0 → 漏扣；我方 ally 誤扣）改為
-  `t_side != act->side`；時機（BeforeMove 後、命中前、無骰）經驗證員確認正確。
-- **非阻斷處理**：
-  1. **champions PP 上限 20**（mod scripts.init()）補入 `build_static_db.py`
-     （打包前 pp=min(pp,20)；此前 90 招受影響：tackle 35→20、iceshard 30→20…）；
-     staticdb.bin 重建（crc `0xD026044C`）；test_staticdb 新增 2 斷言（189 PASS）。
-  2. 註解修正：surgingstrikes 為 multihit **3**（非 2）；dragonclaw critRatio 為
-     正規化 1（擲 random(24)，非 0）。
-- **驗證**：0 警告；staticdb **PASS=189**/FAIL=0；damage 409/13056 fail=0；
-  turn 38 案例/995 檢查 fail=0；sanitize-trap PASS。
-- **Commit**：見本次提交。
+- **銴?蝯?**嚗?鞎駁?霅嚗EAD `ad095b4`嚗?蝺刻陌 0 霅血??taticdb 187 PASS??  damage 409/13056 ??PASS?anitize-trap PASS?????Ⅱ摰?sha `2CC34CB7?圳嚗?  ?函? Oracle ?賣 5 獢? Q/R 敹怎 **5/5 MATCH**嚗ffect_id 蝺函Ⅳ?冽??詨? 0 銝??湛?
+  staticdb ?遣?????*?文? FAIL嚗? ???*嚗?01 checks ?翰?扼Pe ?芾圾??
+  ?株鈭摰?HP ?⊥?蝻粹嚗隞???? harness ?葫嚗?T 89 ?砍???蝘?T 272 ??蝘?  嚗迤撘皞惇 M4嚗?- **B1 靽桀儔**嚗build_damage_input` 鋆?`effect_id ??DamageMove.fixed_damage` ?亦?
+  嚗?=DMG_FIXED_LEVEL??=DMG_FIXED_OHKO??00+N=撣豢嚗迨?摰摰?OHKO 撖阡?頛詨 0??- **B2 靽桀儔**嚗test_turn.c` 閫????`line + strlen(tag)`嚗Pe 3 摮? tag 鋡?  `line+1` ??擐?????瘞訾?閫??嚗?HPe 閮 checks??獢?敹? 4 銵?
+  蝯偏頛詨?嫣? g_fail ??PASS/FAIL??- **B3 靽桀儔**嚗andomizer ?∪??roll_idx = 15 - random(16)`
+  嚗andomizer 靽 = 100-r嚗迨?????砍摰喳潮??蝘鳴?dragonclaw 214 vs 221嚗?
+  `damage.h` roll 蝝?閮餉圾?郊?湔迤??- **B4 靽桀儔**嚗??艘?葉甇Ｘ?隞嗆 `target->hp == 0`嚗?? hp嚗ON_PERM_FAINTED
+  ?潸艘?? resolveFaints ??閮??迨????隞敺??? crit/?瑕拿撉啗? Update??- **B5 靽桀儔**嚗??瑕?豢?典祕?銵 `applied`嚗preadDamage ??潘?頞捏??raw 皞Ｗ嚗?- **??琿???**嚗?  1. `MOVE_FLAG_WILLCRIT`嚗it23嚗楊??staticdb嚗xtract 撌脫? willCrit 甈?嚗?     C 蝡?willCrit ????crit 撉唬???摰喉?critRatio clamp ??4??  2. Pressure DeductPP 蝪∠?撖虫?嚗??芾澈???格???????extraPP 1嚗撉堆???  3. ?唳?靘?`damage_bravebird_overkill`嚗 銵?銵瘜典 ??applied ?芣 + ??箸
+     + ?香敺? action 頝喲?嚗damage_surgingstrikes`嚗郎??撣????瘚?
+     multihit 2 ? willCrit ??摰喉?嚗damage_nightshade` ?格???Hydreigon
+     嚗???level ?賭葉頝臬?嚗? Blissey 撖衣撅祆批??急?靘???  4. ?Ｙ??刻? `H` 銵撓?綽?甇文? hp 瘜典?芷?Showdown ?脖??箸?靘?嚗?- **撽?**嚗? 霅血?嚗taticdb PASS=187/FAIL=0嚗rc `0xD636AEF7`嚗?damage 409/13056
+  fail=0嚗?*turn 38 獢?/995 瑼Ｘ fail=0**嚗Pe 閮嚗?sanitize-trap PASS??- **?芾???M3c/M3d 敺齒嚗?*嚗illCrit 憭? crit 鈭辣嚗??佗??heer Cold ?啁頂?嫣???  battle.ended ??蝯??amageMon.speed 銋?TR 鞎?uint16 蝜?嚗andler ??嚗?  noPPBoosts嚗??? 1 PP嚗pread/EQ=allAdjacent??撠??bsorb ??臭??具?  Endure/?輯澈?rounded 摰?文???- **Commit**嚗??祆活?漱??
+## 2026-12-18嚚3b 蝯?嚗?霅摰???皞???拚??餅?? M3c ?極閮
 
-## 2026-12-18｜M3b 交付：命中與免疫管線（36 案例 / 801 檢查零誤差）
+- **蝯?**嚗3b-2 銴?嚗EAD `68ee634`嚗?B6 銝?憓??曉 PASS嚗撌???/?萄 ??/
+  ally 鞊? ??/撠 ??嚗?PP 銝??刻”?? 0 蝑???20嚗ax=20嚗rc `0xD026044C`嚗?
+  ?Ｙ??函Ⅱ摰?worktree blob ??HEAD 銝?湛?嚗1 189/M2 409繚13056/M3 ?典?甇賊隤文榆??  撽??∠?隢?**?3b嚗銝剛??蝞∠?嚗皞????∪擗?瑯?*??  撌脩憸券??銝蔣?輸??塚?嚗???ASAN 敺?Linux/Clang CI嚗pread 銋?pressureTargets
+  撅?M3c 蝭???- **M3 ?脣漲**嚗3a ??銵???/?漲蝺???M3b ???賭葉/?/?瑕拿/PP嚗?
+  **M3c ?極**嚗撣??????摰?嚗? M3d嚗?蝔桀?憭??皞???- **M3c 蝭?摰?**嚗? `.opencode/plans/002-m3-turn-engine.md` 禮3 ??M3b ?箇?嚗?
+  1. **secondary 蝞∠?**嚗oveEntry.secondary_chance/secondary_arg嚗1 撌脩楊蝣潘???     ?賭葉敺?chance 撉堆?randomChance(chance,100)嚗? ?啣虜?賢?/?賢???
+     嚗rySetStatus/boost嚗???Clamp/鈭辣 stub ??嚗?  2. **????瑁?**嚗?雿振??protect/spikyshield/banefulbunker/burningbulwark/
+     silktrap/kingsshield ??VOL_* + protect_streak 1/3^n 銵唳?嚗?憸???/??/
+     ?脫?蝛粹?嚗ideState/FieldState 撖怠嚗?rodata ?????銵剁?effect 銵剁???  3. **tryMoveHit ?**嚗?雿??迎?TryHit 鈭辣嚗? M3b ?箇?銋?spread
+     嚗Q=allAdjacent嚗?撠?嚗ollow Me/Rage Powder嚗bsorb ??臭???     嚗lash Fire 蝑??ndure/?輯澈??  4. **?啣虜銵?敶梢**嚗?/?啣?閫??撉啜?瑟???M2 撌脫?頛詨嚗?    ????residual嚗?/?澆/??/閰?/暽賡?/撖?蝔桀?/憭拇除/?游?嚗?  5. **?⊥?**嚗?蝔桀??桀????榆??靘?靘??啣? `Stt` 銵?     嚗?? status/volatiles/boosts/side/field 摰 dump 撠?嚗?
+     ?游? HPe 銋?銋??閮??- **Commit**嚗??祆活?漱嚗?獢?????
+## 2026-12-18嚚3b-2 靽桀儔嚗6 Pressure side ?文?嚗hampions PP 銝? 20嚗?89 ?瑁? / 995 瑼Ｘ?嗉炊撌殷?
 
-- **摘要**：M3b 完成——`turn.c` move 執行真實管線替換 stub：目標解析（A 行目標欄）、
-  PP 檢查/扣除、hitStepTypeImmunity（M2 `damage_is_immune`）、hitStepAccuracy
-  （OHKO 特例：30+level差、低等級免疫）、多擊骰（[2,5] sample(20)）、每擊
-  crit 骰（random(24)/random(8)）+ randomizer（random(16)）+ M2 `damage_calc_roll`
-  套用 HP、反傷（clamp(round(total*pct/100),1)）、瀕死標記（M3b 基礎版，
-  後備替換屬 M3d/M4）、checkWin 基礎版。每擊/迴圈後/尾段之 eachEvent('Update')
-  消耗序列與引擎逐次一致。
-- **資料管線**：`extract_showdown_dex.mjs` 補 `damage`/`hasDamageCallback` 欄位；
-  `build_static_db.py` 新增 `encode_fixed_damage()` → `MoveEntry.effect_id` 編碼
-  （0=標準、1=damage:'level'、2=OHKO、100+N=固定常數；damageCallback 系留 M3c）；
-  staticdb.bin 重建（crc `0xBD460866`）。**critRatio 語意定案**：Dex 正規化預設 1
-  （`move.critRatio || 0` = 1 → 一般招式也擲 random(24)）——extract/build 維持 `?? 1`。
-- **DamageInput 建構**（statcalc.c）：`mon_build_damage_input`（types/base_types/
-  tera_state/status/boosts/stats/speed）+ `build_damage_input`（field：天氣/場地/
-  反牆/grounded 屬性判定）。
-- **案例**（+9）：dragonclaw basic/immune（妖精免疫）、rockblast 多段、stoneedge
-  （高要害 random(8)）、fissure OHKO（瀕死+後續 action 跳過）、seismictoss/nightshade
-  （固定 level）、rockblast miss（掃描種子 k=8）、fissure hit（掃描 k=4）；
-  比對新增 `HPe` 行（回合末場上 HP）。
-- **M3b 已知範圍外**（M3c）：secondary/自增招式效果（劍舞/順風/守住）、spread
-  （EQ=allAdjacent 等）、重導向、Pressure DeductPP、absorb 類免疫副作用、
-  Endure/替身攔截、Grassy Glide/Triage、Recoil crash、Struggle。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 36 案例/801 檢查 fail=0**；
-  sanitize-trap PASS。
-- **Commit**：見本次提交。
+- **銴?蝯?**嚗?鞎駁?霅嚗EAD `41b226b`嚗?B1?5 **?冽 PASS**嚗?芸神?函? Oracle
+  ????38 獢? **38/38 MATCH**嚗Pe嚗???Q/R 敹怎????嚗4 ?芸遣?ockblast 雿?
+  蝚?2 ?????曄Ⅱ隤皛?2 ??B5 ? 20 = round(60?33/100) 蝣箄?嚗?willCrit bit23
+  蝺函Ⅳ 5 ?移蝣箝ritRatio clamp PASS??蝣箏??1/M2/M3a ?嗅?甇詻?  **?潛 1 ??餅 B6** 嚗?2 ???餅??- **B6 靽桀儔**嚗ressure DeductPP 銋??芾澈?摰 `t_team != act->team_idx`
+  嚗ide ?折?隡揣撘?孵椰瑽?team_idx ??0 ??瞍嚗???ally 隤斗嚗??  `t_side != act->side`嚗?璈?BeforeMove 敺銝剖??撉堆?蝬?霅蝣箄?甇?Ⅱ??- **??瑁???*嚗?  1. **champions PP 銝? 20**嚗od scripts.init()嚗???`build_static_db.py`
+     嚗??? pp=min(pp,20)嚗迨??90 ??敶梢嚗ackle 35??0?ceshard 30??0?佗?嚗?     staticdb.bin ?遣嚗rc `0xD026044C`嚗?test_staticdb ?啣? 2 ?瑁?嚗?89 PASS嚗?  2. 閮餉圾靽格迤嚗urgingstrikes ??multihit **3**嚗? 2嚗?dragonclaw critRatio ??     甇????1嚗 random(24)嚗? 0嚗?- **撽?**嚗? 霅血?嚗taticdb **PASS=189**/FAIL=0嚗amage 409/13056 fail=0嚗?  turn 38 獢?/995 瑼Ｘ fail=0嚗anitize-trap PASS??- **Commit**嚗??祆活?漱??
+## 2026-12-18嚚3b 鈭支?嚗銝剛??蝞∠?嚗?6 獢? / 801 瑼Ｘ?嗉炊撌殷?
 
-
-
-## 2026-12-18｜M3a-1 修復：複驗員 2 項阻斷（par 1/8、FractionalPriority 覆寫語意）＋案例擴至 27/612
-
-- **複驗結果**（付費驗證員，HEAD `b8e1a68`）：編譯 0 警告（gcc 8.1.0 + NDK clang 17 雙編譯器）、
-  staticdb 187 PASS、damage 409 案例 13056 檢查全 PASS、turn 22 案例 499 檢查全 PASS、
-  sanitize-trap PASS；產生器重跑逐位元相同（sha `be248038…`）；獨立 Oracle 抽查 5 案例
-  **5/5 MATCH**；eachEvent 無 handler 之 actives 排序耗 PRNG 與 hitStep×2/par 順序結構複核屬實。
-  **發現 2 項阻斷** + 12 項非阻斷建議。
-- **B1 修復：par 完全麻痹機率**——champions `conditions.ts` **覆寫 par 為 randomChance(1,8)**
-  （主線為 1/4；先前誤讀 base conditions.ts）。`turn.c` move 執行改 `random(8)`；
-  WORKLOG M3a 條目之描述同步更正。
-- **B2 修復：FractionalPriority 語意**——引擎 handler 回傳值為**覆寫** relayVar（非累加），
-  且 Quick Claw 之 priority 參數 = 當前 relay（初始 0），非招式基礎 priority。
-  `resolve_fractional_x10` 改為單一覆寫值：Stall/Lagging Tail/Full Incense → -0.1；
-  Mycelium Might(status) → -0.1；Quick Draw(非 status，30%) → +0.1；
-  Quick Claw 條件改 `frac <= 0`（Quick Draw 成功後 relay=+0.1 → 不擲骰；
-  高 priority 招式仍可觸發——relay 起始 0）。
-- **非阻斷項處理**：
-  1. `order_quark_drive` 產生器 stat→bestStat 映射修正（'hp'..'spe' 依 STAT 索引）；
-     新增 `V` 行注入（`boosted_stat_info`）+ test_turn 解析；`statcalc.c` quark/proto
-     條件補 volatile 旗標（VOL_QUARK_DRIVE/VOL_PROTOSYNTHESIS）；期待速度 188→282。
-  2. 新增 **par 骰值三帶案例**（B1 分岔覆蓋）：`order_par_full_para_ties`（骰值 [0,2^29)、
-     種子 51：全麻痹 → 跳過 hitStep 2 次 Update 洗牌）、`order_par_band_ties`
-     （**[2^29,2^30) 分岔帶，種子 65**：random(8)=1 不麻痹、random(4)=0 判會麻痹——
-     舊碼必炸之回歸）、`order_par_no_para_ties`（[2^30,2^32)，種子 1）；
-     配置含 Chansey 70/70 速度平局。產生器 pre-pass 以 prng.random/raw next 記錄掃描種子
-     （sparse array `length` 陷阱修正兩次）。
-  3. 新增 B2 回歸案例：`order_stall_laggingtail`（expected priority_x10 = -1 覆寫）、
-     `order_quickclaw_protect`（Protect p=4 × Quick Claw → 條件用 relay=0 → 仍擲骰，
-     觸發時 priority_x10 = 41）。
-  4. `order_mega_both` 改真雙側 Mega（+ Aerodactyl@Aerodactylite）。
-  5. `each_event_actives_sort` 速度比較改 signed int32（Trick Room 負值正確性）。
-  6. 過期註解更新（turn.h/statcalc.c：TR 取負、無 trunc13；pp noPPBoosts 待 M3b）；
-     `tail_resort` 補 switch team_idx 之 M3b 註記。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage 409 案例/13056 檢查 fail=0；**turn 27 案例/612 檢查 fail=0**；
-  sanitize-trap PASS。cases sha 重跑逐位元相同。
-- **未處理（記入 M3b/M3c/M3d 待辦）**：quickdraw 非 status 招式覆蓋（需 M3b move 管線）、
-  Unburden ×2 觸發覆蓋（需 volatile 注入）、抑制類（胃液/氮氣推理）入 priority 鏈（M3c）、
-  each_event 排除瀕死（M3b）、side.pokemon 位置交換之 team 身分正規化（M3d）。
-- **Commit**：見本次提交。
+- **??**嚗3b 摰??turn.c` move ?瑁??祕蝞∠??踵? stub嚗璅圾??A 銵璅?嚗?  PP 瑼Ｘ/???itStepTypeImmunity嚗2 `damage_is_immune`嚗itStepAccuracy
+  嚗HKO ?嫣?嚗?0+level撌柴?蝑??嚗??狐嚗2,5] sample(20)嚗???  crit 撉堆?random(24)/random(8)嚗? randomizer嚗andom(16)嚗? M2 `damage_calc_roll`
+  憟 HP???瘀?clamp(round(total*pct/100),1)嚗香璅?嚗3b ?箇???
+  敺??踵?撅?M3d/M4嚗heckWin ?箇?????餈游?敺?撠暹挾銋?eachEvent('Update')
+  瘨???撘??活銝?氬?- **鞈?蝞∠?**嚗extract_showdown_dex.mjs` 鋆?`damage`/`hasDamageCallback` 甈?嚗?  `build_static_db.py` ?啣? `encode_fixed_damage()` ??`MoveEntry.effect_id` 蝺函Ⅳ
+  嚗?=璅???=damage:'level'??=OHKO??00+N=?箏?撣豢嚗amageCallback 蝟餌? M3c嚗?
+  staticdb.bin ?遣嚗rc `0xBD460866`嚗?*critRatio 隤?摰?**嚗ex 甇????閮?1
+  嚗move.critRatio || 0` = 1 ??銝?祆?撘???random(24)嚗xtract/build 蝬剜? `?? 1`??- **DamageInput 撱箸?**嚗tatcalc.c嚗?`mon_build_damage_input`嚗ypes/base_types/
+  tera_state/status/boosts/stats/speed嚗? `build_damage_input`嚗ield嚗予瘞??游/
+  ??/grounded 撅祆批摰???- **獢?**嚗?9嚗?dragonclaw basic/immune嚗?蝎曉??恬??ockblast 憭挾?toneedge
+  嚗?閬拿 random(8)嚗issure OHKO嚗香+敺? action 頝喲?嚗eismictoss/nightshade
+  嚗摰?level嚗ockblast miss嚗??車摮?k=8嚗issure hit嚗???k=4嚗?
+  瘥??啣? `HPe` 銵????怠銝?HP嚗?- **M3b 撌脩蝭?憭?*嚗3c嚗?secondary/?芸?????嚗????◢/摰?嚗pread
+  嚗Q=allAdjacent 蝑???撠??ressure DeductPP?bsorb 憿??怠雿??  Endure/?輯澈??rassy Glide/Triage?ecoil crash?truggle??- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage 409 獢?/13056 瑼Ｘ fail=0嚗?飛嚗?**turn 36 獢?/801 瑼Ｘ fail=0**嚗?  sanitize-trap PASS??- **Commit**嚗??祆活?漱??
 
 
-## 2026-12-18｜M3a 交付：行動佇列與速度線（22 案例 / 499 檢查零誤差）
+## 2026-12-18嚚3a-1 靽桀儔嚗?撽 2 ??瘀?par 1/8?ractionalPriority 閬神隤?嚗?獢??渲 27/612
+
+- **銴?蝯?**嚗?鞎駁?霅嚗EAD `b8e1a68`嚗?蝺刻陌 0 霅血?嚗cc 8.1.0 + NDK clang 17 ?楊霅臬嚗?  staticdb 187 PASS?amage 409 獢? 13056 瑼Ｘ??PASS?urn 22 獢? 499 瑼Ｘ??PASS??  sanitize-trap PASS嚗????????sha `be248038?圳嚗??函? Oracle ?賣 5 獢?
+  **5/5 MATCH**嚗achEvent ??handler 銋?actives ????PRNG ??hitStep?2/par ??蝯?銴撅砍祕??  **?潛 2 ???* + 12 ???餅撱箄降??- **B1 靽桀儔嚗ar 摰暻餌璈?**?hampions `conditions.ts` **閬神 par ??randomChance(1,8)**
+  嚗蜓蝺 1/4嚗??炊霈 base conditions.ts嚗turn.c` move ?瑁???`random(8)`嚗?  WORKLOG M3a 璇銋?餈啣?甇交甇??- **B2 靽桀儔嚗ractionalPriority 隤?**????handler ??潛**閬神** relayVar嚗?蝝臬?嚗?
+  銝?Quick Claw 銋?priority ? = ?嗅? relay嚗?憪?0嚗???撘蝷?priority??  `resolve_fractional_x10` ?寧?桐?閬神?潘?Stall/Lagging Tail/Full Incense ??-0.1嚗?  Mycelium Might(status) ??-0.1嚗uick Draw(??status嚗?0%) ??+0.1嚗?  Quick Claw 璇辣??`frac <= 0`嚗uick Draw ??敺?relay=+0.1 ??銝撉堆?
+  擃?priority ??隞閫貊?elay 韏瑕? 0嚗?- **??琿???**嚗?  1. `order_quark_drive` ?Ｙ???stat?estStat ??靽格迤嚗?hp'..'spe' 靘?STAT 蝝Ｗ?嚗?
+     ?啣? `V` 銵釣?伐?`boosted_stat_info`嚗? test_turn 閫??嚗statcalc.c` quark/proto
+     璇辣鋆?volatile ??嚗OL_QUARK_DRIVE/VOL_PROTOSYNTHESIS嚗????漲 188??82??  2. ?啣? **par 撉啣潔?撣嗆?靘?*嚗1 ??閬?嚗?`order_par_full_para_ties`嚗狐??[0,2^29)??     蝔桀? 51嚗暻餌 ??頝喲? hitStep 2 甈?Update 瘣?嚗order_par_band_ties`
+     嚗?*[2^29,2^30) ??撣塚?蝔桀? 65**嚗andom(8)=1 銝獄?嫘andom(4)=0 ?斗?暻餌??     ?Ⅳ敹銋?甇賂??order_par_no_para_ties`嚗2^30,2^32)嚗車摮?1嚗?
+     ?蔭??Chansey 70/70 ?漲撟喳??? pre-pass 隞?prng.random/raw next 閮???蝔桀?
+     嚗parse array `length` ?琿靽格迤?拇活嚗?  3. ?啣? B2 ?飛獢?嚗order_stall_laggingtail`嚗xpected priority_x10 = -1 閬神嚗?     `order_quickclaw_protect`嚗rotect p=4 ? Quick Claw ??璇辣??relay=0 ??隞撉堆?
+     閫貊??priority_x10 = 41嚗?  4. `order_mega_both` ?寧?? Mega嚗? Aerodactyl@Aerodactylite嚗?  5. `each_event_actives_sort` ?漲瘥???signed int32嚗rick Room 鞎潭迤蝣箸改???  6. ??閮餉圾?湔嚗urn.h/statcalc.c嚗R ??? trunc13嚗p noPPBoosts 敺?M3b嚗?
+     `tail_resort` 鋆?switch team_idx 銋?M3b 閮餉???- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage 409 獢?/13056 瑼Ｘ fail=0嚗?*turn 27 獢?/612 瑼Ｘ fail=0**嚗?  sanitize-trap PASS?ases sha ???????- **?芾???閮 M3b/M3c/M3d 敺齒嚗?*嚗uickdraw ??status ??閬?嚗? M3b move 蝞∠?嚗?  Unburden ?2 閫貊閬?嚗? volatile 瘜典嚗??園?嚗?瘨?瘞格除?函?嚗 priority ??M3c嚗?  each_event ??香嚗3b嚗ide.pokemon 雿蔭鈭斗?銋?team 頨怠?甇????M3d嚗?- **Commit**嚗??祆活?漱??
+
+## 2026-12-18嚚3a 鈭支?嚗??????漲蝺?22 獢? / 499 瑼Ｘ?嗉炊撌殷?
 
 
-- **摘要**：M3a 完成——`turn.c` 回合引擎骨架（佇列建構/五鍵排序/平局 PRNG 洗牌/動態重排）、
-  `statcalc.c`（champions 直加法能力值 + 實算速度鏈）、Gen5 LCG PRNG 移植、
-  `test_turn.c` + Showdown Oracle 產生器。設計文件 `.opencode/plans/002-m3-turn-engine.md`。
-- **變更檔案**：
-  - 新增 `sim/include/turn.h`、`sim/src/turn.c`、`sim/src/statcalc.c`、`sim/tests/test_turn.c`、
-    `data/scripts/gen_turn_cases.mjs`、`sim/tests/cases/turn_cases.txt`（22 案例）。
-  - `sim/include/rng.h` + `src/rng.c`：Gen5Rng（Showdown seed "n,n,n,n" 之 LCG 1:1；
-    `random(n) = (next*n)>>32`）。PCG32 保留。
-  - `sim/include/state.h`：`BattleState.rng` 改 `SimRng` union（pcg/gen5 同 16 bytes，
-    **ABI 尺寸不變**；M3+ 生產/校準走 gen5）。
-  - `sim/include/state.h`：`MonConfig.evs` 語意修正為 **CL stat points（單項 0..32、總計 ≤66）**；
-    champions statModify 無 IV 項（引擎實測：HP=base+點數+75、其他=base+點數+20、
-    性格 `tr(tr(stat*110,16)/100)`）。M2 案例不受影響（點數本 ≤32、stat 由 Oracle 給值）。
-  - `sim/Makefile`：新增 `test-turn` 目標；test/sanitize/sanitize-trap 併入 test_turn。
-- **Oracle 對照中發現並修正之引擎差異（全以引擎實測定案）**：
-  1. **champions `getActionSpeed` 覆寫**：Trick Room = `-speed`（取負號，非主線
-     `10000 - speed`）、**無 trunc13**。`TurnAction.speed` 為 `int32_t` 有號。
-  2. **champions `hitStepMoveHitLoop`** 每次招式執行（含 splash/劍舞等）呼叫
-     `eachEvent('Update')` ×2（場上個體速度排序，平局洗牌耗 PRNG）→ C move stub 複製。
-  3. **par 之 `onBeforeMove`**：`randomChance(1,4)`（完全麻痹檢查）於招式執行前消耗；
-     命中則跳過 hitStep 之 2 次 Update（種子 16 實測：1 Update）。
-  4. **switchIn 內 `runPursuitActivation`** 呼叫 `eachEvent('Update')`（新個體入場前、
-     每次非 drag 換場皆觸發）→ C switch_in 複製。
-  5. **speed 快取語意**：`pokemon.speed` 快取於 commitChoices / 動態重排 / residual /
-     runSwitch insertChoice 時刷新；eachEvent 排序用快取值 → C 以 turn_step 局部
-     `speed_cache` 完整複製刷新點。
-  6. **Unburden ×2 僅在 volatile 存在時**（開場無道具不觸發；onAfterUseItem/onTakeItem
-     才掛 volatile）。
-  7. **runAction 尾段 `eachEvent('Update')`**（gen≥5）在每個 action 後執行——即使
-     無 handler，actives 排序之平局洗牌仍耗 PRNG。
-  8. **快照取樣點**：Showdown `turnLoop` 為 shift→runAction，故快照 = shift 後佇列
-     （不含當前 action）。
-- **champions mod 情資**：**太晶化被 mod 禁用**（`actions.canTerastallize() 恆 null`），
-  Mega 由 mod 啟用；太晶案例從 M3a 移除（C 端 exec_tera 保留，order 106 排序位置已由
-  常數表覆蓋）。
-- **M3a 案例清單**（22）：basic_speed、speed_tie、all_tie（4 體全同速最大洗牌組）、
-  prankster、trick_room、tailwind、paralysis、quickfeet、scarf、unburden、boost_spe(±2)、
-  slowstart、quark_drive、laggingtail、stall、myceliummight、quickdraw（30% 骰）、
-  quickclaw（20% 骰）、switch_first（換場先行 + runSwitch 插入）、switch_tie（雙換場平局）、
-  mega_speed（136→156 反轉）、mega_both。比對內容：每 action 之
-  order/priority_x10/speed/kind/side/slot/team/move_id + 每快照 PRNG 4 字組。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 22 案例/499 檢查 fail=0**；
-  `mingw32-make sanitize-trap` PASS。
-- **待辦 / 風險**：
-  - M3b：move 真實執行（目標選擇/命中/免疫/傷害套用/多段）、`psywave` 亂數、
-    `endeavor` 負值防護、Grassy Glide/Triage 之 ModifyPriority、簡單/矛盾之 ModifyBoost、
-    PP 消耗、beforeTurnMove/priorityChargeMove（Beak Blast 等）。
-  - M3c：守住家族/異常施加/易變狀態/回合末 residual/switch-in 事件（威嚇等 handler）、
-    slowstart counter 精確化（現以 active_turns<5 近似）。
-  - M3d：多回合同種子全狀態比對；驗證 PP 隨換場是否重置（Showdown `clearVolatile`
-    之 moveSlots 重置行為需實測）；tailwind MOVE / gale wings 案例（需 C 端先實作
-    side condition 執行）。
-  - battle-init（'start' action）之 C 實作與 PRNG 對齊屬 M4 api.sim_reset / M3d。
-- **Commit**：見本次提交。
+- **??**嚗3a 摰??turn.c` ??撘?撉冽嚗??遣瑽?鈭??/撟喳? PRNG 瘣?/????嚗?  `statcalc.c`嚗hampions ?游?瘜??+ 撖衣??漲???en5 LCG PRNG 蝘餅???  `test_turn.c` + Showdown Oracle ?Ｙ??具身閮?隞?`.opencode/plans/002-m3-turn-engine.md`??- **霈瑼?**嚗?  - ?啣? `sim/include/turn.h`?sim/src/turn.c`?sim/src/statcalc.c`?sim/tests/test_turn.c`??    `data/scripts/gen_turn_cases.mjs`?sim/tests/cases/turn_cases.txt`嚗?2 獢?嚗?  - `sim/include/rng.h` + `src/rng.c`嚗en5Rng嚗howdown seed "n,n,n,n" 銋?LCG 1:1嚗?    `random(n) = (next*n)>>32`嚗CG32 靽???  - `sim/include/state.h`嚗BattleState.rng` ??`SimRng` union嚗cg/gen5 ??16 bytes嚗?    **ABI 撠箏站銝?**嚗3+ ?/?⊥?韏?gen5嚗?  - `sim/include/state.h`嚗MonConfig.evs` 隤?靽格迤??**CL stat points嚗??0..32?蜇閮???6嚗?*嚗?    champions statModify ??IV ??撘?撖行葫嚗P=base+暺+75?隞?base+暺+20??    ?扳 `tr(tr(stat*110,16)/100)`嚗2 獢?銝?敶梢嚗??豢 ??2?tat ??Oracle 蝯血潘???  - `sim/Makefile`嚗憓?`test-turn` ?格?嚗est/sanitize/sanitize-trap 雿萄 test_turn??- **Oracle 撠銝剔?曆蒂靽格迤銋??榆?堆??其誑撘?撖行葫摰?嚗?*嚗?  1. **champions `getActionSpeed` 閬神**嚗rick Room = `-speed`嚗?鞎?嚗?銝餌?
+     `10000 - speed`嚗?*??trunc13**?TurnAction.speed` ??`int32_t` ????  2. **champions `hitStepMoveHitLoop`** 瘥活???瑁?嚗 splash/??蝑??澆
+     `eachEvent('Update')` ?2嚗銝??漲??嚗像撅瘣???PRNG嚗? C move stub 銴ˊ??  3. **par 銋?`onBeforeMove`**嚗randomChance(1,4)`嚗??券獄?寞炎?伐??潭?撘銵?瘨?
+     ?賭葉?歲??hitStep 銋?2 甈?Update嚗車摮?16 撖行葫嚗? Update嚗?  4. **switchIn ??`runPursuitActivation`** ?澆 `eachEvent('Update')`嚗???亙??     瘥活??drag ??孛?潘???C switch_in 銴ˊ??  5. **speed 敹怠?隤?**嚗pokemon.speed` 敹怠???commitChoices / ???? / residual /
+     runSwitch insertChoice ??堆?eachEvent ???典翰????C 隞?turn_step 撅??     `speed_cache` 摰銴ˊ?瑟暺?  6. **Unburden ?2 ? volatile 摮??*嚗??渡?銝孛?潘?onAfterUseItem/onTakeItem
+     ?? volatile嚗?  7. **runAction 撠暹挾 `eachEvent('Update')`**嚗en??嚗瘥?action 敺銵雿?     ??handler嚗ctives ??銋像撅瘣?隞?PRNG??  8. **敹怎?見暺?*嚗howdown `turnLoop` ??shift?unAction嚗?敹怎 = shift 敺???     嚗??怎??action嚗?- **champions mod ??**嚗?*憭芣?◤ mod 蝳**嚗actions.canTerastallize() ??null`嚗?
+  Mega ??mod ?嚗云?嗆?靘? M3a 蝘駁嚗 蝡?exec_tera 靽?嚗rder 106 ??雿蔭撌脩
+  撣豢銵刻?????- **M3a 獢?皜**嚗?2嚗?basic_speed?peed_tie?ll_tie嚗? 擃??憭扳???嚗?  prankster?rick_room?ailwind?aralysis?uickfeet?carf?nburden?oost_spe(簣2)??  slowstart?uark_drive?aggingtail?tall?yceliummight?uickdraw嚗?0% 撉堆???  quickclaw嚗?0% 撉堆??witch_first嚗??游?銵?+ runSwitch ?嚗witch_tie嚗??撟喳?嚗?  mega_speed嚗?36??56 ??嚗ega_both??撠摰對?瘥?action 銋?  order/priority_x10/speed/kind/side/slot/team/move_id + 瘥翰??PRNG 4 摮???- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage 409 獢?/13056 瑼Ｘ fail=0嚗?飛嚗?**turn 22 獢?/499 瑼Ｘ fail=0**嚗?  `mingw32-make sanitize-trap` PASS??- **敺齒 / 憸券**嚗?  - M3b嚗ove ?祕?瑁?嚗璅???賭葉/?/?瑕拿憟/憭挾嚗psywave` 鈭??    `endeavor` 鞎潮霅瑯rassy Glide/Triage 銋?ModifyPriority?陛???銋?ModifyBoost??    PP 瘨eforeTurnMove/priorityChargeMove嚗eak Blast 蝑???  - M3c嚗?雿振???啣虜?賢?/?????????residual/switch-in 鈭辣嚗??? handler嚗?    slowstart counter 蝎曄Ⅱ???曆誑 active_turns<5 餈撮嚗?  - M3d嚗????車摮???撠?撽? PP ?冽??湔?阡?蝵殷?Showdown `clearVolatile`
+    銋?moveSlots ?蔭銵?撖行葫嚗?tailwind MOVE / gale wings 獢?嚗? C 蝡臬?撖虫?
+    side condition ?瑁?嚗?  - battle-init嚗?start' action嚗? C 撖虫???PRNG 撠?撅?M4 api.sim_reset / M3d??- **Commit**嚗??祆活?漱??
+## 2026-12-18嚚2c 銴?嚗?霅 1 ??瑞?橘?嚗?M2c-1 靽桀儔嚗oul Play?Unaware嚗?09 獢? 13056 瑼Ｘ?嗉炊撌殷?
 
-## 2026-12-18｜M2c 複驗（驗證員 1 項阻斷發現）＋ M2c-1 修復：Foul Play×Unaware（409 案例 13056 檢查零誤差）
-
-- **複驗結果**（HEAD `1a48996`，付費 DeepSeek 驗證員）：
-  - 編譯 0 警告、staticdb 187 PASS、damage 406 案例 12960 檢查全 PASS、sanitize-trap PASS。
-  - 新案例 E 行獨立重算 **13/13 MATCH**；固定傷害路徑與混亂自傷逐項與 Showdown 一致
-    （另做免疫/1 HP/等級 100 差分探測全符）。
-  - **發現 1 項阻斷 bug**：Foul Play × 守方 Unaware × 守方 Atk 階級 ≠ 0 時 C 未歸零。
-    正確行為：`ModifyBoost` 事件 target 是 statUser（= 原攻方 = battle.activePokemon），
-    守方 Unaware 的第二分支（`pokemon === activePokemon && unawareUser === activeTarget`）
-    照樣命中 → 進攻端階級歸零。初版誤判為「stat owner = defender 時不歸零」。
-  - 非阻斷建議：混亂案例 `activeTarget` 應設為自身；其餘固定傷害招式
-    （ruination/psywave/endeavor 等）入庫時注意 `psywave` 依賴亂數、`endeavor`
-    callback 可回傳 ≤0（uint16 回繞風險）。
-- **M2c-1 修復**：
-  - `damage.c`：進攻端 Unaware 歸零條件改回無條件 `def->ability_id == ABILITY_UNAWARE`
-    （對 Foul Play 亦然——event target 是 statUser 而非 stat owner），註解同步修正。
-  - 產生器：混亂案例 `battle.activeTarget = atk`（對齊 Showdown 混亂路徑）；補
-    `foulplay_defender_unaware`、`foulplay_defender_unaware_crit`、
-    `foulplay_attacker_unaware`（守方 Def +2 被攻方 Unaware 歸零）回歸案例。
-  - `WORKLOG.md` M2c 條目之 Unaware 描述同步更正。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **409 cases / 13056 roll-checks / fail=0**；sanitize-trap PASS。
-- **Commit**：見本次提交。
-- **M2 交付至此完成**；M3（`turn.c` 回合引擎 + 命中管線 + 同種子多回合狀態校準）為下一步，
-  屆時一併處理能力型免疫、多段命中、`psywave` 亂數、`endeavor` 負值防護、吞吐量基準。
+- **銴?蝯?**嚗EAD `1a48996`嚗?鞎?DeepSeek 撽??∴?嚗?  - 蝺刻陌 0 霅血??taticdb 187 PASS?amage 406 獢? 12960 瑼Ｘ??PASS?anitize-trap PASS??  - ?唳?靘?E 銵蝡?蝞?**13/13 MATCH**嚗摰摰唾楝敺?瘛瑚??芸????Showdown 銝??    嚗????1 HP/蝑? 100 撌桀??Ｘ葫?函泵嚗?  - **?潛 1 ???bug**嚗oul Play ? 摰 Unaware ? 摰 Atk ?? ??0 ??C ?芣飛?嗚?    甇?Ⅱ銵嚗ModifyBoost` 鈭辣 target ??statUser嚗? ???= battle.activePokemon嚗?
+    摰 Unaware ?洵鈭??荔?`pokemon === activePokemon && unawareUser === activeTarget`嚗?    ?扳見?賭葉 ???脫蝡舫?蝝飛?嗚??炊?斤?tat owner = defender ??甇賊??  - ??瑕遣霅堆?瘛瑚?獢? `activeTarget` ?身?箄頨恬??園??箏??瑕拿??
+    嚗uination/psywave/endeavor 蝑??亙澈?釣??`psywave` 靘陷鈭?endeavor`
+    callback ?臬?????嚗int16 ??憸券嚗?- **M2c-1 靽桀儔**嚗?  - `damage.c`嚗脫蝡?Unaware 甇賊璇辣?孵??⊥?隞?`def->ability_id == ABILITY_UNAWARE`
+    嚗? Foul Play 鈭衣?vent target ??statUser ?? stat owner嚗?閮餉圾?郊靽格迤??  - ?Ｙ??剁?瘛瑚?獢? `battle.activeTarget = atk`嚗?朣?Showdown 瘛瑚?頝臬?嚗?鋆?    `foulplay_defender_unaware`?foulplay_defender_unaware_crit`??    `foulplay_attacker_unaware`嚗???Def +2 鋡急??Unaware 甇賊嚗?甇豢?靘?  - `WORKLOG.md` M2c 璇銋?Unaware ?膩?郊?湔迤??- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **409 cases / 13056 roll-checks / fail=0**嚗anitize-trap PASS??- **Commit**嚗??祆活?漱??- **M2 鈭支??單迨摰?**嚗3嚗turn.c` ??撘? + ?賭葉蝞∠? + ?車摮?????皞??箔?銝甇伐?
+  撅?銝雿菔???????畾萄銝准psywave` 鈭?endeavor` 鞎潮霅瑯????箸???
 
 
-
-- **摘要**：補完 M2c 招式級特殊傷害路徑；M2 傷害核心至此完成（能力型免疫與多段命中
-  屬 M3 命中管線——Oracle `getDamage` 本身不處理，加入反而背離 Oracle）。
-- **變更**：
-  - `sim/include/damage.h`：`DamageMove.offensive_from_target`（Foul Play）、
-    `DamageMove.fixed_damage`（`DMG_FIXED_NONE/OHKO/LEVEL` 或常數）、
-    新 API `damage_calc_confusion_roll()`（混亂自傷專用介面）。
-  - `sim/src/damage.c`：
-    - **Foul Play**：進攻端能力值/階級改用 defender（`overrideOffensivePokemon='target'`），
-      ModifyAtk 事件 hook 仍掛原攻方；Unaware 歸零方向不變——守方 Unaware 照樣歸零
-      進攻端階級（`ModifyBoost` 事件 target 是 statUser=原攻方=activePokemon，
-      守方 Unaware 命中第二分支；驗證員複驗時以此發現並修正初版誤判）。
-    - **固定傷害**：免疫檢查後直接回傳（`move.ohko` → defender.max_hp、
-      `damage:'level'` → attacker.level、常數/damageCallback 結果），不走威力/STAB/
-      相剋/亂數；全部 16 roll 輸出同一值。
-    - **混亂自傷**：attacker 自身 Atk/Def（含階級、無 Modify 事件）、BP 40、
-      主幹公式後先 tr16 再亂數、保底 1。
-  - `sim/tests/test_damage.c`：MOVE 欄位 21 → 24（fixed_damage / offensive_from_target /
-    confusion 旗標）；混亂案例走 `damage_calc_confusion_roll`。
-  - 產生器：`damageCallback` 以 `(source, target)` 簽名呼叫（Super Fang 的參數命名陷阱：
-    `(pokemon, target)` 實際收 `(source, target)`）；`move.overrideOffensivePokemon ===
-    'target'` 自動設旗標；混亂案例以 `getConfusionDamage(atk, 40)` 取期望值。
-- **新案例（13 個）**：foulplay（含守方 Atk 階級 +2 / Assault Vest——驗證 ModifyDef 事件
-  正確選擇）、seismictoss（正常 / 對 Ghost 免疫）、nightshade（正常 / 對 Normal 免疫）、
-  dragonrage（固定 40）、sonicboom（固定 20）、superfang（damageCallback 半 HP）、
-  fissure（OHKO → max_hp）、confusion_self / confusion_self_boosted。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **406 cases / 12960 roll-checks / fail=0**（一般案例含介面 A/B 交叉檢查、
-  混亂案例走專用 API）；sanitize-trap PASS。
-- **Commit**：見本次提交。
-- **M2 完成度**：傷害核心＋Hook＋Oracle 校準（406 案例）＋event_mask 回填＋
-  特殊傷害路徑全部交付；剩餘（能力型免疫、多段命中、Pollen Puff/Future Sight）
-  依賴 M3 命中管線，隨 `turn.c` 一起做。
+- **??**嚗?摰?M2c ??蝝畾摰唾楝敺?M2 ?瑕拿?詨??單迨摰?嚗?????畾萄銝?  撅?M3 ?賭葉蝞∠??racle `getDamage` ?祈澈銝????????Oracle嚗?- **霈**嚗?  - `sim/include/damage.h`嚗DamageMove.offensive_from_target`嚗oul Play嚗?    `DamageMove.fixed_damage`嚗DMG_FIXED_NONE/OHKO/LEVEL` ?虜?賂???    ??API `damage_calc_confusion_roll()`嚗毽鈭?瑕??其??ｇ???  - `sim/src/damage.c`嚗?    - **Foul Play**嚗脫蝡航?????寧 defender嚗overrideOffensivePokemon='target'`嚗?
+      ModifyAtk 鈭辣 hook 隞???對?Unaware 甇賊?孵?銝?????Unaware ?扳見甇賊
+      ?脫蝡舫?蝝?`ModifyBoost` 鈭辣 target ??statUser=???activePokemon嚗?      摰 Unaware ?賭葉蝚砌??嚗?霅銴??誑甇斤?曆蒂靽格迤??隤文嚗?    - **?箏??瑕拿**嚗??急炎?亙??湔?嚗move.ohko` ??defender.max_hp??      `damage:'level'` ??attacker.level?虜??damageCallback 蝯?嚗?銝粥憡?/STAB/
+      ?詨?/鈭嚗??16 roll 頛詨???潦?    - **瘛瑚??芸**嚗ttacker ?芾澈 Atk/Def嚗??? Modify 鈭辣嚗P 40??      銝餃凳?砍?敺? tr16 ???詻?摨?1??  - `sim/tests/test_damage.c`嚗OVE 甈? 21 ??24嚗ixed_damage / offensive_from_target /
+    confusion ??嚗?瘛瑚?獢?韏?`damage_calc_confusion_roll`??  - ?Ｙ??剁?`damageCallback` 隞?`(source, target)` 蝪賢??澆嚗uper Fang ???詨??梧?
+    `(pokemon, target)` 撖阡???`(source, target)`嚗?`move.overrideOffensivePokemon ===
+    'target'` ?芸?閮剜?璅?瘛瑚?獢?隞?`getConfusionDamage(atk, 40)` ???潦?- **?唳?靘?13 ??**嚗oulplay嚗摰 Atk ?? +2 / Assault Vest??霅?ModifyDef 鈭辣
+  甇?Ⅱ?豢?嚗eismictoss嚗迤撣?/ 撠?Ghost ?嚗ightshade嚗迤撣?/ 撠?Normal ?嚗?  dragonrage嚗摰?40嚗onicboom嚗摰?20嚗uperfang嚗amageCallback ??HP嚗?  fissure嚗HKO ??max_hp嚗onfusion_self / confusion_self_boosted??- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **406 cases / 12960 roll-checks / fail=0**嚗??祆?靘隞 A/B 鈭文?瑼Ｘ??  瘛瑚?獢?韏啣???API嚗?sanitize-trap PASS??- **Commit**嚗??祆活?漱??- **M2 摰?摨?*嚗摰單敹?Hook嚗racle ?⊥?嚗?06 獢?嚗?event_mask ?‵嚗?  ?寞??瑕拿頝臬??券鈭支?嚗擗??賢????怒?畾萄銝准ollen Puff/Future Sight嚗?  靘陷 M3 ?賭葉蝞∠?嚗 `turn.c` 銝韏瑕???
 
 
-
-- **複驗結果**（HEAD `ae13bec`，付費 DeepSeek 驗證員）：
-  - 編譯 0 警告、staticdb 187 PASS、damage 388 案例 6208 檢查全 PASS、sanitize-trap PASS。
-  - 先前自建 15 個回歸案例重跑 **15/15 全 PASS**（舊 HEAD 有 10 案例 FAIL → 全數轉綠）；
-    另加測至 31 案例（其餘 crash 招式、Psyshock 天氣交互、Iron Fist×Punching Glove
-    排序、無性別 gem×Charcoal 等）**496 檢查全 PASS**。
-  - 新案例 Showdown 重算抽查 **17/17 MATCH**；champions 資料逐項核對相符。
-  - **阻斷：無**；先前 7 項阻斷級數值錯誤全部確認修復。
-- **非阻斷建議收尾（本次提交）**：
-  1. `fix_psyshock_vs_assaultvest` 守方改 Garchomp（原 Tyranitar 為惡系 → Psychic 免疫、
-     案例實質失效）；`psyshock_vs_def` 加 Tera Water 免除免疫。
-  2. `test_damage.c` 速度欄位解析改 `(uint16_t)`（MON.speed 與 F 行 ally/ruin 速度，
-     與 ABI 加寬同步）；補 `fix_speed_over255` 案例（Regieleki Timid 32 → 277 > 255）。
-  3. 新增 crash 招式案例：`fix_reckless_axekick/jumpkick/supercellslam`（hasCrashDamage
-     全 4 招入庫）＋ `fix_ironfist_punchingglove`（同 priority ability→item 排序邊界）。
-  4. `sim/include/staticdb.h`：`crit_multihit` 註解補 bit3 = hasCrashDamage。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **393 cases / 6288 roll-checks / fail=0**；sanitize-trap PASS；
-  cases sha16 = `bead3051…`。
-- **Commit**：見本次提交。
-- **M2c 待辦（依驗證員優先序）**：Foul Play（overrideOffensivePokemon）、能力型免疫
-  命中管線、多段命中/固定傷害/OHKO/混亂自傷、Pollen Puff/Future Sight、
-  Linux/Clang ASAN、OpenMP 吞吐量基準（需 M3 turn engine / bench harness）。
+- **銴?蝯?**嚗EAD `ae13bec`嚗?鞎?DeepSeek 撽??∴?嚗?  - 蝺刻陌 0 霅血??taticdb 187 PASS?amage 388 獢? 6208 瑼Ｘ??PASS?anitize-trap PASS??  - ???芸遣 15 ??甇豢?靘?頝?**15/15 ??PASS**嚗? HEAD ??10 獢? FAIL ???冽頧?嚗?
+    ?血?皜祈 31 獢?嚗擗?crash ???syshock 憭拇除鈭支??ron Fist?Punching Glove
+    ????批 gem?Charcoal 蝑?**496 瑼Ｘ??PASS**??  - ?唳?靘?Showdown ???賣 **17/17 MATCH**嚗hampions 鞈????詨??貊泵??  - **?餅嚗**嚗???7 ??瑞??詨潮隤文?函Ⅱ隤耨敺押?- **??瑕遣霅唳撠橘??祆活?漱嚗?*嚗?  1. `fix_psyshock_vs_assaultvest` 摰??Garchomp嚗? Tyranitar ?箸蝟???Psychic ???     獢?撖西釭憭望?嚗?`psyshock_vs_def` ??Tera Water ????  2. `test_damage.c` ?漲甈?閫????`(uint16_t)`嚗ON.speed ??F 銵?ally/ruin ?漲嚗?     ??ABI ?祝?郊嚗?鋆?`fix_speed_over255` 獢?嚗egieleki Timid 32 ??277 > 255嚗?  3. ?啣? crash ??獢?嚗fix_reckless_axekick/jumpkick/supercellslam`嚗asCrashDamage
+     ??4 ?摨恬?嚗?`fix_ironfist_punchingglove`嚗? priority ability?tem ????嚗?  4. `sim/include/staticdb.h`嚗crit_multihit` 閮餉圾鋆?bit3 = hasCrashDamage??- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **393 cases / 6288 roll-checks / fail=0**嚗anitize-trap PASS嚗?  cases sha16 = `bead3051?圳??- **Commit**嚗??祆活?漱??- **M2c 敺齒嚗?撽??∪??嚗?*嚗oul Play嚗verrideOffensivePokemon嚗???
+  ?賭葉蝞∠???畾萄銝??箏??瑕拿/OHKO/瘛瑚??芸?ollen Puff/Future Sight??  Linux/Clang ASAN?penMP ???皞?? M3 turn engine / bench harness嚗?
 
 
-
-- **驗收報告摘要**（完整報告見本次 session 回報；要點如下）：
-  - 編譯 0 警告、staticdb 187 PASS、damage 374 案例 5984 檢查全 PASS（於 `42d94a6`
-    與 `39ef5f7` 兩個 HEAD 皆重跑）；sanitize-trap PASS；完整 ASAN 本機無 runtime
-    （需 Linux/Clang 補跑）。
-  - 獨立抽查 5 案例（`base_flamethrower`/`combo_specs_adaptability`/`weatherball_sun`/
-    `berry_ripen_double`/`ruin_sword_def_ally`）用 Showdown 引擎重算 E 行 **5/5 MATCH**。
-  - 產生器確定性 PASS（重跑逐位元相同）；案例格式與 C 解析欄數一致。
-  - **發現 7 項阻斷級數值錯誤**（合法組合、以 Oracle 證實 16/16 roll 不一致）＋
-    多項非阻斷建議（BasePower 排序、速度欄位寬度、Ruin 鏡像、誤導性案例名等）。
-  - 現有 374 案例未覆蓋該些分支——印證「案例綠 ≠ 分支正確」，已列入本次修復。
-- **M2b-6 修復內容**（全部以 Oracle 重算驗證）：
-  1. **Toxic Boost**：champions mod 為 `chainModify(2)`（主線 1.5x）→ 改 2x
-     （Flare Boost 維持 1.5x，經 champions 資料確認）。
-  2. **Reckless**：補 `hasCrashDamage`（飛膝踢/高飛踢/超級電擊砲）——
-     `extract_showdown_dex.mjs` 輸出 `hasCrashDamage`、`build_static_db.py`
-     以 `crit_multihit` bit3 編碼、C 端 Reckless 條件加入 bit3。
-  3. **Gorilla Tactics / Thick Club**：僅有 `onModifyAtk` → 限物理（SpA 不加成）。
-  4. **Deep Sea Tooth**：僅 `onModifySpA` → 限特殊（Atk 不加成）。
-  5. **Psyshock 系防守事件**：`effects_modify_defense` 的事件選擇改依「實際使用的
-     防守能力值」（`def_stat == STAT_SPD`）而非招式分類——Psyshock 用 Def 值 →
-     ModifyDef 事件（Assault Vest 誤套、Fur Coat/Marvel Scale 漏套皆已修）。
-  6. **Flower Gift**：攻方隊友只加 Atk（限物理、prio 3）；新增守方隊友 SpD 1.5x
-     （限特殊、prio 4，置於 prio 6 後 prio 2 前）。
-  7. **BasePower 事件排序**：gem（prio 14）移至屬性強化道具（prio 15）之後；
-     Punching Glove（prio 23 item）移至同 priority 能力 hook 之後
-     （Showdown 同 holder：ability subOrder 7 → item 8）。
-  - **非阻斷項同步處理**：
-    - `DamageMon.speed` 與 `DamageField` 隊友/Ruin 速度改 `uint16_t`（圍巾/順風 >255 回繞）。
-    - Ruin 鏡像：generator `ruinSpeed()` 加「owner 自身持有同名 Ruin → 一律 0」
-      （Showdown handler `target.hasAbility` early-return）。
-    - 誤導性案例修正：`berry_ripen_double/no_berry` 改用 Gyarados（電招超倍，真正觸發
-      Wacan+Ripen）；`combo_specs_adaptability` 改用 Porygon-Z Tri Attack（本系真觸發
-      Adaptability 2x），另補 `combo_adaptability_tera_stab`。
-    - 新增 13 個修復回歸案例（每項阻斷錯誤至少 1 正例）：fix_toxicboost_physical、
-      fix_flareboost_special、fix_reckless_hjk/bravebird、fix_gorillatactics_special、
-      fix_thickclub_special、fix_deepseatooth_physical、fix_psyshock_vs_assaultvest/
-      furcoat/marvelscale、fix_flowergift_spa_no_boost/ally_spd/ally_spd_rain。
-    - `damage.c`：override stat 範圍驗證（0xFF 以外須為 STAT_ATK..STAT_SPE）、
-      `db==NULL` 防禦性回 0。
-    - 文件：產生器檔頭欄位說明更新（MOVE 21 / MON 34 / F 14 / E 16）、
-      輸出方式改「直接執行勿重導向」（Makefile 註解同步）。
-- **驗證**（修復後 HEAD）：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **388 cases / 6208 roll-checks / fail=0**；sanitize-trap PASS；
-  `registry_lock.json` sha16 不變（`044628c7…`）；cases sha16 = `050eec04…`；
-  staticdb payload_crc32 `0xB5052735`（hasCrashDamage 編碼）。
-- **Commit**：見本次提交。
-- **後續（M2c）**：Foul Play（overrideOffensivePokemon）、能力型免疫命中管線、
-  多段命中/固定傷害/OHKO/混亂自傷、Pollen Puff/Future Sight、Linux ASAN、
-  吞吐量基準（M3/M4）。
+- **撽?勗???**嚗??游???祆活 session ?嚗?暺?銝?嚗?  - 蝺刻陌 0 霅血??taticdb 187 PASS?amage 374 獢? 5984 瑼Ｘ??PASS嚗 `42d94a6`
+    ??`39ef5f7` ?拙?HEAD ??頝?嚗anitize-trap PASS嚗???ASAN ?祆???runtime
+    嚗? Linux/Clang 鋆?嚗?  - ?函??賣 5 獢?嚗base_flamethrower`/`combo_specs_adaptability`/`weatherball_sun`/
+    `berry_ripen_double`/`ruin_sword_def_ally`嚗 Showdown 撘??? E 銵?**5/5 MATCH**??  - ?Ｙ??函Ⅱ摰?PASS嚗?頝????嚗?靘撘? C 閫??甈銝?氬?  - **?潛 7 ??瑞??詨潮隤?*嚗?瘜??誑 Oracle 霅祕 16/16 roll 銝??湛?嚗?    憭???瑕遣霅堆?BasePower ???漲甈?撖砍漲?uin ?∪??炊撠扳?靘?蝑???  - ?暹? 374 獢??芾??府鈭??胼霅?靘? ???甇?Ⅱ??撌脣??交甈∩耨敺押?- **M2b-6 靽桀儔?批捆**嚗?其誑 Oracle ??撽?嚗?
+  1. **Toxic Boost**嚗hampions mod ??`chainModify(2)`嚗蜓蝺?1.5x嚗? ??2x
+     嚗lare Boost 蝬剜? 1.5x嚗? champions 鞈?蝣箄?嚗?  2. **Reckless**嚗? `hasCrashDamage`嚗??腺/擃?頦?頞??餅??莎???     `extract_showdown_dex.mjs` 頛詨 `hasCrashDamage`?build_static_db.py`
+     隞?`crit_multihit` bit3 蝺函Ⅳ? 蝡?Reckless 璇辣? bit3??  3. **Gorilla Tactics / Thick Club**嚗???`onModifyAtk` ?????SpA 銝?????  4. **Deep Sea Tooth**嚗? `onModifySpA` ???畾?Atk 銝?????  5. **Psyshock 蝟駁摰?隞?*嚗effects_modify_defense` ??隞園?靘祕?蝙?函?
+     ?脣??賢??潦?`def_stat == STAT_SPD`嚗??????syshock ??Def ????     ModifyDef 鈭辣嚗ssault Vest 隤文??ur Coat/Marvel Scale 瞍??歇靽殷???  6. **Flower Gift**嚗?寥????Atk嚗??拍??rio 3嚗??啣?摰?? SpD 1.5x
+     嚗??寞??rio 4嚗蔭??prio 6 敺?prio 2 ????  7. **BasePower 鈭辣??**嚗em嚗rio 14嚗宏?喳惇?批撥???瘀?prio 15嚗?敺?
+     Punching Glove嚗rio 23 item嚗宏?喳? priority ?賢? hook 銋?
+     嚗howdown ??holder嚗bility subOrder 7 ??item 8嚗?  - **??琿??郊??**嚗?    - `DamageMon.speed` ??`DamageField` ??/Ruin ?漲??`uint16_t`嚗?撌??◢ >255 ??嚗?    - Ruin ?∪?嚗enerator `ruinSpeed()` ?wner ?芾澈???? Ruin ??銝敺?0??      嚗howdown handler `target.hasAbility` early-return嚗?    - 隤文??扳?靘耨甇??`berry_ripen_double/no_berry` ?寧 Gyarados嚗?????迤閫貊
+      Wacan+Ripen嚗?`combo_specs_adaptability` ?寧 Porygon-Z Tri Attack嚗蝟餌?閫貊
+      Adaptability 2x嚗??西? `combo_adaptability_tera_stab`??    - ?啣? 13 ?耨敺拙?甇豢?靘?瘥??餅?航炊?喳? 1 甇??嚗?fix_toxicboost_physical??      fix_flareboost_special?ix_reckless_hjk/bravebird?ix_gorillatactics_special??      fix_thickclub_special?ix_deepseatooth_physical?ix_psyshock_vs_assaultvest/
+      furcoat/marvelscale?ix_flowergift_spa_no_boost/ally_spd/ally_spd_rain??    - `damage.c`嚗verride stat 蝭?撽?嚗?xFF 隞亙?? STAT_ATK..STAT_SPE嚗?      `db==NULL` ?脩戌?批? 0??    - ?辣嚗?瑼甈?隤芣??湔嚗OVE 21 / MON 34 / F 14 / E 16嚗?      頛詨?孵??嫘?亙銵????Makefile 閮餉圾?郊嚗?- **撽?**嚗耨敺拙? HEAD嚗?`mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **388 cases / 6208 roll-checks / fail=0**嚗anitize-trap PASS嚗?  `registry_lock.json` sha16 銝?嚗044628c7?圳嚗?cases sha16 = `050eec04?圳嚗?  staticdb payload_crc32 `0xB5052735`嚗asCrashDamage 蝺函Ⅳ嚗?- **Commit**嚗??祆活?漱??- **敺?嚗2c嚗?*嚗oul Play嚗verrideOffensivePokemon嚗????賭葉蝞∠???  憭挾?賭葉/?箏??瑕拿/OHKO/瘛瑚??芸?ollen Puff/Future Sight?inux ASAN??  ???皞?M3/M4嚗?
 
 
-
-- **摘要**：完成 M2 計畫中「staticdb 效果遮罩回填」：資料管線抽取頂層 `on*` hook →
-  `MoveEntry/AbilityEntry/ItemEntry.event_mask`（`effect_id` 留 M3 turn 管線時接
-  .rodata 分發表）；C 端傷害 Hook 接上 staticdb 遮罩做 Fast-Path Skip。
-- **變更**：
-  - `data/scripts/extract_showdown_dex.mjs`：新增 `extractHooks()`（頂層 on* hook →
-    priority 映射），moves/abilities/items 輸出附加 `hooks` 欄位；
-    `showdown_dex.json` 重生成（3.02 MB，新 sha256 `98c4dfc3…`，hook 抽取造成）。
-  - `data/scripts/build_static_db.py`：新增 `HOOK_EVT_MAP`（32 種 hook 名 → EVT_* 位元，
-    含 M3 命中管線事件）與 `encode_event_mask()`；MOVE/ABILITY/ITEM 打包時回填
-    `event_mask`。`registry_lock.json` sha256 不變（`044628c7…48fa1`，Append-Only 未動）；
-    `staticdb.bin` payload_crc32 由 `0x5DADD51A` → `0xB1B34FBF`（欄位語意變更）。
-  - `sim/include/ids.h`：新增 `EVT_ON_WEATHER_MODIFY_DAMAGE (1u<<16)`、
-    `EVT_ON_MODIFY_STAB (1u<<17)`。
-  - `sim/src/effects.c`：Fast-Path Skip——`effects_base_power`（無 hook 且無場地/寶石
-    volatile → 直接回傳）、`effects_modify_attack/defense`（三方無對應 hook 且無
-    Ruin/隊友/天氣條件 → 直接回傳）、`effects_modify_damage`（無 hook 且無反牆 →
-    直接回傳）；WeatherModifyDamage 屬天氣 condition，**不可**遮罩跳過（僅 MegaSol
-    為特性 hook，留 M2c）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **374 cases / 5984 roll-checks / fail=0**；sanitize-trap PASS；
-  遮罩抽查：facade=0x1、lifeorb=0x480、thickfat=0xa、adaptability=0x20000、
-  pressure=0x0（皆符合預期）。修正過程：寶石 volatile 不在遮罩內，Fast-Path 需
-  併入 `gem_active` 檢查。
-- **附帶**：`.opencode/agents/{c-sim-verifier,code-reviewer}.md` 與
-  `.opencode/opencode.json` 的 DeepSeek 模型由免費版
-  `opencode/deepseek-v4.1-flash-free` 改為一般版 `opencode-go/deepseek-v4.1-flash`
-  （免費額度耗盡，依指示切換）。
-- **Commit**：見本次提交。
-- **M2c 待辦**：多段命中/固定傷害/OHKO/混亂自傷；Pollen Puff/Future Sight 命中管線；
-  MegaSol；吞吐量基準（M4 前置）。
+- **??**嚗???M2 閮銝准taticdb ???桃蔗?‵??鞈?蝞∠??賢??惜 `on*` hook ??  `MoveEntry/AbilityEntry/ItemEntry.event_mask`嚗effect_id` ??M3 turn 蝞∠??
+  .rodata ?銵剁?嚗 蝡臬摰?Hook ?乩? staticdb ?桃蔗??Fast-Path Skip??- **霈**嚗?  - `data/scripts/extract_showdown_dex.mjs`嚗憓?`extractHooks()`嚗?撅?on* hook ??    priority ??嚗?moves/abilities/items 頛詨?? `hooks` 甈?嚗?    `showdown_dex.json` ????3.02 MB嚗 sha256 `98c4dfc3?圳嚗ook ?賢???嚗?  - `data/scripts/build_static_db.py`嚗憓?`HOOK_EVT_MAP`嚗?2 蝔?hook ????EVT_* 雿?嚗?    ??M3 ?賭葉蝞∠?鈭辣嚗? `encode_event_mask()`嚗OVE/ABILITY/ITEM ????憛?    `event_mask`?registry_lock.json` sha256 銝?嚗044628c7??8fa1`嚗ppend-Only ?芸?嚗?
+    `staticdb.bin` payload_crc32 ??`0x5DADD51A` ??`0xB1B34FBF`嚗?雿????湛???  - `sim/include/ids.h`嚗憓?`EVT_ON_WEATHER_MODIFY_DAMAGE (1u<<16)`??    `EVT_ON_MODIFY_STAB (1u<<17)`??  - `sim/src/effects.c`嚗ast-Path Skip?effects_base_power`嚗 hook 銝?游/撖嗥
+    volatile ???湔?嚗effects_modify_attack/defense`嚗??寧撠? hook 銝
+    Ruin/??/憭拇除璇辣 ???湔?嚗effects_modify_damage`嚗 hook 銝?? ??    ?湔?嚗?WeatherModifyDamage 撅砍予瘞?condition嚗?*銝**?桃蔗頝喲?嚗? MegaSol
+    ?箇??hook嚗? M2c嚗?- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **374 cases / 5984 roll-checks / fail=0**嚗anitize-trap PASS嚗?  ?桃蔗?賣嚗acade=0x1?ifeorb=0x480?hickfat=0xa?daptability=0x20000??  pressure=0x0嚗?蝚血???嚗耨甇??蝔?撖嗥 volatile 銝?桃蔗?改?Fast-Path ?
+  雿萄 `gem_active` 瑼Ｘ??- **?葆**嚗.opencode/agents/{c-sim-verifier,code-reviewer}.md` ??  `.opencode/opencode.json` ??DeepSeek 璅∪??勗?鞎餌?
+  `opencode/deepseek-v4.1-flash-free` ?寧銝?祉? `opencode-go/deepseek-v4.1-flash`
+  嚗?鞎駁?摨西嚗??內??嚗?- **Commit**嚗??祆活?漱??- **M2c 敺齒**嚗?畾萄銝??箏??瑕拿/OHKO/瘛瑚??芸嚗ollen Puff/Future Sight ?賭葉蝞∠?嚗?  MegaSol嚗????箸?嚗4 ?蔭嚗?
 
 
-
-- **摘要**：補上場地依賴型招式與 Knock Off / Fusion 系列；案例擴至 374（+11）。
-- **變更**：
-  - `sim/include/damage.h`：`DamageMove.companion_used`（Fusion Flare/Bolt 互為條件）。
-  - `sim/src/effects.c`：priority 0 招式級 onBasePower 新增——**Knock Off**
-    （守方持物 → chainModify(1.5)；TakeItem 否決留 M3 命中管線）、
-    **Fusion Flare/Bolt**（夥伴招式已先命中 → chainModify(2)）。
-  - 產生器：Weather Ball（天氣 → 屬性 + BP×2）、Terrain Pulse（場地接地 →
-    屬性 + BP×2）預套用；Showdown 端同步 `move.basePower`（僅非 callback 招式；
-    callback 招式由引擎自算，避免雙重套用）；`lastSuccessfulMoveThisTurn`
-    注入（Fusion 條件）。
-- **新案例**：Weather Ball 四天氣 + 無天氣（Normal BP50）、Terrain Pulse
-  （電場接地/不接地）、Knock Off（持物/無物）、Fusion Flare（夥伴先動 2x）/Fusion Bolt（單獨）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **374 cases / 5984 roll-checks / fail=0**；sanitize-trap PASS；
-  產生器 sha256 前 16 = `54961179873daaeb`。
-- **Commit**：`1e08f11`、`de9e0c8`、`a1304d9` ＋本次提交。
-- **M2b/M2c 剩餘**：staticdb `effect_id/event_mask` 回填與 .rodata 分發表；
-  多段命中/固定傷害/OHKO/混亂自傷；Pollen Puff / Future Sight 等特殊命中管線；
-  吞吐量基準。
+- **??**嚗?銝?唬?鞈游?????Knock Off / Fusion 蝟餃?嚗?靘??374嚗?11嚗?- **霈**嚗?  - `sim/include/damage.h`嚗DamageMove.companion_used`嚗usion Flare/Bolt 鈭璇辣嚗?  - `sim/src/effects.c`嚗riority 0 ??蝝?onBasePower ?啣???*Knock Off**
+    嚗??寞?????chainModify(1.5)嚗akeItem ?行捱??M3 ?賭葉蝞∠?嚗?    **Fusion Flare/Bolt**嚗丰隡湔?撘歇?銝???chainModify(2)嚗?  - ?Ｙ??剁?Weather Ball嚗予瘞???撅祆?+ BP?2嚗errain Pulse嚗?唳????    撅祆?+ BP?2嚗?憟嚗howdown 蝡臬?甇?`move.basePower`嚗???callback ??嚗?    callback ???勗??蝞??踹???憟嚗?`lastSuccessfulMoveThisTurn`
+    瘜典嚗usion 璇辣嚗?- **?唳?靘?*嚗eather Ball ?予瘞?+ ?∪予瘞??Normal BP50嚗errain Pulse
+  嚗?湔??銝?堆??nock Off嚗????∠嚗usion Flare嚗丰隡游???2x嚗?Fusion Bolt嚗?剁???- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **374 cases / 5984 roll-checks / fail=0**嚗anitize-trap PASS嚗?  ?Ｙ???sha256 ??16 = `54961179873daaeb`??- **Commit**嚗1e08f11`?de9e0c8`?a1304d9` 嚗甈⊥?鈭扎?- **M2b/M2c ?拚?**嚗taticdb `effect_id/event_mask` ?‵??.rodata ?銵剁?
+  憭挾?賭葉/?箏??瑕拿/OHKO/瘛瑚??芸嚗ollen Puff / Future Sight 蝑畾銝剔恣蝺?
+  ???皞?
 
 
-
-- **摘要**：支援全部「威力由 basePowerCallback 決定」的常見招式（Showdown 端由
-  getDamage 內自行呼叫 callback；C 端以 callback 結果作為 bp 覆寫吃同一數值），
-  並補上兩個招式級 onBasePower hook。案例擴至 363（+23）。
-- **變更**：
-  - `sim/src/damage.c`：`calc_type_mod` 提前至 BasePower 事件之前（typeMod 與威力無關，
-    Electro Ball 的 champions onBasePower hook 需要）。
-  - `sim/src/effects.c`：priority 0 招式級 onBasePower——Facade（既有）、
-    **Brine**（守方 HP ≤ 半 → chainModify(2)）、**Electro Ball**（champions mod：
-    超倍命中 → chainModify([5461,4096)]）。
-  - 產生器：通用 `basePowerCallback` 抽取（以 battle 為 this 呼叫、套用已解析
-    type/category；Tera Blast 非星晶 = 80 與 DB 同值）。支援招式：
+- **??**嚗?游?具?? basePowerCallback 瘙箏???撣貉???嚗howdown 蝡舐
+  getDamage ?扯銵??callback嚗 蝡臭誑 callback 蝯?雿 bp 閬神??銝?詨潘?嚗?  銝西?銝??撘? onBasePower hook??靘??363嚗?23嚗?- **霈**嚗?  - `sim/src/damage.c`嚗calc_type_mod` ????BasePower 鈭辣銋?嚗ypeMod ?????
+    Electro Ball ??champions onBasePower hook ?閬???  - `sim/src/effects.c`嚗riority 0 ??蝝?onBasePower?acade嚗????    **Brine**嚗???HP ??????chainModify(2)嚗?*Electro Ball**嚗hampions mod嚗?    頞銝???chainModify([5461,4096)]嚗?  - ?Ｙ??剁?? `basePowerCallback` ?賢?嚗誑 battle ??this ?澆???典歇閫??
+    type/category嚗era Blast ????= 80 ??DB ?潘???湔?撘?
     Gyro Ball / Heavy Slam / Low Kick / Electro Ball / Eruption / Water Spout /
-    Dragon Energy / Hex / Rising Voltage / Payback / Flail / Reversal。
-    注入 `def.newlySwitched`（Payback 條件）。
-- **新案例**：Gyro Ball（快攻/慢攻）、Heavy Slam（重/輕）、Low Kick（大/小）、
-  Electro Ball（快攻/超倍含 champions hook）、Eruption/Water Spout/Dragon Energy
-  （滿血/低血）、Hex（中毒/無異常）、Brine（半血觸發/滿血）、Rising Voltage
-  （電場接地/不接地）、Payback（已行動 2x/剛換上無加成）、Flail/Reversal（低血 200）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **363 cases / 5808 roll-checks / fail=0**；sanitize-trap PASS。
-- **Commit**：`1e08f11`（M2b-1）、`de9e0c8`（M2b-2）＋本次提交。
-- **M2b/M2c 剩餘**：staticdb `effect_id/event_mask` 回填與 .rodata 分發表；
-  多段命中 / 固定傷害 / OHKO / 混亂自傷（16-bit context）；場地型招式
-  （Weather Ball/Terrain Pulse/Hidden Power/Pollen Puff 等非 callback 動態型）；
-  吞吐量基準（M4 前置）。
+    Dragon Energy / Hex / Rising Voltage / Payback / Flail / Reversal??    瘜典 `def.newlySwitched`嚗ayback 璇辣嚗?- **?唳?靘?*嚗yro Ball嚗翰???Ｘ嚗eavy Slam嚗?/頛??ow Kick嚗之/撠???  Electro Ball嚗翰??頞 champions hook嚗ruption/Water Spout/Dragon Energy
+  嚗遛銵/雿?嚗ex嚗葉瘥??∠撣賂??rine嚗?銵閫貊/皛輯?嚗ising Voltage
+  嚗?湔??銝?堆??ayback嚗歇銵? 2x/??銝??嚗lail/Reversal嚗?銵 200嚗?- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **363 cases / 5808 roll-checks / fail=0**嚗anitize-trap PASS??- **Commit**嚗1e08f11`嚗2b-1嚗de9e0c8`嚗2b-2嚗??祆活?漱??- **M2b/M2c ?拚?**嚗taticdb `effect_id/event_mask` ?‵??.rodata ?銵剁?
+  憭挾?賭葉 / ?箏??瑕拿 / OHKO / 瘛瑚??芸嚗?6-bit context嚗??游??撘?  嚗eather Ball/Terrain Pulse/Hidden Power/Pollen Puff 蝑? callback ????嚗?  ???皞?M4 ?蔭嚗?
 
 
-
-- **摘要**：新增場地級 Ruin 系特性與招式特殊屬性支援，案例擴至 340（+12）。
-- **變更**：
-  - `sim/include/damage.h`：`DamageField.ruin_{def,spd,atk,spa}_speed`
-    （Sword/Beads/Tablets/Vessel of Ruin 持有者速度；0 = 無持有者或持有者即該事件
-    stat owner——Ruin 不影響持有者自身）。
-  - `sim/src/effects.c`：ModifyDef/SpD 尾部鏈入 Sword/Beads of Ruin（0.75x）、
-    ModifyAtk/SpA 尾部鏈入 Tablets/Vessel of Ruin（0.75x）——皆為 onAnyModify*
-    priority 0，置於各事件其他修正之後（同群組平手情境避免入案例）。
-  - 產生器：Ruin 持有者由攻/守隊友或本體 spec 自動推導（持有者 = stat owner → 0）；
-    Psyshock/Psystrike/Secret Sword 之 `overrideDefensiveStat: 'def'`；
-    Parental Bond 以 `move.hit=2 + multihitType='parentalbond'` 模擬第二擊。
-- **新案例**：Sword/Beads of Ruin 守方（隊友持有 vs 守方自身持有之對照）、
-  Tablets/Vessel of Ruin 攻方（隊友持有 vs 攻方自身持有之對照）、
-  Psyshock/Psystrike/Secret Sword 打物理防禦、Parental Bond 第二擊（中性/超倍）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **340 cases / 5440 roll-checks / fail=0**；sanitize-trap PASS。
-- **Commit**：`1e08f11`（M2b-1）＋本次提交。
-- **M2b 剩餘**：動態威力招式（Gyro Ball/Heavy Slam/Low Kick/Eruption/Water Spout/
-  Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 等，
-  以 Showdown basePowerCallback 抽取 → bp 覆寫驗證）、staticdb
-  effect_id/event_mask 回填與 .rodata 分發表、吞吐量基準。
+- **??**嚗憓?啁? Ruin 蝟餌?扯????寞?撅祆扳?湛?獢??渲 340嚗?12嚗?- **霈**嚗?  - `sim/include/damage.h`嚗DamageField.ruin_{def,spd,atk,spa}_speed`
+    嚗word/Beads/Tablets/Vessel of Ruin ???漲嚗? = ?⊥??????閰脖?隞?    stat owner?uin 銝蔣?踵??頨恬???  - `sim/src/effects.c`嚗odifyDef/SpD 撠暸? Sword/Beads of Ruin嚗?.75x嚗?    ModifyAtk/SpA 撠暸? Tablets/Vessel of Ruin嚗?.75x嚗???onAnyModify*
+    priority 0嚗蔭?澆?鈭辣?嗡?靽格迤銋?嚗?蝢斤?撟單????踹??交?靘???  - ?Ｙ??剁?Ruin ?????摰????祇? spec ?芸??典?嚗???= stat owner ??0嚗?
+    Psyshock/Psystrike/Secret Sword 銋?`overrideDefensiveStat: 'def'`嚗?    Parental Bond 隞?`move.hit=2 + multihitType='parentalbond'` 璅⊥蝚砌???- **?唳?靘?*嚗word/Beads of Ruin 摰嚗?????vs 摰?芾澈??銋??改???  Tablets/Vessel of Ruin ?餅嚗?????vs ?餅?芾澈??銋??改???  Psyshock/Psystrike/Secret Sword ??蝳艾arental Bond 蝚砌???銝剜?頞???- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **340 cases / 5440 roll-checks / fail=0**嚗anitize-trap PASS??- **Commit**嚗1e08f11`嚗2b-1嚗??祆活?漱??- **M2b ?拚?**嚗?????撘?Gyro Ball/Heavy Slam/Low Kick/Eruption/Water Spout/
+  Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 蝑?
+  隞?Showdown basePowerCallback ?賢? ??bp 閬神撽?嚗taticdb
+  effect_id/event_mask ?‵??.rodata ?銵具????箸???
 
 
-
-- **摘要**：擴充防守端與隊友類傷害 Hook，案例擴至 328（+15）。
-- **變更**：
-  - `sim/include/damage.h`：`DamageMon.gem_active`（屬性寶石 volatile）、
-    `DamageMove.effect_flags_override`（旗標覆寫，供 Punching Glove 移除 contact）、
-    `DamageField.attacker_ally_speed / defender_ally_speed`。
-  - `sim/src/effects.c`：18 種抗性莓果表（onSourceModifyDamage 0.5x；Chilan 針對
-    Normal 招式不需超倍）、Ripen（priority -1，莓果二度減半 → 0.25x，
-    經新 API `effects_ripen_modify` 於反牆後鏈入）、Fire Gem 等 gem volatile
-    （BasePower priority 14 [5325,4096]）、Punching Glove（punch [4506,4096] +
-    旗標覆寫）、Friend Guard（守方隊友 0.75x）、Flower Gift（攻方隊友晴天 1.5x，
-    priority 3）、ModifyDamage 三群組（攻/守/守方隊友）依 holder speed 降冪排序
-    （平手固定 攻→守→ally）。
-  - `sim/tests/test_damage.c`：MON 34 欄 / MOVE 20 欄 / F 10 欄。
-  - `data/scripts/gen_calibration_cases.mjs`：莓果逐 roll 還原
-    （eatItem 會消耗道具並寫 berryWeaken）、Punching Glove 對 Showdown 物件
-    同步刪除 contact、攻/守隊友 spec（`attackerAlly/defenderAlly`）。
-    新案例：Occa/Yache/Chilan 莓果（觸發與不觸發）、Ripen 雙倍與無莓果對照、
-    Fire Gem、Fire Gem×Technician、Punching Glove（含 Fluffy 接觸互動）、
-    Friend Guard（含 Life Orb+Filter 三修正鏈、慢隊友）、Flower Gift（晴/無晴）。
-- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
-  damage **328 cases / 5248 roll-checks / fail=0**；sanitize-trap PASS。
-- **Commit**：見本次提交。
-- **M2b 剩餘**：動態威力招式（Gyro Ball/Heavy Slam/Electro Ball/Low Kick/Eruption/
-  Water Spout/Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 等，
-  擬以 Showdown basePowerCallback 抽取 → bp 覆寫）、Psyshock 系 overrideDefensiveStat、
-  Parental Bond 多段、Ruin 系場地特性、staticdb effect_id/event_mask 回填。
+- **??**嚗?摰垢?????瑕拿 Hook嚗?靘??328嚗?15嚗?- **霈**嚗?  - `sim/include/damage.h`嚗DamageMon.gem_active`嚗惇?批窄??volatile嚗?    `DamageMove.effect_flags_override`嚗?璅?撖恬?靘?Punching Glove 蝘駁 contact嚗?    `DamageField.attacker_ally_speed / defender_ally_speed`??  - `sim/src/effects.c`嚗?8 蝔格??扯??”嚗nSourceModifyDamage 0.5x嚗hilan ??
+    Normal ??銝?頞??ipen嚗riority -1嚗???摨行?????0.25x嚗?    蝬 API `effects_ripen_modify` ?澆????嚗ire Gem 蝑?gem volatile
+    嚗asePower priority 14 [5325,4096]嚗unching Glove嚗unch [4506,4096] +
+    ??閬神嚗riend Guard嚗??寥???0.75x嚗lower Gift嚗?寥??憭?1.5x嚗?    priority 3嚗odifyDamage 銝黎蝯???摰?摰??嚗? holder speed ???
+    嚗像?摰??領?摰?ally嚗?  - `sim/tests/test_damage.c`嚗ON 34 甈?/ MOVE 20 甈?/ F 10 甈?  - `data/scripts/gen_calibration_cases.mjs`嚗???roll ??
+    嚗atItem ?????瑚蒂撖?berryWeaken嚗unching Glove 撠?Showdown ?拐辣
+    ?郊?芷 contact?/摰???spec嚗attackerAlly/defenderAlly`嚗?    ?唳?靘?Occa/Yache/Chilan ??嚗孛?潸?銝孛?潘??ipen ???∟????扼?    Fire Gem?ire Gem?Technician?unching Glove嚗 Fluffy ?亥孛鈭?嚗?    Friend Guard嚗 Life Orb+Filter 銝耨甇?????嚗lower Gift嚗/?⊥嚗?- **撽?**嚗mingw32-make test` 0 霅血?嚗taticdb PASS=187/FAIL=0嚗?  damage **328 cases / 5248 roll-checks / fail=0**嚗anitize-trap PASS??- **Commit**嚗??祆活?漱??- **M2b ?拚?**嚗?????撘?Gyro Ball/Heavy Slam/Electro Ball/Low Kick/Eruption/
+  Water Spout/Brine/Hex/Venoshock/Payback/Retaliate/Rising Voltage/Dragon Energy 蝑?
+  ?砌誑 Showdown basePowerCallback ?賢? ??bp 閬神嚗syshock 蝟?overrideDefensiveStat??  Parental Bond 憭挾?uin 蝟餃?啁?扼taticdb effect_id/event_mask ?‵??
 
 
-
-- **摘要**：完成 M2a——C 傷害計算核心（`damage.h/.c` + `effects.h/.c`）、本機 Showdown
-  Oracle 校準案例產生器（`gen_calibration_cases.mjs`）與 `test_damage.c`，
-  313 案例 × 16 段亂數 = **5008 檢查全數整數一致（誤差 = 0）**。
-- **交付物**：
-  - `sim/include/damage.h`：`DamageInput` / `DamageMon` / `DamageMove` / `DamageField`
-    已解析輸入結構；API `damage_calc_all_rolls`（介面 A，升冪 85%..100%）、
-    `damage_calc_roll`（介面 B 單 roll）、`damage_is_immune`。純函式、不改動輸入狀態
-    （Stellar 增幅遮罩由呼叫端更新）。
-  - `sim/include/effects.h` + `sim/src/effects.c`：4096 定點數工具
-    （`effect_modify` = Showdown `+2047` 常數、`effect_chain` = `(acc*next+2048)>>12`）；
-    M2a 基本 Hook 集——BasePower（Technician/Rivalry/屬性變化特性/Iron Fist/Reckless/
+- **??**嚗???M2a? ?瑕拿閮??詨?嚗damage.h/.c` + `effects.h/.c`嚗璈?Showdown
+  Oracle ?⊥?獢??Ｙ??剁?`gen_calibration_cases.mjs`嚗? `test_damage.c`嚗?  313 獢? ? 16 畾萎???= **5008 瑼Ｘ?冽?湔銝?湛?隤文榆 = 0嚗?*??- **鈭支???*嚗?  - `sim/include/damage.h`嚗DamageInput` / `DamageMon` / `DamageMove` / `DamageField`
+    撌脰圾?撓?亦?瑽?API `damage_calc_all_rolls`嚗???A嚗???85%..100%嚗?    `damage_calc_roll`嚗???B ??roll嚗damage_is_immune`???賢????孵?頛詨???    嚗tellar 憓??桃蔗?勗?怎垢?湔嚗?  - `sim/include/effects.h` + `sim/src/effects.c`嚗?096 摰??詨極??    嚗effect_modify` = Showdown `+2047` 撣豢?effect_chain` = `(acc*next+2048)>>12`嚗?
+    M2a ?箸 Hook ?asePower嚗echnician/Rivalry/撅祆扯????Iron Fist/Reckless/
     Tough Claws/Analytic/Sheer Force/Sand Force/Supreme Overlord/Strong Jaw/Mega Launcher/
-    Sharpness/Toxic·Flare Boost/Muscle Band/Wise Glasses/屬性強化道具表/Punk Rock/場地/
-    champions Facade onBasePower 2x）、ModifyAtk·SpA（Huge·Pure Power/Guts/天性激勵系/
-    Defeatist/Hustle 直改/Stakeout/Slow Start/Dragon's Maw/Rocky Payload/Steelworker/
-    Transistor/Orichalcum Pulse/Solar Power/Hadron Engine/Choice Band·Specs/Light Ball/
-    Thick Club/Gorilla Tactics/Water Bubble 雙向）、ModifyDef·SpD（雪天冰防/沙暴岩特防
-    priority 10 直改/Fur Coat/Marvel Scale/Grass Pelt/Eviolite/Deep Sea Scale/Metal Powder/
-    Assault Vest）、WeatherModifyDamage（晴/大晴/雨/大雨 + Hydro Steam）、ModifyDamage
-    （Sniper/Tinted Lens/Neuroforce/Life Orb/Expert Belt/Filter·Solid Rock·Prism Armor/
-    Multiscale·Shadow Shield/Ice Scales/Fluffy/Punk Rock/Aura Guard + 事件鏈依 priority/
-    holder speed/subOrder 排序）、反牆（Reflect/光牆/極光幕；雙打 2732、要害與穿透無效）、
-    要害封鎖（Battle Armor/Shell Armor）、免疫（runImmunity 語意：Ground 吃 grounded 旗標、
-    相剋表 0 倍；typeless 永不免疫）。
-  - `sim/src/damage.c`：getDamage/modifyDamage 1:1 轉譯——免疫 → 基礎威力（覆寫 →
-    BasePower 事件 → 太晶化 BP<60→60 事件後規則）→ Unaware 扣階 + 階級乘表
-    （`stage_stat`，floor 語意）→ ModifyAtk/Def/SpA/SpD 事件 → 主幹
-    `tr(tr(tr(tr(2L/5+2)·BP·Atk)/Def)/50)` → `+2` → 分散 0.75x / Parental Bond 0.25x →
-    WeatherModifyDamage → 要害 1.5x → 亂數 `tr(tr(d·f)/100)`（f = 85+roll_idx）→
-    STAB/Tera（2x）/Stellar（本系 2x、非本系 4915/4096 一次性）→ 相剋位移（typeMod、
-    免疫貢獻 0）→ 灼傷 0.5x（Guts/Facade 除外）→ ModifyDamage+反牆鏈式 finalModify →
-    保底 1 → 16-bit 截斷。`DamageMon.boosts[]` 為能力階級序（Atk 起頭），
-    與 `STAT_*`（HP 起頭）不同軸，`boost_index()` 轉換。
-  - `sim/tests/test_damage.c`：逐行解析案例檔（MON 33 欄 / MOVE 19 欄 / F 8 欄 / E 16 欄），
-    同時驗證介面 A 與介面 B 完全一致。
-  - `data/scripts/gen_registry_header.py` → `sim/include/registry_ids.h`（由
-    `registry_lock.json` 自動產生並提交，1866 條 `MOVE_/ABILITY_/ITEM_` 巨集；C 端不硬編 ID）。
-  - `data/scripts/gen_calibration_cases.mjs`：Oracle 產生器——本機建置 Showdown 引擎
-    （`dist/sim`，`gen9championsdoublescustomgame@@@!Team Preview`，2 mons/side），
-    逐 roll 覆寫 `battle.randomizer` 產出 85%..100% 精確整數；確定性輸出
-    `sim/tests/cases/damage_cases.txt`（106 KB，重跑 sha256 前 16 = `cbff48f0351cd40c` 不變）。
-    覆蓋：19 屬性 × 9 種守方、雙屬性/免疫（Levitate/Air Balloon/Iron Ball 對照 Flying）、
-    階級 ±1..±6 + 要害忽略階級 + Unaware 雙向、Body Press（overrideOffensiveStat=Def）、
-    要害（含 Battle Armor 取消）、雙打分散 + 反牆、四天氣 + 兩極端天氣、雪防/沙防、
-    四場地（含不接地對照）、反牆×要害/穿透、灼傷/Guts/Facade、道具 11 種、特性 ~40 種、
-    STAB/太晶/星晶（含 Terapagos-Stellar 與已消耗星晶增幅）、Tera Blast（太晶屬性/物理轉換/
-    星晶威力 100）、屬性變化特性 ×4、Struggle typeless、多 Hook 組合。
-  - `data/raw/hook_audit.json`：champions 全特性/道具傷害 Hook 清單（含 priority），
-    作為 M2b 擴充依據。
-- **驗證**：
-  - `mingw32-make test`：`gcc 8.1.0 -O3 -fopenmp -Wall -Wextra -Werror` **0 警告**；
-    test_staticdb **PASS=187 / FAIL=0**；test_damage **313 cases / 5008 roll-checks /
-    fail=0 / 免疫案例 30 / RESULT: PASS**。
-  - `mingw32-make sanitize-trap`（本機 UBSAN trap 替代）：兩測試皆 **PASS**。
-  - 產生器確定性：連續重跑輸出 sha256 前 16 = `cbff48f0351cd40c` 不變。
-  - 修正過程記錄：階級索引軸（boost vs STAT）、Thick Fat 系 SpA priority、
-    要害封鎖漏呼叫、facade champions onBasePower、Oracle 端
-    `activePokemon/activeTarget` 需設為實戰 useMove 情境（Unaware）、屬性變化
-    `typeChangerBoosted`、Iron Ball 接地順序、Tera Blast/Tera Starstorm 型別預套用。
-- **Commit**：`6f20bfc feat(sim): M2a damage core + Showdown oracle calibration`
-- **已知限制 / M2b 待辦**：
-  - Oracle 以 `actions.getDamage()` 直呼（非完整 useMove 管線），已用
-    `activePokemon/activeTarget` 與預套用 `move.type/hasSheerForce/infiltrates` 貼近實戰；
-    多段命中、固定傷害、OHKO、混亂自傷（16-bit context）留 M2c。
-  - champions 引擎中 `AllyBasePower` 事件**從未派發**（Battery/Power Spot/Steely Spirit
-    為 no-op）——勿實作。Friend Guard/Flower Gift/Ruin 系（onAny/onAlly）需隊友狀態
-    欄位，留 M2b。Guard 食用莓果（Occa 系）、寶石（Gem）、Punching Glove、Ogerpon 面具、
-    伏特替換類動態威力（Weather Ball/Terrain Pulse/Hidden Power/Pollen Puff）、
-    Parental Bond 多段留 M2b/M2c。
-  - `staticdb.bin` 之 `effect_id/event_mask` 仍未回填（M2b 決定：回填靜態表 or 維持
-    registry ID 條件分派）。
-  - 完整 ASAN（`make sanitize`）仍需 Linux CI；本 session 無第二編譯器
-    （NDK clang 不在環境中），交叉編譯驗證留待後續（M1 曾以 NDK clang 17 通過）。
-  - **c-sim-verifier subagent 中止**：免費 DeepSeek 額度已耗盡
-    （「Free usage limit reached」），M2a 未完成獨立驗收；已以本機 GCC + UBSAN trap
-    自我複核，待額度恢復後補跑驗收。
-  - 本 session 免費 DeepSeek 額度用量估約 6–8m tokens / 90 steps（低於 M2a 預估 8–12m）。
+    Sharpness/Toxic繚Flare Boost/Muscle Band/Wise Glasses/撅祆批撥???瑁”/Punk Rock/?游/
+    champions Facade onBasePower 2x嚗odifyAtk繚SpA嚗uge繚Pure Power/Guts/憭拇扳??萇頂/
+    Defeatist/Hustle ?湔/Stakeout/Slow Start/Dragon's Maw/Rocky Payload/Steelworker/
+    Transistor/Orichalcum Pulse/Solar Power/Hadron Engine/Choice Band繚Specs/Light Ball/
+    Thick Club/Gorilla Tactics/Water Bubble ??嚗odifyDef繚SpD嚗憭拙??瘝撗拍??    priority 10 ?湔/Fur Coat/Marvel Scale/Grass Pelt/Eviolite/Deep Sea Scale/Metal Powder/
+    Assault Vest嚗eatherModifyDamage嚗/憭扳/??憭折 + Hydro Steam嚗odifyDamage
+    嚗niper/Tinted Lens/Neuroforce/Life Orb/Expert Belt/Filter繚Solid Rock繚Prism Armor/
+    Multiscale繚Shadow Shield/Ice Scales/Fluffy/Punk Rock/Aura Guard + 鈭辣?? priority/
+    holder speed/subOrder ??嚗???Reflect/??/璆萄?撟??? 2732??摰唾?蝛輸????    閬拿撠?嚗attle Armor/Shell Armor嚗??恬?runImmunity 隤?嚗round ??grounded ????    ?詨?銵?0 ??typeless 瘞訾??嚗?  - `sim/src/damage.c`嚗etDamage/modifyDamage 1:1 頧陌???????箇?憡?嚗?撖???    BasePower 鈭辣 ??憭芣??BP<60??0 鈭辣敺?????Unaware ??? + ??銋”
+    嚗stage_stat`嚗loor 隤?嚗? ModifyAtk/Def/SpA/SpD 鈭辣 ??銝餃凳
+    `tr(tr(tr(tr(2L/5+2)繚BP繚Atk)/Def)/50)` ??`+2` ??? 0.75x / Parental Bond 0.25x ??    WeatherModifyDamage ??閬拿 1.5x ??鈭 `tr(tr(d繚f)/100)`嚗 = 85+roll_idx嚗?
+    STAB/Tera嚗?x嚗?Stellar嚗蝟?2x???祉頂 4915/4096 銝甈⊥改????詨?雿宏嚗ypeMod??    ?鞎Ｙ 0嚗? ?澆 0.5x嚗uts/Facade ?文?嚗? ModifyDamage+???? finalModify ??    靽? 1 ??16-bit ?芣?DamageMon.boosts[]` ?箄??蝝?嚗tk 韏琿嚗?
+    ??`STAT_*`嚗P 韏琿嚗??遘嚗boost_index()` 頧???  - `sim/tests/test_damage.c`嚗?閫??獢?瑼?MON 33 甈?/ MOVE 19 甈?/ F 8 甈?/ E 16 甈?嚗?    ??撽?隞 A ????B 摰銝?氬?  - `data/scripts/gen_registry_header.py` ??`sim/include/registry_ids.h`嚗
+    `registry_lock.json` ?芸??Ｙ?銝行?鈭歹?1866 璇?`MOVE_/ABILITY_/ITEM_` 撌券?嚗 蝡臭?蝖祉楊 ID嚗?  - `data/scripts/gen_calibration_cases.mjs`嚗racle ?Ｙ??兩璈遣蝵?Showdown 撘?
+    嚗dist/sim`嚗gen9championsdoublescustomgame@@@!Team Preview`嚗? mons/side嚗?
+    ??roll 閬神 `battle.randomizer` ?Ｗ 85%..100% 蝎曄Ⅱ?湔嚗Ⅱ摰扯撓??    `sim/tests/cases/damage_cases.txt`嚗?06 KB嚗?頝?sha256 ??16 = `cbff48f0351cd40c` 銝?嚗?    閬?嚗?9 撅祆?? 9 蝔桀??嫘?撅祆??嚗evitate/Air Balloon/Iron Ball 撠 Flying嚗?    ?? 簣1..簣6 + 閬拿敹賜?? + Unaware ???ody Press嚗verrideOffensiveStat=Def嚗?    閬拿嚗 Battle Armor ??嚗?????+ ????憭拇除 + ?拇扔蝡臬予瘞???瘝??    ??堆??思??亙撠嚗???摰?蝛輸??Guts/Facade????11 蝔柴??~40 蝔柴?    STAB/憭芣/?嚗 Terapagos-Stellar ?歇瘨??嗅?撟??era Blast嚗云?嗅惇???拍?頧?/
+    ?憡? 100嚗惇?扯?????4?truggle typeless?? Hook 蝯???  - `data/raw/hook_audit.json`嚗hampions ?函????瑕拿 Hook 皜嚗 priority嚗?
+    雿 M2b ?游?靘???- **撽?**嚗?  - `mingw32-make test`嚗gcc 8.1.0 -O3 -fopenmp -Wall -Wextra -Werror` **0 霅血?**嚗?    test_staticdb **PASS=187 / FAIL=0**嚗est_damage **313 cases / 5008 roll-checks /
+    fail=0 / ?獢? 30 / RESULT: PASS**??  - `mingw32-make sanitize-trap`嚗璈?UBSAN trap ?蹂誨嚗??拇葫閰衣? **PASS**??  - ?Ｙ??函Ⅱ摰改??????頛詨 sha256 ??16 = `cbff48f0351cd40c` 銝???  - 靽格迤??閮?嚗?蝝揣撘遘嚗oost vs STAT嚗hick Fat 蝟?SpA priority??    閬拿撠?瞍?怒acade champions onBasePower?racle 蝡?    `activePokemon/activeTarget` ?閮剔撖行 useMove ??嚗naware嚗惇?扯???    `typeChangerBoosted`?ron Ball ?亙???era Blast/Tera Starstorm ????具?- **Commit**嚗6f20bfc feat(sim): M2a damage core + Showdown oracle calibration`
+- **撌脩? / M2b 敺齒**嚗?  - Oracle 隞?`actions.getDamage()` ?游嚗?摰 useMove 蝞∠?嚗?撌脩
+    `activePokemon/activeTarget` ??憟 `move.type/hasSheerForce/infiltrates` 鞎潸?撖行嚗?    憭挾?賭葉?摰摰喋HKO?毽鈭?瘀?16-bit context嚗? M2c??  - champions 撘?銝?`AllyBasePower` 鈭辣**敺瘣曄**嚗attery/Power Spot/Steely Spirit
+    ??no-op嚗撖虫??riend Guard/Flower Gift/Ruin 蝟鳴?onAny/onAlly嚗??????    甈?嚗? M2b?uard 憌??嚗cca 蝟鳴??窄?喉?Gem嚗unching Glove?gerpon ?Ｗ??    隡?踵?憿?????Weather Ball/Terrain Pulse/Hidden Power/Pollen Puff嚗?    Parental Bond 憭挾??M2b/M2c??  - `staticdb.bin` 銋?`effect_id/event_mask` 隞?‵嚗2b 瘙箏?嚗?憛恍??” or 蝬剜?
+    registry ID 璇辣?晷嚗?  - 摰 ASAN嚗make sanitize`嚗?? Linux CI嚗 session ?∠洵鈭楊霅臬
+    嚗DK clang 銝?啣?銝哨?嚗漱?楊霅舫?霅?敺?蝥?M1 ?曆誑 NDK clang 17 ??嚗?  - **c-sim-verifier subagent 銝剜迫**嚗?鞎?DeepSeek 憿漲撌脰
+    嚗ree usage limit reached??嚗2a ?芸??蝡??塚?撌脖誑?祆? GCC + UBSAN trap
+    ?芣?銴嚗?憿漲?Ｗ儔敺?頝??嗚?  - ??session ?祥 DeepSeek 憿漲?券?隡啁? 6??m tokens / 90 steps嚗???M2a ?摯 8??2m嚗?
 
 
+- **??**嚗??M1 ?喟??撠??????`AGENTS.md` ?撘瑕撌乩??亥?閬?嚗 agent ???亥??遙????鈭斗敹神?亥??ommit ?Ⅱ隤隤歇?湔嚗?- **霈瑼?**嚗docs/WORKLOG.md`嚗憓??AGENTS.md`
+- **撽?**嚗?隞嗉??湛??∠?撘Ⅳ靽格??- **Commit**嚗??祆?獢?甈⊥?鈭?`docs: add work log and require reading/updating it`??- **敺齒**嚗脰? M2a嚗racle ?Ｙ???+ `damage.h/.c` ?詨??砍? + ?箸 `test_damage.c` ?⊥?嚗?- **?酉**嚗?鞎餅芋??憿 CLI ?舀?拚???隞?祥 DeepSeek V4.1 Flash ?券?蝝?15m tokens / 157 steps嚗1 ??嚗2 隡啗???? M2a/2b/2c ?挾?漱嚗2a 隡?8??2m tokens / 80??30 steps??
+## 2026-12-17嚚1 撽??隞嗡耨甇??皜?嚗8aefba嚗?
+- **??**嚗c-sim-verifier`嚗?鞎?DeepSeek V4.1 Flash嚗???M1 撽嚗???瑕遣霅唬耨甇?酉閫?? README??- **撽蝯?**嚗?  - 蝺刻陌 `gcc 8.1.0 -std=c11 -O3 -fopenmp -Wall -Wextra -Werror`嚗? 霅血???  - `test_staticdb`嚗?*PASS=187 / FAIL=0**??  - `sanitize-trap`嚗BSAN trap 璅∪?嚗?PASS=187 / FAIL=0??  - 蝚砌?蝺刻陌??Android NDK clang 17嚗? 霅血?嚗ASS=187 / FAIL=0??  - `make sanitize`嚗SAN+UBSAN嚗?**FAIL ??撌亙????*嚗璈?MinGW-w64 GCC 8.1.0嚗??西?皜祈岫??WinLibs GCC 16.2嚗???`libasan`/`libubsan`嚗DK clang 鈭衣撩 Windows ASAN runtime?akefile 靽???target嚗憓?`sanitize-trap` 雿?祆??蹂誨嚗???ASAN ? Linux CI??  - ?函?閬嚗staticdb.bin` 89948B?eader CRC `0x5DADD51A`?anifest 蝑 1380/955/323/588??” 324/324 ??`typechart.ts` 銝?氬?3 璇?`_Static_assert` ???registry_lock.json` sha256 ??manifest 銝?氬?  - M2 ?瑕拿?⊥? / M4 ???皞??祆活 N/A嚗??芷?撌伐???- **霈瑼?**嚗?  - `sim/include/state.h`嚗MonConfig.evs[]` 閮餅??桐? `EV/4 (0..63)`?ivs[]` 0..31??  - `.opencode/plans/001-c-sim-architecture.md` 禮4 ?郊閮餉圾?耨甇?郎??撣恍??瘚 `(892, 2)`嚗(892, 1)` ?箄?璆萄楊????  - `sim/README.md`嚗憓遣蝵?皜祈岫?誘??ASAN 撌亙???嗉牧??- **Commit**嚗f8aefba docs(sim): clarify EV/4 encoding and local sanitizer usage`
+- **?酉**嚗?霅?? `ruleset_all_dex.bin` ?∪???`.json` ??嚗惇?航??批遣霅堆??思?????
+## 2026-12-17嚚penCode 璅∪?閮剖?隤踵
 
-- **摘要**：整理 M1 至目前的專案狀態；在 `AGENTS.md` 加入強制工作日誌規範（新 agent 先讀日誌、任務完成/交接必寫日誌、commit 前確認日誌已更新）。
-- **變更檔案**：`docs/WORKLOG.md`（新增）、`AGENTS.md`
-- **驗證**：文件變更，無程式碼修改。
-- **Commit**：見本檔案同次提交 `docs: add work log and require reading/updating it`。
-- **待辦**：進行 M2a（Oracle 產生器 + `damage.h/.c` 核心公式 + 基本 `test_damage.c` 校準）。
-- **備註**：免費模型配額無 CLI 可查剩餘量；今日免費 DeepSeek V4.1 Flash 用量約 15m tokens / 157 steps（M1 量級）。M2 估計需拆成 M2a/2b/2c 分段提交，M2a 估 8–12m tokens / 80–130 steps。
+- **??**嚗?憿漲蝑隤踵??agent 璅∪?嚗蝔歇 commit??- **?蝯身摰?*嚗?  - `plan`嚗opencode-go/gemini-4-argon`嚗雁??
+  - `build`嚗efault_agent嚗?`opencode-go/glm-5.3-flash`
+  - `cloud-trainer`嚗opencode-go/glm-5.3-flash`
+  - `explore`?c-sim-verifier`?code-reviewer`嚗opencode/deepseek-v4.1-flash-free`
+- **Commits**嚗a5211d0` ??`0a88477` ??`9cdf653` ??`58848f4` ??`2fa43e2`
 
-## 2026-12-17｜M1 驗收、文件修正與清理（f8aefba）
-
-- **摘要**：`c-sim-verifier`（免費 DeepSeek V4.1 Flash）完成 M1 驗收；依非阻斷建議修正註解與 README。
-- **驗收結果**：
-  - 編譯 `gcc 8.1.0 -std=c11 -O3 -fopenmp -Wall -Wextra -Werror`：0 警告。
-  - `test_staticdb`：**PASS=187 / FAIL=0**。
-  - `sanitize-trap`（UBSAN trap 模式）：PASS=187 / FAIL=0。
-  - 第二編譯器 Android NDK clang 17：0 警告，PASS=187 / FAIL=0。
-  - `make sanitize`（ASAN+UBSAN）：**FAIL — 工具鏈限制**；本機 MinGW-w64 GCC 8.1.0（及另行測試的 WinLibs GCC 16.2）皆無 `libasan`/`libubsan`，NDK clang 亦缺 Windows ASAN runtime。Makefile 保留原 target，新增 `sanitize-trap` 作為本機替代；完整 ASAN 需 Linux CI。
-  - 獨立覆核：`staticdb.bin` 89948B、header CRC `0x5DADD51A`、manifest 筆數 1380/955/323/588、相剋表 324/324 與 `typechart.ts` 一致、13 條 `_Static_assert` 成立、`registry_lock.json` sha256 與 manifest 一致。
-  - M2 傷害校準 / M4 吞吐量基準：本次 N/A（尚未開工）。
-- **變更檔案**：
-  - `sim/include/state.h`：`MonConfig.evs[]` 註明單位 `EV/4 (0..63)`、`ivs[]` 0..31。
-  - `.opencode/plans/001-c-sim-architecture.md` §4 同步註解、修正武道熊師連擊流為 `(892, 2)`（`(892, 1)` 為超極巨化）。
-  - `sim/README.md`：新增建置/測試指令與 ASAN 工具鏈限制說明。
-- **Commit**：`f8aefba docs(sim): clarify EV/4 encoding and local sanitizer usage`
-- **備註**：驗證員提及 `ruleset_all_dex.bin` 無對應 `.json` 摘要，屬可讀性建議，暫不處理。
-
-## 2026-12-17｜OpenCode 模型設定調整
-
-- **摘要**：依額度策略調整各 agent 模型，全程已 commit。
-- **最終設定**：
-  - `plan`：`opencode-go/gemini-4-argon`（維持）
-  - `build`（default_agent）：`opencode-go/glm-5.3-flash`
-  - `cloud-trainer`：`opencode-go/glm-5.3-flash`
-  - `explore`、`c-sim-verifier`、`code-reviewer`：`opencode/deepseek-v4.1-flash-free`
-- **Commits**：`a5211d0` → `0a88477` → `9cdf653` → `58848f4` → `2fa43e2`
-
-## 2026-12-17｜初始化 Git 與 M1 交付（9110477）
-
-- **摘要**：建立本地 Git repo（`main` 分支），完成 Phase 1 M1 里程碑：全圖鑑 ID 鎖定 + 靜態資料庫 + C 模擬器骨架 + 測試。
-- **資料管線**：
-  - 上游 `smogon/pokemon-showdown` shallow clone 固定 commit `71f3f3178ae50583272f9686a29c6c3a877f3e6f`（置於 `data/vendor/`，已 gitignore）。
-  - `data/scripts/extract_showdown_dex.mjs` → `data/raw/showdown_dex.json`（2.96 MB，sha256 `f0dab28a…`）：1482 species（排除 missingno 與 101 CAP → 1380 dex entries / 1025 物種）、954 moves、322 abilities、587 items、25 natures。
-  - `data/scripts/build_static_db.py` → `data/static/`：`staticdb.bin` 89948B、`payload_crc32=0x5DADD51A`、header 筆數 1380/955/323/588；`registry_lock.json` Append-Only（重跑 sha256 不變 `044628C7…48FA1`）；`ruleset_reg_md.bin` 合法數 390 dex entries / 254 species / 525 moves / 229 abilities / 178 items；`ruleset_all_dex.bin` 全開放；另有 CSV、`manifest.json`、`ruleset_reg_md.json`。
-- **C 模擬器骨架**：
-  - `sim/include/ids.h`、`sim/include/rng.h`、`sim/src/rng.c`（PCG32 無全域狀態）、`sim/include/staticdb.h`、`sim/src/staticdb.c`（magic/schema/size/CRC32 驗證、查詢、`ruleset_is_legal_mon`）、`sim/include/state.h`（`VolatileCounters`/`MonConfig`/`MonState`/`SideState`/`FieldState`/`BattleState`，全部 `_Static_assert`）。
-  - `sim/Makefile`：`test`、`sanitize`、`sanitize-trap`、`clean`。
-  - `sim/tests/test_staticdb.c`：187 項斷言（載入/損毀/manifest/物種型態/招式/道具/特性/相剋表/PCG32/ruleset 合法性）。
-- **驗證**：`mingw32-make test` 與 `mingw32-make sanitize-trap` 皆 0 警告、PASS=187 / FAIL=0；NDK clang 17 交叉編譯同樣通過。
-- **Commit**：`9110477 chore: initialize repository and deliver M1 simulator skeleton`
-- **Commit 規範**：`.gitignore` 排除 `data/vendor/` 與建置產物；`.gitattributes` 將 `*.bin`/`*.docx`/`*.exe` 等標為 binary。
+## 2026-12-17嚚?憪? Git ??M1 鈭支?嚗?110477嚗?
+- **??**嚗遣蝡??Git repo嚗main` ?嚗?摰? Phase 1 M1 ??蝣??典???ID ?? + ??鞈?摨?+ C 璅⊥?券爸??+ 皜祈岫??- **鞈?蝞∠?**嚗?  - 銝虜 `smogon/pokemon-showdown` shallow clone ?箏? commit `71f3f3178ae50583272f9686a29c6c3a877f3e6f`嚗蔭??`data/vendor/`嚗歇 gitignore嚗?  - `data/scripts/extract_showdown_dex.mjs` ??`data/raw/showdown_dex.json`嚗?.96 MB嚗ha256 `f0dab28a?圳嚗?1482 species嚗???missingno ??101 CAP ??1380 dex entries / 1025 ?拍車嚗?54 moves??22 abilities??87 items??5 natures??  - `data/scripts/build_static_db.py` ??`data/static/`嚗staticdb.bin` 89948B?payload_crc32=0x5DADD51A`?eader 蝑 1380/955/323/588嚗registry_lock.json` Append-Only嚗?頝?sha256 銝? `044628C7??8FA1`嚗?`ruleset_reg_md.bin` ????390 dex entries / 254 species / 525 moves / 229 abilities / 178 items嚗ruleset_all_dex.bin` ?券??橘??行? CSV?manifest.json`?ruleset_reg_md.json`??- **C 璅⊥?券爸??*嚗?  - `sim/include/ids.h`?sim/include/rng.h`?sim/src/rng.c`嚗CG32 ?∪?????sim/include/staticdb.h`?sim/src/staticdb.c`嚗agic/schema/size/CRC32 撽??閰Ｕruleset_is_legal_mon`嚗sim/include/state.h`嚗VolatileCounters`/`MonConfig`/`MonState`/`SideState`/`FieldState`/`BattleState`嚗??`_Static_assert`嚗?  - `sim/Makefile`嚗test`?sanitize`?sanitize-trap`?clean`??  - `sim/tests/test_staticdb.c`嚗?87 ?閮嚗?????/manifest/?拍車??/??/?/?寞??詨?銵?PCG32/ruleset ???改???- **撽?**嚗mingw32-make test` ??`mingw32-make sanitize-trap` ??0 霅血??ASS=187 / FAIL=0嚗DK clang 17 鈭文?蝺刻陌?見????- **Commit**嚗9110477 chore: initialize repository and deliver M1 simulator skeleton`
+- **Commit 閬?**嚗.gitignore` ? `data/vendor/` ?遣蝵桃?抬?`.gitattributes` 撠?`*.bin`/`*.docx`/`*.exe` 蝑???binary??

@@ -85,6 +85,7 @@ typedef struct {
     long hp_inj[8][3]; int n_hp;
     long status_inj[8][3]; int n_status;
     uint8_t quark_inj[SIDE_COUNT][2];
+    uint8_t flashfire_inj[SIDE_COUNT][2];   /* F 行：Flash Fire volatile 注入 */
     /* HPe：回合末場上 HP 期望 */
     long hp_expect[SIDE_COUNT][2];
     int n_hp_expect;
@@ -161,6 +162,9 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
             if (ti >= 0 && c->quark_inj[s][slot] != 0u) {
                 st.mons[s][ti].vol.boosted_stat_info |= (c->quark_inj[s][slot] & 0x07u);
                 st.mons[s][ti].volatile_flags |= VOL_QUARK_DRIVE;
+            }
+            if (ti >= 0 && c->flashfire_inj[s][slot] != 0u) {
+                st.mons[s][ti].volatile_flags |= VOL_FLASH_FIRE;
             }
         }
     }
@@ -411,6 +415,11 @@ int main(int argc, char** argv) {
             const int s = (int)v[0], slot = (int)v[1];
             const int ti = cd.active_slots[s][slot];
             if (ti >= 0) cd.quark_inj[s][slot] = (uint8_t)v[2];
+        } else if (strcmp(tag, "F") == 0 && n >= 2) {
+            /* Flash Fire volatile 注入（複驗員 B11） */
+            const int s = (int)v[0], slot = (int)v[1];
+            const int ti = cd.active_slots[s][slot];
+            if (ti >= 0) cd.flashfire_inj[s][slot] = 1;
         } else if (strcmp(tag, "U") == 0 && n >= 3) {
             cd.status_inj[cd.n_status][0] = v[0];
             cd.status_inj[cd.n_status][1] = v[1];

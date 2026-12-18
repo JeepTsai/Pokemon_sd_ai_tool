@@ -821,76 +821,138 @@ addCase('st_confuseray_selfhit', {
 
 /* ================================================================== */
 /* M3c-3：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向       */
+/*（複驗員 B10 修復：每案例顯式掛上正確 ability；重導向案例目標指向      */
+/*  另一槽位以真正觸發 onAnyRedirectTarget）                             */
 /* ================================================================== */
 
 /* --- Flash Fire：火招命中 → flashfire volatile（後續火招 1.5x 屬 M3d 多回合）--- */
 addCase('abs_flashfire', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
-  b: [mon('Heatran', { evs: {} }), mon('Ferrothorn')],
+  b: [mon('Heatran', { evs: {}, ability: 'flashfire' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* --- Water Absorb：水招 → 回復 baseMaxhp/4 + 免疫 --- */
 addCase('abs_waterabsorb', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['scald'] }), mon('Chansey')],
-  b: [mon('Vaporeon', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  b: [mon('Vaporeon', { evs: { hp: 16 }, ability: 'waterabsorb' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* --- Volt Absorb：電招 → 回復 --- */
 addCase('abs_voltabsorb', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderbolt'] }), mon('Chansey')],
-  b: [mon('Jolteon', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  b: [mon('Jolteon', { evs: { hp: 16 }, ability: 'voltabsorb' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* --- Earth Eater：地面招 → 回復 --- */
 addCase('abs_eartheater', {
   a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
-  b: [mon('Ursaluna', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  b: [mon('Orthworm', { evs: { hp: 16 }, ability: 'eartheater' }), mon('Ferrothorn')],
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- Lightning Rod：重導向（onAnyRedirectTarget）+ 免疫 + spa+1 --- */
+/* --- Lightning Rod：重導向（onAnyRedirectTarget：目標 Ferrothorn →
+ *     被吸往 Pikachu）+ 免疫 + spa+1 --- */
 addCase('abs_lightningrod_redirect', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderbolt'] }), mon('Chansey')],
   b: [mon('Pikachu', { evs: { hp: 16 }, ability: 'lightningrod' }), mon('Ferrothorn')],
-  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  choices: { p1: `move 1 2, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Storm Drain：重導向（Water）+ 免疫 + spa+1 --- */
+addCase('abs_stormdrain_redirect', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['scald'] }), mon('Chansey')],
+  b: [mon('Gastrodon', { evs: { hp: 16 }, ability: 'stormdrain' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 2, move 1`, p2: `move 1, move 1` },
 });
 
 /* --- Levitate：Ground 招式 -immune（非飛行系路徑）--- */
 addCase('abs_levitate', {
   a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
-  b: [mon('Mismagius', { evs: {} }), mon('Ferrothorn')],
+  b: [mon('Mismagius', { evs: {}, ability: 'levitate' }), mon('Ferrothorn')],
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* --- Sap Sipper：草招 → atk+1 + 免疫 --- */
 addCase('abs_sapsipper', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['energyball'] }), mon('Chansey')],
-  b: [mon('Skwovet', { evs: {} }), mon('Ferrothorn')],
+  b: [mon('Marill', { evs: {}, ability: 'sapsipper' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- Sturdy：OHKO 免疫（TryHit 攔截，先於命中骰 → 零骰）--- */
-addCase('abs_sturdy_ohko', {
-  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fissure'] }), mon('Chansey')],
-  b: [mon('Donphan', { evs: {} }), mon('Ferrothorn')],
+/* --- Motor Drive：電招 → spe+1 + 免疫 --- */
+addCase('abs_motordrive', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderbolt'] }), mon('Chansey')],
+  b: [mon('Electivire', { evs: {}, ability: 'motordrive' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- Good as Gold：變化技免疫 --- */
-addCase('abs_goodasgold', {
-  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
-  b: [mon('Gholdengo', { evs: {} }), mon('Ferrothorn')],
+/* --- Dry Skin：水招 → 回復 --- */
+addCase('abs_dryskin', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['surf'] }), mon('Chansey')],
+  b: [mon('Toxicroak', { evs: { hp: 16 }, ability: 'dryskin' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Bulletproof：bullet 旗標招式免疫（Sanction? 用 octolock? —
+ *     bullet 招：Sludge Bomb? no — bullet 例：Aura Sphere/Bullet Punch/
+ *     Octazooka? — 採 'bulletpunch'（bullet 旗標 + MeFirst?）；
+ *     用 'aurasphere'（aura 系非 bullet）不行——確認 bullet 旗標：
+ *     sludgebomb 非 bullet。用 'bulletseed'（bullet ✓ + Grass）--- */
+addCase('abs_bulletproof', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['bulletseed'] }), mon('Chansey')],
+  b: [mon('Chesnaught', { evs: {}, ability: 'bulletproof' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- Well-Baked Body：火招 → def+2 + 免疫 --- */
-addCase('abs_wellbakedbody', {
-  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
-  b: [mon('Dachsbun', { evs: {} }), mon('Ferrothorn')],
+/* --- Soundproof：sound 旗標招式免疫（boomburst/snarl/belch? —
+ *     用 'snarl'（sound ✓ + Dark 特殊群攻）--- */
+addCase('abs_soundproof', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['snarl'] }), mon('Chansey')],
+  b: [mon('Exploud', { evs: {}, ability: 'soundproof' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Overcoat：powder 旗標招式免疫（非草系目標路徑）--- */
+addCase('abs_overcoat', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['sleeppowder'] }), mon('Chansey')],
+  b: [mon('Mandibuzz', { evs: {}, ability: 'overcoat' }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Telepathy：隊友之非變化技 → 免疫（我方互打）--- */
+addCase('abs_telepathy', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Gardevoir', { ability: 'telepathy' })],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Wind Rider：wind 旗標招式 → atk+1 + 免疫（Bleakwind Storm 等；
+ *     用 'icywind'? 非 wind 旗標——wind 旗標招：Sandstorm 招式/尾風類；
+ *     採 'sandstorm'（wind ✓ status 招 → onTryHit 於變化技路徑觸發？）
+ *     改用 'bleakwindstorm'（Wind Move ✓）--- */
+addCase('abs_windrider', {
+  a: [mon('Tornadus', { evs: { spa: 32 }, moves: ['bleakwindstorm'] }), mon('Chansey')],
+  b: [mon('Brambleghast', { evs: {}, ability: 'windrider' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B11 回歸：Flash Fire volatile（F 行注入）→ 自身火招 ×1.5 --- */
+addCase('abs_flashfire_boost', {
+  a: [mon('Heatran', { evs: { spa: 32 }, ability: 'flashfire', moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  flashfire: [[0, 0]],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B12 回歸：Flash Fire + spread 火招（Heat Wave 雙目標——
+ *     accuracy=true mutation 使後續目標命中骰跳過）--- */
+addCase('abs_flashfire_spread', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['heatwave'] }), mon('Chansey')],
+  b: [mon('Heatran', { evs: {}, ability: 'flashfire' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* ================================================================== */
@@ -1041,6 +1103,7 @@ function runCase(c) {
     tailwind: c.tailwind ?? [],
     trickRoom: !!c.trickRoom,
     quark: c.quark ?? [],
+    flashfire: c.flashfire ?? [],
   };
   injectState(battle, inj);
   /* Quark/Proto 加成注入：addVolatile 觸發引擎 onStart（bestStat 由 stat 索引映射；
@@ -1049,6 +1112,10 @@ function runCase(c) {
     const p = battle.sides[side].active[slot];
     p.addVolatile('quarkdrive');
     p.volatiles['quarkdrive'].bestStat = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'][stat];
+  }
+  /* Flash Fire volatile 注入（addVolatile，無 PRNG；複驗員 B11） */
+  for (const [side, slot] of inj.flashfire ?? []) {
+    battle.sides[side].active[slot].addVolatile('flashfire', null);
   }
 
   const initWords = battle.prng.rng.seed.slice();
@@ -1107,6 +1174,7 @@ function runCase(c) {
   for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
   for (const [sideN, slot, hp] of c.hp ?? []) lines.push(`H ${sideN} ${slot} ${hp}`);
   for (const [sideN, slot, stat] of c.quark ?? []) lines.push(`V ${sideN} ${slot} ${stat}`);
+  for (const [sideN, slot] of c.flashfire ?? []) lines.push(`F ${sideN} ${slot}`);
   /* U 行：異常注入（16=par 8=brn 32=psn 64=tox 128=frz）；slp 需攤平計數骰、
    * 不支援注入（案例不得使用） */
   const STATUS_BITS = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };

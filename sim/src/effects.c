@@ -394,10 +394,13 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
     uint32_t evt = ability_evt_mask(ctx->in, atk) | item_evt_mask(ctx->in, atk) |
                    ability_evt_mask(ctx->in, def);
     /* Fast-Path Skip：三方皆無進攻端能力修正 hook（含場地級 Ruin 除外）→ 僅 Hustle 系
-     * 直改與 Weather 進攻修正不存在於此事件；直接回傳 */
+     * 直改與 Weather 進攻修正不存在於此事件；直接回傳。
+     * 例外：Flash Fire volatile（condition 子物件之 onModifyAtk/SpA——複驗員 B11） */
     if (!(evt & (EVT_ON_MODIFY_ATK | EVT_ON_MODIFY_SPA)) &&
         ctx->in->field.ruin_atk_speed == 0 && ctx->in->field.ruin_spa_speed == 0 &&
-        ctx->in->field.attacker_ally_ability_id != ABILITY_FLOWERGIFT) {
+        ctx->in->field.attacker_ally_ability_id != ABILITY_FLOWERGIFT &&
+        !(atk->ability_id == ABILITY_FLASHFIRE &&
+          (atk->battle_volatile_flags & DMON_VOL_FLAG_FLASHFIRE) != 0u)) {
         return atk_in;
     }
 
