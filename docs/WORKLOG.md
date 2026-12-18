@@ -5,6 +5,29 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-b 複驗 re-confirm PASS（全閉環）：突變 d 必爆（mega_mask 0x01→0x03）、死者 slot 語意鎖與探針一致——M4-b 關帳
+
+- **複驗（c-sim-verifier，對 fix `26c36b2`）針對性複確認 PASS**：
+  - **突變 d 重跑**：temp 副本移除 species 對應柵 → test_api exit 1
+    （PASS=77 FAIL=1，爆點「僅 slot0 亮；Dragonite 持同石不得 Mega
+    （實得 03）」）；還原回綠 **78/78**、指紋 719b49f0 不變。
+  - **死者 slot 語意鎖核實**：其獨立探針（4 狀態 64 招位）以現行源碼
+    重跑——遮罩全 0、引擎回 0（非 -3）與 test_api 新兩斷言一致；
+    api.h 等價範圍註（存活 slot＋staticdb 內招式）與實測相符。
+  - **全套 clean rebuild**：0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+    **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+    **test_api 78 斷言 fail=0**；sanitize-trap 同組數字全綠（無 UB）；
+    repo_guard PASS、git status 0 行、三檔 U+FFFD 全淨。
+  - 無新增 B/N 問題；既有備註不變（完整 ASAN 待 Linux/Clang）。
+- **M4-b 關帳**（交付 `abe7c4f` → 複驗 FAIL B1 → 收斂 `26c36b2` →
+  re-confirm PASS）。下一站 **M4-c：encode.h/.c**——NN 觀測編碼
+  （SIM_OBS_SCHEMA_VERSION、全圖鑑 int32 ID＋float 連續特徵、
+  OTS=Reg M-D 正式模式／CTS 依 revealed_moves 遮蔽）；其後 M4-d
+  bindings。
+- **Commit**：本條目為關帳日誌記錄（無程式變更；收斂 commit=`26c36b2`）。
+
+---
+
 ## 2026-12-18｜M4-b 複驗 FAIL（B1）→ 收斂：mega species 對應柵之隔離案例（不匹配石）、遮罩⇔-3 等價範圍註明＋死者 slot 語意鎖（test_api 76→78 斷言）
 
 - **複驗（c-sim-verifier，對 `abe7c4f`）判定 FAIL——僅 B1 一項，其餘全 PASS**：
