@@ -44,7 +44,7 @@ import zlib
 # 與 sim/include/ids.h / staticdb.h 對齊之常數（單一真理來源 = 本檔與 headers 同步）
 # ---------------------------------------------------------------------------
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAGIC_PKSD = 0x504B5344  # little-endian bytes: 'P','K','S','D'
 
 SPECIES_MAX = 4096
@@ -74,6 +74,12 @@ CATEGORY_PHYSICAL = 0
 CATEGORY_SPECIAL = 1
 CATEGORY_STATUS = 2
 CATEGORY_MAP = {"Physical": CATEGORY_PHYSICAL, "Special": CATEGORY_SPECIAL, "Status": CATEGORY_STATUS}
+
+# M3c-4：天氣/場地 ID（ids.h WeatherID/TerrainID 枚舉同步）
+WEATHER_ID = {"sunnyday": 1, "raindance": 2, "sandstorm": 3,
+              "snowscape": 4, "hail": 4, "desolateland": 5, "primordialsea": 6}
+TERRAIN_ID = {"electricterrain": 1, "grassyterrain": 2,
+              "psychicterrain": 3, "mistyterrain": 4}
 
 # 招式 target（對齊 ids.h 的 MoveTarget 枚舉；順序固定不可重排）
 MOVE_TARGETS = [
@@ -331,8 +337,8 @@ def encode_secondary_chance(move):
         if isinstance(st, str) and st.lower() in STATUS_CODE:
             chance = 100
         else:
-            boosts = move.get("boosts")
-            if isinstance(boosts, dict) and boosts and encode_boost_arg(boosts):
+            eff, src = _boost_source(move)
+            if eff != 0:
                 chance = 100
     return min(100, chance)
 
@@ -364,7 +370,7 @@ def encode_secondary_arg(move):
         for c in candidates:
             boosts = c.get("boosts")
             if isinstance(boosts, dict) and boosts:
-                idx_down = encode_boost_arg(boosts) if len(boosts) == 1 else 0
+                idx_down = encode_boost_n(boosts, 0) if len(boosts) == 1 else 0
                 if idx_down:
                     arg = idx_down | 0x08  # bit3 = boost 標記（與狀態碼 bits0..2 區分）
                     break
@@ -375,7 +381,7 @@ def encode_secondary_arg(move):
     if arg == 0 and move.get("category") == "Status":
         boosts = move.get("boosts")
         if isinstance(boosts, dict) and boosts:
-            arg = encode_boost_arg(boosts)
+            arg = encode_boost_n(boosts, 0)
     if arg == 0 and move.get("category") == "Status":
         # 守住家族 / side / field variant（effect_id 6/7/8 之 arg）
         name = move.get("name", "").lower().replace(" ", "")
@@ -385,6 +391,10 @@ def encode_secondary_arg(move):
             arg = SIDE_COND_VARIANTS[move.get("sideCondition")]
         elif move.get("pseudoWeather") in FIELD_COND_VARIANTS:
             arg = FIELD_COND_VARIANTS[move.get("pseudoWeather")]
+        elif move.get("weather") and WEATHER_ID.get(move.get("weather").lower()) is not None:
+            arg = WEATHER_ID[move.get("weather").lower()]   # effect_id 14（WeatherID）
+        elif move.get("terrain") and TERRAIN_ID.get(move.get("terrain").lower()) is not None:
+            arg = TERRAIN_ID[move.get("terrain").lower()]   # effect_id 15（TerrainID）
     if arg == 0 and move.get("category") == "Status":
         # heal（effect_id 13）：arg = num | den<<4
         heal = move.get("heal")
@@ -419,16 +429,37 @@ SIDE_COND_VARIANTS = {"tailwind": 0, "reflect": 1, "lightscreen": 2,
 FIELD_COND_VARIANTS = {"trickroom": 0}
 
 
-def encode_boost_arg(boosts):
-    """單一能力階級編碼：idx(bits0..2) | mag(bits4..6) | down(bit7)。
-    多重能力階級招式（Coil/Victory Dance 等）不編碼（回傳 0，案例不得使用）。"""
-    if len(boosts) != 1:
-        return 0
-    stat, delta = next(iter(boosts.items()))
+def encode_boost_item(stat, delta):
     idx = STAT_INDEX.get(stat.lower(), 0)
     mag = abs(int(delta))
     down = 1 if delta < 0 else 0
     return (idx & 0x07) | ((mag & 0x07) << 4) | (down << 7)
+
+
+def encode_boost_n(boosts, n):
+    """boosts dict 之第 n 項（0-based）編碼；不足或非 dict → 0。
+    順序 = Showdown boosts 物件插入序（runMoveEffects 之迭代序）。"""
+    items = list(boosts.items()) if isinstance(boosts, dict) else []
+    return encode_boost_item(items[n][0], items[n][1]) if len(items) > n else 0
+
+
+def _boost_source(move):
+    """effect_id 4/5 之 boosts 來源（5 = self.boosts、4 = top-level boosts）。"""
+    self_boosts = (move.get("self") or {}).get("boosts")
+    if isinstance(self_boosts, dict) and self_boosts and encode_boost_n(self_boosts, 0):
+        return 5, self_boosts
+    boosts = move.get("boosts")
+    if isinstance(boosts, dict) and boosts and encode_boost_n(boosts, 0):
+        return 4, boosts
+    return 0, None
+
+
+def encode_boost_arg_n(move, n):
+    """MoveEntry.effect_arg2/arg3（schema 2）：第 2/3 項能力階級編碼。"""
+    eff, src = _boost_source(move)
+    if eff == 0 or src is None:
+        return 0
+    return encode_boost_n(src, n - 1)
 
 
 def encode_move_effect(move):
@@ -478,6 +509,16 @@ def encode_move_effect(move):
     heal = move.get("heal")
     if isinstance(heal, list) and len(heal) == 2 and 1 <= int(heal[0]) <= 7 and 1 <= int(heal[1]) <= 7:
         return 13   # arg = num | den<<4（recover/roost/moonlight = [1,2]）
+    wx = move.get("weather")
+    if isinstance(wx, str):
+        wx_code = WEATHER_ID.get(wx.lower())
+        if wx_code is not None:
+            return 14   # arg = WeatherID（build_static_db WEATHER_ID 同步 ids.h）
+    ter = move.get("terrain")
+    if isinstance(ter, str):
+        ter_code = TERRAIN_ID.get(ter.lower())
+        if ter_code is not None:
+            return 15   # arg = TerrainID
     if move.get("volatileStatus") == "confusion":
         return STATUS_MOVE_EFFECT_CONFUSION
     if name in PROTECT_VARIANTS:
@@ -492,10 +533,10 @@ def encode_move_effect(move):
     if isinstance(st, str) and st.lower() in STATUS_CODE:
         return 3
     self_boosts = (move.get("self") or {}).get("boosts")
-    if isinstance(self_boosts, dict) and self_boosts and encode_boost_arg(self_boosts):
+    eff, _ = _boost_source(move)
+    if eff == 5:
         return 5
-    boosts = move.get("boosts")
-    if isinstance(boosts, dict) and boosts and encode_boost_arg(boosts):
+    if eff == 4:
         return 4
     return 0
 
@@ -547,13 +588,13 @@ def encode_item_flags(it):
 
 HDR_FMT = "<7I9I"            # StaticDBHeader = 64 B
 SPECIES_FMT = "<6Hf12B"      # SpeciesEntry = 28 B
-MOVE_FMT = "<HHHBBBBbBBBBBII"  # MoveEntry = 24 B
+MOVE_FMT = "<HHHBBBBbBBBBBIIBB2x"  # MoveEntry = 28 B（M3c-4 schema 2：+effect_arg2/arg3）
 ABILITY_FMT = "<HHII"        # AbilityEntry = 12 B
 ITEM_FMT = "<HHHBBBBHII"     # ItemEntry = 20 B
 
 assert struct.calcsize(HDR_FMT) == 64
 assert struct.calcsize(SPECIES_FMT) == 28
-assert struct.calcsize(MOVE_FMT) == 24
+assert struct.calcsize(MOVE_FMT) == 28
 assert struct.calcsize(ABILITY_FMT) == 12
 assert struct.calcsize(ITEM_FMT) == 20
 
@@ -951,7 +992,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
     for mid in range(num_moves):
         mv = moves_by_id.get(mid)
         if mv is None:
-            move_payload += struct.pack(MOVE_FMT, 0, 0, 0, TYPE_NONE, CATEGORY_STATUS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            move_payload += struct.pack(MOVE_FMT, 0, 0, 0, TYPE_NONE, CATEGORY_STATUS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             continue
         mtype = map_type(mv.get("type"))
         cat = CATEGORY_MAP.get(mv.get("category", "Status"), CATEGORY_STATUS)
@@ -965,6 +1006,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             encode_secondary_chance(mv), encode_secondary_arg(mv),
             encode_recoil_drain(mv), encode_crit_multihit(mv),
             encode_move_flags_full(mv), encode_event_mask(mv),
+            encode_boost_arg_n(mv, 2), encode_boost_arg_n(mv, 3),
         )
 
     num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1

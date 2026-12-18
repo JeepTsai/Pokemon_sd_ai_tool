@@ -96,6 +96,9 @@ typedef struct {
     int n_sld;
     long fld_expect;
     int n_fld;
+    /* Fld 擴充（M3c-4）：weather/terrain ID 與剩餘回合 */
+    uint8_t fld_weather, fld_weather_turns, fld_terrain, fld_terrain_turns;
+    int n_fld_ext;
     /* 選擇 */
     JointChoice choice;
     /* 快照 */
@@ -277,6 +280,19 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
         } else {
             g_pass++;
         }
+        if (c->n_fld_ext > 0) {
+            const long got[4] = { st.field.weather, st.field.weather_turns,
+                                  st.field.terrain, st.field.terrain_turns };
+            const long exp[4] = { c->fld_weather, c->fld_weather_turns,
+                                  c->fld_terrain, c->fld_terrain_turns };
+            for (int k = 0; k < 4; k++) {
+                if (got[k] != exp[k]) {
+                    failf("Fld 擴充欄 %d 不符：C=%ld expected=%ld", k, got[k], exp[k]);
+                } else {
+                    g_pass++;
+                }
+            }
+        }
     }
     if (g_case_fail == 0) {
         int checks = 0;
@@ -365,6 +381,13 @@ int main(int argc, char** argv) {
         } else if (strcmp(tag, "Fld") == 0 && n >= 1) {
             cd.fld_expect = v[0];
             cd.n_fld++;
+            if (n >= 5) {
+                cd.fld_weather = (uint8_t)v[1];
+                cd.fld_weather_turns = (uint8_t)v[2];
+                cd.fld_terrain = (uint8_t)v[3];
+                cd.fld_terrain_turns = (uint8_t)v[4];
+                cd.n_fld_ext++;
+            }
         } else if (strcmp(tag, "L") == 0 && n >= 3) {
             cd.active_slots[v[0]][v[1]] = (int8_t)v[2];
         } else if (strcmp(tag, "X") == 0 && n >= 2) {

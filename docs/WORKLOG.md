@@ -34,6 +34,43 @@
 
 ---
 
+## 2026-12-18｜M3c-4 交付：多重能力階級（schema 2）/ 天氣 / 場地（109 案例 / 9855 檢查零誤差）
+
+- **摘要**：M3c-4 完成——
+  - **staticdb schema 2**：MoveEntry 24 → **28 bytes**（+`effect_arg2`/`effect_arg3`
+    +2 spare；schema_version 2；reader 以 sizeof(MoveEntry) 自動對齊）。
+    多重能力階級編碼：`encode_boost_n`（boosts dict 插入序逐項）→
+    effect_id 4/5 之 arg1/arg2/arg3（Shift Gear spe+2→atk+1、Dragon Dance
+    atk+1→spe+1、Coil atk+1→def+1→acc+1）；`_boost_source`（5=self.boosts、
+    4=top-level boosts）。C 端 boost dispatch 逐項套用。
+  - **天氣**：effect_id 14（arg = WeatherID：sunny1/rain2/sand3/snow4）——
+    setWeather（同天氣 fail、不同天氣取代、duration 5、無骰）；
+    殘留傷害：sandstorm 對非 Rock/Ground/Steel damage(baseMaxhp/16)
+    （eachEvent('Weather') speedSort 平局洗牌）；snow 無殘留傷害；
+    天氣 duration 於 residual 倒數（0 → 清除、callback 不跑）。
+  - **場地**：effect_id 15（arg = TerrainID）——setTerrain（同場地 fail、
+    不同取代、duration 5）；grassy terrain per-mon 殘留回復 baseMaxhp/16
+    （grounded、end=null 不倒數）；terrain duration 倒數；
+    misty terrain onSetStatus 一律阻斷、electric terrain 阻 slp
+    （try_set_status 守護，`mon_grounded` = 非飛行系非 Levitate）；
+    Grassy Terrain 之 EQ 減半由 M2 terrain BasePower hook 涵蓋。
+  - **Fld 行擴充**：`Fld <trickroom> <weather> <weather_turns> <terrain>
+    <terrain_turns>`（test_turn 解析 1 或 5 欄）。
+- **校準**：案例 98 → **109**（+11：mb_shiftgear/mb_dragondance/mb_coil、
+  wx_sandstorm、wx_rain_replace、wx_sandstorm_dup、ter_grassy、
+  ter_grassy_dup_fail、ter_replace、ter_electric_sleep_block、
+  ter_grassy_eq_weaken）；產生器確定（sha `A4CCE0BF…`）。
+- **驗證**：0 警告；staticdb PASS=189/FAIL=0（schema 2）；damage 409/13056；
+  **turn 109 案例/9855 檢查 fail=0**；sanitize-trap PASS。
+- **未處理（M3c-5/M3d 待辦）**：天氣/場地之傷害側其餘 hook（Misty/Sea 狀態、
+  snow 冰系 Def 1.5x 等——M2 部分 hook 已有）、psywave（champions 為 Past 不入案例）、
+  Wonder Guard、Simple/Contrary、Fake Out activeMoveActions、
+  Instruct/same-turn 重複行動之 Endure 邊界、M3d 同種子多回合校準
+  （守住 streak 第 2/3 次、睡眠倒數、FLINCH 後續回合）。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-3 交付：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向 + Flash Fire 強化（94 案例 / 8129 檢查零誤差）
 
 - **摘要**：M3c-3 完成——`turn.c` TryHit 步驟新增特性 onTryHit 派發

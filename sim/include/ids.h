@@ -217,6 +217,8 @@ typedef enum {
 #define MOVE_EFFECT_FOLLOWME    11
 #define MOVE_EFFECT_RAGEPOWDER  12
 #define MOVE_EFFECT_HEAL        13   /* arg = num | den<<4 */
+#define MOVE_EFFECT_WEATHER     14   /* arg = WeatherID（sunny/rain/sandstorm/snow） */
+#define MOVE_EFFECT_TERRAIN     15   /* arg = TerrainID */
 /* SECONDARY 狀態碼 7 = flinch（secondary_arg bits0..2） */
 
 /* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */

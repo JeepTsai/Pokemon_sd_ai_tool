@@ -198,8 +198,7 @@ static int mon_has_type(const MonState* mon, uint8_t type) {
 
 /* Showdown dex.getImmunity 之型別型異常免疫（typechart damageTaken === 3）：
  * brn→Fire、par→Electric（Gen6+）、psn/tox→Poison 或 Steel、frz→Ice；slp 無型別免疫。
- *（abilities.ts 之 onImmunity / Immunity 事件 handler 屬 M3c-2，案例不得使用） */
-static int status_type_immune(const MonState* target, uint8_t code) {
+ *（abilities.ts 之 onImmunity / Immunity 事件 handler 屬 M3c-2，案例不得使用） */static int status_type_immune(const MonState* target, uint8_t code) {
     switch (code) {
     case 1: return mon_has_type(target, TYPE_FIRE);
     case 2: return mon_has_type(target, TYPE_ELECTRIC);
@@ -208,6 +207,14 @@ static int status_type_immune(const MonState* target, uint8_t code) {
     case 6: return mon_has_type(target, TYPE_ICE);
     default: return 0;
     }
+}
+
+/* isGrounded()（turn 層；M3c-4）：非飛行系且非 Levitate。
+ * Gravity/Smack Down/Iron Ball 接地條件屬 M3c-5（案例不用）。 */
+static int mon_grounded(const MonState* mon) {
+    if (mon_has_type(mon, TYPE_FLYING)) return 0;
+    if (mon->current_ability_id == ABILITY_LEVITATE) return 0;
+    return 1;
 }
 
 /* pokemon.trySetStatus（champions 語意）：回傳 1=施加成功、0=失敗（無 PRNG 消耗，
@@ -220,6 +227,12 @@ static int try_set_status(BattleState* s, int t_side, MonState* target,
     /* trySetStatus: setStatus(this.status || status) — 已有任何異常（含 slp 計數）
      * → 施加現有異常 → status === status.id → fail。 */
     if (target->status != 0u) return 0;
+    /* 場地守護（terrain condition 之 onSetStatus；受方 grounded）：
+     * misty terrain → 一律阻斷；electric terrain → slp 阻斷。無骰。 */
+    if (mon_grounded(target)) {
+        if (s->field.terrain == TERRAIN_MISTY) return 0;
+        if (s->field.terrain == TERRAIN_ELECTRIC && code == 5u) return 0;
+    }
     if (status_type_immune(target, code)) return 0;
     /* Safeguard：onSetStatus（Move 效果、非穿透、target !== source）→ 阻斷 */
     if (s->sides[t_side].safeguard_turns > 0u && src_side != t_side) return 0;
@@ -995,12 +1008,29 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
             } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
+                /* boosts 表逐項套用（Showdown boost(moveData.boosts) 之插入序；
+                 * M3c-4 schema 2：arg1 = secondary_arg、arg2/arg3 = effect_arg2/3）*/
                 int b_idx = 0, b_delta = 0;
+                int applied_d = 0;
                 boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
-                const int applied_d = (eid == MOVE_EFFECT_BOOSTS)
+                applied_d = (eid == MOVE_EFFECT_BOOSTS)
                     ? apply_boost(target, b_idx, b_delta)
                     : apply_boost(attacker, b_idx, b_delta);
-                eff_ok = (applied_d != 0);   /* boostBy 0 → null → damage[i]=false */
+                boost_arg_decode(mv->effect_arg2, &b_idx, &b_delta);
+                if (b_delta != 0) {
+                    const int d2 = (eid == MOVE_EFFECT_BOOSTS)
+                        ? apply_boost(target, b_idx, b_delta)
+                        : apply_boost(attacker, b_idx, b_delta);
+                    if (d2 != 0) applied_d = d2;
+                }
+                boost_arg_decode(mv->effect_arg3, &b_idx, &b_delta);
+                if (b_delta != 0) {
+                    const int d3 = (eid == MOVE_EFFECT_BOOSTS)
+                        ? apply_boost(target, b_idx, b_delta)
+                        : apply_boost(attacker, b_idx, b_delta);
+                    if (d3 != 0) applied_d = d3;
+                }
+                eff_ok = (applied_d != 0);   /* 全項 boostBy 0 → null → damage[i]=false */
             } else if (eid == MOVE_EFFECT_PROTECT || eid == MOVE_EFFECT_ENDURE) {
                 const uint64_t vbit = (eid == MOVE_EFFECT_ENDURE)
                     ? VOL_ENDURE
@@ -1050,6 +1080,26 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     s->field.trick_room_turns = 0u;
                 } else {
                     s->field.trick_room_turns = 5u;
+                }
+            } else if (eid == MOVE_EFFECT_WEATHER) {
+                /* setWeather（field.ts 39-89）：同天氣 → fail（gen>2 無 onFieldRestart）；
+                 * 不同天氣 → 取代（duration 5；Smooth Rock 等延長未建模）。無骰。
+                 * arg = WeatherID（WEATHER_ID 編碼：sunny1 rain2 sand3 snow4）。 */
+                const uint8_t w = mv->secondary_arg;
+                if (s->field.weather == w) {
+                    eff_ok = 0;
+                } else {
+                    s->field.weather = w;
+                    s->field.weather_turns = 5u;
+                }
+            } else if (eid == MOVE_EFFECT_TERRAIN) {
+                /* setTerrain（field.ts 130-157）：同場地 → return false（無
+                 * onFieldRestart）；不同場地 → 取代。無骰。 */
+                if (s->field.terrain == mv->secondary_arg) {
+                    eff_ok = 0;
+                } else {
+                    s->field.terrain = mv->secondary_arg;
+                    s->field.terrain_turns = 5u;
                 }
             } else if (eid == MOVE_EFFECT_CONFUSION) {
                 /* addVolatile：已存在（無 onRestart → fail）、Safeguard
@@ -1156,11 +1206,11 @@ typedef struct {
     uint32_t order;      /* onResidualOrder（0 = 未定義 → 比較視為 2^32） */
     int32_t  speed;      /* 持有者速度（side/field handler = 0） */
     uint8_t  sub_order;
-    uint8_t  kind;       /* 0=psn 1=brn 2=tox 3=mon volatile 4=side 5=field */
+    uint8_t  kind;       /* 0=psn 1=brn 2=tox 3=mon volatile 4=side 5=field 6=terrain heal */
     int8_t   side;
     int8_t   slot;
     uint64_t vbit;       /* kind 3：volatile 位元 */
-    uint8_t  scond;      /* kind 4：side variant */
+    uint8_t  scond;      /* kind 4：side variant；kind 5：0=trickroom 1=weather 2=terrain */
 } ResHandler;
 
 /* 上限計算：field 1 + 2 side×6 side cond = 12 + 4 mon×(status 1 + volatile 6 + stall 1)
@@ -1189,14 +1239,31 @@ static void residual_direct_damage(BattleState* s, int side, int team_idx, uint3
     if (mon->hp == 0u) faint_mon(s, side, team_idx);
 }
 
+/* eachEvent('Weather') 之 per-mon handler（holder=mon；speedSort + 平局洗牌） */
+typedef struct {
+    int8_t  side;
+    int8_t  slot;
+    int32_t speed;
+} WeatherHandler;
+
 static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
     ResHandler h[RES_HANDLER_MAX];
     int n = 0;
 
-    /* field pseudoWeather（onFieldResidualOrder 27 / subOrder 1） */
+    /* field handlers（findFieldEventHandlers onFieldResidual / getKey=duration）：
+     * weather（onFieldResidualOrder 1 / sub 5，effectType Weather）、
+     * trickroom（27 / 1）、terrain（27 / 7） */
+    if (s->field.weather != WEATHER_NONE) {
+        memset(&h[n], 0, sizeof(h[n]));
+        h[n].order = 1u; h[n].sub_order = 5u; h[n].kind = 5u; h[n].scond = 1u; n++;
+    }
     if (s->field.trick_room_turns > 0u) {
         memset(&h[n], 0, sizeof(h[n]));
-        h[n].order = 27u; h[n].sub_order = 1u; h[n].kind = 5u; n++;
+        h[n].order = 27u; h[n].sub_order = 1u; h[n].kind = 5u; h[n].scond = 0u; n++;
+    }
+    if (s->field.terrain != TERRAIN_NONE) {
+        memset(&h[n], 0, sizeof(h[n]));
+        h[n].order = 27u; h[n].sub_order = 7u; h[n].kind = 5u; h[n].scond = 2u; n++;
     }
     for (int side = 0; side < SIDE_COUNT; side++) {
         /* side conditions（onSideResidualOrder 26 / subOrder per condition） */
@@ -1287,6 +1354,14 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             if ((mon->vol.protect_streak >> 4) != 0u) {   /* stall 剩餘回合 > 0 */
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            /* terrain 之 per-mon onResidual（bubble handler，end=null → 不倒數）：
+             * grassy terrain → grounded 受方 heal(baseMaxhp/16)（order 5 / sub 2） */
+            if (s->field.terrain == TERRAIN_GRASSY && mon_grounded(&s->mons[side][ti])) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 5u; h[n].sub_order = 2u; h[n].kind = 6u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
@@ -1392,7 +1467,96 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             continue;
         }
         if (rh->kind == 5u) {
-            if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
+            /* field handler：duration-- → 0 → 結束（callback 不跑）；否則 callback：
+             * weather（scond 1）→ onFieldResidual → eachEvent('Weather')：
+             * sandstorm 對非 Rock/Ground/Steel 之場上個體 damage(baseMaxhp/16)
+             * （speed desc，平局洗牌；免疫者 spreadDamage 0 傷害、無骰）。 */
+            if (rh->scond == 1u) {
+                if (s->field.weather_turns > 0u) s->field.weather_turns--;
+                if (s->field.weather_turns == 0u) {
+                    s->field.weather = WEATHER_NONE;
+                } else if (s->field.weather == WEATHER_SANDSTORM) {
+                    /* eachEvent('Weather')：handler = 場上個體之 weather onWeather
+                     * （holder=mon），speedSort（平局洗牌耗 PRNG）；非
+                     * Rock/Ground/Steel → damage(baseMaxhp/16) */
+                    WeatherHandler wh[SIDE_COUNT * 2];
+                    int wn = 0;
+                    for (int wside = 0; wside < SIDE_COUNT; wside++) {
+                        for (int wslot = 0; wslot < 2; wslot++) {
+                            const int8_t ti = s->active_slots[wside][wslot];
+                            if (ti < 0) continue;
+                            wh[wn].side = (int8_t)wside;
+                            wh[wn].slot = (int8_t)ti;
+                            wh[wn].speed = speed_cache[wside][wslot];
+                            wn++;
+                        }
+                    }
+                    /* speedSort(handlers)：Selection Sort + 平局洗牌 */
+                    int wsorted = 0;
+                    while (wsorted + 1 < wn) {
+                        int wnext[SIDE_COUNT * 2];
+                        int wnidx = 1;
+                        wnext[0] = wsorted;
+                        for (int i = wsorted + 1; i < wn; i++) {
+                            const int delta = (wh[wnext[0]].speed > wh[i].speed) ? -1 :
+                                (wh[wnext[0]].speed < wh[i].speed) ? 1 : 0;
+                            if (delta < 0) continue;
+                            if (delta > 0) { wnidx = 1; wnext[0] = i; }
+                            else wnext[wnidx++] = i;
+                        }
+                        for (int k = 0; k < wnidx; k++) {
+                            if (wnext[k] != wsorted + k) {
+                                const WeatherHandler tmp = wh[wsorted + k];
+                                wh[wsorted + k] = wh[wnext[k]];
+                                wh[wnext[k]] = tmp;
+                            }
+                        }
+                        if (wnidx > 1) {
+                            int ws = wsorted, we = wsorted + wnidx;
+                            while (ws < we - 1) {
+                                uint32_t nx = pr_random_from(s, (uint32_t)ws, (uint32_t)we);
+                                if ((uint32_t)ws != nx) {
+                                    const WeatherHandler tmp = wh[ws];
+                                    wh[ws] = wh[nx];
+                                    wh[nx] = tmp;
+                                }
+                                ws++;
+                            }
+                        }
+                        wsorted += wnidx;
+                    }
+                    for (int i = 0; i < wn; i++) {
+                        MonState* tm = &s->mons[wh[i].side][wh[i].slot];
+                        if (tm->hp == 0u) continue;
+                        if (mon_has_type(tm, TYPE_ROCK) || mon_has_type(tm, TYPE_GROUND) ||
+                            mon_has_type(tm, TYPE_STEEL)) {
+                            continue;   /* runStatusImmunity('sandstorm') → 免疫 */
+                        }
+                        residual_direct_damage(s, wh[i].side, wh[i].slot, tm->max_hp / 16u);
+                    }
+                }
+            } else if (rh->scond == 0u) {
+                if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
+                if (s->field.trick_room_turns == 0u) { /* 已由 turns 歸零代表結束 */ }
+            } else if (rh->scond == 2u) {
+                if (s->field.terrain_turns > 0u) s->field.terrain_turns--;
+                if (s->field.terrain_turns == 0u) {
+                    s->field.terrain = TERRAIN_NONE;
+                }
+            }
+            continue;
+        }
+        if (rh->kind == 6u) {
+            /* grassy terrain per-mon heal：heal(baseMaxhp/16)（trunc、clamp≥1；
+             * 滿血 → healed 0）。無骰。 */
+            MonState* tm = &s->mons[rh->side][rh->slot];
+            if ((tm->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if (tm->hp >= tm->max_hp) continue;
+            uint32_t amt = tm->max_hp / 16u;
+            if (amt < 1u) amt = 1u;
+            uint32_t healed = tm->max_hp - tm->hp;
+            if (healed > amt) healed = amt;
+            tm->hp = (uint16_t)(tm->hp + (uint16_t)healed);
             continue;
         }
     }

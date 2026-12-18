@@ -931,6 +931,90 @@ addCase('b9_spread_fainted', {
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* ================================================================== */
+/* M3c-4：多重能力階級 / 天氣 / 場地                                     */
+/* ================================================================== */
+
+/* --- 多重階級：Shift Gear（spe+2 → atk+1；boost 表插入序）--- */
+addCase('mb_shiftgear', {
+  a: [mon('Garchomp', { evs: {}, moves: ['shiftgear'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 多重階級：Dragon Dance（atk+1 → spe+1）--- */
+addCase('mb_dragondance', {
+  a: [mon('Garchomp', { evs: {}, moves: ['dragondance'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 多重階級：Coil（atk+1 → def+1 → acc+1，三項）--- */
+addCase('mb_coil', {
+  a: [mon('Garchomp', { evs: {}, moves: ['coil'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 天氣：Sandstorm（殘留傷害 1/16；Rock/Ground/Steel 免疫；duration 5→4；
+ *     Chansey/Ferrothorn 同速 70 → upkeep 洗牌耗 PRNG）--- */
+addCase('wx_sandstorm', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 天氣：取代（快者 Sandstorm → 慢者 Rain Dance 取代；Fld = rain 4）--- */
+addCase('wx_rain_replace', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Vaporeon', { evs: {}, moves: ['raindance'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 天氣：同天氣 → 失敗（didSomething false → hit===1 早退、B3 語意）--- */
+addCase('wx_sandstorm_dup', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Hippowdon', { evs: {}, moves: ['sandstorm'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地：Grassy Terrain（grounded 殘留回復 baseMaxhp/16；
+ *     飛行系 Hydreigon 不回復；duration 5→4）--- */
+addCase('ter_grassy', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['grassyterrain'] }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地：同場地 → 失敗（早退）--- */
+addCase('ter_grassy_dup_fail', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['grassyterrain'] }), mon('Chansey')],
+  b: [mon('Rillaboom', { evs: {}, moves: ['grassyterrain'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地：取代（快者 Electric → 慢者 Grassy 取代）--- */
+addCase('ter_replace', {
+  a: [mon('Tapu Koko', { evs: { spe: 32 }, moves: ['electricterrain'] }), mon('Chansey')],
+  b: [mon('Tapu Bulu', { evs: {}, moves: ['grassyterrain'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地：Electric Terrain 睡眠阻斷（onSetStatus slp → trySetStatus 失敗 →
+ *     hit===1 早退；命中骰 75 照擲）--- */
+addCase('ter_electric_sleep_block', {
+  a: [mon('Tapu Koko', { evs: { spe: 32 }, moves: ['electricterrain'] }), mon('Chansey')],
+  b: [mon('Breloom', { evs: {}, moves: ['sleeppowder'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+});
+
+/* --- 場地：Grassy Terrain 對 grounded 目標 EQ 減半（onBasePower 0.5）--- */
+addCase('ter_grassy_eq_weaken', {
+  a: [mon('Tapu Bulu', { evs: { spe: 32 }, moves: ['grassyterrain'] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */
@@ -1121,7 +1205,11 @@ function runCase(c) {
     lines.push(`Sld ${sideN} ${vals.join(' ')}`);
   }
   const tr = battle.field.pseudoWeather.trickroom;
-  lines.push(`Fld ${tr ? tr.duration ?? 0 : 0}`);
+  const wxId = { '': 0, sunnyday: 1, raindance: 2, sandstorm: 3, snow: 4 };
+  const terId = { '': 0, electricterrain: 1, grassyterrain: 2, psychicterrain: 3, mistyterrain: 4 };
+  const wx = battle.field.weather || '';
+  const ter = battle.field.terrain || '';
+  lines.push(`Fld ${tr ? tr.duration ?? 0 : 0} ${wxId[wx] ?? 0} ${battle.field.weatherState?.duration ?? 0} ${terId[ter] ?? 0} ${battle.field.terrainState?.duration ?? 0}`);
   lines.push('END');
   return lines.join('\n');
 }

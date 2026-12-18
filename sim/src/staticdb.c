@@ -3,7 +3,7 @@
  *
  * 載入流程：
  *   1. fopen / 讀整檔 / 檢查大小 >= StaticDBHeader
- *   2. 驗 magic == "PKSD" 與 schema_version == 1
+ *   2. 驗 magic == "PKSD" 與 schema_version == 2（schema 2：MoveEntry 28B）
  *   3. 由 header 各表筆數推算期望檔案大小，必須 exact match
  *   4. 計算 header 之後 payload 之 CRC-32，必須等於 payload_crc32
  *   5. 建立各表指標視圖（皆指向同一塊 buffer，無額外拷貝）

@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 #define STATICDB_MAGIC     0x504B5344u  /* "PKSD" */
-#define STATICDB_SCHEMA    1u
+#define STATICDB_SCHEMA    2u   /* 2：MoveEntry 28B（effect_arg2/arg3，M3c-4） */
 #define STATICDB_HEADER_SIZE 64u
 
 /* ------------------------------------------------------------------------- */
@@ -58,12 +58,12 @@ typedef struct {
 _Static_assert(sizeof(SpeciesEntry) == 28, "SpeciesEntry must be 28 bytes");
 
 /* ------------------------------------------------------------------------- */
-/* 招式（24 bytes）                                                            */
+/* 招式（28 bytes）                                                            */
 /* ------------------------------------------------------------------------- */
 typedef struct {
     uint16_t move_id;
     uint16_t base_power;       /* 0 = 變化技或動態威力技（由 on_base_power 計算） */
-    uint16_t effect_id;        /* 指向 g_move_effects[]（M3 turn 管線時補） */
+    uint16_t effect_id;        /* 指向 g_move_effects[]（M3 turn 管線） */
     uint8_t  type;             /* TypeID 0..19 / TYPE_NONE */
     uint8_t  category;         /* MoveCategory */
     uint8_t  accuracy;         /* 1..100；0 = 必中 */
@@ -76,9 +76,14 @@ typedef struct {
     uint8_t  crit_multihit;    /* bit3=hasCrashDamage; bits0..2 critRatio; bits4..7 multihit 模式 */
     uint32_t effect_flags;     /* MOVE_FLAG_* */
     uint32_t event_mask;       /* EVT_*（M2b-5 由 hooks 回填） */
+    /* M3c-4（schema 2）：多重能力階級 arg（Victory Dance 等三階級招式；
+     * effect_id 4/5 時 secondary_arg = 第 1 項、arg2/arg3 = 第 2/3 項） */
+    uint8_t  effect_arg2;
+    uint8_t  effect_arg3;
+    uint8_t  spare[2];
 } MoveEntry;
 
-_Static_assert(sizeof(MoveEntry) == 24, "MoveEntry must be 24 bytes");
+_Static_assert(sizeof(MoveEntry) == 28, "MoveEntry must be 28 bytes");
 
 /* ------------------------------------------------------------------------- */
 /* 特性（12 bytes）                                                            */
