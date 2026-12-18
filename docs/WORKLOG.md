@@ -42,7 +42,7 @@
 - **待辦 / 風險**：下一步＝replay → C 模擬狀態重建（先解 CTS/OTS 的
   Champions 能力點數不確定性；OTS 5 場可先用來對齊），再產 encode
   訓練集與 `training/bc/` 雲端腳本。
-- **Commit**：本 commit（Phase 2 parser；hash 待回填）。
+- **Commit**：`5757677`（Phase 2 parser）。
 
 ---
 
