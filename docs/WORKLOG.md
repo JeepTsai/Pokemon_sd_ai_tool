@@ -5,6 +5,33 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-a 複驗 re-confirm PASS（全閉環）：B1 指紋 1794fad4 跨行程重現、突變 b/c 全被捕獲、N1 trap 無 UB——M4-a 關帳
+
+- **複驗（c-sim-verifier，對 fix `e314c25`）針對性複確認 PASS**：
+  - **B1 探針**（0x00/0xAA 預填 20000 場）：struct_memcmp_diff=0
+    （修前 20000/20000）、欄位逐字一致、padding offset 1/6/7 已清零
+    （首位元組序 00 00 10 00 00 00 00 00 43 f4 a4 49）；bench 兩次
+    獨立行程聚合指紋皆 **1794fad4**（1/2/4/8T 全檔位一致）、retries=0、
+    8T 88889/85106 場/秒。
+  - **突變 b 重跑**（移除 staticdb 存在性守衛）：BUILD 0、TEST exit 1
+    （PASS=59 FAIL=1——「未知 species 9999 + mask off」隔離測試爆）；
+    還原回綠 60/60。
+  - **突變 c 重跑**（sim_seed_words 直回四等分）：BUILD 0、TEST exit 1
+    （PASS=58 FAIL=2——兩雪崩向量釘死爆）；還原回綠 60/60。
+  - **N1/N2 生效**：trap 版「move_slot=200 → 清洗後正常回合」無 UBSAN
+    異常終止；api.c:51 NULL 檢在位。
+  - **全套 clean rebuild**：0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+    **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+    test_api 60 斷言 fail=0；repo_guard PASS、U+FFFD bad=[]、git status 0 行。
+  - 無新增 B/N 級問題（既有備註不變：完整 ASAN 待 Linux/Clang 補跑）。
+- **M4-a 關帳**（交付 → 複驗 FAIL B1/B2/B3 → 收斂 `e314c25` → re-confirm
+  PASS）。下一站 **M4-b：sim_legal_actions（ActionMask）**——api.c 隨機
+  策略過濾器之公開化，policy 網路 logit 遮罩之單一合法性真相來源；
+  其後 M4-c encode、M4-d bindings。
+- **Commit**：本條目為關帳日誌記錄（無程式變更；收斂 commit = `e314c25`）。
+
+---
+
 ## 2026-12-18｜M4-a 複驗 FAIL（B1/B2/B3）→ 收斂：RolloutResult padding 全清零（跨行程指紋穩定 1794fad4）、未知 species 守衛隔離測試、雪崩向量硬編碼釘死、turn.c -3 界檢前置（test_api 54→60 斷言）
 
 - **複驗（c-sim-verifier）判定 FAIL——B1/B2/B3（N1-N3 併入本次收斂）**：
