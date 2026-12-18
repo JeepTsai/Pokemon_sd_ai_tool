@@ -56,7 +56,7 @@
   推論/搜尋或放寬標記；模擬器缺口（Helping Hand 等）待排入 sim 校準；
   下一步＝encode 訓練集 builder 與 `training/bc/` 雲端腳本（含 checkpoint，
   送出前須過 code-reviewer）。
-- **Commit**：本 commit（Phase 2 replay_to_sim）。
+- **Commit**：`459a9a9`（Phase 2 replay_to_sim）。
 
 ---
 
