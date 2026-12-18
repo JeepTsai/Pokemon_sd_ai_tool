@@ -48,6 +48,22 @@ const seed = scanSeed(spec, (battle) => 分歧述詞, maxK);
 述詞必須檢查 **Showdown 側最終狀態/log**（如 `g.volatiles.stall.counter === 9`、
 `b.log.some(l => l.includes('flinch'))`），不得只看「沒拋錯」。
 
+**multiturn 掃描六大鐵則（M3d-1 實錄，2026-12-18）**：
+1. **述詞必須 round-aware**：volatile 有生命週期——protect volatile
+   回合末必清、stall 失敗即刪、flinch 不外溢。在「全部回合跑完後」
+   檢查回合中段性質 = 述詞永假 = 掃描 2048 全空。每回合跑完當下檢查
+   （`predicate(battle, r)`）。
+2. **掃描必須與正式執行同注入**（applyInject 共用）——依賴注入的
+   述詞（frz/tox/hp）在無注入的掃描 battle 上恆 false。
+3. **frz 的 U 行 dump 引擎實際 time**（setStatus 自設 3）；spec 寫死
+   `128+n` 與引擎分歧必爆。
+4. **注入 spec 一律字串狀態名**（'tox'）——數字（64）直接把 vendor
+   status 設成 number，getByID(...).startsWith 炸 vendor。
+5. **100% 命中招仍擲骰**（84% 帶）——Fake Out 這種「以為必中」的
+   招式在固定 seed 下會 miss，掃種子釘命中。
+6. **屬性免疫先查**：Confuse Ray（Ghost）對 Hydreigon（Dark）免疫，
+   混亂永不成立——目標選 Ferrothorn；寫案例前過一遍攻守屬性表。
+
 ## §3 場景注入 ≠ 真實路徑
 
 - **slp 不支援注入**（U 行）：setStatus 內部有計數骰，注入會擾動 PRNG 對齊
