@@ -42,6 +42,26 @@
   Endure/替身、grounded 完整判定。
 - **Commit**：見本次提交。
 
+## 2026-12-18｜M3b-2 修復：B6 Pressure side 判定＋champions PP 上限 20（189 斷言 / 995 檢查零誤差）
+
+- **複驗結果**（付費驗證員，HEAD `41b226b`）：B1–B5 **全數 PASS**（含自寫獨立 Oracle
+  重跑全 38 案例 **38/38 MATCH**：HPe＋所有 Q/R 快照逐位元等；B4 自建「rockblast 低血
+  第 2 擊擊倒」重現確認只滾 2 擊；B5 反傷 20 = round(60×33/100) 確認）；willCrit bit23
+  編碼 5 招精確、critRatio clamp PASS、產生器確定、M1/M2/M3a 零回歸。
+  **發現 1 項新阻斷 B6** ＋ 2 項非阻斷。
+- **B6 修復**：Pressure DeductPP 之「非自身」判定由 `t_team != act->team_idx`
+  （side 內隊伍索引——敵方左槽 team_idx 同 0 → 漏扣；我方 ally 誤扣）改為
+  `t_side != act->side`；時機（BeforeMove 後、命中前、無骰）經驗證員確認正確。
+- **非阻斷處理**：
+  1. **champions PP 上限 20**（mod scripts.init()）補入 `build_static_db.py`
+     （打包前 pp=min(pp,20)；此前 90 招受影響：tackle 35→20、iceshard 30→20…）；
+     staticdb.bin 重建（crc `0xD026044C`）；test_staticdb 新增 2 斷言（189 PASS）。
+  2. 註解修正：surgingstrikes 為 multihit **3**（非 2）；dragonclaw critRatio 為
+     正規化 1（擲 random(24)，非 0）。
+- **驗證**：0 警告；staticdb **PASS=189**/FAIL=0；damage 409/13056 fail=0；
+  turn 38 案例/995 檢查 fail=0；sanitize-trap PASS。
+- **Commit**：見本次提交。
+
 ## 2026-12-18｜M3b 交付：命中與免疫管線（36 案例 / 801 檢查零誤差）
 
 - **摘要**：M3b 完成——`turn.c` move 執行真實管線替換 stub：目標解析（A 行目標欄）、

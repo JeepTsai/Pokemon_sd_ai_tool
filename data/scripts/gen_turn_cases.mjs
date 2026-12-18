@@ -381,7 +381,7 @@ addCase('order_mega_both', {
 /* ================================================================== */
 
 /* --- 物理標準：逆鱗爪 dragonclaw（acc 100 → random(100) 恆消耗；
- *     critRatio 0 → 無 crit 骰；random(16) 傷害骰）--- */
+ *     critRatio 正規化預設 1 → random(24)；random(16) 傷害骰）--- */
 addCase('damage_dragonclaw_basic', {
   a: [mon('Garchomp', { evs: { atk: 32, spe: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
   b: [mon('Blissey', { evs: { hp: 32, def: 32 } }), mon('Ferrothorn')],
@@ -441,8 +441,8 @@ addCase('damage_bravebird_overkill', {
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- willCrit：水流連擊打 surgingstrikes（武道熊師-連擊流；multihit 2 +
- *     必定要害 → 不擲 crit 骰、2 擊皆 crit ×1.5）--- */
+/* --- willCrit：水流連擊打 surgingstrikes（武道熊師-連擊流；multihit 3 +
+ *     必定要害 → 不擲 crit 骰、3 擊皆 crit ×1.5）--- */
 addCase('damage_surgingstrikes', {
   a: [mon('Urshifu-Rapid-Strike', { evs: { atk: 32 }, moves: ['surgingstrikes'] }), mon('Chansey')],
   b: [mon('Blissey', { evs: { hp: 32, def: 32 } }), mon('Ferrothorn')],

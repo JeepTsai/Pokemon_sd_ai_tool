@@ -23,6 +23,7 @@
 #include "ids.h"
 #include "rng.h"
 #include "staticdb.h"
+#include "registry_ids.h"
 
 /* ------------------------------------------------------------------------- */
 /* 測試框架                                                                    */
@@ -396,6 +397,13 @@ int main(int argc, char** argv) {
             check(tstar->type == TYPE_NORMAL, "晶光星群基礎屬性 Normal（星晶由效果動態轉 TYPE_STELLAR）");
             check(tstar->category == CATEGORY_SPECIAL && tstar->base_power == 120, "晶光星群 特殊/威力120");
             check(tstar->accuracy == 100 && tstar->pp == 5, "晶光星群 命中100/PP5");
+            /* champions mod scripts.init()：pp > 20 一律改 20（M3b-1 補） */
+            {
+                const MoveEntry* tk = staticdb_get_move(&db, MOVE_TACKLE);
+                const MoveEntry* ic = staticdb_get_move(&db, MOVE_ICESHARD);
+                check(tk && tk->pp == 20, "champions PP 上限 20（tackle 實得 %u）", tk ? (unsigned)tk->pp : 0u);
+                check(ic && ic->pp == 20, "champions PP 上限 20（iceshard 實得 %u）", ic ? (unsigned)ic->pp : 0u);
+            }
         }
 
         /* 編碼欄位抽查：反作用力/吸取/附加效果/連擊/子彈旗標 */

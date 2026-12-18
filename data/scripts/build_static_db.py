@@ -627,6 +627,10 @@ def main():
 
     # --- 2. 以 lock 指派 ID ---
     moves_by_id = {lock["moves"][m["id"]]: m for m in dex["moves"] if m["id"] in lock["moves"]}
+    # champions mod scripts.init()：pp > 20 一律改 20（引擎資料層行為；M3b-1 補）
+    for _m in moves_by_id.values():
+        if isinstance(_m.get("pp"), int) and _m["pp"] > 20:
+            _m["pp"] = 20
     abilities_by_id = {lock["abilities"][a["id"]]: a for a in dex["abilities"] if a["id"] in lock["abilities"]}
     items_by_id = {lock["items"][i["id"]]: i for i in dex["items"] if i["id"] in lock["items"]}
 

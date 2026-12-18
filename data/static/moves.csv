@@ -1,6 +1,6 @@
 move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_legal
-1,pound,Pound,Normal,Physical,40,100,35,0,normal,True
-2,karatechop,Karate Chop,Fighting,Physical,50,100,25,0,normal,False
+1,pound,Pound,Normal,Physical,40,100,20,0,normal,True
+2,karatechop,Karate Chop,Fighting,Physical,50,100,20,0,normal,False
 3,doubleslap,Double Slap,Normal,Physical,15,85,10,0,normal,False
 4,cometpunch,Comet Punch,Normal,Physical,18,85,15,0,normal,False
 5,megapunch,Mega Punch,Normal,Physical,80,85,20,0,normal,False
@@ -8,52 +8,52 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 7,firepunch,Fire Punch,Fire,Physical,75,100,15,0,normal,True
 8,icepunch,Ice Punch,Ice,Physical,75,100,15,0,normal,True
 9,thunderpunch,Thunder Punch,Electric,Physical,75,100,15,0,normal,True
-10,scratch,Scratch,Normal,Physical,40,100,35,0,normal,False
-11,visegrip,Vise Grip,Normal,Physical,55,100,30,0,normal,False
+10,scratch,Scratch,Normal,Physical,40,100,20,0,normal,False
+11,visegrip,Vise Grip,Normal,Physical,55,100,20,0,normal,False
 12,guillotine,Guillotine,Normal,Physical,0,30,5,0,normal,True
 13,razorwind,Razor Wind,Normal,Special,80,100,10,0,allAdjacentFoes,False
 14,swordsdance,Swords Dance,Normal,Status,0,0,20,0,self,True
-15,cut,Cut,Normal,Physical,50,95,30,0,normal,False
-16,gust,Gust,Flying,Special,40,100,35,0,any,False
-17,wingattack,Wing Attack,Flying,Physical,60,100,35,0,any,False
+15,cut,Cut,Normal,Physical,50,95,20,0,normal,False
+16,gust,Gust,Flying,Special,40,100,20,0,any,False
+17,wingattack,Wing Attack,Flying,Physical,60,100,20,0,any,False
 18,whirlwind,Whirlwind,Normal,Status,0,0,20,-6,normal,True
 19,fly,Fly,Flying,Physical,90,95,15,0,any,True
 20,bind,Bind,Normal,Physical,15,85,20,0,normal,True
 21,slam,Slam,Normal,Physical,80,75,20,0,normal,False
-22,vinewhip,Vine Whip,Grass,Physical,45,100,25,0,normal,False
+22,vinewhip,Vine Whip,Grass,Physical,45,100,20,0,normal,False
 23,stomp,Stomp,Normal,Physical,65,100,20,0,normal,False
-24,doublekick,Double Kick,Fighting,Physical,30,100,30,0,normal,False
+24,doublekick,Double Kick,Fighting,Physical,30,100,20,0,normal,False
 25,megakick,Mega Kick,Normal,Physical,120,75,5,0,normal,True
 26,jumpkick,Jump Kick,Fighting,Physical,100,95,10,0,normal,False
 27,rollingkick,Rolling Kick,Fighting,Physical,60,85,15,0,normal,False
 28,sandattack,Sand Attack,Ground,Status,0,100,15,0,normal,False
 29,headbutt,Headbutt,Normal,Physical,70,100,15,0,normal,False
-30,hornattack,Horn Attack,Normal,Physical,65,100,25,0,normal,False
+30,hornattack,Horn Attack,Normal,Physical,65,100,20,0,normal,False
 31,furyattack,Fury Attack,Normal,Physical,15,85,20,0,normal,False
 32,horndrill,Horn Drill,Normal,Physical,0,30,5,0,normal,True
-33,tackle,Tackle,Normal,Physical,40,100,35,0,normal,False
+33,tackle,Tackle,Normal,Physical,40,100,20,0,normal,False
 34,bodyslam,Body Slam,Normal,Physical,85,100,15,0,normal,True
 35,wrap,Wrap,Normal,Physical,15,90,20,0,normal,True
 36,takedown,Take Down,Normal,Physical,90,85,20,0,normal,False
 37,thrash,Thrash,Normal,Physical,120,100,10,0,randomNormal,True
 38,doubleedge,Double-Edge,Normal,Physical,120,100,15,0,normal,True
-39,tailwhip,Tail Whip,Normal,Status,0,100,30,0,allAdjacentFoes,False
-40,poisonsting,Poison Sting,Poison,Physical,15,100,35,0,normal,False
+39,tailwhip,Tail Whip,Normal,Status,0,100,20,0,allAdjacentFoes,False
+40,poisonsting,Poison Sting,Poison,Physical,15,100,20,0,normal,False
 41,twineedle,Twineedle,Bug,Physical,25,100,20,0,normal,False
 42,pinmissile,Pin Missile,Bug,Physical,25,95,20,0,normal,True
-43,leer,Leer,Normal,Status,0,100,30,0,allAdjacentFoes,False
-44,bite,Bite,Dark,Physical,60,100,25,0,normal,True
-45,growl,Growl,Normal,Status,0,100,40,0,allAdjacentFoes,False
+43,leer,Leer,Normal,Status,0,100,20,0,allAdjacentFoes,False
+44,bite,Bite,Dark,Physical,60,100,20,0,normal,True
+45,growl,Growl,Normal,Status,0,100,20,0,allAdjacentFoes,False
 46,roar,Roar,Normal,Status,0,0,20,-6,normal,True
 47,sing,Sing,Normal,Status,0,55,15,0,normal,True
 48,supersonic,Supersonic,Normal,Status,0,55,20,0,normal,False
 49,sonicboom,Sonic Boom,Normal,Special,0,90,20,0,normal,False
 50,disable,Disable,Normal,Status,0,100,20,0,normal,True
-51,acid,Acid,Poison,Special,40,100,30,0,allAdjacentFoes,False
-52,ember,Ember,Fire,Special,40,100,25,0,normal,False
+51,acid,Acid,Poison,Special,40,100,20,0,allAdjacentFoes,False
+52,ember,Ember,Fire,Special,40,100,20,0,normal,False
 53,flamethrower,Flamethrower,Fire,Special,90,100,15,0,normal,True
-54,mist,Mist,Ice,Status,0,0,30,0,allySide,False
-55,watergun,Water Gun,Water,Special,40,100,25,0,normal,False
+54,mist,Mist,Ice,Status,0,0,20,0,allySide,False
+55,watergun,Water Gun,Water,Special,40,100,20,0,normal,False
 56,hydropump,Hydro Pump,Water,Special,110,80,5,0,normal,True
 57,surf,Surf,Water,Special,90,100,15,0,allAdjacent,True
 58,icebeam,Ice Beam,Ice,Special,90,100,10,0,normal,True
@@ -62,27 +62,27 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 61,bubblebeam,Bubble Beam,Water,Special,65,100,20,0,normal,False
 62,aurorabeam,Aurora Beam,Ice,Special,65,100,20,0,normal,False
 63,hyperbeam,Hyper Beam,Normal,Special,150,90,5,0,normal,True
-64,peck,Peck,Flying,Physical,35,100,35,0,any,False
+64,peck,Peck,Flying,Physical,35,100,20,0,any,False
 65,drillpeck,Drill Peck,Flying,Physical,80,100,20,0,any,True
 66,submission,Submission,Fighting,Physical,80,80,20,0,normal,False
 67,lowkick,Low Kick,Fighting,Physical,0,100,20,0,normal,True
 68,counter,Counter,Fighting,Physical,0,100,20,-5,scripted,True
 69,seismictoss,Seismic Toss,Fighting,Physical,0,100,20,0,normal,True
 70,strength,Strength,Normal,Physical,80,100,15,0,normal,False
-71,absorb,Absorb,Grass,Special,20,100,25,0,normal,False
+71,absorb,Absorb,Grass,Special,20,100,20,0,normal,False
 72,megadrain,Mega Drain,Grass,Special,40,100,15,0,normal,False
 73,leechseed,Leech Seed,Grass,Status,0,90,10,0,normal,True
 74,growth,Growth,Grass,Status,0,0,20,0,self,True
-75,razorleaf,Razor Leaf,Grass,Physical,55,95,25,0,allAdjacentFoes,False
+75,razorleaf,Razor Leaf,Grass,Physical,55,95,20,0,allAdjacentFoes,False
 76,solarbeam,Solar Beam,Grass,Special,120,100,10,0,normal,True
-77,poisonpowder,Poison Powder,Poison,Status,0,75,35,0,normal,True
-78,stunspore,Stun Spore,Grass,Status,0,75,30,0,normal,True
+77,poisonpowder,Poison Powder,Poison,Status,0,75,20,0,normal,True
+78,stunspore,Stun Spore,Grass,Status,0,75,20,0,normal,True
 79,sleeppowder,Sleep Powder,Grass,Status,0,75,15,0,normal,True
 80,petaldance,Petal Dance,Grass,Special,120,100,10,0,randomNormal,True
-81,stringshot,String Shot,Bug,Status,0,95,40,0,allAdjacentFoes,True
+81,stringshot,String Shot,Bug,Status,0,95,20,0,allAdjacentFoes,True
 82,dragonrage,Dragon Rage,Dragon,Special,0,100,10,0,normal,False
 83,firespin,Fire Spin,Fire,Special,35,85,15,0,normal,True
-84,thundershock,Thunder Shock,Electric,Special,40,100,30,0,normal,False
+84,thundershock,Thunder Shock,Electric,Special,40,100,20,0,normal,False
 85,thunderbolt,Thunderbolt,Electric,Special,90,100,15,0,normal,True
 86,thunderwave,Thunder Wave,Electric,Status,0,90,20,0,normal,True
 87,thunder,Thunder,Electric,Special,110,70,10,0,normal,True
@@ -91,36 +91,36 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 90,fissure,Fissure,Ground,Physical,0,30,5,0,normal,True
 91,dig,Dig,Ground,Physical,80,100,10,0,normal,True
 92,toxic,Toxic,Poison,Status,0,90,10,0,normal,True
-93,confusion,Confusion,Psychic,Special,50,100,25,0,normal,False
+93,confusion,Confusion,Psychic,Special,50,100,20,0,normal,False
 94,psychic,Psychic,Psychic,Special,90,100,10,0,normal,True
 95,hypnosis,Hypnosis,Psychic,Status,0,60,20,0,normal,True
-96,meditate,Meditate,Psychic,Status,0,0,40,0,self,False
-97,agility,Agility,Psychic,Status,0,0,30,0,self,True
-98,quickattack,Quick Attack,Normal,Physical,40,100,30,1,normal,True
+96,meditate,Meditate,Psychic,Status,0,0,20,0,self,False
+97,agility,Agility,Psychic,Status,0,0,20,0,self,True
+98,quickattack,Quick Attack,Normal,Physical,40,100,20,1,normal,True
 99,rage,Rage,Normal,Physical,20,100,20,0,normal,False
 100,teleport,Teleport,Psychic,Status,0,0,20,-6,self,False
 101,nightshade,Night Shade,Ghost,Special,0,100,15,0,normal,True
 102,mimic,Mimic,Normal,Status,0,0,10,0,normal,False
-103,screech,Screech,Normal,Status,0,100,40,0,normal,True
+103,screech,Screech,Normal,Status,0,100,20,0,normal,True
 104,doubleteam,Double Team,Normal,Status,0,0,15,0,self,True
 105,recover,Recover,Normal,Status,0,0,5,0,self,True
-106,harden,Harden,Normal,Status,0,0,30,0,self,False
+106,harden,Harden,Normal,Status,0,0,20,0,self,False
 107,minimize,Minimize,Normal,Status,0,0,10,0,self,True
 108,smokescreen,Smokescreen,Normal,Status,0,100,20,0,normal,False
 109,confuseray,Confuse Ray,Ghost,Status,0,100,10,0,normal,True
-110,withdraw,Withdraw,Water,Status,0,0,40,0,self,False
-111,defensecurl,Defense Curl,Normal,Status,0,0,40,0,self,False
+110,withdraw,Withdraw,Water,Status,0,0,20,0,self,False
+111,defensecurl,Defense Curl,Normal,Status,0,0,20,0,self,False
 112,barrier,Barrier,Psychic,Status,0,0,20,0,self,False
-113,lightscreen,Light Screen,Psychic,Status,0,0,30,0,allySide,True
-114,haze,Haze,Ice,Status,0,0,30,0,all,True
+113,lightscreen,Light Screen,Psychic,Status,0,0,20,0,allySide,True
+114,haze,Haze,Ice,Status,0,0,20,0,all,True
 115,reflect,Reflect,Psychic,Status,0,0,20,0,allySide,True
-116,focusenergy,Focus Energy,Normal,Status,0,0,30,0,self,True
+116,focusenergy,Focus Energy,Normal,Status,0,0,20,0,self,True
 117,bide,Bide,Normal,Physical,0,0,10,1,self,False
 118,metronome,Metronome,Normal,Status,0,0,10,0,self,False
 119,mirrormove,Mirror Move,Flying,Status,0,0,20,0,normal,False
 120,selfdestruct,Self-Destruct,Normal,Physical,200,100,5,0,allAdjacent,True
 121,eggbomb,Egg Bomb,Normal,Physical,100,75,10,0,normal,False
-122,lick,Lick,Ghost,Physical,30,100,30,0,normal,False
+122,lick,Lick,Ghost,Physical,30,100,20,0,normal,False
 123,smog,Smog,Poison,Special,30,70,20,0,normal,False
 124,sludge,Sludge,Poison,Special,65,100,20,0,normal,False
 125,boneclub,Bone Club,Ground,Physical,65,85,20,0,normal,False
@@ -130,25 +130,25 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 129,swift,Swift,Normal,Special,60,0,20,0,allAdjacentFoes,False
 130,skullbash,Skull Bash,Normal,Physical,130,100,10,0,normal,False
 131,spikecannon,Spike Cannon,Normal,Physical,20,100,15,0,normal,False
-132,constrict,Constrict,Normal,Physical,10,100,35,0,normal,False
+132,constrict,Constrict,Normal,Physical,10,100,20,0,normal,False
 133,amnesia,Amnesia,Psychic,Status,0,0,20,0,self,True
 134,kinesis,Kinesis,Psychic,Status,0,80,15,0,normal,False
 135,softboiled,Soft-Boiled,Normal,Status,0,0,5,0,self,True
 136,highjumpkick,High Jump Kick,Fighting,Physical,130,90,10,0,normal,True
-137,glare,Glare,Normal,Status,0,100,30,0,normal,True
+137,glare,Glare,Normal,Status,0,100,20,0,normal,True
 138,dreameater,Dream Eater,Psychic,Special,100,100,15,0,normal,False
-139,poisongas,Poison Gas,Poison,Status,0,90,40,0,allAdjacentFoes,False
+139,poisongas,Poison Gas,Poison,Status,0,90,20,0,allAdjacentFoes,False
 140,barrage,Barrage,Normal,Physical,15,85,20,0,normal,False
 141,leechlife,Leech Life,Bug,Physical,80,100,10,0,normal,True
 142,lovelykiss,Lovely Kiss,Normal,Status,0,75,10,0,normal,False
 143,skyattack,Sky Attack,Flying,Physical,140,90,5,0,any,True
 144,transform,Transform,Normal,Status,0,0,10,0,normal,True
-145,bubble,Bubble,Water,Special,40,100,30,0,allAdjacentFoes,False
+145,bubble,Bubble,Water,Special,40,100,20,0,allAdjacentFoes,False
 146,dizzypunch,Dizzy Punch,Normal,Physical,70,100,10,0,normal,False
 147,spore,Spore,Grass,Status,0,100,15,0,normal,True
 148,flash,Flash,Normal,Status,0,100,20,0,normal,False
 149,psywave,Psywave,Psychic,Special,0,100,15,0,normal,False
-150,splash,Splash,Normal,Status,0,0,40,0,self,False
+150,splash,Splash,Normal,Status,0,0,20,0,self,False
 151,acidarmor,Acid Armor,Poison,Status,0,0,20,0,self,True
 152,crabhammer,Crabhammer,Water,Physical,100,95,10,0,normal,True
 153,explosion,Explosion,Normal,Physical,250,100,5,0,allAdjacent,True
@@ -157,8 +157,8 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 156,rest,Rest,Psychic,Status,0,0,5,0,self,True
 157,rockslide,Rock Slide,Rock,Physical,75,95,10,0,allAdjacentFoes,True
 158,hyperfang,Hyper Fang,Normal,Physical,80,90,15,0,normal,False
-159,sharpen,Sharpen,Normal,Status,0,0,30,0,self,False
-160,conversion,Conversion,Normal,Status,0,0,30,0,self,True
+159,sharpen,Sharpen,Normal,Status,0,0,20,0,self,False
+160,conversion,Conversion,Normal,Status,0,0,20,0,self,True
 161,triattack,Tri Attack,Normal,Special,80,100,10,0,normal,True
 162,superfang,Super Fang,Normal,Physical,0,90,10,0,normal,True
 163,slash,Slash,Normal,Physical,80,100,20,0,normal,True
@@ -166,22 +166,22 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 165,struggle,Struggle,Normal,Physical,50,0,1,0,randomNormal,True
 166,sketch,Sketch,Normal,Status,0,0,1,0,normal,False
 167,triplekick,Triple Kick,Fighting,Physical,10,90,10,0,normal,False
-168,thief,Thief,Dark,Physical,60,100,25,0,normal,True
+168,thief,Thief,Dark,Physical,60,100,20,0,normal,True
 169,spiderweb,Spider Web,Bug,Status,0,0,10,0,normal,False
 170,mindreader,Mind Reader,Normal,Status,0,0,5,0,normal,False
 171,nightmare,Nightmare,Ghost,Status,0,100,15,0,normal,False
-172,flamewheel,Flame Wheel,Fire,Physical,60,100,25,0,normal,False
+172,flamewheel,Flame Wheel,Fire,Physical,60,100,20,0,normal,False
 173,snore,Snore,Normal,Special,50,100,15,0,normal,True
 174,curse,Curse,Ghost,Status,0,0,10,0,normal,True
 175,flail,Flail,Normal,Physical,0,100,15,0,normal,True
-176,conversion2,Conversion 2,Normal,Status,0,0,30,0,normal,True
+176,conversion2,Conversion 2,Normal,Status,0,0,20,0,normal,True
 177,aeroblast,Aeroblast,Flying,Special,100,95,5,0,any,False
-178,cottonspore,Cotton Spore,Grass,Status,0,100,40,0,allAdjacentFoes,True
+178,cottonspore,Cotton Spore,Grass,Status,0,100,20,0,allAdjacentFoes,True
 179,reversal,Reversal,Fighting,Physical,0,100,15,0,normal,True
 180,spite,Spite,Ghost,Status,0,100,10,0,normal,True
-181,powdersnow,Powder Snow,Ice,Special,40,100,25,0,allAdjacentFoes,False
+181,powdersnow,Powder Snow,Ice,Special,40,100,20,0,allAdjacentFoes,False
 182,protect,Protect,Normal,Status,0,0,5,4,self,True
-183,machpunch,Mach Punch,Fighting,Physical,40,100,30,1,normal,True
+183,machpunch,Mach Punch,Fighting,Physical,40,100,20,1,normal,True
 184,scaryface,Scary Face,Normal,Status,0,100,10,0,normal,True
 185,feintattack,Feint Attack,Dark,Physical,60,0,20,0,normal,False
 186,sweetkiss,Sweet Kiss,Fairy,Status,0,75,10,0,normal,True
@@ -191,7 +191,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 190,octazooka,Octazooka,Water,Special,65,85,10,0,normal,False
 191,spikes,Spikes,Ground,Status,0,0,20,0,foeSide,True
 192,zapcannon,Zap Cannon,Electric,Special,120,50,5,0,normal,True
-193,foresight,Foresight,Normal,Status,0,0,40,0,normal,False
+193,foresight,Foresight,Normal,Status,0,0,20,0,normal,False
 194,destinybond,Destiny Bond,Ghost,Status,0,0,5,0,self,True
 195,perishsong,Perish Song,Normal,Status,0,0,5,0,all,True
 196,icywind,Icy Wind,Ice,Special,55,95,15,0,allAdjacentFoes,True
@@ -204,12 +204,12 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 203,endure,Endure,Normal,Status,0,0,10,4,self,True
 204,charm,Charm,Fairy,Status,0,100,20,0,normal,True
 205,rollout,Rollout,Rock,Physical,30,90,20,0,normal,False
-206,falseswipe,False Swipe,Normal,Physical,40,100,40,0,normal,False
+206,falseswipe,False Swipe,Normal,Physical,40,100,20,0,normal,False
 207,swagger,Swagger,Normal,Status,0,85,15,0,normal,True
 208,milkdrink,Milk Drink,Normal,Status,0,0,5,0,adjacentAllyOrSelf,True
 209,spark,Spark,Electric,Physical,65,100,20,0,normal,False
 210,furycutter,Fury Cutter,Bug,Physical,40,95,20,0,normal,False
-211,steelwing,Steel Wing,Steel,Physical,70,100,25,0,normal,True
+211,steelwing,Steel Wing,Steel,Physical,70,100,20,0,normal,True
 212,meanlook,Mean Look,Normal,Status,0,0,5,0,normal,True
 213,attract,Attract,Normal,Status,0,100,15,0,normal,True
 214,sleeptalk,Sleep Talk,Normal,Status,0,0,10,0,self,True
@@ -217,20 +217,20 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 216,return,Return,Normal,Physical,0,100,20,0,normal,False
 217,present,Present,Normal,Physical,0,90,15,0,normal,False
 218,frustration,Frustration,Normal,Physical,0,100,20,0,normal,False
-219,safeguard,Safeguard,Normal,Status,0,0,25,0,allySide,True
+219,safeguard,Safeguard,Normal,Status,0,0,20,0,allySide,True
 220,painsplit,Pain Split,Normal,Status,0,0,20,0,normal,True
 221,sacredfire,Sacred Fire,Fire,Physical,100,95,5,0,normal,False
-222,magnitude,Magnitude,Ground,Physical,0,100,30,0,allAdjacent,False
+222,magnitude,Magnitude,Ground,Physical,0,100,20,0,allAdjacent,False
 223,dynamicpunch,Dynamic Punch,Fighting,Physical,100,50,5,0,normal,True
 224,megahorn,Megahorn,Bug,Physical,120,85,10,0,normal,True
 225,dragonbreath,Dragon Breath,Dragon,Special,60,100,20,0,normal,False
-226,batonpass,Baton Pass,Normal,Status,0,0,40,0,self,True
+226,batonpass,Baton Pass,Normal,Status,0,0,20,0,self,True
 227,encore,Encore,Normal,Status,0,100,5,0,normal,True
 228,pursuit,Pursuit,Dark,Physical,40,100,20,0,normal,False
-229,rapidspin,Rapid Spin,Normal,Physical,50,100,40,0,normal,True
+229,rapidspin,Rapid Spin,Normal,Physical,50,100,20,0,normal,True
 230,sweetscent,Sweet Scent,Normal,Status,0,100,20,0,allAdjacentFoes,True
 231,irontail,Iron Tail,Steel,Physical,100,75,15,0,normal,True
-232,metalclaw,Metal Claw,Steel,Physical,50,95,35,0,normal,False
+232,metalclaw,Metal Claw,Steel,Physical,50,95,20,0,normal,False
 233,vitalthrow,Vital Throw,Fighting,Physical,70,0,10,-1,normal,False
 234,morningsun,Morning Sun,Normal,Status,0,0,5,0,self,True
 235,synthesis,Synthesis,Grass,Status,0,0,5,0,self,True
@@ -328,12 +328,12 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 327,weatherball,Weather Ball,Normal,Special,50,100,10,0,normal,True
 328,aromatherapy,Aromatherapy,Grass,Status,0,0,5,0,allyTeam,False
 329,faketears,Fake Tears,Dark,Status,0,100,20,0,normal,True
-330,aircutter,Air Cutter,Flying,Special,60,95,25,0,allAdjacentFoes,True
+330,aircutter,Air Cutter,Flying,Special,60,95,20,0,allAdjacentFoes,True
 331,overheat,Overheat,Fire,Special,130,90,5,0,normal,True
-332,odorsleuth,Odor Sleuth,Normal,Status,0,0,40,0,normal,False
+332,odorsleuth,Odor Sleuth,Normal,Status,0,0,20,0,normal,False
 333,rocktomb,Rock Tomb,Rock,Physical,60,95,15,0,normal,True
 334,silverwind,Silver Wind,Bug,Special,60,100,5,0,normal,False
-335,metalsound,Metal Sound,Steel,Status,0,100,40,0,normal,True
+335,metalsound,Metal Sound,Steel,Status,0,100,20,0,normal,True
 336,grasswhistle,Grass Whistle,Grass,Status,0,55,15,0,normal,False
 337,tickle,Tickle,Normal,Status,0,100,20,0,normal,True
 338,cosmicpower,Cosmic Power,Psychic,Status,0,0,20,0,self,True
@@ -345,19 +345,19 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 344,sandtomb,Sand Tomb,Ground,Physical,35,85,15,0,normal,True
 345,sheercold,Sheer Cold,Ice,Special,0,30,5,0,normal,True
 346,muddywater,Muddy Water,Water,Special,90,85,10,0,allAdjacentFoes,True
-347,bulletseed,Bullet Seed,Grass,Physical,25,100,30,0,normal,True
+347,bulletseed,Bullet Seed,Grass,Physical,25,100,20,0,normal,True
 348,aerialace,Aerial Ace,Flying,Physical,60,0,20,0,any,True
-349,iciclespear,Icicle Spear,Ice,Physical,25,100,30,0,normal,True
+349,iciclespear,Icicle Spear,Ice,Physical,25,100,20,0,normal,True
 350,irondefense,Iron Defense,Steel,Status,0,0,15,0,self,True
 351,block,Block,Normal,Status,0,0,5,0,normal,True
-352,howl,Howl,Normal,Status,0,0,40,0,allies,True
+352,howl,Howl,Normal,Status,0,0,20,0,allies,True
 353,dragonclaw,Dragon Claw,Dragon,Physical,80,100,15,0,normal,True
 354,frenzyplant,Frenzy Plant,Grass,Special,150,90,5,0,normal,True
 355,bulkup,Bulk Up,Fighting,Status,0,0,20,0,self,True
 356,bounce,Bounce,Flying,Physical,85,85,5,0,any,True
 357,mudshot,Mud Shot,Ground,Special,55,95,15,0,normal,True
-358,poisontail,Poison Tail,Poison,Physical,50,100,25,0,normal,False
-359,covet,Covet,Normal,Physical,60,100,25,0,normal,True
+358,poisontail,Poison Tail,Poison,Physical,50,100,20,0,normal,False
+359,covet,Covet,Normal,Physical,60,100,20,0,normal,True
 360,volttackle,Volt Tackle,Electric,Physical,120,100,15,0,normal,True
 361,magicalleaf,Magical Leaf,Grass,Special,60,0,20,0,normal,False
 362,watersport,Water Sport,Water,Status,0,0,15,0,all,False
@@ -371,7 +371,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 370,psychoboost,Psycho Boost,Psychic,Special,140,90,5,0,normal,False
 371,roost,Roost,Flying,Status,0,0,5,0,self,True
 372,gravity,Gravity,Psychic,Status,0,0,5,0,all,True
-373,miracleeye,Miracle Eye,Psychic,Status,0,0,40,0,normal,False
+373,miracleeye,Miracle Eye,Psychic,Status,0,0,20,0,normal,False
 374,wakeupslap,Wake-Up Slap,Fighting,Physical,70,100,10,0,normal,False
 375,hammerarm,Hammer Arm,Fighting,Physical,100,90,10,0,normal,True
 376,gyroball,Gyro Ball,Steel,Physical,0,100,5,0,normal,True
@@ -381,7 +381,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 380,feint,Feint,Normal,Physical,30,100,10,2,normal,True
 381,pluck,Pluck,Flying,Physical,60,100,20,0,any,True
 382,tailwind,Tailwind,Flying,Status,0,0,15,0,allySide,True
-383,acupressure,Acupressure,Normal,Status,0,0,30,0,adjacentAllyOrSelf,True
+383,acupressure,Acupressure,Normal,Status,0,0,20,0,adjacentAllyOrSelf,True
 384,metalburst,Metal Burst,Steel,Physical,0,100,10,0,scripted,True
 385,uturn,U-turn,Bug,Physical,70,100,20,0,normal,True
 386,closecombat,Close Combat,Fighting,Physical,120,100,5,0,normal,True
@@ -395,7 +395,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 394,wringout,Wring Out,Normal,Special,0,100,5,0,normal,False
 395,powertrick,Power Trick,Psychic,Status,0,0,10,0,self,True
 396,gastroacid,Gastro Acid,Poison,Status,0,100,10,0,normal,True
-397,luckychant,Lucky Chant,Normal,Status,0,0,30,0,allySide,False
+397,luckychant,Lucky Chant,Normal,Status,0,0,20,0,allySide,False
 398,mefirst,Me First,Normal,Status,0,0,20,0,adjacentFoe,False
 399,copycat,Copycat,Normal,Status,0,0,20,0,self,True
 400,powerswap,Power Swap,Psychic,Status,0,0,10,0,normal,True
@@ -424,7 +424,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 423,dragonrush,Dragon Rush,Dragon,Physical,100,75,10,0,normal,True
 424,powergem,Power Gem,Rock,Special,80,100,20,0,normal,True
 425,drainpunch,Drain Punch,Fighting,Physical,75,100,10,0,normal,True
-426,vacuumwave,Vacuum Wave,Fighting,Special,40,100,30,1,normal,True
+426,vacuumwave,Vacuum Wave,Fighting,Special,40,100,20,1,normal,True
 427,focusblast,Focus Blast,Fighting,Special,120,70,5,0,normal,True
 428,energyball,Energy Ball,Grass,Special,90,100,10,0,normal,True
 429,bravebird,Brave Bird,Flying,Physical,120,100,15,0,any,True
@@ -432,14 +432,14 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 431,switcheroo,Switcheroo,Dark,Status,0,100,10,0,normal,True
 432,gigaimpact,Giga Impact,Normal,Physical,150,90,5,0,normal,True
 433,nastyplot,Nasty Plot,Dark,Status,0,0,20,0,self,True
-434,bulletpunch,Bullet Punch,Steel,Physical,40,100,30,1,normal,True
+434,bulletpunch,Bullet Punch,Steel,Physical,40,100,20,1,normal,True
 435,avalanche,Avalanche,Ice,Physical,60,100,10,-4,normal,True
-436,iceshard,Ice Shard,Ice,Physical,40,100,30,1,normal,True
+436,iceshard,Ice Shard,Ice,Physical,40,100,20,1,normal,True
 437,shadowclaw,Shadow Claw,Ghost,Physical,70,100,15,0,normal,True
 438,thunderfang,Thunder Fang,Electric,Physical,65,95,15,0,normal,True
 439,icefang,Ice Fang,Ice,Physical,65,95,15,0,normal,True
 440,firefang,Fire Fang,Fire,Physical,65,95,15,0,normal,True
-441,shadowsneak,Shadow Sneak,Ghost,Physical,40,100,30,1,normal,True
+441,shadowsneak,Shadow Sneak,Ghost,Physical,40,100,20,1,normal,True
 442,mudbomb,Mud Bomb,Ground,Special,65,85,10,0,normal,False
 443,psychocut,Psycho Cut,Psychic,Physical,70,100,20,0,normal,True
 444,zenheadbutt,Zen Headbutt,Psychic,Physical,80,90,15,0,normal,True
@@ -540,12 +540,12 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 539,bulldoze,Bulldoze,Ground,Physical,60,100,20,0,allAdjacent,True
 540,frostbreath,Frost Breath,Ice,Special,60,100,10,0,normal,True
 541,dragontail,Dragon Tail,Dragon,Physical,60,90,10,-6,normal,True
-542,workup,Work Up,Normal,Status,0,0,30,0,self,False
+542,workup,Work Up,Normal,Status,0,0,20,0,self,False
 543,electroweb,Electroweb,Electric,Special,55,95,15,0,allAdjacentFoes,True
 544,wildcharge,Wild Charge,Electric,Physical,90,100,15,0,normal,True
 545,drillrun,Drill Run,Ground,Physical,80,95,10,0,normal,True
 546,dualchop,Dual Chop,Dragon,Physical,40,90,15,0,normal,False
-547,heartstamp,Heart Stamp,Psychic,Physical,60,100,25,0,normal,False
+547,heartstamp,Heart Stamp,Psychic,Physical,60,100,20,0,normal,False
 548,hornleech,Horn Leech,Grass,Physical,75,100,10,0,normal,True
 549,sacredsword,Sacred Sword,Fighting,Physical,90,100,15,0,normal,True
 550,razorshell,Razor Shell,Water,Physical,75,95,10,0,normal,True
@@ -579,11 +579,11 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 578,belch,Belch,Poison,Special,120,90,10,0,normal,True
 579,rototiller,Rototiller,Ground,Status,0,0,10,0,all,False
 580,stickyweb,Sticky Web,Bug,Status,0,0,20,0,foeSide,True
-581,fellstinger,Fell Stinger,Bug,Physical,50,100,25,0,normal,True
+581,fellstinger,Fell Stinger,Bug,Physical,50,100,20,0,normal,True
 582,phantomforce,Phantom Force,Ghost,Physical,90,100,10,0,normal,True
 583,trickortreat,Trick-or-Treat,Ghost,Status,0,100,20,0,normal,True
-584,nobleroar,Noble Roar,Normal,Status,0,100,30,0,normal,True
-585,iondeluge,Ion Deluge,Electric,Status,0,0,25,1,all,False
+584,nobleroar,Noble Roar,Normal,Status,0,100,20,0,normal,True
+585,iondeluge,Ion Deluge,Electric,Status,0,0,20,1,all,False
 586,paraboliccharge,Parabolic Charge,Electric,Special,65,100,20,0,allAdjacent,True
 587,forestscurse,Forest's Curse,Grass,Status,0,100,20,0,normal,True
 588,petalblizzard,Petal Blizzard,Grass,Physical,90,100,15,0,allAdjacent,True
@@ -598,7 +598,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 597,mistyterrain,Misty Terrain,Fairy,Status,0,0,10,0,all,True
 598,electrify,Electrify,Electric,Status,0,0,20,0,normal,True
 599,playrough,Play Rough,Fairy,Physical,90,90,10,0,normal,True
-600,fairywind,Fairy Wind,Fairy,Special,40,100,30,0,normal,False
+600,fairywind,Fairy Wind,Fairy,Special,40,100,20,0,normal,False
 601,moonblast,Moonblast,Fairy,Special,95,100,15,0,normal,True
 602,boomburst,Boomburst,Normal,Special,140,100,10,0,allAdjacent,True
 603,fairylock,Fairy Lock,Fairy,Status,0,0,10,0,all,True
@@ -617,14 +617,14 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 616,powder,Powder,Bug,Status,0,100,20,1,normal,False
 617,geomancy,Geomancy,Fairy,Status,0,0,10,0,self,False
 618,magneticflux,Magnetic Flux,Electric,Status,0,0,20,0,allySide,True
-619,happyhour,Happy Hour,Normal,Status,0,0,30,0,allySide,False
+619,happyhour,Happy Hour,Normal,Status,0,0,20,0,allySide,False
 620,electricterrain,Electric Terrain,Electric,Status,0,0,10,0,all,True
 621,dazzlinggleam,Dazzling Gleam,Fairy,Special,80,100,10,0,allAdjacentFoes,True
-622,celebrate,Celebrate,Normal,Status,0,0,40,0,self,False
-623,holdhands,Hold Hands,Normal,Status,0,0,40,0,adjacentAlly,False
-624,babydolleyes,Baby-Doll Eyes,Fairy,Status,0,100,30,1,normal,True
+622,celebrate,Celebrate,Normal,Status,0,0,20,0,self,False
+623,holdhands,Hold Hands,Normal,Status,0,0,20,0,adjacentAlly,False
+624,babydolleyes,Baby-Doll Eyes,Fairy,Status,0,100,20,1,normal,True
 625,nuzzle,Nuzzle,Electric,Physical,20,100,20,0,normal,True
-626,holdback,Hold Back,Normal,Physical,40,100,40,0,normal,False
+626,holdback,Hold Back,Normal,Physical,40,100,20,0,normal,False
 627,infestation,Infestation,Bug,Special,20,100,20,0,normal,True
 628,poweruppunch,Power-Up Punch,Fighting,Physical,40,100,20,0,normal,False
 629,oblivionwing,Oblivion Wing,Flying,Special,80,100,10,0,any,False
@@ -666,10 +666,10 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 665,highhorsepower,High Horsepower,Ground,Physical,95,95,10,0,normal,True
 666,strengthsap,Strength Sap,Grass,Status,0,100,5,0,normal,True
 667,solarblade,Solar Blade,Grass,Physical,125,100,10,0,normal,True
-668,leafage,Leafage,Grass,Physical,40,100,40,0,normal,False
+668,leafage,Leafage,Grass,Physical,40,100,20,0,normal,False
 669,spotlight,Spotlight,Normal,Status,0,0,15,3,normal,False
 670,toxicthread,Toxic Thread,Poison,Status,0,100,20,0,normal,True
-671,laserfocus,Laser Focus,Normal,Status,0,0,30,0,self,False
+671,laserfocus,Laser Focus,Normal,Status,0,0,20,0,self,False
 672,gearup,Gear Up,Steel,Status,0,0,20,0,allySide,False
 673,throatchop,Throat Chop,Dark,Physical,80,100,15,0,normal,True
 674,pollenpuff,Pollen Puff,Bug,Special,90,100,15,0,normal,True
@@ -781,7 +781,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 780,behemothbash,Behemoth Bash,Steel,Physical,100,100,5,0,normal,False
 781,aurawheel,Aura Wheel,Electric,Physical,110,100,10,0,normal,True
 782,breakingswipe,Breaking Swipe,Dragon,Physical,60,100,15,0,allAdjacentFoes,True
-783,branchpoke,Branch Poke,Grass,Physical,40,100,40,0,normal,False
+783,branchpoke,Branch Poke,Grass,Physical,40,100,20,0,normal,False
 784,overdrive,Overdrive,Electric,Special,80,100,10,0,allAdjacentFoes,True
 785,appleacid,Apple Acid,Grass,Special,90,100,10,0,normal,True
 786,gravapple,Grav Apple,Grass,Physical,90,100,10,0,normal,True
@@ -806,7 +806,7 @@ move_id,moveid,name,type,category,base_power,accuracy,pp,priority,target,regmd_l
 805,burningjealousy,Burning Jealousy,Fire,Special,70,100,5,0,allAdjacentFoes,True
 806,lashout,Lash Out,Dark,Physical,75,100,5,0,normal,True
 807,poltergeist,Poltergeist,Ghost,Physical,110,90,5,0,normal,True
-808,corrosivegas,Corrosive Gas,Poison,Status,0,100,40,0,allAdjacent,True
+808,corrosivegas,Corrosive Gas,Poison,Status,0,100,20,0,allAdjacent,True
 809,coaching,Coaching,Fighting,Status,0,0,10,0,adjacentAlly,True
 810,flipturn,Flip Turn,Water,Physical,60,100,20,0,normal,True
 811,tripleaxel,Triple Axel,Ice,Physical,20,90,10,0,normal,True

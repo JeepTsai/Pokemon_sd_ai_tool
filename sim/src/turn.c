@@ -440,9 +440,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     }
     MonState* target = &s->mons[t_side][t_team];
 
-    /* Pressure（useMoveInner 之 DeductPP）：目標持壓力 → extraPP 1（無骰；
-     * 僅非自身之指定目標；多重 pressure 目標 M3c 補） */
-    if (t_team != act->team_idx && target->current_ability_id == ABILITY_PRESSURE) {
+    /* Pressure（useMoveInner 之 DeductPP）：目標持壓力 → extraPP 1（無骰）。
+     * 「非自身」以 side 判定（B6 修復：team_idx 為 side 內索引，不可混用）；
+     * 引擎 pressure.onDeductPP 豁免 ally。多重 pressure 目標 M3c 補。 */
+    if (t_side != act->side && target->current_ability_id == ABILITY_PRESSURE) {
         if (attacker->pp[act->move_slot] > 0u) {
             attacker->pp[act->move_slot]--;
         }
