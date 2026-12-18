@@ -184,6 +184,10 @@ typedef enum {
 #define MOVE_FLAG_FAILINSTRUCT (1u << 26)  /* instruct.onHit 失敗條件（M3d-2 批六二；
                                               move.flags.failinstruct——列於 build_static_db
                                               MOVE_FLAG_BITS，與本表同步） */
+#define MOVE_FLAG_MUSTPRESSURE (1u << 27)  /* getMoveTargets pressureTargets 覆寫＝
+                                              全活躍敵方（M3d-2 批六三；spikes/
+                                              stealthrock/toxicspikes/terablast 等——
+                                              覆蓋 foeSide 壓力例外） */
 
 /* 招式 recoil_drain_pct：bit7 = 1 表 recoil，bit7 = 0 表 drain；低 7 bits 為百分比 */
 #define MOVE_RECOIL_FLAG      0x80u
@@ -228,6 +232,22 @@ typedef enum {
 #define MOVE_EFFECT_WEATHER     14   /* arg = WeatherID（sunny/rain/sandstorm/snow） */
 #define MOVE_EFFECT_TERRAIN     15   /* arg = TerrainID */
 #define MOVE_EFFECT_INSTRUCT    16   /* instruct.onHit：lastMove 之佇列插入（order=3 unshift） */
+#define MOVE_EFFECT_HAZARD      17   /* foeSide hazard：addSideCondition（arg = 種類）；
+                                        層數語意＝SideState.hazard_flags（M3d-2 批六三） */
+
+/* SideState.hazard_flags 位元（M3d-2 批六三；與 gen 產生器 Haz 行同編碼）：
+ *   bit0      隱形岩（布爾；重複施加 fail——無 onSideRestart）
+ *   bits1..2  撒菱層數 1..3（onSideRestart 滿 3 → fail）
+ *   bits3..4  毒菱層數 1..2（滿 2 → fail）
+ *   bit5      黏黏網（布爾；重複施加 fail） */
+#define HAZARD_STEALTHROCK          0x01u
+#define HAZARD_SPIKES_MASK          0x06u
+#define HAZARD_SPIKES_LAYERS(f)     ((uint8_t)(((f) & HAZARD_SPIKES_MASK) >> 1))
+#define HAZARD_SPIKES_SET(n)        ((uint8_t)((n) << 1))
+#define HAZARD_TOXICSPIKES_MASK     0x18u
+#define HAZARD_TOXICSPIKES_LAYERS(f) ((uint8_t)(((f) & HAZARD_TOXICSPIKES_MASK) >> 3))
+#define HAZARD_TOXICSPIKES_SET(n)   ((uint8_t)((n) << 3))
+#define HAZARD_STICKYWEB            0x20u
 /* SECONDARY 狀態碼 7 = flinch（secondary_arg bits0..2） */
 
 /* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */

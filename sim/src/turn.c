@@ -630,6 +630,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     MoveTgt tgts[4];
     int n_tgts = 0;
     const int is_status_move = (mv->category == CATEGORY_STATUS);
+    int foe_side_move = 0;   /* TARGET_FOE_SIDE（hazard；M3d-2 批六三） */
     const int tgt = mv->target;
     if (tgt == TARGET_SELF || tgt == TARGET_ALLY_SIDE || tgt == TARGET_ALL ||
         tgt == TARGET_ALLY_TEAM) {
@@ -671,6 +672,22 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             tgts[n_tgts].team = ti;
             tgts[n_tgts].slot = (int8_t)slot;
             n_tgts++;
+        }
+    } else if (tgt == TARGET_FOE_SIDE) {
+        /* M3d-2 批六三：foeSide（hazard 招）——getMoveTargets targets =
+         * foes(true)（含瀕死；pokemon.js:484-486），效果於 spreadMoveHit
+         * targets[0].side 施加（battle-actions.js:984 runMoveEffects
+         * addSideCondition，單次）。nominal 目標＝敵方 slot 0（僅供
+         * eff 計帳；重導向/單體攔截皆不適用——tryPrimaryHitEvent
+         * 全段跳過，battle-actions.js:961-964）。 */
+        const int8_t ti = s->active_slots[1 - act->side][0];
+        foe_side_move = 1;
+        if (ti >= 0) {
+            tgts[0].mon = &s->mons[1 - act->side][ti];
+            tgts[0].side = (int8_t)(1 - act->side);
+            tgts[0].team = ti;
+            tgts[0].slot = 0;
+            n_tgts = 1;
         }
     } else {
         /* 單一目標（normal / any / adjacentFoe / randomNormal / scripted） */
@@ -767,12 +784,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     /* --- DeductPP（useMoveInner；先於 hitStep）---
      * nopp：deductPP false → cant nopp → runMove 早退（無 hitStep、無尾段 Update?）；
      * runMove：nopp 路徑 `return`（moveThisTurnResult=false）→ 尾段照常。
-     * Pressure：pressureTargets = getMoveTargets 之 targets（Showdown
-     * pokemon.js getMoveTargets）——**TARGET_ALL（sandstorm/grassyterrain
-     * 等全場招）之 targets = 敵方全體（foes）**：p1 場上兩隻 Pressure →
-     * 一次行動扣 1+2（mt_weather/grassy 黃金，2026-12-18 實測）；其餘
-     * 目標類沿 tgts（敵方分支）。foeSide 例外（pressureTargets=[]）與
-     * mustpressure flag 屬 M3d-2 待辦。 */
+     * Pressure：pressureTargets 語意見下方重構塊（M3d-2 批六三全量
+     * 落地——foeSide 例外＋mustpressure 覆寫；mt_weather/grassy 之 ALL
+     * 類 targets=foes(true) 黃金不變）。 */
     if (attacker->pp[act->move_slot] == 0u) return;   /* nopp */
     attacker->pp[act->move_slot]--;
     attacker->vol.last_move_id = act->move_id;        /* moveUsed */
@@ -784,20 +798,49 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     attacker->vol.last_move_target = (act->target_side == 0xFFu)
         ? 0xFFu
         : (uint8_t)(act->target_side | (uint8_t)(act->target_slot << 1));
-    if (mv->target == TARGET_ALL) {
-        for (int slot = 0; slot < 2; slot++) {
-            const int8_t ti = s->active_slots[1 - act->side][slot];
-            if (ti < 0) continue;
-            if (s->mons[1 - act->side][ti].current_ability_id == ABILITY_PRESSURE &&
-                attacker->pp[act->move_slot] > 0u) {
-                attacker->pp[act->move_slot]--;
+    /* --- Pressure（M3d-2 批六三重構：getMoveTargets pressureTargets 1:1）---
+     * pokemon.js:526-533：pressureTargets 預設＝targets；
+     *   target=='foeSide' 且無 mustpressure → **空**（stickyweb）；
+     *   flags.mustpressure → **全活躍敵方**（foes()——覆蓋 foeSide 例外
+     *   與一切目標類；spikes/stealthrock/toxicspikes/terablast）。
+     * 消費端 battle-actions.js:458-470：對每個 pressureTarget 跑
+     * DeductPP 事件 → Pressure handler（abilities.js：isAlly 豁免）
+     * 各 +1 → deductPP(extraPP)（基礎 1 之外再扣）。
+     * ALL 分支保留原語意（targets = foes(true) 含瀕死——DeductPP 事件
+     * 對瀕死活躍個體之發火屬未釘清邊緣，現有案例皆活體）。 */
+    {
+        int n_pressure = 0;
+        if ((mv->effect_flags & MOVE_FLAG_MUSTPRESSURE) != 0u) {
+            /* mustpressure：全活躍敵方（foes()＝活體過濾，side.js） */
+            for (int slot = 0; slot < 2; slot++) {
+                const int8_t ti = s->active_slots[1 - act->side][slot];
+                if (ti < 0) continue;
+                if (s->mons[1 - act->side][ti].hp == 0u) continue;
+                if (s->mons[1 - act->side][ti].current_ability_id == ABILITY_PRESSURE) {
+                    n_pressure++;
+                }
+            }
+        } else if (mv->target != TARGET_FOE_SIDE) {
+            if (mv->target == TARGET_ALL) {
+                for (int slot = 0; slot < 2; slot++) {
+                    const int8_t ti = s->active_slots[1 - act->side][slot];
+                    if (ti < 0) continue;
+                    if (s->mons[1 - act->side][ti].current_ability_id == ABILITY_PRESSURE) {
+                        n_pressure++;
+                    }
+                }
+            } else {
+                for (int i = 0; i < n_tgts; i++) {
+                    if (tgts[i].side != act->side &&
+                        tgts[i].mon->current_ability_id == ABILITY_PRESSURE) {
+                        n_pressure++;
+                    }
+                }
             }
         }
-    } else {
-        for (int i = 0; i < n_tgts; i++) {
-            if (tgts[i].side != act->side &&
-                tgts[i].mon->current_ability_id == ABILITY_PRESSURE &&
-                attacker->pp[act->move_slot] > 0u) {
+        /* foeSide 無 mustpressure（stickyweb）→ n_pressure = 0 */
+        for (int k = 0; k < n_pressure; k++) {
+            if (attacker->pp[act->move_slot] > 0u) {
                 attacker->pp[act->move_slot]--;
             }
         }
@@ -844,8 +887,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     int acc_true_all = 0;   /* Flash Fire 之 move.accuracy = true（共享 mutation；
                              * 後續目標之命中骰跳過——複驗員 B12） */
 
-    /* --- 階段 1：hitStepTryHitEvent（守住家族 + 特性 onTryHit）--- */
-    for (int i = 0; i < n_tgts; i++) {
+    /* --- 階段 1：hitStepTryHitEvent（守住家族 + 特性 onTryHit）---
+     * M3d-2 批六三：foeSide（hazard）不走 tryPrimaryHitEvent
+     * （battle-actions.js:961-964）→ 守住/GoodAsGold 等單體攔截全跳過。 */
+    for (int i = 0; !foe_side_move && i < n_tgts; i++) {   /* 突變自查 c 還原 */
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
         /* TryHit 事件（守住家族攔截；onTryHitPriority 3）——
@@ -972,8 +1017,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
-    /* --- 階段 2：hitStepTypeImmunity --- */
-    for (int i = 0; i < n_tgts; i++) {
+    /* --- 階段 2：hitStepTypeImmunity（foeSide 同跳過——tryPrimaryHitEvent）--- */
+    for (int i = 0; !foe_side_move && i < n_tgts; i++) {
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
         /* Levitate（isGrounded → null → -immune [from] ability）：
@@ -1006,8 +1051,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
-    /* --- 階段 4：hitStepAccuracy（OHKO 特例；每目標一骰）--- */
-    for (int i = 0; i < n_tgts; i++) {
+    /* --- 階段 4：hitStepAccuracy（OHKO 特例；每目標一骰；foeSide 跳過）--- */
+    for (int i = 0; !foe_side_move && i < n_tgts; i++) {
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
         int acc_true = 0;
@@ -1374,6 +1419,62 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     q->count++;
                 } else {
                     eff_ok = 0;   /* 佇列滿：TURN_QUEUE_MAX 界檢之防禦性 fail */
+                }
+            } else if (eid == MOVE_EFFECT_HAZARD) {
+                /* foeSide hazard：addSideCondition（battle-actions.js:984
+                 * runMoveEffects → target.side.addSideCondition；spreadMoveHit
+                 * 單目標＝敵方 slot0 → 敵 side，與 slot0 狀態無關）。
+                 * 層數語意（dist data/moves.js 各 condition）：
+                 *   spikes：onSideStart 層 1；onSideRestart 層 <3 → ++、
+                 *            滿 3 → return false（第 4 次施加 -fail）
+                 *   toxicspikes：層 1..2（滿 2 → false）
+                 *   stealthrock/stickyweb：無 onSideRestart → 已存在即 false
+                 * fail → eff_ok=0（runMoveEffects didSomething=false →
+                 * damage[i]=false → move fail；PP 已扣於 DeductPP 段）。 */
+                SideState* fsd = &s->sides[1 - act->side];
+                switch (mv->secondary_arg & 0x07u) {
+                case 0u: {   /* spikes */
+                    const uint8_t layers = HAZARD_SPIKES_LAYERS(fsd->hazard_flags);
+                    if (layers == 0u) {
+                        fsd->hazard_flags = (uint8_t)((fsd->hazard_flags & ~HAZARD_SPIKES_MASK) |
+                                                      HAZARD_SPIKES_SET(1));
+                    } else if (layers >= 3u) {
+                        eff_ok = 0;   /* onSideRestart false */
+                    } else {
+                        fsd->hazard_flags = (uint8_t)((fsd->hazard_flags & ~HAZARD_SPIKES_MASK) |
+                                                      HAZARD_SPIKES_SET((uint16_t)layers + 1u));
+                    }
+                    break;
+                }
+                case 2u: {   /* toxicspikes */
+                    const uint8_t layers = HAZARD_TOXICSPIKES_LAYERS(fsd->hazard_flags);
+                    if (layers == 0u) {
+                        fsd->hazard_flags = (uint8_t)((fsd->hazard_flags & ~HAZARD_TOXICSPIKES_MASK) |
+                                                      HAZARD_TOXICSPIKES_SET(1));
+                    } else if (layers >= 2u) {
+                        eff_ok = 0;
+                    } else {
+                        fsd->hazard_flags = (uint8_t)((fsd->hazard_flags & ~HAZARD_TOXICSPIKES_MASK) |
+                                                      HAZARD_TOXICSPIKES_SET((uint16_t)layers + 1u));
+                    }
+                    break;
+                }
+                case 1u: {   /* stealthrock（無層數） */
+                    if ((fsd->hazard_flags & HAZARD_STEALTHROCK) != 0u) {
+                        eff_ok = 0;   /* 已存在且無 onSideRestart → false */
+                    } else {
+                        fsd->hazard_flags |= HAZARD_STEALTHROCK;
+                    }
+                    break;
+                }
+                default: {   /* stickyweb（無層數） */
+                    if ((fsd->hazard_flags & HAZARD_STICKYWEB) != 0u) {
+                        eff_ok = 0;
+                    } else {
+                        fsd->hazard_flags |= HAZARD_STICKYWEB;
+                    }
+                    break;
+                }
                 }
             }
             if (!eff_ok) eff_fail++;
@@ -1887,13 +1988,16 @@ static void tail_resort(BattleState* s, TurnQueue* q, const StaticDB* db,
     if (q->count == 0) return;
     if (q->list[0].kind != TA_MOVE) return;  /* 'move' / 'runDynamax'（後者 M4 前） */
     /* getActionSpeed 重算：champions getTarget 對 spread 目標之
-     * validTargetLoc 恆 false → 每個佇列中 spread move 各擲 1 randomFoe 骰 */
+     * validTargetLoc 恆 false → 每個佇列中 spread move 各擲 1 randomFoe 骰；
+     * foeSide 同（M3d-2 批六三——getRandomTarget 落 randomFoe；self/all/
+     * allySide/allyTeam 回自身無骰——battle.js:2211→getTarget）。 */
     for (int i = 0; i < q->count; i++) {
         const TurnAction* ra = &q->list[i];
         if (ra->kind != TA_MOVE || ra->side < 0) continue;
         const MoveEntry* rmv = staticdb_get_move(db, ra->move_id);
         if (rmv && (rmv->target == TARGET_ALL_ADJACENT ||
-                    rmv->target == TARGET_ALL_ADJACENT_FOES)) {
+                    rmv->target == TARGET_ALL_ADJACENT_FOES ||
+                    rmv->target == TARGET_FOE_SIDE)) {
             int alive_foes = 0;
             for (int fslot = 0; fslot < 2; fslot++) {
                 const int8_t fti = s->active_slots[1 - ra->side][fslot];
@@ -2149,7 +2253,12 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             {
                 const MoveEntry* mv0 = staticdb_get_move(db, act.move_id);
                 if (mv0 && (mv0->target == TARGET_ALL_ADJACENT ||
-                            mv0->target == TARGET_ALL_ADJACENT_FOES)) {
+                            mv0->target == TARGET_ALL_ADJACENT_FOES ||
+                            mv0->target == TARGET_FOE_SIDE)) {
+                    /* spread ＋ foeSide（M3d-2 批六三）：getTarget 對此二類
+                     * validTargetLoc 恆 false → getRandomTarget 必擲；
+                     * foeSide → randomFoe（活躍敵方 sample）；self/all/
+                     * allySide/allyTeam 類 getTarget 回自身無骰。 */
                     int alive_foes = 0;
                     for (int fslot = 0; fslot < 2; fslot++) {
                         const int8_t fti = s->active_slots[1 - act.side][fslot];

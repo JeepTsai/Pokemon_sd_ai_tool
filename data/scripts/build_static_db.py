@@ -126,6 +126,7 @@ MOVE_FLAG_BITS = [
     ("noassist", 21),
     ("futuremove", 22),
     ("failinstruct", 26),   # M3d-2 批六二：instruct.onHit 之失敗條件（lastMove.flags.failinstruct）
+    ("mustpressure", 27),    # M3d-2 批六三：getMoveTargets pressureTargets=全活敵方（spikes/terablast 等）
 ]
 
 # 特性 effect_flags 位元（對齊 ids.h 的 ABILITY_FLAG_*）
@@ -401,6 +402,12 @@ def encode_secondary_arg(move):
         elif move.get("terrain") and TERRAIN_ID.get(move.get("terrain").lower()) is not None:
             arg = TERRAIN_ID[move.get("terrain").lower()]   # effect_id 15（TerrainID）
     if arg == 0 and move.get("category") == "Status":
+        # foeSide hazard（effect_id 17 之 arg；M3d-2 批六三——spikes/stealthrock/
+        # toxicspikes/stickyweb 各自 variant，勿落 0（= spikes））
+        hz = move.get("sideCondition")
+        if hz in HAZARD_VARIANTS:
+            arg = HAZARD_VARIANTS[hz]
+    if arg == 0 and move.get("category") == "Status":
         # heal（effect_id 13）：arg = num | den<<4
         heal = move.get("heal")
         if isinstance(heal, list) and len(heal) == 2 and 1 <= int(heal[0]) <= 7 and 1 <= int(heal[1]) <= 7:
@@ -427,12 +434,17 @@ STATUS_MOVE_EFFECT_SIDE      = 7
 STATUS_MOVE_EFFECT_FIELD     = 8
 STATUS_MOVE_EFFECT_CONFUSION = 9
 STATUS_MOVE_EFFECT_INSTRUCT  = 16   # M3d-2 批六二：instruct.onHit（佇列插入重複 action）
+STATUS_MOVE_EFFECT_HAZARD    = 17   # M3d-2 批六三：foeSide hazard（addSideCondition；
+                                    # arg bits0..2 = HAZARD_VARIANTS 種類）
 
 PROTECT_VARIANTS = {"protect": 0, "spikyshield": 1, "banefulbunker": 2,
                     "burningbulwark": 3, "silktrap": 4, "kingsshield": 5}
 SIDE_COND_VARIANTS = {"tailwind": 0, "reflect": 1, "lightscreen": 2,
                       "auroraveil": 3, "safeguard": 4, "mist": 5}
 FIELD_COND_VARIANTS = {"trickroom": 0}
+# M3d-2 批六三：foeSide hazard（層數語意＝SideState.hazard_flags；
+# stickyweb 無 mustpressure → getMoveTargets 之 foeSide 壓力例外適用）
+HAZARD_VARIANTS = {"spikes": 0, "stealthrock": 1, "toxicspikes": 2, "stickyweb": 3}
 
 
 def encode_boost_item(stat, delta):
@@ -555,6 +567,9 @@ def encode_move_effect(move):
         return 4
     if name == "instruct":
         return STATUS_MOVE_EFFECT_INSTRUCT
+    hz = move.get("sideCondition")
+    if hz in HAZARD_VARIANTS:
+        return STATUS_MOVE_EFFECT_HAZARD   # arg = HAZARD_VARIANTS[hz]
     return 0
 
 

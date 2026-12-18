@@ -58,6 +58,8 @@ typedef struct {
     int n_stx;
     long sld_expect[SIDE_COUNT][6];
     int n_sld;
+    long haz_expect[SIDE_COUNT];   /* M3d-2 批六三：hazard_flags（Haz 行） */
+    int n_haz;
     long fld_expect[5];
     int n_fld;
     int no_op;   /* 期望 turn_step 回 -3（choice 無效：fakeout disable 路徑） */
@@ -535,6 +537,17 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                 } else g_pass++;
             }
         }
+        /* Haz：foeSide hazard 狀態（M3d-2 批六三；產生器每回合恆雙行） */
+        if (mr->n_haz > 0) {
+            if (mr->n_haz != 2) failf("回合 %d Haz 行數 %d", r + 1, mr->n_haz);
+            for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+                const long got = st.sides[s].hazard_flags;
+                if (got != mr->haz_expect[s]) {
+                    failf("回合 %d Haz s%d 不符：C=%ld expected=%ld",
+                          r + 1, s, got, mr->haz_expect[s]);
+                } else g_pass++;
+            }
+        }
         if (mr->n_rp > 0) {
             /* 擊倒替換（回合邊界）：比對完回合末後執行，再進下一回合。
              * 複驗 N1：apply ×N + commit ×1（endTurn 整批補跑一次）。 */
@@ -647,6 +660,14 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 6; k++) cd.sld_expect[s][k] = v[1 + k];
                     cd.n_sld++;
                 }
+            }
+        } else if (strcmp(tag, "Haz") == 0 && n >= 2) {
+            /* M3d-2 批六三：foeSide hazard 狀態（SideState.hazard_flags；
+             * 編碼同 ids.h HAZARD_*——多回合專用行）。 */
+            const int s = (int)v[0];
+            if (cd.is_mt && s >= 0 && s < SIDE_COUNT) {
+                cd.mt[cd.mt_n].haz_expect[s] = v[1];
+                cd.mt[cd.mt_n].n_haz++;
             }
         } else if (strcmp(tag, "Fld") == 0 && n >= 1) {
             if (cd.is_mt) {

@@ -14,7 +14,7 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
 | M3a | 行動佇列與速度線 | **✅ 完成** | `turn.h/turn.c/statcalc.c` + Gen5 PRNG + `test_turn.c`（22 案例） |
 | M3b | 命中與免疫管線 | **✅ 結案**（驗證員宣告無剩餘阻斷，38 案例/995 檢查 + 38/38 獨立 Oracle 比對）| move 執行主幹（目標/命中/免疫/多擊/反傷/固定傷害/瀕死標記）+ effect_id 編碼 + HPe 比對（案例擴至 36） |
 | M3c | 異常/易變狀態與守住 | 🚧 M3c-1/2/3/4/5 ✅（`e509e56`/`4ac5f87`/`d946869`/`a58fd2e`/`7909d67`）＋ 複驗 B1–B18 全修（`d2e06c1`/`19e2243`/`c06c17b`；135 案例/12195 檢查）；剩餘屬 M3d（同種子多回合校準）＋ M3c 全量複驗 | 異常/易變狀態、守住家族、回合末 residual |
-| M3d | 同種子多回合校準 | 🚧 **M3d-1 ✅**（`9645b89` 產生器+黃金、`bb0c453` 引擎+13 案例/4142 檢查零誤差、複驗 PASS＋N1 更正 `c6631ae` 後續）→ **M3d-2**：擊倒後強制換人（批二至五全閉環）＋批六一 maxpp[] 持久化＋批六二 Instruct 同回合二次行動皆 ✅；剩餘：foeSide Pressure 例外+mustpressure、N-b 正式 bench（M4） | 多回合狀態逐位元比對（W 回合末 PRNG＋Stx 22 欄） |
+| M3d | 同種子多回合校準 | 🚧 **M3d-1 ✅**（`9645b89` 產生器+黃金、`bb0c453` 引擎+13 案例/4142 檢查零誤差、複驗 PASS＋N1 更正 `c6631ae` 後續）→ **M3d-2**：擊倒後強制換人（批二至五全閉環）＋批六一 maxpp[] 持久化＋批六二 Instruct 同回合二次行動＋批六三 foeSide Pressure+mustpressure（hazard 路徑）皆 ✅；剩餘：N-b 正式 bench（M4） | 多回合狀態逐位元比對（W 回合末 PRNG＋Stx 22 欄） |
 
 ---
 
@@ -170,6 +170,17 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
     4 案例（repeat/fakeout onTry fail/nopp fail/cross-turn）＋突變
     a-d 自查；產生器 choiceLines 負 loc regex 修（單回合同修、輸出
     byte 不變）。剩餘：foeSide Pressure+mustpressure、N-b 正式 bench。
+  - ✅ foeSide Pressure+mustpressure＋hazard 路徑（批六三，2026-12-18）：
+    effect_id 17（HAZARD：spikes/stealthrock/toxicspikes/stickyweb，
+    層數入 SideState.hazard_flags）＋MOVE_FLAG_MUSTPRESSURE(bit27)；
+    getMoveTargets pressureTargets 1:1（foeSide 例外/mustpressure 覆寫
+    全活敵方）；TARGET_FOE_SIDE 分支（tryPrimaryHitEvent 跳過——GAG/
+    守住不攔 hazard；spreadMoveHit targets[0].side 單次施加）；foeSide
+    getTarget 三骰位（build×2/tail resort/執行——PRNG 猴補丁釘清）；
+    **Haz 行格式**（hazard_flags 逐回合比對，三方同步交付）；4 案例
+    （spikes mustpressure／stickyweb 例外+重複 fail／terablast normal
+    覆寫／goodasgold 繞過）＋突變 a-d 全爆。M3d-2 至此全閉環；剩
+    N-b 正式 bench（M4）。
 
 ## 5. 風險與既有債務連結
 

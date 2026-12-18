@@ -5,6 +5,52 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批六（三）：foeSide Pressure+mustpressure＋hazard 路徑——getMoveTargets 壓力語意 1:1、TARGET_FOE_SIDE 分支、Haz 行格式、getTarget 三骰位（multiturn 24 案/7217 恆綠；M3d-2 全閉環）
+
+- **交付（Oracle 事實 probe 實測＋dist 逐行，oracle-notes §5/§4 已收斂）**：
+  - **pressureTargets 完整語意**（pokemon.js:526-533）：預設＝targets →
+    foeSide 無 mustpressure → **空**（stickyweb：敵方雙 Pressure 仍僅
+    -1/用）→ flags.mustpressure → **全活躍敵方**（覆蓋 foeSide 例外）。
+    probe 實測：Spikes 20→17、Tera Blast 12→9（敵方雙 Pressure，各
+    -3/用）。champions getMoveTargets 覆寫僅多 commanding 過濾。
+  - **TARGET_FOE_SIDE 分支**（exec_move_damage）：targets=foes(true)、
+    nominal＝敵方 slot0；效果＝spreadMoveHit targets[0].side 單次
+    addSideCondition（battle-actions.js:984）；**tryPrimaryHitEvent
+    全段跳過**（:961-964）→ 守住與 **Good As Gold 皆不攔 hazard**
+    （mt_hazard_goodasgold 鐵證——hazard 繞 GAG 為實機行為）。
+  - 層數：spikes 1..3（onSideRestart 滿 3 → -fail）、toxicspikes 1..2、
+    stealthrock/stickyweb 無層數（重複施加 -fail）→
+    SideState.hazard_flags（既有欄位，ids.h 補 HAZARD_* 位元）。
+  - **foeSide getTarget 三骰位**（PRNG 猴補丁釘清，快照 1 分歧根因）：
+    build ×2（resolveAction pick＋getActionSpeed→getTarget）＋ **每次
+    tail resort 對佇列中每個 foeSide action 各 1 骰**（battle.js:2446）＋
+    執行期 runMove getTarget ×1。C 端 tail_resort/TA_MOVE 執行段之
+    spread 條件擴及 TARGET_FOE_SIDE——self/all/allySide/allyTeam 類
+    getTarget 回自身無骰（既有案例零影響）。
+- **編碼**：effect_id 17（HAZARD，arg=種類 0..3——**encode_secondary_arg
+  鏈須補 HAZARD_VARIANTS**，首版漏 arg 致 stickyweb 誤判 spikes，案例
+  Haz 比對即抓）＋MOVE_FLAG_MUSTPRESSURE(bit27)。
+- **Haz 行格式**（三方契約同步）：`Haz <side> <flags>` 每回合恆雙行
+  ——gen（sideConditions layers 直讀）＋C 解析器＋mt_run 比對；既有
+  20 案重生成全帶 Haz（0 值行、零誤差）。
+- **4 新案例**（multiturn 20→24；6106→7217）：mt_spikes_pressure
+  （mustpressure -3/用 ×4 回合＋滿層 -fail）、mt_stickyweb_foeside
+  （例外 -1/用＋重複施加 -fail）、mt_terablast_mustpressure（normal
+  目標之 mustpressure 覆寫）、mt_hazard_goodasgold（hazard 繞 GAG）。
+- **突變自查 a-d 全爆**：a mustpressure 停用 → spikes/terablast pp 爆；
+  b hazard 錯邊 → Haz 爆；c stage 護欄停用 → goodasgold 案爆（首版以
+  Spikes+Protect 錨護欄——**突變未爆**，Spikes 無 protect flag 本就不攔，
+  護欄判別案例應為 GAG——教訓入 lessons-calibration §7）；d foeSide
+  例外停用 → stickyweb pp 爆。還原後全套回綠。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、turn
+  單回合 138/12467＋multiturn 24/7217 fail=0；sanitize-trap 兩檔 PASS；
+  雙產生器 `--check` PASS（單回合 byte 不變）。
+- **M3d-2 至此全閉環**（擊倒替換/fakeout request/nopp/maxpp/Instruct/
+  foeSide Pressure+mustpressure）——剩 N-b 正式吞吐 bench（M4 前置）。
+- **Commit**：本 commit（批六三）；複驗隨後。
+
+---
+
 ## 2026-12-18｜M3d-2 批六（二）複驗 PASS（全閉環）＋ 收斂項 N1-N3：instructed action 目標哨兵 0xFF 防未來誤鎖、註解事實更正（failinstruct 非 charge）、state.h 殘留 16B 註解清理
 
 - **複驗（c-sim-verifier）判定 PASS——批六二全閉環**：

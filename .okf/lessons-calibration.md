@@ -123,3 +123,13 @@ maxpp/pp×4）。比對欄位清單見 test_turn.c 解析器與各格式頭註�
    再查引擎。
 3. 單回合產生器（gen_turn_cases.mjs:1366）同病已修（regex 加 `-?`），
    其案集無負 loc、輸出逐位元不變（--check 驗證）。
+
+**批六三補充（2026-12-18）：突變先驗「案例行經該路徑」**
+- 首版突變 c（拆 stage 護欄）後 mt_spikes_pressure 仍全綠——以為案例
+  錨到「守住不攔 hazard」，實際 Spikes **無 protect flag**，本來就不被
+  守住攔截：案例行經的是 flag 語意、非護欄。護欄的判別案例是
+  **Good As Gold**（onTryHit 層——foeSide 路徑跳過之處）。
+- 規則：突變自查前先問「案例的 Oracle 事實依賴哪一層？」——寫案例
+  時同步記下其**判別機制**（哪個 C 判定壞掉會爆），突變對準該層。
+- 旁證法：PRNG 猴補丁（patch prng.random 印堆疊）是釘「骰位」的最快
+  手段——foeSide 三骰位（build×2/resort/執行）全靠它，勿靠心算。

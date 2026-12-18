@@ -47,6 +47,9 @@
  *     <stall_turns> <active_turns> <last_move_id> <maxpp×4> <pp×4> ×4
  *   Sld <side> <tailwind> <reflect> <lightscreen> <aurora> <safeguard> <mist> ×2
  *   Fld <trickroom> <weather> <weather_turns> <terrain> <terrain_turns>
+ *   Haz <side> <flags> ×2                    M3d-2 批六三：foeSide hazard
+ *                                            狀態（ids.h HAZARD_* 位元；
+ *                                            每回合恆雙行）
  *   Rp <side> <slot> <team>                  擊倒替換（M3d-2；屬剛結束之回合；
  *                                            test 於回合末比對後執行 battle_replace_
  *                                            apply（整批）＋commit（一次）；team 欄
@@ -265,6 +268,18 @@ function dumpRoundEnd(battle, lines, caseName) {
   const wx = battle.field.weather || '';
   const ter = battle.field.terrain || '';
   lines.push(`Fld ${tr ? tr.duration ?? 0 : 0} ${WX_ID[wx] ?? 0} ${battle.field.weatherState?.duration ?? 0} ${TER_ID[ter] ?? 0} ${battle.field.terrainState?.duration ?? 0}`);
+  /* M3d-2 批六三：foeSide hazard 狀態（SideState.hazard_flags 同編碼——
+   * ids.h HAZARD_*；onSideStart/onSideRestart 之 layers 直讀）。 */
+  const hazOf = (side) => {
+    const sc = battle.sides[side].sideConditions;
+    let f = 0;
+    if (sc.stealthrock) f |= 0x01;
+    if (sc.spikes) f |= (sc.spikes.layers ?? 1) << 1;
+    if (sc.toxicspikes) f |= (sc.toxicspikes.layers ?? 1) << 3;
+    if (sc.stickyweb) f |= 0x20;
+    return f;
+  };
+  for (const sideN of [0, 1]) lines.push(`Haz ${sideN} ${hazOf(sideN)}`);
 }
 
 /* A 行（玩家選擇）解析（同 gen_turn_cases.mjs；targetLoc 1=敵左 2=敵右 -1=我左 -2=我右） */
@@ -1011,6 +1026,166 @@ addCase({
      * 同步夾制）→ (20/5+1)*4 = 20；3 用（R1 自用、R2 instructed+自用）→ 17 */
     if (gc.moveSlots[0].pp !== 17) {
       throw new Error(`Garchomp splash pp 應 17（20-1-1-1），實為 ${gc.moveSlots[0].pp}`);
+    }
+  } });
+}
+
+/* ------------------------------------------------------------------ */
+/* M3d-2 批六三：foeSide Pressure+mustpressure（hazard 路徑）            */
+/*                                                                      */
+/* Oracle 事實（2026-12-18 probe 實測＋dist 逐行，oracle-notes §5）：     */
+/*   - getMoveTargets（pokemon.js:526-533）：pressureTargets 預設＝     */
+/*     targets；foeSide 無 mustpressure → **空**（stickyweb）；          */
+/*     flags.mustpressure → **全活躍敵方**（foes()）——**覆蓋 foeSide      */
+/*     例外**（順序在後）。spikes/stealthrock/toxicspikes/terablast      */
+/*     帶 mustpressure：probe 實測 Spikes pp 20→17、Tera Blast 12→9     */
+/*     （敵方雙 Pressure → 1+2）。                                       */
+/*   - foeSide 效果施加：spreadMoveHit targets[0].side（單次）；        */
+/*     tryPrimaryHitEvent 全段跳過（battle-actions.js:961-964）→        */
+/*     守住/GoodAsGold 不攔 hazard。                                     */
+/*   - 層數：spikes 1..3（onSideRestart 滿 3 fail）、toxicspikes 1..2、  */
+/*     stealthrock/stickyweb 無層數（重複施加 fail）。                    */
+/* ------------------------------------------------------------------ */
+
+/* --- 21. Spikes mustpressure：敵方雙 Pressure → 每用 -3；R3 敵方守住
+ *     仍落地（tryPrimaryHitEvent 跳過之鐵證）；R4 滿 3 層 → -fail
+ *     （onSideRestart false，PP 照扣）。 --- */
+{
+  const spec = {
+    name: 'mt_spikes_pressure',
+    a: [
+      mon('Ferrothorn', { moves: ['spikes', 'splash'] }),
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：層 1；pp 20→17 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：層 2；pp →14 */
+      { p1: 'move 1, move 1', p2: 'move 2, move 1' },   /* R3：Hydreigon 守住——Spikes 仍落地（層 3） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R4：滿 3 層 → -fail（pp 照扣 →8） */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const ferro = b.sides[0].active[0];
+    if (ferro.moveSlots[0].pp !== 8) {
+      throw new Error(`spikes pp 應 8（20-4×(1+2 mustpressure)），實為 ${ferro.moveSlots[0].pp}`);
+    }
+    const sc = b.sides[1].sideConditions;
+    if (!sc.spikes || sc.spikes.layers !== 3) {
+      throw new Error(`p2 spikes 層數應 3，實為 ${sc.spikes?.layers}`);
+    }
+    /* R3 守住穿透鐵證：R3 末 Haz1 = spikes 3 層（3<<1 = 6）——若守住攔截
+     * hazard（C 端 bug），R3 末仍 2 層（2<<1 = 4）。 */
+    const haz3 = snaps[2].endLines.find((l) => l.startsWith('Haz 1 '));
+    if (!haz3 || haz3 !== 'Haz 1 6') {
+      throw new Error(`R3 末 Haz1 應 6（3 層——守住不攔 hazard），實為 ${haz3}`);
+    }
+    if (!b.log.some((l) => l.includes('-fail') && l.includes('Ferrothorn'))) {
+      throw new Error('R4 滿層 Spikes 應 -fail（onSideRestart false）');
+    }
+  } });
+}
+
+/* --- 22. Sticky Web foeSide 壓力例外：無 mustpressure → 全敵方 Pressure
+ *     不扣（每用 -1）；R2 重複施加 → 無 onSideRestart → -fail。 --- */
+{
+  const spec = {
+    name: 'mt_stickyweb_foeside',
+    a: [
+      mon('Ferrothorn', { moves: ['stickyweb', 'splash'] }),
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash'] }),
+      mon('Chansey', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：落地；pp 20→19（僅 -1） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：已存在無 restart → -fail（pp →18） */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const ferro = b.sides[0].active[0];
+    if (ferro.moveSlots[0].pp !== 18) {
+      throw new Error(`stickyweb pp 應 18（20-1-1：foeSide 例外零 Pressure），實為 ${ferro.moveSlots[0].pp}`);
+    }
+    if (!b.sides[1].sideConditions.stickyweb) {
+      throw new Error('p2 應有 stickyweb');
+    }
+    if (!b.log.some((l) => l.includes('-fail') && l.includes('Ferrothorn'))) {
+      throw new Error('R2 重複 stickyweb 應 -fail（無 onSideRestart）');
+    }
+    const hazEnd = snaps[1].endLines.find((l) => l.startsWith('Haz 1 '));
+    if (hazEnd !== 'Haz 1 32') {
+      throw new Error(`R2 末 Haz1 應 32（0x20 stickyweb 布爾——無層數位），實為 ${hazEnd}`);
+    }
+  } });
+}
+
+/* --- 23. Tera Blast mustpressure：normal 目標之覆寫——敵方雙 Pressure
+ *     全扣（1+2；僅目標壓力則 1+1）。probe 實測 12→9。 --- */
+{
+  const spec = {
+    name: 'mt_terablast_mustpressure',
+    a: [
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['terablast', 'splash'] }),
+      mon('Ferrothorn', { moves: ['splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash'] }),
+      mon('Chansey', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },   /* R1：Tera Blast→Hydreigon；pp 12→9 */
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },   /* R2：pp →6 */
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const gc = b.sides[0].active[0];
+    if (gc.moveSlots[0].pp !== 6) {
+      throw new Error(`terablast pp 應 6（12-2×(1+2 mustpressure)），實為 ${gc.moveSlots[0].pp}`);
+    }
+    const hyd = b.sides[1].active[0];
+    if (hyd.hp >= hyd.maxhp || hyd.hp <= 0) {
+      throw new Error(`Hydreigon HP 應已下降兩次且存活，實為 ${hyd.hp}/${hyd.maxhp}`);
+    }
+  } });
+}
+
+/* --- 24. hazard 繞過 Good As Gold：foeSide 不走 tryPrimaryHitEvent →
+ *     GAG 之 onTryHit（僅 TryHit 事件層）不攔 Spikes——鐵證＝Haz 落地
+ *     且無 -fail（若 C 端 stage 護欄漏了，GAG 會攔下 → Haz=0 + -fail）。 --- */
+{
+  const spec = {
+    name: 'mt_hazard_goodasgold',
+    a: [
+      mon('Ferrothorn', { moves: ['spikes', 'splash'] }),
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['splash'] }),
+    ],
+    b: [
+      /* slot0 nominal 目標帶 Good As Gold（onTryHit：變化技攔截——
+       * 僅 TryHit 事件層；foeSide 路徑跳過） */
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, ability: 'goodasgold', moves: ['splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：Spikes 落地（繞過 GAG） */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    if (b.log.some((l) => l.includes('-fail') && l.includes('Ferrothorn'))) {
+      throw new Error('Spikes 不應被 Good As Gold 攔下（-fail 出現）');
+    }
+    const haz1 = snaps[0].endLines.find((l) => l.startsWith('Haz 1 '));
+    if (haz1 !== 'Haz 1 2') {
+      throw new Error(`R1 末 Haz1 應 2（spikes 1 層），實為 ${haz1}`);
+    }
+    const ferro = b.sides[0].active[0];
+    if (ferro.moveSlots[0].pp !== 19) {
+      throw new Error(`spikes pp 應 19（20-1：敵方無 Pressure），實為 ${ferro.moveSlots[0].pp}`);
     }
   } });
 }

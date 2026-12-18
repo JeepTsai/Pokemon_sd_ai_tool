@@ -121,6 +121,18 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
     執行前後兩快照佇列逐字相同」。
   - resolveAction 對 instructed action 跑**完整解析**（!midTurn）：
     FractionalPriority 事件（Quick Claw 骰）＋ getActionSpeed。
+- **foeSide 招之 getTarget 骰位（批六三 probe 猴補丁釘清；PRNG 對齊
+  關鍵）**：champions getTarget（scripts.js:95）對 foeSide/spread 之
+  validTargetLoc 恆 false → getRandomTarget → randomFoe 必擲 1 骰
+  （self/all/allySide/allyTeam 類回自身無骰）。**三個骰位**：
+  1. 佇列建構 resolveAction（battle-queue.js:167 目標 pick ＋ :173
+     getActionSpeed→getTarget）＝2 骰；
+  2. **每次 Gen8+ tail resort 之 getActionSpeed**（battle.js:2446 對
+     佇列中每個 move action）——foeSide action 在佇列中即各擲 1 骰
+     （含它尚未執行時的每次重排）；
+  3. 執行期 runMove getTarget（battle-actions.js:260）＝1 骰。
+  C 端對應：turn_step 建構（2 骰既有）＋ tail_resort/TA_MOVE 執行段
+  之 spread 條件擴及 TARGET_FOE_SIDE。
 
 ## §5 狀態與 volatile 語意快查
 
@@ -148,7 +160,23 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - **Pressure × 全場招**（getMoveTargets）：`pressureTargets = targets`；
   `all` 類招（sandstorm/grassyterrain）targets = **敵方全體** → 一次
   行動 PP 扣 1+敵方 Pressure 數；`foeSide` 例外=空、`mustpressure`
-  flag = 全 foes（M3d-2 待辦）。
+  flag = 全 foes（批六三已落地——完整語意見下則）。
+- **Pressure pressureTargets 完整語意＋foeSide hazard 路徑（批六三，2026-12-18
+  probe 實測）**：
+  - pokemon.js:526-533 順序：`pressureTargets = targets` → foeSide 且無
+    mustpressure → **空**（stickyweb：敵方雙 Pressure 仍僅 -1/用）→
+    flags.mustpressure → **全活躍敵方**（foes()——**覆蓋 foeSide 例外**）。
+    spikes/stealthrock/toxicspikes/terablast 帶 mustpressure：probe 實測
+    Spikes 20→17、Tera Blast 12→9（敵方雙 Pressure）。champions
+    getMoveTargets 覆寫僅多 commanding 過濾（Tatsugiri 場景）。
+  - 消費端 battle-actions.js:458-470：每 pressureTarget 跑 DeductPP 事件
+    → Pressure handler（isAlly 豁免）各 +1 → deductPP(extraPP)。
+  - foeSide 效果＝spreadMoveHit targets[0].side 單次 addSideCondition；
+    **tryPrimaryHitEvent 全段跳過**（battle-actions.js:961-964）→
+    守住（hazard 無 protect flag 本就不攔）與 **Good As Gold 皆不攔
+    hazard**（mt_hazard_goodasgold 鐵證）。層數：spikes 1..3（滿 3
+    onSideRestart false）、toxicspikes 1..2、stealthrock/stickyweb 無層數
+    （重複施加 fail）。
 - 天氣/場地：duration 倒數於 residual；清除（歸零）→ eachEvent 1 sort
   無 callback；殘留 callback 對**所有天氣** speedSort（B4）。
   道具延長：Heat/Damp/Smooth/Icy Rock → 8 回合；Terrain Extender → 8。
