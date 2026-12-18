@@ -42,6 +42,33 @@
   Endure/替身、grounded 完整判定。
 - **Commit**：見本次提交。
 
+## 2026-12-18｜M3b 結案：驗證員宣告「校準完成、無剩餘阻斷」＋ M3c 開工計畫
+
+- **結案**（M3b-2 複驗，HEAD `68ee634`）：B6 三情境重現全 PASS（敵左 −2/敵右 −2/
+  ally 豁免 −1/對照 −1）；PP 上限全表掃描 0 筆超過 20（max=20，crc `0xD026044C`）；
+  產生器確定（worktree blob 與 HEAD 一致）；M1 189/M2 409·13056/M3 全回歸零誤差。
+  驗證員結論：**「M3b（命中與免疫管線）校準完成，無剩餘阻斷」**。
+  已知風險項（不影響驗收）：完整 ASAN 待 Linux/Clang CI；spread 之 pressureTargets
+  屬 M3c 範圍。
+- **M3 進度**：M3a ✅（行動順序/速度線）→ M3b ✅（命中/免疫/傷害/PP）→
+  **M3c 開工**（異常/易變狀態與守住）→ M3d（同種子多回合校準）。
+- **M3c 範圍定案**（依 `.opencode/plans/002-m3-turn-engine.md` §3 與 M3b 遺留）：
+  1. **secondary 管線**：MoveEntry.secondary_chance/secondary_arg（M1 已編碼）→
+     命中後 chance 骰（randomChance(chance,100)）→ 異常施加/能力升降
+     （trySetStatus/boost：免疫/Clamp/事件 stub 先行）。
+  2. **狀態技執行**：守住家族（protect/spikyshield/banefulbunker/burningbulwark/
+     silktrap/kingsshield → VOL_* + protect_streak 1/3^n 衰減）、順風/反牆/劍舞/
+     戲法空間（SideState/FieldState 寫入）——.rodata 招式效果分發表（effect 表）。
+  3. **tryMoveHit 攔截**：守住攔截（TryHit 事件）＋ M3b 遺留之 spread
+     （EQ=allAdjacent）、重導向（Follow Me/Rage Powder）、absorb 免疫副作用
+     （Flash Fire 等）、Endure/替身。
+  4. **異常行動影響**：睡眠倒數/冰凍解凍骰、灼傷減半（M2 已有輸入）、
+    回合末 residual（毒/灼傷/束縛/詛咒/鹽醃/寄生種子/天氣/場地倒數）。
+  5. **校準**：同種子單回合「狀態差分」案例——案例檔新增 `Stt` 行
+     （回合末 status/volatiles/boosts/side/field 完整 dump 對比）；
+     擴展 HPe 之外之狀態斷言。
+- **Commit**：見本次提交（結案記錄）。
+
 ## 2026-12-18｜M3b-2 修復：B6 Pressure side 判定＋champions PP 上限 20（189 斷言 / 995 檢查零誤差）
 
 - **複驗結果**（付費驗證員，HEAD `41b226b`）：B1–B5 **全數 PASS**（含自寫獨立 Oracle
