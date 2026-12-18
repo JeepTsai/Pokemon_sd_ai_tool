@@ -54,7 +54,7 @@
   log 事件→每回合 joint action）與狀態重建策略（能力點數不確定性）；
   之後才接 C encode 產出訓練集與 `training/bc/` 雲端腳本。
   `.okf/oracle-notes` 已補 showteam 欄序與 Replay API 實測事實。
-- **Commit**：本 commit（Phase 2 前置爬蟲；hash 待回填）。
+- **Commit**：`e83ffdf`（Phase 2 前置爬蟲）。
 
 ---
 
