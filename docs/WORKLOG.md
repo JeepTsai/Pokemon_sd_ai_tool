@@ -57,7 +57,7 @@
   bindings（Oracle replay → 訓練集）；deploy/ ONNX 與 Showdown 客戶端
   對接（Phase 4 前置）；引擎 revealed_moves 事件驅動寫入（CTS 資料源）；
   完整 ASAN Linux/Clang 補跑（既有環境缺口）。
-- **Commit**：本 commit（M4-d 關帳＋N1-N5）；hash 待回填。
+- **Commit**：`2151a95`（M4-d 關帳＋N1-N5）。
 
 ---
 
