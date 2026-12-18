@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""parse_replay.py — Showdown Replay log 解析器（Phase 2 BC 資料管線第二步）
+
+輸入 = crawl_replays.py 落盤之原始 replay record（含 log 字串）；
+輸出 = 結構化遊戲紀錄（dict，可 JSON 序列化）：
+  - 雙方 player / poke / showteam（OTS 有 packed team；CTS 只有 poke 物種）
+  - leads（開局上場）
+  - turns[]：每回合有序 actions（move/switch/mega/tera/cant）＋原始 events
+  - replacements[]：回合間擊倒替換（非玩家當回合選擇）
+  - winner（p1/p2/None）
+
+log 語法權威 = Showdown sim/battle.ts 之 `add(...)` 輸出（replay log）。
+判定規則（與 Showdown 回合日誌語意對齊）：
+  - `|turn|N` 開啟第 N 回合；`|upkeep` 為回合末。
+  - 回合內、且在 `upkeep` 之前且尚未出現任何 move 的 `|switch|` =
+    主動換人（switch action order 103 < move order 200，故必早於招式）；
+    其餘 switch（upkeep 後／已有 move 後）= 擊倒強制替換。
+  - `|turn|1` 之前（`|start` 後）的 switch = 開局 leads。
+  - `|-mega|` / `|-terastallize|` 記為獨立 action（消費端可據同回合同
+    (side,pos) 將其附掛到該寶可夢的 move/switch 選擇上）。
+  - `|showteam|` packed 格式 = sim/teams.ts pack()／unpack() 1:1 鏡像；
+    ⚠ OTS showteam 由 battle.ts 刻意把 evs/ivs 設 null（隊伍表不公開
+    能力點數）——解析結果 evs/ivs 為 None 代表未公開，不是 0。
+
+CLI（統計驗證）：
+  python data/scripts/parse_replay.py data/raw/replays/*.gz
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import re
+import sys
+import unicodedata
+from typing import Iterable, Optional
+
+# 不進入結構化輸出的雜訊/介面指令（replay log 內非戰鬥語意行）
+_NOISE_CMDS = {
+    "", "t:", "inactive", "j", "l", "c", "raw", "html", "uhtml",
+    "uhtmlchange", "message", "chat", "bigerror", "pm", "sent", "error",
+    "timer", "askreg", "formats", "seed", "debug",
+}
+_HEADER_CMDS = {
+    "player", "gen", "tier", "rated", "rule", "clearpoke", "poke",
+    "teampreview", "showteam", "start", "gametype", "version",
+}
+_NOISE_KEYS = {"password"}
+
+
+def to_id(text: str) -> str:
+    """Showdown toID 近似：NFKD 去重音、小寫、只留英數。"""
+    if not text:
+        return ""
+    norm = unicodedata.normalize("NFKD", text)
+    norm = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", "", norm.lower())
+
+
+def parse_ident(token: str) -> Optional[dict]:
+    """`p1a: Nickname` → {side, pos, name}；`p1: Nick` → pos=None。"""
+    if not token or ": " not in token:
+        return None
+    head, name = token.split(": ", 1)
+    m = re.match(r"^p([12])([ab])?$", head)
+    if not m:
+        return None
+    return {"side": f"p{m.group(1)}", "pos": m.group(2), "name": name}
+
+
+def parse_details(details: str) -> dict:
+    """`Species-Mega, L50, M` → {species, level, gender, shiny}。"""
+    parts = [p.strip() for p in details.split(",")]
+    out = {"species": parts[0] if parts else "", "level": None,
+           "gender": None, "shiny": False}
+    for tok in parts[1:]:
+        if tok == "shiny":
+            out["shiny"] = True
+        elif tok in ("M", "F"):
+            out["gender"] = tok
+        elif tok.startswith("L") and tok[1:].isdigit():
+            out["level"] = int(tok[1:])
+    return out
+
+
+def unpack_showteam(packed: str) -> list:
+    """sim/teams.ts unpack() 鏡像（OTS showteam packed team）。"""
+    if not packed:
+        return []
+    team = []
+    for raw_set in packed.split("]"):
+        if not raw_set:
+            continue
+        f = raw_set.split("|")
+        if len(f) < 8:
+            continue
+        name = f[0]
+        species = f[1] or name
+        item = f[2]
+        ability = f[3]
+        moves = [m for m in f[4].split(",") if m] if f[4] else []
+        nature = f[5]
+        evs = None
+        if len(f) > 6 and f[6] != "":
+            vals = f[6].split(",")
+            evs = [int(v) if v.strip() else 0 for v in vals[:6]]
+            evs += [0] * (6 - len(evs))
+        gender = f[7] if len(f) > 7 and f[7] else None
+        ivs = None
+        if len(f) > 8 and f[8] != "":
+            vals = f[8].split(",")
+            ivs = [int(v) if v.strip() else 31 for v in vals[:6]]
+            ivs += [31] * (6 - len(ivs))
+        shiny = bool(len(f) > 9 and f[9])
+        level = 100
+        if len(f) > 10 and f[10].strip():
+            level = int(f[10])
+        happiness = 255
+        hp_type = ""
+        pokeball = ""
+        gigantamax = False
+        dynamax_level = 10
+        tera_type = None
+        if len(f) > 11 and f[11] != "":
+            misc = f[11].split(",", 6)
+            if len(misc) > 0:
+                happiness = int(misc[0]) if misc[0] else 255
+            if len(misc) > 1:
+                hp_type = misc[1] or ""
+            if len(misc) > 2:
+                pokeball = misc[2] or ""
+            if len(misc) > 3:
+                gigantamax = bool(misc[3])
+            if len(misc) > 4:
+                dynamax_level = int(misc[4]) if misc[4] else 10
+            if len(misc) > 5:
+                tera_type = misc[5] or None
+        team.append({
+            "name": name,
+            "species": species,
+            "species_id": to_id(species),
+            "item": item,
+            "item_id": to_id(item),
+            "ability": ability,
+            "ability_id": to_id(ability),
+            "moves": moves,
+            "move_ids": [to_id(m) for m in moves],
+            "nature": nature,
+            "evs": evs,
+            "ivs": ivs,
+            "gender": gender,
+            "shiny": shiny,
+            "level": level,
+            "happiness": happiness,
+            "hp_type": hp_type,
+            "pokeball": pokeball,
+            "gigantamax": gigantamax,
+            "dynamax_level": dynamax_level,
+            "tera_type": tera_type,
+        })
+    return team
+
+
+def _split_line(line: str) -> Optional[list]:
+    """`|cmd|a|b` → ["cmd","a","b"]；非 log 行回 None。"""
+    if not line or not line.startswith("|"):
+        return None
+    return line[1:].split("|")
+
+
+def parse_log(log: str) -> dict:
+    out = {
+        "gen": None,
+        "tier": None,
+        "gametype": None,
+        "rated": False,
+        "players": {},
+        "poke": {"p1": [], "p2": []},
+        "showteam": {"p1": [], "p2": []},
+        "ots": False,
+        "winner": None,
+        "leads": [],
+        "turns": [],
+        "replacements": [],
+        "pre_turn_events": [],
+    }
+    turn_entries = {}
+    cur_turn = 0
+    started = False
+    saw_upkeep = False
+    saw_move = False
+    cur_events = out["pre_turn_events"]
+
+    def ensure_turn(n: int):
+        ent = turn_entries.get(n)
+        if ent is None:
+            ent = {"turn": n, "actions": [], "events": []}
+            turn_entries[n] = ent
+        return ent
+
+    for line in log.splitlines():
+        # showteam 的 packed team 本身含 '|'——必須只切前 3 個分隔符
+        if line.startswith("|showteam|"):
+            sp = line.split("|", 3)
+            if len(sp) == 4 and sp[2] in out["showteam"]:
+                out["showteam"][sp[2]] = unpack_showteam(sp[3])
+                out["ots"] = True
+            continue
+        parts = _split_line(line)
+        if parts is None:
+            continue
+        cmd = parts[0]
+        if cmd in _NOISE_CMDS:
+            continue
+        args = parts[1:]
+
+        if cmd == "player":
+            if len(args) >= 2:
+                side = args[0]
+                rating = None
+                if len(args) >= 4 and args[3].strip():
+                    try:
+                        rating = float(args[3])
+                    except ValueError:
+                        rating = None
+                out["players"][side] = {
+                    "name": args[1],
+                    "avatar": args[2] if len(args) > 2 else "",
+                    "rating": rating,
+                }
+            continue
+        if cmd == "gen":
+            if args and args[0].isdigit():
+                out["gen"] = int(args[0])
+            continue
+        if cmd == "tier":
+            out["tier"] = args[0] if args else None
+            continue
+        if cmd == "gametype":
+            out["gametype"] = args[0] if args else None
+            continue
+        if cmd == "rated":
+            out["rated"] = True
+            continue
+        if cmd == "poke":
+            if len(args) >= 2 and args[0] in out["poke"]:
+                d = parse_details(args[1])
+                out["poke"][args[0]].append(d)
+            continue
+        if cmd == "start":
+            started = True
+            continue
+        if cmd == "turn":
+            if args and args[0].isdigit():
+                cur_turn = int(args[0])
+                ent = ensure_turn(cur_turn)
+                cur_events = ent["events"]
+                saw_upkeep = False
+                saw_move = False
+            continue
+        if cmd == "upkeep":
+            saw_upkeep = True
+            if cur_turn:
+                cur_events.append(["upkeep"])
+            continue
+        if cmd == "win":
+            name = args[0] if args else ""
+            p1 = out["players"].get("p1", {}).get("name")
+            p2 = out["players"].get("p2", {}).get("name")
+            if name and name == p1:
+                out["winner"] = "p1"
+            elif name and name == p2:
+                out["winner"] = "p2"
+            else:
+                out["winner"] = None
+            continue
+        if cmd == "tie":
+            out["winner"] = None
+            continue
+        if cmd in _HEADER_CMDS:
+            continue
+
+        # ---- 戰鬥事件（-damage/-boost/... 及 move/switch/faint/...）----
+        ev = [cmd] + args
+        if cur_turn and started:
+            cur_events.append(ev)
+        else:
+            out["pre_turn_events"].append(ev)
+
+        if cmd == "switch":
+            ident = parse_ident(args[0]) if args else None
+            if not ident:
+                continue
+            details = parse_details(args[1]) if len(args) > 1 else \
+                parse_details("")
+            sw = {
+                "side": ident["side"],
+                "pos": ident["pos"],
+                "actor": args[0],
+                "switch_to": args[0],
+                "name": ident["name"],
+                "species": details["species"],
+                "details": args[1] if len(args) > 1 else "",
+                "level": details["level"],
+                "gender": details["gender"],
+                "hp": args[2] if len(args) > 2 else None,
+            }
+            if not started or cur_turn == 0:
+                out["leads"].append(sw)
+            elif (not saw_upkeep and not saw_move
+                  and cur_turn in turn_entries):
+                act = dict(sw)
+                act["kind"] = "switch"
+                turn_entries[cur_turn]["actions"].append(act)
+            else:
+                rep = dict(sw)
+                rep["kind"] = "replace"
+                rep["after_turn"] = cur_turn
+                out["replacements"].append(rep)
+            continue
+
+        if not cur_turn:
+            continue
+        ent = turn_entries[cur_turn]
+
+        if cmd == "move":
+            saw_move = True
+            ident = parse_ident(args[0]) if args else None
+            if not ident:
+                continue
+            target = parse_ident(args[2]) if len(args) > 2 and args[2] else None
+            act = {
+                "kind": "move",
+                "side": ident["side"],
+                "pos": ident["pos"],
+                "actor": args[0],
+                "move": args[1] if len(args) > 1 else "",
+                "move_id": to_id(args[1]) if len(args) > 1 else "",
+                "target": args[2] if len(args) > 2 else None,
+            }
+            if target:
+                act["target_side"] = target["side"]
+                act["target_pos"] = target["pos"]
+            ent["actions"].append(act)
+        elif cmd == "-mega":
+            ident = parse_ident(args[0]) if args else None
+            if ident:
+                ent["actions"].append({
+                    "kind": "mega", "side": ident["side"],
+                    "pos": ident["pos"], "actor": args[0],
+                    "species": args[1] if len(args) > 1 else None,
+                    "item": args[2] if len(args) > 2 else None,
+                })
+        elif cmd == "-terastallize":
+            ident = parse_ident(args[0]) if args else None
+            if ident:
+                ent["actions"].append({
+                    "kind": "tera", "side": ident["side"],
+                    "pos": ident["pos"], "actor": args[0],
+                    "tera_type": args[1] if len(args) > 1 else None,
+                })
+        elif cmd == "cant":
+            ident = parse_ident(args[0]) if args else None
+            if ident:
+                ent["actions"].append({
+                    "kind": "cant", "side": ident["side"],
+                    "pos": ident["pos"], "actor": args[0],
+                    "reason": args[1] if len(args) > 1 else None,
+                })
+
+    out["turns"] = [turn_entries[k] for k in sorted(turn_entries)]
+    return out
+
+
+def parse_replay_record(record: dict) -> dict:
+    """crawl_replays.py 落盤 record → 結構化遊戲紀錄。"""
+    parsed = parse_log(record.get("log") or "")
+    return {
+        "replay_id": record.get("id"),
+        "format": record.get("format") or record.get("formatid"),
+        "formatid": record.get("formatid"),
+        "rating": record.get("rating"),
+        "uploadtime": record.get("uploadtime"),
+        "seed_userid": record.get("seed_userid"),
+        **parsed,
+    }
+
+
+def iter_replay_records(paths: Iterable[str]) -> Iterable[dict]:
+    """讀取原始 replay 檔：.gz（JSONL 分塊）或 .json（單筆）。"""
+    for path in paths:
+        if path.endswith(".gz"):
+            with gzip.open(path, "rt", encoding="utf-8") as fp:
+                for line in fp:
+                    if line.strip():
+                        yield json.loads(line)
+        else:
+            with open(path, "r", encoding="utf-8") as fp:
+                data = json.load(fp)
+            if isinstance(data, list):
+                for rec in data:
+                    yield rec
+            else:
+                yield data
+
+
+def summarize(paths: Iterable[str]) -> dict:
+    stats = {
+        "games": 0, "ots": 0, "cts": 0, "turns": 0, "actions": 0,
+        "replacements": 0, "errors": 0, "no_winner": 0,
+    }
+    errors = []
+    for path in paths:
+        try:
+            records = list(iter_replay_records([path]))
+        except Exception as exc:  # noqa: BLE001
+            stats["errors"] += 1
+            errors.append(f"{path}: read: {exc}")
+            continue
+        for rec in records:
+            stats["games"] += 1
+            try:
+                p = parse_replay_record(rec)
+            except Exception as exc:  # noqa: BLE001
+                stats["errors"] += 1
+                if len(errors) < 10:
+                    errors.append(f"{rec.get('id')}: {exc}")
+                continue
+            if p["ots"]:
+                stats["ots"] += 1
+            else:
+                stats["cts"] += 1
+            stats["turns"] += len(p["turns"])
+            stats["actions"] += sum(len(t["actions"]) for t in p["turns"])
+            stats["replacements"] += len(p["replacements"])
+            if p["winner"] is None:
+                stats["no_winner"] += 1
+    if errors:
+        stats["error_samples"] = errors
+    return stats
+
+
+def main(argv: Optional[list] = None) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+    ap = argparse.ArgumentParser(description="Showdown Replay log 解析器")
+    ap.add_argument("paths", nargs="+", help=".gz JSONL 分塊或 .json replay")
+    ap.add_argument("--dump-id", default=None,
+                    help="輸出指定 replay_id 的完整解析 JSON")
+    args = ap.parse_args(argv)
+    if args.dump_id:
+        for path in args.paths:
+            for rec in iter_replay_records([path]):
+                if rec.get("id") == args.dump_id:
+                    print(json.dumps(parse_replay_record(rec),
+                                     ensure_ascii=False, indent=1))
+                    return 0
+        print(f"[parse] 找不到 replay_id={args.dump_id}", file=sys.stderr)
+        return 1
+    print("[parse] summary " + json.dumps(summarize(args.paths),
+                                           ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

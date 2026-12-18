@@ -5,6 +5,47 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜Phase 2 前置：replay parser（parse_replay.py）＋首輪真實抓取 100 場解析統計
+
+- **爬蟲首輪實跑（bo1 = CTS 賽制，已更正先前口誤）**：
+  `crawl_replays.py --format gen9championsvgc2026regmd --max-users 20
+  --max-replays-per-user 10 --max-replays 100 --seed 42` →
+  downloaded=100（requests=125、search_hits=111），落盤
+  `data/raw/replays/replays-gen9championsvgc2026regmd-00000.jsonl.gz`
+  （168 KB）；索引 `data/raw/replay_index.sqlite`。OTS 標記：95 場
+  `has_showteam=0`（CTS）、5 場 `has_showteam=1`（例外開表）。bo1 是 CTS、
+  bo3 才是 OTS（前輪 WORKLOG 口誤更正；爬蟲以 has_showteam 逐筆標記，
+  不受影響）。`.gitignore` 新增忽略 replays/ 與 index sqlite。
+- **交付（`data/scripts/parse_replay.py`）**：
+  - 原始 replay record → 結構化紀錄：players/poke/showteam/ots/leads/
+    turns[actions + events]/replacements/winner/gen/tier/rated。
+  - `unpack_showteam` 鏡像 sim/teams.ts unpack()（含 packed 欄序、evs/ivs
+    空=未公開 None、misc 欄 happiness/hpType/pokeball/dynamax/teraType）；
+    `to_id` NFKD 去重音正規化。
+  - 換人分類：`|turn|1` 前 switch=leads；回合內 upkeep 前且尚無 move 之
+    switch=主動換人；其餘=擊倒替換（replacements，附 after_turn）。
+  - actions：move/switch/mega(`-mega`)/tera(`-terastallize`)/cant；
+    每回合另存原始 events 供後續狀態重建驗證。`showteam` 行因 packed
+    team 含 `|` 特判只切前 3 分隔符（首跑測試即咬住）。
+  - CLI：統計模式與 `--dump-id`；讀 `.gz` JSONL 或 `.json`。
+- **驗證**：
+  - `python data/scripts/test_parse_replay.py` → **Ran 8 tests OK**
+    （OTS 全流程/CTS 無 showteam/雜訊忽略/packed 解包含 tera misc/
+    ident/details/to_id/wrapper）。
+  - 真實 100 場：`parse_replay.py data/raw/replays/*.gz` → games=100、
+    ots=5、cts=95、errors=0、no_winner=0；actions 2551（move 2049、
+    switch 284、mega 160、cant 58）、replacements=345。不變量檢查：
+    每回合事件 move 數 == actions move 數全等、OTS showteam 隻數 ==
+    poke 隻數（5 場×2 側）；唯一 leads=0 為 teampreview 階段投降場
+    （正常處理、winner 仍判定）。
+  - `repo_guard.py` PASS；未動 `sim/`。
+- **待辦 / 風險**：下一步＝replay → C 模擬狀態重建（先解 CTS/OTS 的
+  Champions 能力點數不確定性；OTS 5 場可先用來對齊），再產 encode
+  訓練集與 `training/bc/` 雲端腳本。
+- **Commit**：本 commit（Phase 2 parser；hash 待回填）。
+
+---
+
 ## 2026-12-19｜Phase 2 前置：Replay 禮貌爬蟲 crawl_replays.py（PLAN §6.1 軌道 B）＋離線單元測試 17/17 PASS＋真機煙霧 1 筆
 
 - **交付（`data/scripts/crawl_replays.py`；規格 = PLAN §6.1 軌道 B）**：

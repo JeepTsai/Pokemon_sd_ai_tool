@@ -41,6 +41,11 @@
   `search.json?user=&format=&page=`（page 1 起、空陣列=完）；
   `https://replay.pokemonshowdown.com/{id}.json`。無 User-Agent 標頭會
   403，帶一般 UA 即可。
+- **Replay log 換人分類（2026-12-19 解析器實作）**：回合內 `upkeep` 前
+  且尚無 `|move|` 的 `|switch|` = 主動換人（switch action order 103 <
+  move 200）；`upkeep` 後或已有 move 後的 switch = 擊倒強制替換；
+  `|turn|1` 前的 switch = leads。`|showteam|` 行因 packed team 自身含
+  `|`，解析須只切前 3 個分隔符。
 
 ## §2 回合生命週期計數器（實測 2026-12-18）
 

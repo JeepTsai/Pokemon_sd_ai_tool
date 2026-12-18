@@ -13,6 +13,10 @@ sim/staticdb_corrupt_test.bin
 *.obj
 *.pdb
 
+# --- data/raw 爬蟲產物（可重抓，不進版控）---
+data/raw/replays/
+data/raw/replay_index.sqlite
+
 # --- Python ---
 __pycache__/
 *.py[cod]

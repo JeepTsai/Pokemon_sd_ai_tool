@@ -28,6 +28,21 @@ python data/scripts/crawl_replays.py --format gen9championsvgc2026regmd \
 python data/scripts/test_crawl_replays.py     # 離線單元測試（無網路）
 ```
 
+## Replay 解析器（`scripts/parse_replay.py`）
+
+把原始 replay record 轉為結構化遊戲紀錄（dict/JSON）：players、poke、
+showteam（OTS packed team 解包）、leads、每回合 actions
+（move/switch/mega/tera/cant）＋原始 events、replacements、winner。
+判定：回合內 upkeep 前且尚無 move 之 switch = 主動換人；upkeep 後或
+move 後之 switch = 擊倒替換；`|turn|1` 前之 switch = leads。
+bo1 Reg M-D 為 CTS（多數無 showteam）、bo3 為 OTS。
+
+```
+python data/scripts/test_parse_replay.py      # 離線單元測試
+python data/scripts/parse_replay.py data/raw/replays/*.gz   # 統計
+python data/scripts/parse_replay.py data/raw/replays/*.gz --dump-id <id>
+```
+
 產出：`raw/replay_index.sqlite`（replays/cursors/chunks 表）＋
 `raw/replays/replays-{format}-{seq}.jsonl.gz`（每行一筆原始 replay JSON，
 含 id/format/players/rating/log/seed_userid）。已入索引之 replay_id
