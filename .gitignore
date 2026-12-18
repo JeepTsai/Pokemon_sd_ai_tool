@@ -4,6 +4,8 @@ data/vendor/
 
 # --- C 模擬器建置產物 ---
 sim/*.exe
+sim/*.dll
+sim/*.so
 sim/*.o
 sim/*.d
 sim/test_staticdb*

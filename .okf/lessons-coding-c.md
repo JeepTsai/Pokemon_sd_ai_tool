@@ -80,6 +80,13 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 任何修改後交 c-sim-verifier 複驗（AGENTS 規定）；staticdb/damage/turn
 三套案例數與檢查數記錄在 WORKLOG，不得倒退。
 
+- MinGW-w64（msvcrt printf）**不支援 %zu**——sizeof/size_t 一律顯式
+  cast 後 %u（2026-12-18 M4-a：bench_throughput 首編即 -Werror=format；
+  test_api 之 uint16_t/uint8_t 參數同理先 cast 再印）。
+- `#pragma omp` 於無 -fopenmp 的建置（sanitize-trap）觸發
+  -Wunknown-pragmas × -Werror——OpenMP 區域一律 `#ifdef _OPENMP` 守衛
+  （api.c 先例：trap 版序列執行、邏輯等價；確定性由 -fopenmp 版鎖定）。
+
 ## §8 哨兵值與 memset 預設（M3d-2 批六二複驗 N1-N3，2026-12-18）
 
 **發生過**（複驗 N1，非 B 級——現行路徑不可達，屬未來炸彈）：

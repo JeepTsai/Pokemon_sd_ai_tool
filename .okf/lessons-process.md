@@ -28,6 +28,10 @@
    規則：repo 檔的文字操作只用 read/edit/write 工具**，PowerShell
    僅用於跑命令與 byte 級操作）。
 4. `make test` 先跑 check-worklog——日誌壞了測試就該紅。
+5. 驗證指令的輸出**禁止接 `| Select-Object -First N`**（2026-12-18 M4-a
+   實錄：Select-Object 收滿 N 行即關閉管線，mingw32-make 被中途殺掉 →
+   假 exit 1、整套測試「看起來失敗」，差點誤判回歸）。長跑命令一律
+   `cmd /c "... > temp檔 2>&1"` 完整落盤再讀，判讀以檔案＋exit code 為準。
 
 ## §2 並行隔離——背景有人在跑，你在改什麼？
 

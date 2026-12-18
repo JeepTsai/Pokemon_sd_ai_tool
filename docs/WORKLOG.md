@@ -5,6 +5,55 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-a：api.h/.c 對外 C API（init/reset/step/replace façade＋RulesetMask 驗證層）＋ sim_rollout_batch OpenMP 平行 ＋ N-b 正式吞吐 bench 入庫（8T 91743 場/秒）
+
+- **交付（M4 首批；藍圖 .opencode/plans/001 §7/§8，M3d-2 關帳後開工）**：
+  - `sim/include/api.h`＋`sim/src/api.c`：`sim_init`（staticdb 載入＋可選
+    ruleset_reg_md.bin——目前為**入口驗證層**非運行期遮罩）、`sim_reset`
+    （leads 界內/非空/同側不重複＋全隊 ruleset_is_legal_mon＋**species 不在
+    staticdb 即拒**——mon_init 對未知 species 靜默 return，放行即 stats/hp
+    全零隱炸彈）、`sim_step`/`sim_replace_apply/commit` 引擎直通 façade
+    （-3/-2 契約原樣直通）、`sim_rollout_batch`（OpenMP parallel for）。
+  - **與藍圖簽名之定案偏差**（api.h 檔註明）：step 輸入＝JointChoice（藍圖
+    uint16 action_a/b 已被 M3 雙打 ABI 取代）；RulesetMask＝可選驗證；
+    rollout 內建合法隨機策略（NN policy 之逐步模擬走 M4-d bindings）。
+  - **合法隨機策略**：出招過濾＝turn_step -3 條件鏡像（pp=0、fakeout×
+    active_move_actions≠0）＋招式存在性＋需活敵目標類之活敵閘；
+    `RolloutResult.choice_retries` 計 -3 重送＝過濾器完備性指標
+    （測試與 bench 全批恆 0）。**策略骰用獨立 PCG32——gen5 對局串流
+    不被策略消耗污染**（Showdown 校準口徑保持）；擊倒替換走
+    apply×N＋commit×1（M3d-2 契約）、隨機活體備援。
+  - `sim/bench/bench_throughput.c`——**N-b 正式 bench 入庫**（批五臨時
+    harness 之正式化）：1/2/4/8T games/sec＋RolloutResult 陣列 FNV 聚合
+    指紋跨檔位確定性驗證（不一致 exit 1）＋M4 門檻判定；
+    `sim/tests/api_teams.h`：雙隊 12 隻全 Reg M-D 合法（species/招式皆
+    regmd_legal=True；Kangaskhan 帶 fakeout 走 -3 活路徑；無道具、
+    無 Mega/太晶宣告——該等路徑由 test_turn 案例群校準，bench 不涉入）。
+  - `make dll`：**自包含 sim.dll**（-static：ctypes 載入免 MinGW runtime
+    在 PATH——首版動態連結 libgomp 依賴載入失敗，改靜態；冒煙 probe
+    init/ruleset_active OK）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb 189、damage 409/13056、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  **test_api 54 斷言 fail=0**（1T vs 4T rollout 結果逐 byte 一致＋同 seed
+  重跑一致＋異 seed 相異；façade vs 引擎直呼逐回合全狀態 memcmp 60 回合；
+  -3/-2「狀態完全不動」memcmp；256/256 場自然終局、雙方皆有勝場）；
+  `make sanitize-trap` 全綠（API_TRAP 為無 -fopenmp 序列版——api.c 以
+  #ifdef _OPENMP 守衛 pragma）；repo_guard PASS；.gitignore 補 sim/*.dll。
+- **N-b 正式數字**（本機 Lenovo Yoga Slim 7i Pro／8 邏輯執行緒；20000 場、
+  max_turns=300、平均 22.3 回合）：1T 20747、2T 32258、4T 55096、
+  **8T 91743 場/秒**——M4 驗收門檻（≥3000）達標，8T/1T 加速比 4.4×；
+  各檔位聚合指紋一致（f4e0dae5）、choice_retries 全 0、draw 0。
+- **OKF 回寫**：lessons-coding-c §7 補兩條（MinGW printf 無 %zu 須 cast、
+  pragma omp 需 _OPENMP 守衛）；lessons-process §1 補一條
+  （Select-Object -First 截斷長跑命令 → 假 exit 1，輸出一律落盤再讀）。
+- **M4 剩餘**：M4-b `sim_legal_actions`（ActionMask 公開化——隨機策略
+  內部過濾器之外銷版，policy 網路直接消費）；M4-c `encode.h/.c` 觀測
+  編碼＋SIM_OBS_SCHEMA_VERSION；M4-d Python bindings（ctypes＋numpy
+  零拷貝，對接 sim.dll）。既有備註：ASAN 待 Linux/Clang 補跑。
+- **Commit**：本 commit（M4-a）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M3d-2 批六（三）複驗 PASS（M3d-2 全閉環）＋ 收斂項 N1-N3：foeSide nominal 代位（side 級效果解耦個體存在性）、Haz 比對無條件化、註解行號補實
 
 - **複驗（c-sim-verifier）判定 PASS——批六三全閉環**：
