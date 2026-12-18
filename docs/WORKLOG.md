@@ -56,7 +56,7 @@
 - **待辦**：複驗員 re-confirm（B1-B3 修後突變重跑＋指紋重現）；其後
   進 M4-b（sim_legal_actions ActionMask）——M4-c encode、M4-d
   bindings 依序。ASAN 仍待 Linux/Clang 補跑（既有環境缺口）。
-- **Commit**：本 commit（M4-a 複驗收斂）；hash 待回填。
+- **Commit**：`e314c25`（M4-a 複驗收斂）。
 
 ---
 
