@@ -6,7 +6,8 @@
  *   - BattleState 純值語意、無任何內部指標，可直接 memcpy、無狀態 step 展開與 OpenMP
  *     執行緒私有堆疊配置。
  *   - volatile_flags 64-bit 三分區位元表（見 ids.h §5），換手/回合末以單一 & 遮罩清除。
- *   - VolatileCounters 固定 16 bytes（多位元易變計數器；換下場一鍵 memset 清零）。
+ *   - VolatileCounters 18 bytes（sizeof 由 _Static_assert 鎖定；多位元易變計數器，
+ *     換下場一鍵 memset 清零——複驗批六二 N3：歷史註解之「16 bytes」已漂移）。
  */
 #ifndef SIM_STATE_H
 #define SIM_STATE_H
@@ -32,7 +33,7 @@ typedef union {
 } SimRng;
 
 /* ------------------------------------------------------------------------- */
-/* 多位元易變計數器（16 bytes，換下場清零）                                      */
+/* 多位元易變計數器（sizeof 由 _Static_assert 鎖定；換下場清零）                    */
 /* ------------------------------------------------------------------------- */
 typedef struct {
     uint16_t substitute_hp;       /* 0=無替身；>0 為替身剩餘 HP */
@@ -110,7 +111,7 @@ typedef struct {
                                               無法抓 init 錯誤） */
     uint32_t         stellar_boosted_mask; /* 星晶太晶已消耗首次增幅之屬性遮罩 (bits 0..18) */
     uint64_t         volatile_flags;       /* 64-bit 三分區狀態旗標（見 ids.h §5） */
-    VolatileCounters vol;                  /* 16B 多位元易變計數器 */
+    VolatileCounters vol;                  /* 多位元易變計數器（sizeof 見 _Static_assert） */
 } MonState;
 
 _Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (maxpp[4] absorbed the old tail pad; last_move_target absorbed VolatileCounters' pad byte)");

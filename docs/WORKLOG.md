@@ -5,6 +5,44 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批六（二）複驗 PASS（全閉環）＋ 收斂項 N1-N3：instructed action 目標哨兵 0xFF 防未來誤鎖、註解事實更正（failinstruct 非 charge）、state.h 殘留 16B 註解清理
+
+- **複驗（c-sim-verifier）判定 PASS——批六二全閉環**：
+  - 全基準獨立重現（0 警告、staticdb 189、damage 409/13056、
+    單回合 138/12467、multiturn 20/6106、sanitize-trap 兩檔 PASS、
+    雙產生器 --check PASS）。
+  - **Oracle 獨立抽查 mt_instruct_repeat**：自寫 probe 重跑——7 個
+    runAction、instructed DC order=3/targetLoc=2、Ferrothorn
+    149→110→86（案例 HPe 一致）、GC pp 12/16、instruct 前後 PRNG
+    words 完全不動（零骰）、7 筆快照與案例檔逐行相同。
+  - **staticdb 落盤驗證**：instruct flags 0x04003001（bit26=1、
+    effect_id=16）；focuspunch/beakblast/shelltrap bit26=1；DC/
+    splash/fakeout bit26=0——bit 非空定義。
+  - **突變抽查**（temp 副本執行）：插入停用 → 三案爆 14 FAIL、
+    nopp 案仍 PASS（分歧力正確）；還原全綠、工作區未動。
+- **N 級收斂（本 commit）**：
+  - **N1**：instructed action 建構後即設 `target_side/slot=0xFF`——
+    memset 歸零會被 exec_move_damage 誤判「顯式 side0/slot0」；現行
+    self/all 招不讀此欄故不可達，Acupressure（adjacentAllyOrSelf）
+    建模日即活路徑。**現行案例行為零變化**（案例檔 byte 不變、
+    --check PASS、6106 恆綠）。
+  - **N2**：instruct 失敗條件註解更正——beakblast/focuspunch/
+    shelltrap 實測帶 **failinstruct(bit26)** 非 charge；flag 檢查
+    涵蓋之、Showdown volatile 檢查為冗餘前置。
+  - **N3**：state.h 三處「16 bytes」殘留註解隨 vol 18B 更新（assert
+    對、註解漂移——教訓入 lessons-coding-c §8）。
+  - 備註（非本次）：N-b 正式吞吐 bench 屬 M4，repo 尚無入庫 harness。
+- **OKF 回寫**：lessons-coding-c 新增 §8（哨兵值×memset 預設／註解
+  資料事實須實測／尺寸變更後 grep 殘留）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 12467＋6106 fail=0；sanitize-trap 兩檔 PASS；multiturn
+  `--check` byte-identical（案例檔零改動）。
+- **M3d-2 剩餘**：批六三候選 foeSide Pressure+mustpressure（需 hazard
+  招式路徑）；N-b 正式 bench（M4）。
+- **Commit**：本 commit（批六二複驗收斂；批六三另開）。
+
+---
+
 ## 2026-12-18｜M3d-2 批六（二）：Instruct 同回合二次行動——佇列插入重複 action（order=3 unshift）＋ base fakeout onTry 落地＋ 4 案例 / 突變 a-d 自查（multiturn 6106 檢查恆綠）
 
 - **交付（Oracle 事實全數 dist 逐行釘清，見 oracle-notes §4）**：

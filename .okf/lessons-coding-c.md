@@ -79,3 +79,24 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 ```
 任何修改後交 c-sim-verifier 複驗（AGENTS 規定）；staticdb/damage/turn
 三套案例數與檢查數記錄在 WORKLOG，不得倒退。
+
+## §8 哨兵值與 memset 預設（M3d-2 批六二複驗 N1-N3，2026-12-18）
+
+**發生過**（複驗 N1，非 B 級——現行路徑不可達，屬未來炸彈）：
+- TurnAction 以 memset 歸零建構；`target_side` 的「非顯式目標」語意＝
+  **0xFF**，memset 後為 0 → instructed action 若 last_move_target==
+  0xFF（self/allySide/all 類）會被 exec_move_damage 誤判為「顯式
+  side0/slot0」。現行 self/all 招走 tgts 分支不讀此欄故未爆；
+  Acupressure（adjacentAllyOrSelf）建模日即為活路徑。
+
+**規則**：
+1. **新欄位消費端有哨兵值（0xFF/-1）時，memset 建構後須立即顯式設
+   哨兵**——「全零可用」的欄位與「哨兵語意」欄位混在同一 struct，
+   memset 只對前者正確。
+2. 註解宣稱的**資料事實要實測**（複驗 N2）：註解寫「focuspunch/
+   beakblast 屬 charge flag」——staticdb 實測帶的是 failinstruct(bit26)。
+   行為碰巧同被涵蓋，但註解會誤導後續實作（docstring/註解漂移是
+   map-data-pipeline 既有教訓——程式碼註解同病）。
+3. 結構尺寸變更後，**grep 舊尺寸數字**清殘留註解（複驗 N3：
+   state.h 三處「16 bytes」未隨 vol 18B 更新——_Static_assert 對、
+   註解錯，正是「以 assert 為準」教訓的又一實例）。

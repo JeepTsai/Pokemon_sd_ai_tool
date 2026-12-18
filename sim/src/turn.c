@@ -1303,10 +1303,11 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 /* instruct.onHit（dist data/moves.js instruct；M3d-2 批六二）：
                  * 失敗條件 → return false（-fail；damage[i]=false）：
                  *   !target.lastMove（vol.last_move_id==0）、lastMove.flags
-                 *   failinstruct/charge/recharge（isZ/isMax、beakblast/
-                 *   focuspunch/shelltrap volatile 檢查：gen9 champions 無
-                 *   dynamax；focuspunch/beakblast 屬 charge-flag 招——flag
-                 *   涵蓋，volatile 檢查為 flag 之前置閘之冗餘）、
+                 *   failinstruct/charge/recharge（複驗 N2 更正：isZ/isMax
+                 *   gen9 無、dynamax champions 無；beakblast/focuspunch/
+                 *   shelltrap 實測帶 **failinstruct(bit26)** 非 charge——
+                 *   flag 檢查涵蓋之，Showdown 之 volatile 前置檢查為同
+                 *   條件冗餘）、
                  *   moveSlot.pp <= 0。last_move_id 不在 cfg.moves = 防禦性
                  *   fail（Showdown moveSlot undefined 時 `moveSlot && pp<=0`
                  *   為 false 續行——但 C 之 last_move_id 僅由 moveUsed 寫入
@@ -1331,6 +1332,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 } else if (q != NULL && q->count < TURN_QUEUE_MAX) {
                     TurnAction ia;
                     memset(&ia, 0, sizeof(ia));
+                    /* 複驗 N1：memset 後 target 為 0——「非顯式目標」必須
+                     * 以 0xFF 表示（exec_move_damage 以 0xFF 判自解；
+                     * 0/0 會誤鎖 side0/slot0）。現行案例不可達（self/
+                     * all 類招走 tgts 分支不讀此欄），Acupressure（target
+                     * adjacentAllyOrSelf）等未來建模時即為活路徑。 */
+                    ia.target_side = 0xFFu;
+                    ia.target_slot = 0xFFu;
                     ia.kind = TA_MOVE;
                     ia.order = TA_ORDER_INSTASWITCH;   /* prioritizeAction：order=3 */
                     /* resolveAction(!midTurn)（battle-queue.js:152）：Fractional
