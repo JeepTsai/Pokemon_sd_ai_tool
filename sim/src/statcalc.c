@@ -7,14 +7,16 @@
  *     性格 tr(tr(stat*110, 16) / 100)（減攻 /90）。IV 不進公式。
  *   - battle.ts modify / chainModify：4096 定點；modify 取整 (+2047)（半值向下）、
  *     chain 累積 (+2048)（半值向上）——兩者取整方向不同，不可互換。
- *   - pokemon.ts getStat('spe') / getActionSpeed：階級表 → ModifySpe 事件鏈 →
- *     Trick Room: 10000 - speed → trunc(num, 13) = ToUint32 % 8192。
+ *   - pokemon.ts getStat('spe') 階級表 + **champions mod getActionSpeed 覆寫**：
+ *     ModifySpe 事件鏈後 Trick Room 為 speed = -speed（取負號；非主線 10000 反轉、
+ *     無 trunc13），速度一律有號。
  *   - runEvent handler 排序（resolvePriority + comparePriority）：priority desc →
  *     holder speed desc → subOrder asc。side condition holder 無 speed → 0，
  *     故同 mon 之 ability/item（speed > 0）先於 side condition；par（prio -101）最後。
  *   - ModifySpe handler 清單（M3a 子集；完整清單隨 M3b/M3c 擴充）：
- *       ability: Quick Feet(×1.5 有異常)、Unburden(×2 無道具)、Slow Start(×0.5)、
- *                Quark Drive / Protosynthesis(×1.5 且 bestStat=spe)
+ *       ability: Quick Feet(×1.5 有異常)、Unburden(×2：unburden volatile 存在且無道具)、
+ *                Slow Start(×0.5)、Quark Drive / Protosynthesis(×1.5：volatile 存在
+ *                且 bestStat=spe)
  *       item:    Choice Scarf(×1.5)
  *       side:    Tailwind(×2)
  *       status:  par（prio -101：finalModify 後 floor(spe*50/100)；Quick Feet 免除）
@@ -128,8 +130,12 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
                 mod = fx_chain(mod, 2048u);        /* ×0.5 */
             }
         } else if (abid == ABILITY_QUARKDRIVE || abid == ABILITY_PROTOSYNTHESIS) {
-            /* bestStat === 'spe'（vol.boosted_stat_info bits0..2 = 能力索引） */
-            if ((mon->vol.boosted_stat_info & 0x07u) == STAT_SPE) {
+            /* 條件 = booster/場地 volatile 存在（VOL_QUARK_DRIVE / VOL_PROTOSYNTHESIS）
+             * 且 bestStat === 'spe'（vol.boosted_stat_info bits0..2 = 能力索引） */
+            const uint64_t vol_flag = (abid == ABILITY_QUARKDRIVE)
+                ? VOL_QUARK_DRIVE : VOL_PROTOSYNTHESIS;
+            if ((mon->volatile_flags & vol_flag) != 0u &&
+                (mon->vol.boosted_stat_info & 0x07u) == STAT_SPE) {
                 mod = fx_chain(mod, 6144u);
             }
         }

@@ -6,7 +6,50 @@
 
 ---
 
+## 2026-12-18｜M3a-1 修復：複驗員 2 項阻斷（par 1/8、FractionalPriority 覆寫語意）＋案例擴至 27/612
+
+- **複驗結果**（付費驗證員，HEAD `b8e1a68`）：編譯 0 警告（gcc 8.1.0 + NDK clang 17 雙編譯器）、
+  staticdb 187 PASS、damage 409 案例 13056 檢查全 PASS、turn 22 案例 499 檢查全 PASS、
+  sanitize-trap PASS；產生器重跑逐位元相同（sha `be248038…`）；獨立 Oracle 抽查 5 案例
+  **5/5 MATCH**；eachEvent 無 handler 之 actives 排序耗 PRNG 與 hitStep×2/par 順序結構複核屬實。
+  **發現 2 項阻斷** + 12 項非阻斷建議。
+- **B1 修復：par 完全麻痹機率**——champions `conditions.ts` **覆寫 par 為 randomChance(1,8)**
+  （主線為 1/4；先前誤讀 base conditions.ts）。`turn.c` move 執行改 `random(8)`；
+  WORKLOG M3a 條目之描述同步更正。
+- **B2 修復：FractionalPriority 語意**——引擎 handler 回傳值為**覆寫** relayVar（非累加），
+  且 Quick Claw 之 priority 參數 = 當前 relay（初始 0），非招式基礎 priority。
+  `resolve_fractional_x10` 改為單一覆寫值：Stall/Lagging Tail/Full Incense → -0.1；
+  Mycelium Might(status) → -0.1；Quick Draw(非 status，30%) → +0.1；
+  Quick Claw 條件改 `frac <= 0`（Quick Draw 成功後 relay=+0.1 → 不擲骰；
+  高 priority 招式仍可觸發——relay 起始 0）。
+- **非阻斷項處理**：
+  1. `order_quark_drive` 產生器 stat→bestStat 映射修正（'hp'..'spe' 依 STAT 索引）；
+     新增 `V` 行注入（`boosted_stat_info`）+ test_turn 解析；`statcalc.c` quark/proto
+     條件補 volatile 旗標（VOL_QUARK_DRIVE/VOL_PROTOSYNTHESIS）；期待速度 188→282。
+  2. 新增 **par 骰值三帶案例**（B1 分岔覆蓋）：`order_par_full_para_ties`（骰值 [0,2^29)、
+     種子 51：全麻痹 → 跳過 hitStep 2 次 Update 洗牌）、`order_par_band_ties`
+     （**[2^29,2^30) 分岔帶，種子 65**：random(8)=1 不麻痹、random(4)=0 判會麻痹——
+     舊碼必炸之回歸）、`order_par_no_para_ties`（[2^30,2^32)，種子 1）；
+     配置含 Chansey 70/70 速度平局。產生器 pre-pass 以 prng.random/raw next 記錄掃描種子
+     （sparse array `length` 陷阱修正兩次）。
+  3. 新增 B2 回歸案例：`order_stall_laggingtail`（expected priority_x10 = -1 覆寫）、
+     `order_quickclaw_protect`（Protect p=4 × Quick Claw → 條件用 relay=0 → 仍擲骰，
+     觸發時 priority_x10 = 41）。
+  4. `order_mega_both` 改真雙側 Mega（+ Aerodactyl@Aerodactylite）。
+  5. `each_event_actives_sort` 速度比較改 signed int32（Trick Room 負值正確性）。
+  6. 過期註解更新（turn.h/statcalc.c：TR 取負、無 trunc13；pp noPPBoosts 待 M3b）；
+     `tail_resort` 補 switch team_idx 之 M3b 註記。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage 409 案例/13056 檢查 fail=0；**turn 27 案例/612 檢查 fail=0**；
+  sanitize-trap PASS。cases sha 重跑逐位元相同。
+- **未處理（記入 M3b/M3c/M3d 待辦）**：quickdraw 非 status 招式覆蓋（需 M3b move 管線）、
+  Unburden ×2 觸發覆蓋（需 volatile 注入）、抑制類（胃液/氮氣推理）入 priority 鏈（M3c）、
+  each_event 排除瀕死（M3b）、side.pokemon 位置交換之 team 身分正規化（M3d）。
+- **Commit**：見本次提交。
+
+
 ## 2026-12-18｜M3a 交付：行動佇列與速度線（22 案例 / 499 檢查零誤差）
+
 
 - **摘要**：M3a 完成——`turn.c` 回合引擎骨架（佇列建構/五鍵排序/平局 PRNG 洗牌/動態重排）、
   `statcalc.c`（champions 直加法能力值 + 實算速度鏈）、Gen5 LCG PRNG 移植、
@@ -63,6 +106,7 @@
     side condition 執行）。
   - battle-init（'start' action）之 C 實作與 PRNG 對齊屬 M4 api.sim_reset / M3d。
 - **Commit**：見本次提交。
+
 
 ## 2026-12-18｜M2c 複驗（驗證員 1 項阻斷發現）＋ M2c-1 修復：Foul Play×Unaware（409 案例 13056 檢查零誤差）
 

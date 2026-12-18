@@ -152,29 +152,36 @@ static int32_t resolve_priority_x10(const BattleState* s, const MonState* mon,
     return prio;
 }
 
-/* FractionalPriority：回傳 x10。骰點 handler 依 priority desc 排序，
- * PRNG 消耗序列 = Showdown（Quick Draw 先於 Quick Claw）。 */
+/* FractionalPriority：runEvent('FractionalPriority', pokemon, null, move, 0)。
+ * handler 回傳值為「覆寫」relayVar（非累加——JS 端 if (returnVal !== undefined)
+ * relayVar = returnVal）；Quick Claw handler 之 priority 參數即當前 relayVar
+ * （初始 0），非招式基礎 priority。
+ * handler 順序（priority desc）：prio 0: Stall / Lagging Tail / Full Incense（-0.1
+ * 靜態）→ prio -1: Mycelium Might(status -0.1) / Quick Draw(非 status，30% → +0.1；
+ * JS && 短路——status 招式不擲骰) → prio -2: Quick Claw。
+ * 骰點 handler PRNG 消耗序列 = Showdown（Quick Draw 先於 Quick Claw）。
+ * 回傳 x10。 */
 static int32_t resolve_fractional_x10(BattleState* s, const MonState* mon,
                                       const MoveEntry* mv) {
     int32_t frac = 0;
     const uint16_t abid = mon->current_ability_id;
     const uint16_t itid = mon->current_item_id;
-    /* priority 0：Stall（-0.1 靜態）、Lagging Tail / Full Incense（-0.1 靜態） */
-    if (abid == ABILITY_STALL) frac -= 1;
-    if (itid == ITEM_LAGGINGTAIL || itid == ITEM_FULLINCENSE) frac -= 1;
-    /* priority -1：Mycelium Might（status -0.1）、Quick Draw（非 status，30% → +0.1；
-     * JS && 短路——status 招式不擲骰） */
-    if (abid == ABILITY_MYCELIUMMIGHT && mv->category == CATEGORY_STATUS) frac -= 1;
+    /* priority 0：Stall / Lagging Tail / Full Incense（-0.1 覆寫） */
+    if (abid == ABILITY_STALL) frac = -1;
+    if (itid == ITEM_LAGGINGTAIL || itid == ITEM_FULLINCENSE) frac = -1;
+    /* priority -1：Mycelium Might（status -0.1）、Quick Draw（非 status，30% → +0.1） */
+    if (abid == ABILITY_MYCELIUMMIGHT && mv->category == CATEGORY_STATUS) frac = -1;
     if (abid == ABILITY_QUICKDRAW && mv->category != CATEGORY_STATUS &&
         pr_random(s, 10u) < 3u) {
-        frac += 1;
+        frac = 1;
     }
-    /* priority -2：Quick Claw（priority <= 0 且 20% → +0.1；
-     * status × Mycelium Might 提前 return 不擲骰） */
+    /* priority -2：Quick Claw（條件用「當前 relay <= 0」——非招式 priority；
+     * status × Mycelium Might 提前 return 不擲骰；Quick Draw 成功（relay=+0.1）
+     * 後條件不成立、不擲骰） */
     if (itid == ITEM_QUICKCLAW &&
         !(mv->category == CATEGORY_STATUS && abid == ABILITY_MYCELIUMMIGHT)) {
-        if (mv->priority <= 0 && pr_random(s, 5u) < 1u) {
-            frac += 1;
+        if (frac <= 0 && pr_random(s, 5u) < 1u) {
+            frac = 1;
         }
     }
     return frac;
@@ -237,9 +244,9 @@ static void each_event_actives_sort(BattleState* s,
         int nidx = 1;
         next_idx[0] = sorted;
         for (int i = sorted + 1; i < n; i++) {
-            const uint32_t wa = actives[next_idx[0]].speed;
-            const uint32_t wb = actives[i].speed;
-            const int delta = (wb > wa) - (wb < wa);
+            const int32_t wa = actives[next_idx[0]].speed;
+            const int32_t wb = actives[i].speed;
+            const int delta = (wb > wa) - (wb < wa);   /* 有號比較（Trick Room 下為負值） */
             if (delta < 0) continue;
             if (delta > 0) { nidx = 1; next_idx[0] = i; }
             else next_idx[nidx++] = i;
@@ -394,7 +401,11 @@ static void tail_resort(BattleState* s, TurnQueue* q, const StaticDB* db,
             const MoveEntry* mv = staticdb_get_move(db, a->move_id);
             a->priority_x10 = (int16_t)(resolve_priority_x10(s, mon, mv) + a->frac_x10);
         }
-        /* getActionSpeed 以個體自身狀態重算（含已換出場之個體） */
+        /* getActionSpeed 以個體自身狀態重算（含已換出場之個體）。
+         * 註：TA_SWITCH 之 team_idx 為換入者——Showdown 此處重算的是
+         * action.pokemon（換出者）之速度；M3a 路徑不可達（switch order 103 恆先
+         * 於 move 200 且僅 nextAction 為 move 時重排），M3b 引入 forced switch
+         * （phazing/U-turn）時須改存換出者索引。 */
         a->speed = mon_calc_speed(s, &s->mons[a->side][a->team_idx], a->side, db);
     }
     turn_speed_sort(q, s);
@@ -527,13 +538,15 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 break;
             }
             /* runMove（M3a 子集，PRNG 消耗序列與 Showdown 一致）：
-             * 1) 異常狀態 onBeforeMove：par → randomChance(1,4)（random(4)），
-             *    命中則完全麻痹、招式中止（僅尾段 Update）；slp/frz 屬 M3b/M3c。
+             * 1) 異常狀態 onBeforeMove：par → randomChance(1,8)
+             *    （champions conditions.ts 覆寫 par：1/8，非主線 1/4；
+             *    random(8)），命中則完全麻痹、招式中止（僅尾段 Update）；
+             *    slp/frz 屬 M3b/M3c。
              * 2) champions hitStepMoveHitLoop 之 eachEvent('Update') ×2
              *    （場上個體速度排序，平局洗牌耗 PRNG；單擊招式固定 2 次，
              *    多段招式屬 M3b）。 */
             if (mon->status & STATUS_PAR) {
-                if (pr_random(s, 4u) < 1u) break;   /* 完全麻痹 */
+                if (pr_random(s, 8u) < 1u) break;   /* 完全麻痹（1/8） */
             }
             each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
             each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);

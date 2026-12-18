@@ -102,10 +102,10 @@ function makeTeam(specs) {
   }));
 }
 
-function newBattle(specsA, specsB) {
+function newBattle(specsA, specsB, seed) {
   return new BattleCtor({
     formatid: 'gen9championsdoublescustomgame@@@!Team Preview',
-    seed: [1, 2, 3, 4],
+    seed: seed ?? [1, 2, 3, 4],
     p1: { name: 'A', team: makeTeam(specsA) },
     p2: { name: 'B', team: makeTeam(specsB) },
   });
@@ -264,7 +264,27 @@ addCase('order_slowstart', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- Quark Drive（bestStat=spe → ×1.5；以 boosted_stat_info 編碼注入前先驗 native 注入）--- */
+/* --- 完全麻痹 1/8 觸發/分岔帶/不觸發 × 速度平局（B1 回歸：
+ *     champions conditions.ts par 覆寫 1/8（主線 1/4）。random(8) 之骰值帶：
+ *     [0,2^29) → 全麻痹（跳過 hitStep 2 次 Update 洗牌）；
+ *     [2^29,2^30) → 不麻痹但 random(4) 判會麻痹（B1 分岔帶，最關鍵回歸）；
+ *     [2^30,2^32) → 不麻痹（一般路徑）。三帶各一案例，種子由掃描取得。 --- */
+
+/* par 案例共用配置：Hydreigon(par) 對 two Chansey（70/70 平局，
+ * hitStep Update 洗牌會耗 PRNG → 觸發與否之 PRNG 分岔可被快照捕捉） */
+const PAR_TIES = {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: {} }), mon('Chansey')],
+  status: [[1, 0, 'par']],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+};
+
+addCase('order_par_full_para_ties', { ...PAR_TIES, seed: null, expectCant: [1, true] });
+addCase('order_par_band_ties', { ...PAR_TIES, seed: null, expectCant: [1, false] });
+addCase('order_par_no_para_ties', { ...PAR_TIES, seed: null, expectCant: [1, false] });
+
+/* --- Quark Drive（volatile 存在 + bestStat=spe → ×1.5；V 行注入
+ *     boosted_stat_info；188 → 282 覆蓋 statcalc 之 quark 分支）--- */
 addCase('order_quark_drive', {
   a: [mon('Ferrothorn'), mon('Chansey')],
   b: [mon('Iron Bundle', { ability: 'quarkdrive', evs: { spe: 32 } }), mon('Chansey')],
@@ -307,6 +327,21 @@ addCase('order_quickclaw', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* --- B2 回歸：Stall + Lagging Tail → 覆寫語意 = -0.1（非累加 -0.2）--- */
+addCase('order_stall_laggingtail', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Wobbuffet', { ability: 'stall', item: 'laggingtail', evs: { spe: 32 } }), mon('Chansey')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B2 回歸：Quick Claw × 高 priority 招式（Protect p=4）——Quick Claw 條件
+ *     用「當前 relay(=0) <= 0」→ 仍擲 random(5)；命中則 priority 41（+0.1）--- */
+addCase('order_quickclaw_protect', {
+  a: [mon('Ferrothorn', { item: 'quickclaw', moves: [PROTECT] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* --- 換場先行（order 103 < 200）與 runSwitch 插入 --- */
 addCase('order_switch_first', {
   a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey'), mon('Ferrothorn')],
@@ -333,11 +368,11 @@ addCase('order_mega_speed', {
  *     Oracle 無法產生 tera 案例之執行快照；C 端實作保留，校準留待啟用太晶之規則集。
  *     （order 106 排序位置已由 queue 常數表覆蓋，風險低。）--- */
 
-/* --- 混合：雙側 mega + move --- */
+/* --- 混合：雙側 Mega（Salamence 152→? 與 Aerodactyl 182→? 之動態重排）--- */
 addCase('order_mega_both', {
-  a: [mon('Salamence', { item: 'salamencite' }), mon('Chansey')],
-  b: [mon('Hydreigon', { evs: { spe: 32 }, item: 'blackglasses' }), mon('Ferrothorn')],
-  choices: { p1: `move 1 mega, move 1`, p2: `move 1, move 1` },
+  a: [mon('Salamence', { item: 'salamencite', evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Aerodactyl', { item: 'aerodactylite', evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 mega, move 1`, p2: `move 1 mega, move 1` },
 });
 
 /* ------------------------------------------------------------------ */
@@ -357,7 +392,7 @@ function specToMonSpec(s) {
 }
 
 function runCase(c) {
-  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec));
+  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), c.seed);
   const inj = {
     hp: c.hp ?? [],
     status: c.status ?? [],
@@ -367,13 +402,12 @@ function runCase(c) {
     quark: c.quark ?? [],
   };
   injectState(battle, inj);
-  /* Quark/Proto 加成注入：mon.addVolatile('quarkdrive') 由引擎 onStart 處理；
-   * 這裡以 roleplay 式注入（直接設定 effectState + volatile），
-   * 產生器端以引擎實際行為為準：若注入失敗則丟出錯誤。 */
-  for (const [side, slot, stat] of c.quark ?? []) {
+  /* Quark/Proto 加成注入：addVolatile 觸發引擎 onStart（bestStat 由 stat 索引映射；
+   * STAT 0..5 = hp/atk/def/spa/spd/spe）。 */
+  for (const [side, slot, stat] of inj.quark ?? []) {
     const p = battle.sides[side].active[slot];
     p.addVolatile('quarkdrive');
-    p.volatiles['quarkdrive'].bestStat = ['atk', 'def', 'spa', 'spd', 'spe'][stat];
+    p.volatiles['quarkdrive'].bestStat = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'][stat];
   }
 
   const initWords = battle.prng.rng.seed.slice();
@@ -394,6 +428,14 @@ function runCase(c) {
   for (const side of battle.sides) {
     for (const p of side.active) {
       if (!p || p.hp <= 0) throw new Error(`案例 ${c.name} 出現瀕死（M3a 招式組不應致傷）`);
+    }
+  }
+  /* 完全麻痹觸發期望斷言（par 1/8 檢查之案例覆蓋） */
+  if (c.expectCant !== undefined) {
+    const who = `p${(c.expectCant[0] ?? 0) + 1}`;
+    const hasCant = battle.log.some((l) => l.includes('|cant|') && l.includes(who));
+    if (c.expectCant[1] !== hasCant) {
+      throw new Error(`案例 ${c.name} 完全麻痺期望不符（${c.expectCant[1]} → ${hasCant}）`);
     }
   }
 
@@ -427,6 +469,7 @@ function runCase(c) {
   for (const [sideN, turns] of c.tailwind ?? []) lines.push(`X ${sideN} ${turns}`);
   if (c.trickRoom) lines.push(`Y ${inj.trickRoomTurns ?? 5}`);
   for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
+  for (const [sideN, slot, stat] of c.quark ?? []) lines.push(`V ${sideN} ${slot} ${stat}`);
   for (const [sideN, slot, status] of c.status ?? []) lines.push(`U ${sideN} ${slot} ${status === 'par' ? 16 : 0}`);
 
   /* A 行（玩家選擇）：由 choices 字串解析為結構化行動 */
@@ -458,6 +501,41 @@ function runCase(c) {
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
+
+/* pre-pass：掃描種子取得「完全麻痹觸發 / 未觸發」之確定性種子各一
+ * （champions par = randomChance(1,8)；場上含 Chansey 70/70 平局，
+ *  觸發與否改變 hitStep Update 洗牌次數 → 覆蓋 B1 分岔）。 */
+{
+  /* 掃描 par 檢查點之骰值帶：record prng.random(from) 呼叫序與 raw next 值，
+   * 找出 n=8（par 檢查）之骰值，分類 [0,2^29)/[2^29,2^30)/[2^30,2^32) 各一種子。 */
+  const bands = [undefined, undefined, undefined];
+  let nbands = 0;
+  for (let k = 1; k <= 512 && nbands < 3; k++) {
+    const battle = newBattle(PAR_TIES.a.map(specToMonSpec), PAR_TIES.b.map(specToMonSpec), [k, k, k, k]);
+    const nexts = [];
+    const onext = battle.prng.rng.next.bind(battle.prng.rng);
+    battle.prng.rng.next = function () { const r = onext(); nexts.push(r); return r; };
+    const callsN = [];
+    const orand = battle.prng.random.bind(battle.prng);
+    battle.prng.random = function (from, to) { callsN.push(from); return orand(from, to); };
+    battle.sides[1].active[0].setStatus('par', null);
+    battle.choose('p1', PAR_TIES.choices.p1);
+    battle.choose('p2', PAR_TIES.choices.p2);
+    const idx = callsN.indexOf(8);
+    if (idx < 0 || idx >= nexts.length) continue;
+    const r = nexts[idx];
+    const band = r < 2 ** 29 ? 0 : (r < 2 ** 30 ? 1 : 2);
+    if (bands[band] === undefined) { bands[band] = k; nbands++; }
+  }
+  if (nbands < 3) throw new Error(`par 種子掃描失敗（bands=${JSON.stringify(bands)}）`);
+  process.stderr.write(`par seeds: full=${bands[0]} band=${bands[1]} normal=${bands[2]}\n`);
+  const mk = (k) => [k, k, k, k];
+  for (const c of CASES) {
+    if (c.name === 'order_par_full_para_ties') c.seed = mk(bands[0]);
+    if (c.name === 'order_par_band_ties') c.seed = mk(bands[1]);
+    if (c.name === 'order_par_no_para_ties') c.seed = mk(bands[2]);
+  }
+}
 
 const out = [];
 for (const c of CASES) {

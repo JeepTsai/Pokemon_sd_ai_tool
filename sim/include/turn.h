@@ -8,7 +8,8 @@
  *
  * M3a 範圍：
  *   - 佇列建構（beforeTurn → 4 行動 → residual）、五鍵排序、平局 Fischer-Yates 洗牌
- *   - 實算速度（boosts + ModifySpe 事件鏈 + Trick Room 10000 反轉 + trunc13）
+ *   - 實算速度（boosts + ModifySpe 事件鏈 + Trick Room 取負——champions
+ *     getActionSpeed 覆寫：Trick Room = -speed、無 trunc13，速度一律有號）
  *   - 招式 priority（基礎表值 + ModifyPriority）+ FractionalPriority
  *   - switch / Mega / 太晶宣告之基礎執行（型態/屬性/能力值重算）
  *   - Gen 8+ 每 action 後之動態速度重排（Mega 後速度用於本回合的機制）
@@ -152,7 +153,8 @@ void mon_recalc_stats(MonState* mon, const SpeciesEntry* entry);
 
 /* 開場個體初始化（battle 'start' 前之靜態部分）：由 cfg 查 SpeciesEntry、
  * 重算 stats、hp = max_hp、current_types/ability/item、pp 上限
- * （champions calculatePP：(pp/5+1)*4；noPPBoosts 招式 = 表值）。 */
+ * （champions calculatePP：(pp/5+1)*4；noPPBoosts 判斷欄位待 M3b 補——
+ * MoveEntry 目前無 noPPBoosts，本函式一律套用 calculatePP 公式）。 */
 void mon_init_from_config(MonState* mon, const StaticDB* db);
 
 /* 回合執行（battle.ts commitChoices + turnLoop）：

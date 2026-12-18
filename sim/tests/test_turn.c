@@ -84,6 +84,7 @@ typedef struct {
     long boost_inj[16][4]; int n_boost;
     long hp_inj[8][3]; int n_hp;
     long status_inj[8][3]; int n_status;
+    uint8_t quark_inj[SIDE_COUNT][2];
     /* 選擇 */
     JointChoice choice;
     /* 快照 */
@@ -139,6 +140,15 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
         const int s = (int)c->status_inj[i][0], slot = (int)c->status_inj[i][1];
         const int ti = st.active_slots[s][slot];
         if (ti >= 0) st.mons[s][ti].status = (uint8_t)c->status_inj[i][2];
+    }
+    for (int s = 0; s < SIDE_COUNT; s++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int ti = st.active_slots[s][slot];
+            if (ti >= 0 && c->quark_inj[s][slot] != 0u) {
+                st.mons[s][ti].vol.boosted_stat_info |= (c->quark_inj[s][slot] & 0x07u);
+                st.mons[s][ti].volatile_flags |= VOL_QUARK_DRIVE;
+            }
+        }
     }
     st.turn = 1;
     st.phase = PHASE_TURN_ACTION;
@@ -269,6 +279,12 @@ int main(int argc, char** argv) {
             cd.hp_inj[cd.n_hp][1] = v[1];
             cd.hp_inj[cd.n_hp][2] = v[2];
             cd.n_hp++;
+        } else if (strcmp(tag, "V") == 0 && n >= 3) {
+            /* Quark/Proto volatile 注入：boosted_stat_info bits0..2 = 能力索引
+             * （stat 0..5）；旗標由 C 端依能力/道具推導（此處只設索引）。 */
+            const int s = (int)v[0], slot = (int)v[1];
+            const int ti = cd.active_slots[s][slot];
+            if (ti >= 0) cd.quark_inj[s][slot] = (uint8_t)v[2];
         } else if (strcmp(tag, "U") == 0 && n >= 3) {
             cd.status_inj[cd.n_status][0] = v[0];
             cd.status_inj[cd.n_status][1] = v[1];
