@@ -32,8 +32,7 @@
   紀律：**先補深度 toxic multiturn 校準案例**（Oracle 產生器）→
   BRN 讀點改謂詞 `(status & STATUS_BRN) && !(status & STATUS_TOX)`
   →全套綠→複驗。其後 M4-d bindings 收官 M4。
-- **Commit**：本條目含 N-r1..3 收斂（encode.h 註解×2＋test_encode
-  排除範圍）；收斂 commit=`bb9200f`。hash 待回填。
+- **Commit**：`c6337b9`（M4-c 關帳＋N-r1..3 收斂）。
 
 ---
 
