@@ -6,6 +6,64 @@
 
 ---
 
+## 2026-12-18｜M3a 交付：行動佇列與速度線（22 案例 / 499 檢查零誤差）
+
+- **摘要**：M3a 完成——`turn.c` 回合引擎骨架（佇列建構/五鍵排序/平局 PRNG 洗牌/動態重排）、
+  `statcalc.c`（champions 直加法能力值 + 實算速度鏈）、Gen5 LCG PRNG 移植、
+  `test_turn.c` + Showdown Oracle 產生器。設計文件 `.opencode/plans/002-m3-turn-engine.md`。
+- **變更檔案**：
+  - 新增 `sim/include/turn.h`、`sim/src/turn.c`、`sim/src/statcalc.c`、`sim/tests/test_turn.c`、
+    `data/scripts/gen_turn_cases.mjs`、`sim/tests/cases/turn_cases.txt`（22 案例）。
+  - `sim/include/rng.h` + `src/rng.c`：Gen5Rng（Showdown seed "n,n,n,n" 之 LCG 1:1；
+    `random(n) = (next*n)>>32`）。PCG32 保留。
+  - `sim/include/state.h`：`BattleState.rng` 改 `SimRng` union（pcg/gen5 同 16 bytes，
+    **ABI 尺寸不變**；M3+ 生產/校準走 gen5）。
+  - `sim/include/state.h`：`MonConfig.evs` 語意修正為 **CL stat points（單項 0..32、總計 ≤66）**；
+    champions statModify 無 IV 項（引擎實測：HP=base+點數+75、其他=base+點數+20、
+    性格 `tr(tr(stat*110,16)/100)`）。M2 案例不受影響（點數本 ≤32、stat 由 Oracle 給值）。
+  - `sim/Makefile`：新增 `test-turn` 目標；test/sanitize/sanitize-trap 併入 test_turn。
+- **Oracle 對照中發現並修正之引擎差異（全以引擎實測定案）**：
+  1. **champions `getActionSpeed` 覆寫**：Trick Room = `-speed`（取負號，非主線
+     `10000 - speed`）、**無 trunc13**。`TurnAction.speed` 為 `int32_t` 有號。
+  2. **champions `hitStepMoveHitLoop`** 每次招式執行（含 splash/劍舞等）呼叫
+     `eachEvent('Update')` ×2（場上個體速度排序，平局洗牌耗 PRNG）→ C move stub 複製。
+  3. **par 之 `onBeforeMove`**：`randomChance(1,4)`（完全麻痹檢查）於招式執行前消耗；
+     命中則跳過 hitStep 之 2 次 Update（種子 16 實測：1 Update）。
+  4. **switchIn 內 `runPursuitActivation`** 呼叫 `eachEvent('Update')`（新個體入場前、
+     每次非 drag 換場皆觸發）→ C switch_in 複製。
+  5. **speed 快取語意**：`pokemon.speed` 快取於 commitChoices / 動態重排 / residual /
+     runSwitch insertChoice 時刷新；eachEvent 排序用快取值 → C 以 turn_step 局部
+     `speed_cache` 完整複製刷新點。
+  6. **Unburden ×2 僅在 volatile 存在時**（開場無道具不觸發；onAfterUseItem/onTakeItem
+     才掛 volatile）。
+  7. **runAction 尾段 `eachEvent('Update')`**（gen≥5）在每個 action 後執行——即使
+     無 handler，actives 排序之平局洗牌仍耗 PRNG。
+  8. **快照取樣點**：Showdown `turnLoop` 為 shift→runAction，故快照 = shift 後佇列
+     （不含當前 action）。
+- **champions mod 情資**：**太晶化被 mod 禁用**（`actions.canTerastallize() 恆 null`），
+  Mega 由 mod 啟用；太晶案例從 M3a 移除（C 端 exec_tera 保留，order 106 排序位置已由
+  常數表覆蓋）。
+- **M3a 案例清單**（22）：basic_speed、speed_tie、all_tie（4 體全同速最大洗牌組）、
+  prankster、trick_room、tailwind、paralysis、quickfeet、scarf、unburden、boost_spe(±2)、
+  slowstart、quark_drive、laggingtail、stall、myceliummight、quickdraw（30% 骰）、
+  quickclaw（20% 骰）、switch_first（換場先行 + runSwitch 插入）、switch_tie（雙換場平局）、
+  mega_speed（136→156 反轉）、mega_both。比對內容：每 action 之
+  order/priority_x10/speed/kind/side/slot/team/move_id + 每快照 PRNG 4 字組。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 22 案例/499 檢查 fail=0**；
+  `mingw32-make sanitize-trap` PASS。
+- **待辦 / 風險**：
+  - M3b：move 真實執行（目標選擇/命中/免疫/傷害套用/多段）、`psywave` 亂數、
+    `endeavor` 負值防護、Grassy Glide/Triage 之 ModifyPriority、簡單/矛盾之 ModifyBoost、
+    PP 消耗、beforeTurnMove/priorityChargeMove（Beak Blast 等）。
+  - M3c：守住家族/異常施加/易變狀態/回合末 residual/switch-in 事件（威嚇等 handler）、
+    slowstart counter 精確化（現以 active_turns<5 近似）。
+  - M3d：多回合同種子全狀態比對；驗證 PP 隨換場是否重置（Showdown `clearVolatile`
+    之 moveSlots 重置行為需實測）；tailwind MOVE / gale wings 案例（需 C 端先實作
+    side condition 執行）。
+  - battle-init（'start' action）之 C 實作與 PRNG 對齊屬 M4 api.sim_reset / M3d。
+- **Commit**：見本次提交。
+
 ## 2026-12-18｜M2c 複驗（驗證員 1 項阻斷發現）＋ M2c-1 修復：Foul Play×Unaware（409 案例 13056 檢查零誤差）
 
 - **複驗結果**（HEAD `1a48996`，付費 DeepSeek 驗證員）：

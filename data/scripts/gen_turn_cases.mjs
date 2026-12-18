@@ -1,0 +1,469 @@
+#!/usr/bin/env node
+/**
+ * gen_turn_cases.mjs — M3a 行動順序校準 Oracle 產生器
+ *
+ * 以本機建置之 Pokémon Showdown 引擎（data/vendor/pokemon-showdown/dist/sim）
+ * 為唯一真理來源：對每個案例建雙打戰場（固定 seed，Gen5 PRNG），以 monkey-patch
+ * battle.runAction 在「每個 action 執行前」快照佇列內容與 PRNG 狀態，輸出供
+ * sim/tests/test_turn.c 比對（鐵則 #5：順序/速度/priority/PRNG 串流零誤差）。
+ *
+ * M3a 範圍限制（產生器端保證）：
+ *   - 招式僅用無骰點之 self/status 招式（splash / swordsdance / protect），
+ *     避免傷害亂數造成 PRNG 串流分歧（C 端 move 為 no-op stub）。
+ *   - 場景狀態（順風/戲法空間/麻痹/能力階級/HP）於選擇前直接注入 Showdown 狀態。
+ *   - tailwind MOVE 與 gale wings 案例留 M3c（尾段重排會受 mid-turn side condition
+ *     影響，需 C 端先實作 side condition 執行）。
+ *
+ * 用法：
+ *   node data/scripts/gen_turn_cases.mjs   （直接覆寫 sim/tests/cases/turn_cases.txt）
+ *
+ * 輸出格式（空白分隔；kind 編碼：0=beforeTurn 1=beforeTurnMove 2=runSwitch
+ * 3=switch 4=megaEvo 5=terastallize 6=move 7=residual）：
+ *   T <name>
+ *   S <w0> <w1> <w2> <w3>                     戰場 init 後、選擇前之 PRNG 狀態（C 之種子）
+ *   M <side> <team> <species_id> <forme> <ability_id> <item_id>
+ *     <mv1> <mv2> <mv3> <mv4> <evhp> <evatk> <evdef> <evspa> <evspd> <evspe>
+ *     <nature_id> <tera_type>
+ *   L <side> <slot> <team>                    場上配置
+ *   X <side> <tailwind_turns>                 場景注入：順風
+ *   Y <trick_room_turns>                      場景注入：戲法空間
+ *   B <side> <slot> <boost_idx> <value>       場景注入：能力階級（boosts 陣列序）
+ *   H <side> <slot> <hp>                      場景注入：HP（比例上限內）
+ *   U <side> <slot> <status_code>             場景注入：異常（16=par）
+ *   A <side> <slot> <kind> <move_slot> <target_side> <target_slot> <mega> <tera> <switch_team>
+ *   P <count>                                 快標：以下 count 行 Q + 1 行 R
+ *   Q <order> <priority_x10> <speed> <kind> <side> <slot> <team_idx> <move_id>
+ *   R <w0> <w1> <w2> <w3>                     快照當下 PRNG 狀態
+ *   END
+ */
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+process.chdir(ROOT);
+
+const require = createRequire(import.meta.url);
+const showdownSim = require(path.join(ROOT, 'data', 'vendor', 'pokemon-showdown', 'dist', 'sim', 'index.js'));
+const BattleCtor = showdownSim.Battle;
+const Dex = showdownSim.Dex;
+
+const REGISTRY = JSON.parse(readFileSync('data/static/registry_lock.json', 'utf8'));
+const DEX = JSON.parse(readFileSync('data/raw/showdown_dex.json', 'utf8'));
+const NATURE_INDEX = Object.fromEntries(DEX.natures.map((n, i) => [n.id, i]));
+
+/* 物種反查：formeKey → [全國圖鑑 num, forme 序號]（registry_lock species_formes） */
+const SPECIES_OF = {};
+for (const [num, formes] of Object.entries(REGISTRY.species_formes)) {
+  formes.forEach((f, i) => { SPECIES_OF[f] = [parseInt(num, 10), i]; });
+}
+const speciesOf = (name) => {
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hit = SPECIES_OF[key];
+  if (!hit) throw new Error(`species_formes 缺少 ${name}`);
+  return hit;
+};
+
+const TYPE_ORDER = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting',
+  'Poison', 'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark',
+  'Steel', 'Fairy'];
+const typeIndexOf = (name) => TYPE_ORDER.indexOf(name);
+
+const idOf = (table, key) => {
+  const v = REGISTRY[table][key];
+  if (v === undefined) throw new Error(`registry_lock 缺少 ${table}:${key}`);
+  return v;
+};
+
+/* kind 對映（Showdown choice → C TA_* 編碼） */
+const KIND = {
+  beforeTurn: 0, beforeTurnMove: 1, runSwitch: 2, switch: 3,
+  megaEvo: 4, terastallize: 5, move: 6, residual: 7,
+};
+
+/* ------------------------------------------------------------------ */
+/* 戰場建構                                                            */
+/* ------------------------------------------------------------------ */
+
+function makeTeam(specs) {
+  return specs.map((s) => ({
+    name: s.species,
+    species: s.species,
+    level: s.level ?? 50,
+    evs: s.evs ?? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+    nature: s.nature ?? 'Serious',
+    ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 },
+    moves: s.moves ?? ['splash'],
+    ability: s.ability ?? 'pressure',
+    item: s.item ?? '',
+    gender: s.gender ?? 'N',
+    teraType: s.teraType,
+  }));
+}
+
+function newBattle(specsA, specsB) {
+  return new BattleCtor({
+    formatid: 'gen9championsdoublescustomgame@@@!Team Preview',
+    seed: [1, 2, 3, 4],
+    p1: { name: 'A', team: makeTeam(specsA) },
+    p2: { name: 'B', team: makeTeam(specsB) },
+  });
+}
+
+/* 場景注入（選擇前） */
+function injectState(battle, inj) {
+  for (const [side, slot, hp] of inj.hp ?? []) {
+    battle.sides[side].active[slot].hp = Math.min(hp, battle.sides[side].active[slot].maxhp);
+  }
+  for (const [side, slot, status] of inj.status ?? []) {
+    const ok = battle.sides[side].active[slot].setStatus(status, null);
+    if (!ok) throw new Error(`setStatus(${status}) 失敗（免疫？）side=${side} slot=${slot}`);
+  }
+  for (const [side, slot, idx, value] of inj.boosts ?? []) {
+    const keys = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
+    battle.sides[side].active[slot].boosts[keys[idx]] = value;
+  }
+  for (const [side, turns] of inj.tailwind ?? []) {
+    const src = battle.dex.moves.get('tailwind');
+    const source = battle.sides[side].active[0];
+    battle.sides[side].addSideCondition('tailwind', source, src);
+  }
+  if (inj.trickRoom) {
+    const src = battle.dex.moves.get('trickroom');
+    const source = battle.sides[0].active[0];
+    battle.field.addPseudoWeather('trickroom', source, src);
+    const pw = battle.field.pseudoWeather['trickroom'];
+    inj.trickRoomTurns = pw.turns ?? pw.duration ?? 5;
+  }
+}
+
+/* 快照序列化 */
+function serAction(a) {
+  const kind = KIND[a.choice];
+  if (kind === undefined) throw new Error(`未知 action choice: ${a.choice}`);
+  let side = -1, slot = -1, team = -1, moveId = 0;
+  if (a.pokemon) {
+    side = a.pokemon.side.n;
+    /* 2 人戰 side.n ∈ {0,1}：position 為 side 內本地槽位 0..1 */
+    slot = a.pokemon.position;
+    team = a.pokemon.side.pokemon.indexOf(a.pokemon);
+    if (a.choice === 'switch') {
+      team = a.pokemon.side.pokemon.indexOf(a.target);
+    }
+    if (a.moveid) moveId = idOf('moves', a.moveid);
+  }
+  const prio = Math.round((a.priority ?? 0) * 10);
+  return [a.order ?? 200, prio, a.speed ?? 0, kind, side, slot, team, moveId];
+}
+
+function serializeQueue(list) {
+  return list.map(serAction);
+}
+
+/* ------------------------------------------------------------------ */
+/* 案例產生                                                            */
+/* ------------------------------------------------------------------ */
+
+const SPLASH = 'splash';
+const SD = 'swordsdance';
+const PROTECT = 'protect';
+
+const CASES = [];
+const addCase = (name, opts) => CASES.push({ name, ...opts });
+
+/* 單體 spec 捷徑：evs = { hp, atk, def, spa, spd, spe }（CL stat points 0..32） */
+const mon = (species, opts = {}) => ({ species, ...opts });
+
+/* --- 基礎速度序 --- */
+addCase('order_basic_speed', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 同速平局（PRNG 洗牌）--- */
+addCase('order_speed_tie', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Hydreigon', { evs: { spe: 32 } })],
+  b: [mon('Salamence', { evs: { spe: 32 } }), mon('Garchomp', { evs: { spe: 32 } })],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 四體全同速（最大洗牌組）--- */
+addCase('order_all_tie', {
+  a: [mon('Garchomp'), mon('Garchomp')],
+  b: [mon('Garchomp'), mon('Garchomp')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Prankster：變化技 +1 --- */
+addCase('order_prankster', {
+  a: [mon('Whimsicott', { ability: 'prankster', moves: [PROTECT, SD] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 戲法空間：10000 - speed --- */
+addCase('order_trick_room', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Chansey')],
+  trickRoom: true,
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 順風（注入）×2 --- */
+addCase('order_tailwind', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Chansey')],
+  tailwind: [[0, 4]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 麻痹（prio -101 最後；含 Quick Feet 免除對照見 order_quickfeet）--- */
+addCase('order_paralysis', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  b: [mon('Hydreigon', { evs: { spe: 16 } }), mon('Chansey')],
+  status: [[1, 0, 'par']],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Quick Feet：麻痹下 ×1.5（覆蓋 par handler 之 hasAbility 分支）--- */
+addCase('order_quickfeet', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Rapidash', { ability: 'quickfeet', evs: { spe: 16 } }), mon('Chansey')],
+  status: [[1, 0, 'par']],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 講究圍巾 ×1.5 --- */
+addCase('order_scarf', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, item: 'choicescarf', moves: [SD, SPLASH] }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Unburden：無道具 ×2 --- */
+addCase('order_unburden', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Hitmonlee', { ability: 'unburden', evs: { spe: 32 } }), mon('Chansey')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 速度階級 ±2 --- */
+addCase('order_boost_spe', {
+  a: [mon('Garchomp', { evs: { spe: 16 } }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 16 } }), mon('Ferrothorn')],
+  boosts: [[0, 0, 4, -2], [1, 0, 4, 2]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Slow Start ×0.5（首回合 counter=5）--- */
+addCase('order_slowstart', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Regigigas', { ability: 'slowstart', evs: { spe: 32 } }), mon('Chansey')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Quark Drive（bestStat=spe → ×1.5；以 boosted_stat_info 編碼注入前先驗 native 注入）--- */
+addCase('order_quark_drive', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Iron Bundle', { ability: 'quarkdrive', evs: { spe: 32 } }), mon('Chansey')],
+  quark: [[1, 0, 5]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Lagging Tail：-0.1（同速者之後行動）--- */
+addCase('order_laggingtail', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, item: 'laggingtail' }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Stall：-0.1 --- */
+addCase('order_stall', {
+  a: [mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Wobbuffet', { ability: 'stall', evs: { spe: 32 } }), mon('Chansey')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Mycelium Might：變化技 -0.1 --- */
+addCase('order_myceliummight', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Toedscruel', { ability: 'myceliummight', evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Quick Draw：30% +0.1（骰點消耗 PRNG 串流）--- */
+addCase('order_quickdraw', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Excadrill', { ability: 'quickdraw', evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Quick Claw：20% +0.1（骰點消耗 PRNG 串流）--- */
+addCase('order_quickclaw', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey')],
+  b: [mon('Ferrothorn', { item: 'quickclaw' }), mon('Chansey')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 換場先行（order 103 < 200）與 runSwitch 插入 --- */
+addCase('order_switch_first', {
+  a: [mon('Garchomp', { evs: { spe: 32 } }), mon('Chansey'), mon('Ferrothorn')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Ferrothorn'), mon('Chansey')],
+  choices: { p1: `switch 3, move 1`, p2: `move 1, switch 3` },
+});
+
+/* --- 雙換場同速（switch 平局洗牌 + runSwitch 逐插）--- */
+addCase('order_switch_tie', {
+  a: [mon('Garchomp'), mon('Garchomp'), mon('Ferrothorn'), mon('Chansey')],
+  b: [mon('Garchomp'), mon('Garchomp'), mon('Ferrothorn'), mon('Chansey')],
+  choices: { p1: `switch 3, switch 4`, p2: `switch 3, switch 4` },
+});
+
+/* --- Mega 進化後速度重排（Salamence 136→156 超越 Hydreigon 150：
+ *     pre-mega 慢、post-mega 快 → 尾段動態重排之先後反轉可見）--- */
+addCase('order_mega_speed', {
+  a: [mon('Salamence', { item: 'salamencite', evs: { spe: 16 }, moves: [SD, SPLASH] }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 mega, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 太晶宣告：champions mod 已禁用太晶（actions.canTerastallize 恆 null），
+ *     Oracle 無法產生 tera 案例之執行快照；C 端實作保留，校準留待啟用太晶之規則集。
+ *     （order 106 排序位置已由 queue 常數表覆蓋，風險低。）--- */
+
+/* --- 混合：雙側 mega + move --- */
+addCase('order_mega_both', {
+  a: [mon('Salamence', { item: 'salamencite' }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { spe: 32 }, item: 'blackglasses' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 mega, move 1`, p2: `move 1, move 1` },
+});
+
+/* ------------------------------------------------------------------ */
+/* 執行                                                                */
+/* ------------------------------------------------------------------ */
+
+function specToMonSpec(s) {
+  return {
+    species: s.species,
+    evs: s.evs ?? {},
+    nature: s.nature ?? 'Serious',
+    moves: s.moves ?? [SPLASH],
+    ability: s.ability ?? 'pressure',
+    item: s.item ?? '',
+    teraType: s.teraType,
+  };
+}
+
+function runCase(c) {
+  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec));
+  const inj = {
+    hp: c.hp ?? [],
+    status: c.status ?? [],
+    boosts: c.boosts ?? [],
+    tailwind: c.tailwind ?? [],
+    trickRoom: !!c.trickRoom,
+    quark: c.quark ?? [],
+  };
+  injectState(battle, inj);
+  /* Quark/Proto 加成注入：mon.addVolatile('quarkdrive') 由引擎 onStart 處理；
+   * 這裡以 roleplay 式注入（直接設定 effectState + volatile），
+   * 產生器端以引擎實際行為為準：若注入失敗則丟出錯誤。 */
+  for (const [side, slot, stat] of c.quark ?? []) {
+    const p = battle.sides[side].active[slot];
+    p.addVolatile('quarkdrive');
+    p.volatiles['quarkdrive'].bestStat = ['atk', 'def', 'spa', 'spd', 'spe'][stat];
+  }
+
+  const initWords = battle.prng.rng.seed.slice();
+  const checkpoints = [];
+  const origRunAction = battle.runAction.bind(battle);
+  battle.runAction = function (action) {
+    checkpoints.push({
+      queue: serializeQueue(battle.queue.list),
+      words: battle.prng.rng.seed.slice(),
+    });
+    return origRunAction(action);
+  };
+
+  battle.choose('p1', c.choices.p1);
+  battle.choose('p2', c.choices.p2);
+
+  /* 4 個場上個體必須全程存活（M3a 招式為無骰 self/status） */
+  for (const side of battle.sides) {
+    for (const p of side.active) {
+      if (!p || p.hp <= 0) throw new Error(`案例 ${c.name} 出現瀕死（M3a 招式組不應致傷）`);
+    }
+  }
+
+  const lines = [];
+  lines.push(`T ${c.name}`);
+  lines.push(`S ${initWords.join(' ')}`);
+  const specsAll = [...c.a, ...c.b];
+  specsAll.forEach((s, idx) => {
+    const sideN = idx < c.a.length ? 0 : 1;
+    const teamIdx = sideN === 0 ? idx : idx - c.a.length;
+    const [num, forme] = speciesOf(s.species);
+    /* 招式欄固定 4 槽（未滿補 MOVE_NONE=0） */
+    const mvs = [...(s.moves ?? [SPLASH])];
+    while (mvs.length < 4) mvs.push(null);
+    lines.push([
+      'M', sideN, teamIdx,
+      num, forme,
+      idOf('abilities', s.ability ?? 'pressure'),
+      s.item ? idOf('items', s.item) : 0,
+      ...mvs.map((m) => (m ? idOf('moves', m) : 0)),
+      s.evs?.hp ?? 0, s.evs?.atk ?? 0, s.evs?.def ?? 0,
+      s.evs?.spa ?? 0, s.evs?.spd ?? 0, s.evs?.spe ?? 0,
+      NATURE_INDEX[(s.nature ?? 'serious').toLowerCase()],
+      s.teraType ? typeIndexOf(s.teraType) : 255,
+    ].join(' '));
+  });
+  /* 場上配置：lead = team 0/1（本地編號，與 M 行/Q 行一致） */
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) lines.push(`L ${sideN} ${slot} ${slot}`);
+  }
+  for (const [sideN, turns] of c.tailwind ?? []) lines.push(`X ${sideN} ${turns}`);
+  if (c.trickRoom) lines.push(`Y ${inj.trickRoomTurns ?? 5}`);
+  for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
+  for (const [sideN, slot, status] of c.status ?? []) lines.push(`U ${sideN} ${slot} ${status === 'par' ? 16 : 0}`);
+
+  /* A 行（玩家選擇）：由 choices 字串解析為結構化行動 */
+  for (const [sideN, key] of [[0, 'p1'], [1, 'p2']]) {
+    for (const [slot, part] of c.choices[key].split(',').entries()) {
+      const tok = part.trim().split(/\s+/);
+      if (tok[0] === 'move') {
+        const moveSlot = parseInt(tok[1], 10) - 1;
+        const mega = tok.includes('mega') ? 1 : 0;
+        const tera = tok.includes('terastallize') ? 1 : 0;
+        lines.push(`A ${sideN} ${slot} 1 ${moveSlot} 255 255 ${mega} ${tera} 0`);
+      } else if (tok[0] === 'switch') {
+        lines.push(`A ${sideN} ${slot} 2 0 255 255 0 0 ${parseInt(tok[1], 10) - 1}`);
+      } else {
+        lines.push(`A ${sideN} ${slot} 0 0 255 255 0 0 0`);
+      }
+    }
+  }
+
+  for (const cp of checkpoints) {
+    lines.push(`P ${cp.queue.length}`);
+    for (const row of cp.queue) lines.push(`Q ${row.join(' ')}`);
+    lines.push(`R ${cp.words.join(' ')}`);
+  }
+  lines.push('END');
+  return lines.join('\n');
+}
+
+/* ------------------------------------------------------------------ */
+/* 主流程                                                              */
+/* ------------------------------------------------------------------ */
+
+const out = [];
+for (const c of CASES) {
+  process.stderr.write(`... ${c.name}\n`);
+  out.push(runCase(c));
+}
+mkdirSync('sim/tests/cases', { recursive: true });
+writeFileSync('sim/tests/cases/turn_cases.txt', out.join('\n') + '\n');
+process.stderr.write(`turn cases: ${CASES.length} cases → sim/tests/cases/turn_cases.txt\n`);

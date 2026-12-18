@@ -21,6 +21,17 @@ extern "C" {
 #endif
 
 /* ------------------------------------------------------------------------- */
+/* 對戰 RNG（16 bytes，與原 PCG32_Rng 欄位同寬度，ABI 尺寸不變）                */
+/*   M3+ 生產/校準路徑使用 Gen5 LCG（Showdown seed "n,n,n,n" 1:1 移植）；        */
+/*   PCG32 保留供 M1 自檢與未來用途。                                         */
+/* ------------------------------------------------------------------------- */
+typedef union {
+    PCG32_Rng pcg;
+    Gen5Rng   gen5;
+    uint64_t  raw[2];
+} SimRng;
+
+/* ------------------------------------------------------------------------- */
 /* 多位元易變計數器（16 bytes，換下場清零）                                      */
 /* ------------------------------------------------------------------------- */
 typedef struct {
@@ -52,8 +63,11 @@ typedef struct {
     uint16_t moves[MOVE_SLOTS];
     uint8_t  forme_id;
     uint8_t  level;               /* VGC 標準為 50 */
-    uint8_t  evs[STAT_COUNT];     /* 單位 EV/4（0..63，對應原始 EV 0..252） */
-    uint8_t  ivs[STAT_COUNT];     /* 0..31 */
+    /* Reg M-A+（champions 引擎）為 CL stat points 制：
+     * 單項 0..32、全隻總計 <=66，直加法 statModify（HP=base+點數+75，其他=base+點數+20，
+     * IV 不進公式）。battle init / ruleset 負責 32/66 上限驗證。 */
+    uint8_t  evs[STAT_COUNT];     /* CL stat points（0..32/項，總計 <=66） */
+    uint8_t  ivs[STAT_COUNT];     /* 0..31（champions statModify 不使用；保留供舊世代/其他規則集） */
     uint8_t  nature_id;           /* 0..24 */
     uint8_t  tera_type;           /* 0..18（含 TYPE_STELLAR = 18） */
     uint8_t  happiness;
@@ -130,7 +144,7 @@ typedef struct {
     FieldState field;
     uint16_t   turn;
     uint16_t   revealed_moves[SIDE_COUNT][TEAM_SIZE]; /* 每隻揭露位元：bits0..3 招式，4..7 道具/特性/太晶等 */
-    PCG32_Rng  rng;
+    SimRng     rng;
     uint8_t    phase;             /* BattlePhase */
     uint8_t    game_over;
     int8_t     winner;            /* -1=未分勝負/平手, 0=Side A, 1=Side B */
