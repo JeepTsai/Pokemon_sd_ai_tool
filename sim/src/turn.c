@@ -677,9 +677,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         /* M3d-2 批六三：foeSide（hazard 招）——getMoveTargets targets =
          * foes(true)（含瀕死；pokemon.js:484-486），效果於 spreadMoveHit
          * targets[0].side 施加（battle-actions.js:984 runMoveEffects
-         * addSideCondition，單次）。nominal 目標＝敵方 slot 0（僅供
-         * eff 計帳；重導向/單體攔截皆不適用——tryPrimaryHitEvent
-         * 全段跳過，battle-actions.js:961-964）。 */
+         * addSideCondition——本體 :1097-1098，單次）。nominal 目標＝敵方
+         * slot 0（僅供 eff 計帳；重導向/單體攔截皆不適用——
+         * tryPrimaryHitEvent 全段跳過，battle-actions.js:961-964）。
+         * 複驗 N1：hazard 為 **side 級效果**——slot0 空位（現行雙打
+         * 不可達：全滅即 game over；phazing/半場擴展日防）時 nominal
+         * 以行動者代位（n_tgts=0 會令 phase C 分派跳過）；hazard
+         * 分派讀 s->sides[1-act->side] 不讀 nominal、stage 1/2/4 已由
+         * foe_side_move 護欄跳過、phase A 無骰——代位安全。 */
         const int8_t ti = s->active_slots[1 - act->side][0];
         foe_side_move = 1;
         if (ti >= 0) {
@@ -687,8 +692,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             tgts[0].side = (int8_t)(1 - act->side);
             tgts[0].team = ti;
             tgts[0].slot = 0;
-            n_tgts = 1;
+        } else {
+            tgts[0].mon = attacker;
+            tgts[0].side = (int8_t)act->side;
+            tgts[0].team = (int8_t)act->team_idx;
+            tgts[0].slot = (int8_t)act->slot;
         }
+        n_tgts = 1;
     } else {
         /* 單一目標（normal / any / adjacentFoe / randomNormal / scripted） */
         int t_side = act->side, t_slot = act->slot, t_team = act->team_idx;
@@ -1422,8 +1432,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 }
             } else if (eid == MOVE_EFFECT_HAZARD) {
                 /* foeSide hazard：addSideCondition（battle-actions.js:984
-                 * runMoveEffects → target.side.addSideCondition；spreadMoveHit
-                 * 單目標＝敵方 slot0 → 敵 side，與 slot0 狀態無關）。
+                 * runMoveEffects → target.side.addSideCondition——本體
+                 * :1097-1098；spreadMoveHit 單目標＝敵方 slot0 → 敵 side，
+                 * 與 slot0 狀態無關——複驗 N1：side 級效果）。
                  * 層數語意（dist data/moves.js 各 condition）：
                  *   spikes：onSideStart 層 1；onSideRestart 層 <3 → ++、
                  *            滿 3 → return false（第 4 次施加 -fail）

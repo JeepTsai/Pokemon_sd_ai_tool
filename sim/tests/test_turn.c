@@ -537,16 +537,17 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                 } else g_pass++;
             }
         }
-        /* Haz：foeSide hazard 狀態（M3d-2 批六三；產生器每回合恆雙行） */
-        if (mr->n_haz > 0) {
-            if (mr->n_haz != 2) failf("回合 %d Haz 行數 %d", r + 1, mr->n_haz);
-            for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
-                const long got = st.sides[s].hazard_flags;
-                if (got != mr->haz_expect[s]) {
-                    failf("回合 %d Haz s%d 不符：C=%ld expected=%ld",
-                          r + 1, s, got, mr->haz_expect[s]);
-                } else g_pass++;
-            }
+        /* Haz：foeSide hazard 狀態（M3d-2 批六三；產生器每回合恆雙行——
+         * 複驗 N2：無條件要求 2 行，缺行不得靜默跳過比對） */
+        if (mr->n_haz != 2) {
+            failf("回合 %d Haz 行數 %d（恆雙行）", r + 1, mr->n_haz);
+        }
+        for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+            const long got = st.sides[s].hazard_flags;
+            if (got != mr->haz_expect[s]) {
+                failf("回合 %d Haz s%d 不符：C=%ld expected=%ld",
+                      r + 1, s, got, mr->haz_expect[s]);
+            } else g_pass++;
         }
         if (mr->n_rp > 0) {
             /* 擊倒替換（回合邊界）：比對完回合末後執行，再進下一回合。

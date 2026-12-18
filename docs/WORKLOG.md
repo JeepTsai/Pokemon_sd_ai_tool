@@ -5,6 +5,44 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批六（三）複驗 PASS（M3d-2 全閉環）＋ 收斂項 N1-N3：foeSide nominal 代位（side 級效果解耦個體存在性）、Haz 比對無條件化、註解行號補實
+
+- **複驗（c-sim-verifier）判定 PASS——批六三全閉環**：
+  - 全基準獨立重現（0 警告、staticdb 189、damage 409/13056、
+    單回合 138/12467、multiturn 24/7217、sanitize-trap 兩檔、雙產生器
+    --check PASS、單回合輸出 byte 不變）。
+  - **Oracle 獨立 probe 四場景逐字一致**：Spikes pp 20→17→14→11→8
+    ＋layers 1→2→3→3＋R3 守住不攔＋R4 -fail（與案例檔 164 行逐字）；
+    Tera Blast 12→9→6（82 行）；Sticky Web -1/用＋R2 -fail（82 行）；
+    Good As Gold 繞過（41 行）。
+  - **dist 交叉核對**：foeSide 全表僅 4 招（皆 Status——無傷害招
+    路徑）；mustpressure 六招清單與 stickyweb 缺席確認；staticdb
+    實讀（target=6、arg 0..3、bit27 落盤）；foes() 活體過濾與
+    C 端 hp!=0 一致；隨機目標 0 活體無骰與 alive_foes>0 閘一致。
+  - **突變抽查（temp 副本）**：mustpressure 停用 → spikes/terablast
+    pp 爆、stickyweb/goodasgold 仍 PASS（分歧力正確）。
+- **N 級收斂（本 commit）**：
+  - **N1**：TARGET_FOE_SIDE slot0 空位時 n_tgts=0 → phase C hazard
+    分派被跳過——side 級效果誤掛個體存在性。修：nominal 以行動者
+    代位（分派讀 s->sides[1-act->side] 不讀 nominal；stage 1/2/4 護
+    欄已跳過、phase A 無骰——不可達防禦路徑，現行案例零影響、
+    7217 恆綠）。
+  - **N2**：Haz 比對改**無條件要求恆雙行**（原 `n_haz > 0` 閘會在
+    缺行時靜默跳過；新格式行從嚴）。
+  - **N3**：hazard 分派註解補 addSideCondition 本體行號
+    （battle-actions.js:1097-1098）。
+  - 備註（非本次）：ASAN 待 Linux/Clang 補跑；N-b 正式 bench 屬 M4。
+- **OKF 回寫**：lessons-coding-c §8 追加條目 4/5（side 級效果解耦
+  個體存在性／恆出行從嚴比對）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  **turn 138 案例/12467 檢查 fail=0**＋multiturn 24/7217 fail=0；
+  雙產生器 --check PASS。
+- **M3d-2 全閉環**（批二至批六三全數落地＋複驗全 PASS）——下一站
+  M4：OpenMP 平行＋Python 綁定＋N-b 正式吞吐 bench。
+- **Commit**：本 commit（批六三複驗收斂；M3d-2 關帳）。
+
+---
+
 ## 2026-12-18｜M3d-2 批六（三）：foeSide Pressure+mustpressure＋hazard 路徑——getMoveTargets 壓力語意 1:1、TARGET_FOE_SIDE 分支、Haz 行格式、getTarget 三骰位（multiturn 24 案/7217 恆綠；M3d-2 全閉環）
 
 - **交付（Oracle 事實 probe 實測＋dist 逐行，oracle-notes §5/§4 已收斂）**：

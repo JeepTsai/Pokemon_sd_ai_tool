@@ -100,3 +100,14 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 3. 結構尺寸變更後，**grep 舊尺寸數字**清殘留註解（複驗 N3：
    state.h 三處「16 bytes」未隨 vol 18B 更新——_Static_assert 對、
    註解錯，正是「以 assert 為準」教訓的又一實例）。
+
+**批六三複驗補充（N1/N2，2026-12-18）**：
+4. **side/field 級效果不得掛在 nominal 目標的存在性上**——foeSide
+   hazard 分派原走 per-target 迴圈，slot0 空位（不可達但防禦性）會
+   n_tgts=0 靜默跳過。修：nominal 以行動者代位（分派讀 side 不讀
+   nominal）。判準：新目標類落地時問「效果層級是 mon 還是 side？」
+   side 級者分派路徑與個體存在性解耦。
+5. **「恆出現」格式行的比對不得有 `> 0` 逃生門**（Haz 行首版
+   `if (n_haz > 0)`——缺行時靜默跳過）。契約寫「每回合恆雙行」，
+   比對就無條件要求雙行；既有 Sld/Fld 的 `> 0` 閘屬歷史格式寬容，
+   新格式行一律從嚴。
