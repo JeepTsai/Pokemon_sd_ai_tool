@@ -111,6 +111,10 @@ int  sim_replace_commit(BattleState* s);
  *     本側二次太晶（硬送仍會執行）——遮罩為 server 語意，呼叫端不應產生
  *     遮罩外宣告（同 turn.h「policy 之 action mask 不應產生 -3 輸入」契約）。
  * 空位（active_slots<0）或未替換之死者：該 slot 全 bit 0（僅 pass）。
+ * 遮罩⇔-3 等價之範圍＝**存活 active slot 且招式在 staticdb 內**：
+ * 查無之招式與死者 slot 屬遮罩從嚴——引擎對前者靜默跳過建佇列
+ * （turn.c `if (!mv) continue`）、對後者 TA_MOVE fainted 早退，皆回 0
+ * 而非 -3（M4-b 複驗 N1/N2 獨立探針實錄）。
  * 已知未建模之 server 端合法層（引擎選擇層不攔、遮罩 v1 不含）：
  *   挑釁（taunt_turns）禁變化技、encore/disable 鎖招、choice 道具鎖招、
  *   slp/frz 之強制行動——vol 欄位已在 state.h，待其 request 層建模後併入。

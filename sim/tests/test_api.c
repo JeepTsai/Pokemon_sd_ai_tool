@@ -466,6 +466,10 @@ int main(int argc, char** argv) {
     st.mons[0][2].hp = 0u;                       /* 板凳 Gyarados 標死 */
     st.sides[0].team_mechanic_flags |= 1u;       /* 本側已太晶 */
     st.mons[0][0].current_item_id = 301u;        /* Garchompite */
+    /* 複驗 B1：slot1 帶同石（不匹配之 Mega 石）——species 對應守衛之
+     * 隔離案例：外柵（item!=0）已通、唯內柵（mega_species==cfg.species）
+     * 把關；移除該守衛則 mega_mask 誤亮 bit1（0x01→0x03）。 */
+    st.mons[0][1].current_item_id = 301u;
     rc = sim_legal_actions(&st, 0, &ma);
     check(rc == SIM_OK, "手術態遮罩 == 0");
     check(ma.move_mask[0] == 0x0Cu,
@@ -477,11 +481,14 @@ int main(int argc, char** argv) {
     check(ma.tera_mask == 0x00u, "本側已太晶 → tera_mask 0（實得 %02x）",
           (unsigned)ma.tera_mask);
     check(ma.mega_mask == 0x01u,
-          "Garchompite×Garchomp → 僅 slot0 可 Mega（實得 %02x）",
+          "Garchompite×Garchomp 僅 slot0 亮；Dragonite 持同石不得 Mega"
+          "（實得 %02x）",
           (unsigned)ma.mega_mask);
 
     /* 遮罩 ⇔ -3 逐一等價：單招硬送（其餘 pass）於狀態副本——
-     * mask bit set → rc==0；bit clear → rc==-3（M4-b 契約之窮舉證） */
+     * mask bit set → rc==0；bit clear → rc==-3（M4-b 契約之窮舉證）。
+     * 等價範圍＝存活 active slot（手術態雙 slot 皆活）；死者 slot 見
+     * 下方 N1 語意鎖（遮罩從嚴全 0、引擎早退回 0 非 -3）。 */
     int prop_fail = 0;
     for (int slot = 0; slot < 2; slot++) {
         for (int ms = 0; ms < MOVE_SLOTS; ms++) {
@@ -501,6 +508,30 @@ int main(int argc, char** argv) {
         }
     }
     check(prop_fail == 0, "8 招位遮罩⇔-3 逐一等價（fail=%d）", prop_fail);
+
+    /* N1 語意鎖（複驗員獨立探針實錄）：未替換之死者 active slot——
+     * 遮罩從嚴全 bit 0；引擎對其硬送回 0（TA_MOVE fainted 早退，
+     * turn.c 約 2244）而非 -3。即遮罩⇔-3 等價以「存活 slot」為界。 */
+    {
+        BattleState dead_st = st;
+        dead_st.mons[0][1].hp = 0u;   /* slot1 死者（driver 不應產生之瞬態） */
+        SideActionMask dma;
+        rc = sim_legal_actions(&dead_st, 0, &dma);
+        check(rc == SIM_OK && dma.move_mask[1] == 0x00u &&
+                  dma.switch_mask[1] == 0x00u &&
+                  (dma.tera_mask & 0x02u) == 0u && (dma.mega_mask & 0x02u) == 0u,
+              "死者 slot 遮罩全 bit 0（move=%02x）",
+              (unsigned)dma.move_mask[1]);
+        JointChoice dead_ch;
+        memset(&dead_ch, 0, sizeof(dead_ch));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                dead_ch.act[s2][k2].target_side = 0xFFu;
+        dead_ch.act[0][1].kind = (uint8_t)JOINT_MOVE;
+        dead_ch.act[0][1].move_slot = 0u;   /* Dragonite Waterfall（pp>0）*/
+        check(sim_step(&dead_st, &dead_ch, NULL) == 0,
+              "死者 slot 硬送 → 引擎 0（早退非 -3；遮罩從嚴不影響引擎）");
+    }
 
     /* 遮罩重構不變性：random_choice 改為消費遮罩（M4-b），候選枚舉序
      * 不變 → 同 seed 同對局。256 場聚合指紋釘死；日後意圖變更策略時

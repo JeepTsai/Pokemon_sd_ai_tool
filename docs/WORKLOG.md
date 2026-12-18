@@ -5,6 +5,46 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-b 複驗 FAIL（B1）→ 收斂：mega species 對應柵之隔離案例（不匹配石）、遮罩⇔-3 等價範圍註明＋死者 slot 語意鎖（test_api 76→78 斷言）
+
+- **複驗（c-sim-verifier，對 `abe7c4f`）判定 FAIL——僅 B1 一項，其餘全 PASS**：
+  - 全套基準獨立重現（0 警告、四套案例數一致、test_api 76/76、trap 全綠）；
+    **重構等價鐵證重現**（bench 兩趟 agg=1794fad4、retries=0、8T
+    86207/82987 場/秒）；獨立遮罩⇔-3 探針自寫版（4 狀態 64 招位檢查
+    fail=0）；B1 同病檢查乾淨（SideActionMask 0xAA 預填 8 檔 memcmp=0、
+    reserved 清零）；DLL 冒煙 PASS（-static、mask 值位元正確）；
+    衛生全淨。
+  - **B1（阻斷）**：突變 d（移除 `mega_species_id==cfg.species_id`
+    對應柵）存活——手術態僅 slot0 帶匹配石、slot1 無道具，外柵
+    （item!=0）先擋 → 內柵突變隱形。複驗於 temp 副本實測修法可行。
+  - **N1**：獨立探針量得「未替換之死者 active slot」遮罩全 0 但引擎
+    硬送回 0（TA_MOVE fainted 早退，非 -3）——遮罩從嚴屬文件語意，
+    建議限定等價範圍＋補語意鎖；**N2**：staticdb 查無招式同屬從嚴
+    （引擎靜默跳過建佇列、回 0），建議 api.h 註明。
+- **修復（本 commit）**：
+  - **B1**：手術態補 `st.mons[0][1].current_item_id = 301u`（Dragonite
+    帶 Garchompite——不匹配之 Mega 石）：外柵全通、唯 species 對應柵
+    把關；mega 斷言改述「僅 slot0 亮、Dragonite 持同石不得 Mega」。
+    突變 d 現必爆（0x01→0x03，複驗 temp 實測）。
+  - **N1**：窮舉註解限定「等價範圍＝存活 active slot」＋新增死者 slot
+    語意鎖（遮罩全 bit 0 斷言＋硬送回 0 斷言——防禦路徑行為釘死）；
+    **N2**：api.h SideActionMask 註解補等價範圍段（查無招式/死者 slot
+    引擎回 0 非 -3，複驗 N1/N2 實錄入檔註）。
+- **OKF 回寫**：lessons-calibration §1 增 M4-b B1 條——多柵守衛之隔離
+  測試須讓目標柵以外所有外柵全通（「這一柵單獨壞掉，案例還綠嗎？
+  綠＝沒測到」）。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  **test_api 78 斷言 fail=0**（76→78：mega 隔離案例併入既有斷言＋
+  N1 兩鎖）；256 場指紋 719b49f0 不變（測試端修改不觸策略）；
+  `make sanitize-trap` 全綠（78/0）。
+- **待辦**：複驗員 re-confirm（突變 d 重跑必爆）；其後 M4-c
+  （encode.h/.c——NN 觀測編碼＋SIM_OBS_SCHEMA_VERSION＋CTS 遮蔽）、
+  M4-d（Python bindings）。既有備註：ASAN 待 Linux/Clang 補跑。
+- **Commit**：本 commit（M4-b 複驗收斂）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-b：sim_legal_actions（SideActionMask 8B）——policy logit 遮罩之單一合法性真相來源＋random_choice 重構同源消費（bench 指紋 1794fad4 不變證重構等價；test_api 60→76 斷言）
 
 - **交付（M4 第二批；銜接 M4-a 關帳）**：
