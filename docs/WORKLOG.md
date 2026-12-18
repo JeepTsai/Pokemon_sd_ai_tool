@@ -5,6 +5,46 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜B3 複驗 PASS（B=0）＋N1/N2 收斂：gen_turn_cases --check 真實化（原無實作）、toxStage 值域 0..15 硬閘——B3 關帳
+
+- **複驗（c-sim-verifier，對 `59db18b`）判定 PASS（B 級 0）**：
+  - 全套 clean rebuild 0 警告：staticdb 189、damage 409 案例/13056 檢查 fail=0、
+    **turn 139 案例/12557 檢查 fail=0**、multiturn 24 案例/7217 檢查 fail=0、
+    test_api 78 斷言 fail=0、test_encode 52 斷言 fail=0；sanitize-trap 同組全綠。
+  - **tripwire 三爆點獨立重現**：a 回合末殘餘→HPe s0 C=70≠81（多扣
+    1/16）；b 物攻減半→HPe s1 C=159≠57；c Flare Boost→C=23≠57——
+    三讀點逐一還原修前條件皆唯獨新案例爆，還原回綠 12557 fail=0。
+  - **其 M4-c 輪探針修後軌跡**：stage 8→9 扣 108（修前量得 120）、
+    9→10 扣 120（修前 132）——burn 多扣消除。
+  - **碰撞面完整複掃**（STATUS_BRN 9 讀點＋全 status 存取 61 筆）：
+    三謂詞外無第四個會誤觸之讀點（aggregate mask/slp 前置閘/寫入點
+    逐一證安全）。
+  - **Oracle 原文覆核**：conditions.js brn residual order 10（1/16）、
+    tox order 9 先 stage++ 再 ×stage/16、status 單一槽位互斥——謂詞
+    修法與實機語意一致。
+  - **bench 補充**：agg=1794fad4 不變（rollout 路徑零行為漂移）、
+    8T 91324 場/秒。
+  - N1：gen_turn_cases.mjs **原無 --check 實作**——前條目「--check PASS」
+    之措辭與事實不符（實為重跑 byte 巧合一致）；N2：toxStage 無值域
+    檢查（≥16 溢位撞旗標位元）。
+- **N1/N2 收斂（本 commit）**：
+  - **N1**：ARG_CHECK 唯讀比對模式落地（與 gen_multiturn_cases.mjs
+    同構：不一致 exit 1、不寫檔）；`--check` 實測 `[gen] CHECK PASS`。
+  - **N2**：injectState 之 tox stage 硬閘 `Number.isInteger && 0..15`
+    ——超界 throw（stage 16 → U=80 誤含 PAR bit 之類溢位不可能發生）。
+  - 本條目同時為前條目驗證措辭之更正記錄（--check 當時未實作；
+    「重跑 byte 一致」為真、指令名為誤）。
+- **驗證**：`node data/scripts/gen_turn_cases.mjs --check` →
+  `[gen] CHECK PASS`（139 案例 Oracle 全量重跑 byte 一致）；
+  multiturn `--check` PASS；`git status` 0 行（唯讀模式未動案檔）。
+- **B3 關帳**（M4-c 複驗揭露 → WORKLOG 首位待辦 → 案例先行三讀點修
+  `59db18b` → 複驗 PASS → N1/N2 收斂）。**剩 M4-d Python bindings**
+  （ctypes＋numpy.frombuffer 零拷貝）收官 M4；既有備註：完整 ASAN
+  待 Linux/Clang 補跑。
+- **Commit**：本 commit（B3 關帳＋N1/N2）；hash 待回填。
+
+---
+
 ## 2026-12-19｜B3 引擎級修復：tox stage≥8 × STATUS_BRN(bit3) 碰撞——案例先行的三讀點謂詞修（回合末 burn 殘餘/物攻灼傷減半/Flare Boost）；新校準案例 tox_stage8_burn_collision（tox 注入器擴 stage 參數；turn 139 案例/12557 檢查 fail=0）
 
 - **背景（M4-c 複驗探針揭露之既有缺陷，2026-12-18 列首位待辦）**：

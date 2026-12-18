@@ -127,8 +127,13 @@ function injectState(battle, inj) {
     const ok = battle.sides[side].active[slot].setStatus(status, null);
     if (!ok) throw new Error(`setStatus(${status}) 失敗（免疫？）side=${side} slot=${slot}`);
     /* B3（M4-c 複驗）：tox 可帶第 4 元素＝注入段數（statusState.stage——
-     * setStatus 後直寫，無骰；frz time 同族先例）。tox 預設 stage 0。 */
+     * setStatus 後直寫，無骰；frz time 同族先例）。tox 預設 stage 0。
+     * 複驗 N2（B3 輪）：值域 0..15 硬閘——≥16 之 stage 會溢位計數位元
+     * 撞其他狀態旗標（如 stage 16 → U=80 誤含 PAR bit）。 */
     if (status === 'tox' && toxStage !== undefined) {
+      if (!Number.isInteger(toxStage) || toxStage < 0 || toxStage > 15) {
+        throw new Error(`tox stage 值域 0..15，實得 ${toxStage}（≥16 溢位撞旗標位元）`);
+      }
       battle.sides[side].active[slot].statusState.stage = toxStage;
     }
   }
@@ -1594,6 +1599,21 @@ for (const c of CASES) {
   process.stderr.write(`... ${c.name}\n`);
   out.push(runCase(c));
 }
-mkdirSync('sim/tests/cases', { recursive: true });
-writeFileSync('sim/tests/cases/turn_cases.txt', out.join('\n') + '\n');
-process.stderr.write(`turn cases: ${CASES.length} cases → sim/tests/cases/turn_cases.txt\n`);
+/* 複驗 N1（B3 輪）：--check 真實唯讀比對模式（原無實作——帶 --check 仍
+ * 直接覆寫；先前 WORKLOG 之「--check PASS」實為重跑 byte 巧合一致）。
+ * 與 gen_multiturn_cases.mjs ARG_CHECK 同構：不一致 exit 1、不寫檔。 */
+const ARG_CHECK = process.argv.includes('--check');
+const OUT_PATH = 'sim/tests/cases/turn_cases.txt';
+const content = out.join('\n') + '\n';
+if (ARG_CHECK) {
+  const cur = readFileSync(OUT_PATH, 'utf8');
+  if (cur !== content) {
+    process.stderr.write('[gen] CHECK FAIL：turn_cases.txt 與重跑輸出不一致\n');
+    process.exit(1);
+  }
+  process.stderr.write('[gen] CHECK PASS\n');
+} else {
+  mkdirSync('sim/tests/cases', { recursive: true });
+  writeFileSync(OUT_PATH, content);
+  process.stderr.write(`turn cases: ${CASES.length} cases → ${OUT_PATH}\n`);
+}
