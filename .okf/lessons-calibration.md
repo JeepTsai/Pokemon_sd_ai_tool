@@ -70,6 +70,10 @@ const seed = scanSeed(spec, (battle) => 分歧述詞, maxK);
   → 只能靠**實際招式施放**（Sleep Powder/Hypnosis，命中骰+計數骰都在串流內）。
 - **frz 可注入**（128+time，time 無骰）；tox 注入帶 stage 0 起。
 - 注入 setStatus 有免疫失敗風險 → 產生器 `throw`（injectState 已內建）。
+- **U 行 dump 的時序陷阱（M3d-1 實錄）**：dump 行組於**全部回合跑完後**
+  ——frz 案例 R3 已痊癒 → `statusState.time` undefined → dump 128 ≠
+  注入態。**注入當下必須快取**（applyInject 記 frzTime，U 行用快取值）。
+  任何「快照某時刻狀態」的 dump 都要問：**dump 執行時該狀態還活著嗎？**
 - Flash Fire / Quark 等需要 volatile 帶 effectState 的，用 `addVolatile`
   後**手動補 effectState**（gen_turn_cases.mjs quark 先例）。
 - 注入只作用於第 1 回合前；多回合案例 R2 起的狀態必須由引擎自推進

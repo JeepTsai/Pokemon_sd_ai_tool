@@ -14,10 +14,16 @@
   - 完全麻痹 = **1/8**（主線 1/4）。
   - `hitStepMoveHitLoop`、`getActionSpeed`、`par` 皆為 mod 重寫
     （WORKLOG M3a 起）。
-  - **Fake Out 雙語意**（moves.js champions mod）：
-    base `onTry`：`activeMoveActions > 1` → fail（同回合第二次行動）；
-    champions `onDisableMove`：`activeMoveActions ≠ 0` → `disableMove`
-    （回合末 endTurn 標記，下回合不可用）→ 「僅換入後首回合可用」。
+- **Fake Out 雙語意**（moves.js champions mod；2026-12-18 四層實測）：
+  - base `onTry`：`activeMoveActions > 1` → fail（同回合第二次行動）；
+  - champions `onDisableMove`：`activeMoveActions ≠ 0` → `disableMove`（endTurn 標記）。
+  - **作用層＝request 端**：R2 的 `getMoveRequestData().moves` 中 fakeout
+    `disabled:true` → 正規玩家**選不了**（客戶端不送）。硬送非法 choice 時
+    server 驗證層拒絕：`choose()` 回 false、`side.choice.error = "Can't
+    move: Garchomp's Fake Out is disabled"`、`actions:[]` → p1 未提交 →
+    turnLoop 不啟動 → **整場 no-op（PRNG/turn/PP 全不動）**。
+    —— C 端 `turn_step` 回 `-3` 之語意＝此防呆，非真實戰鬥路徑
+    （policy 的 action mask 不應產生此輸入）。
   - format：`gen9championsdoublescustomgame@@@!Team Preview`。
 - 查 mod 覆寫：`dist/data/mods/champions/{moves,abilities,items,conditions,
   scripts}.js`；查不到再回 `dist/data/*.js`（base）。
@@ -76,6 +82,14 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   傷害**——沙暴 ✓、brn/psn 回合末 ✓、tox 回合末（**stage++ 前置照做**、
   僅傷害被攔，Clefable tox 回合末 HP 不動 + stage=1 實測）。
   反例：direct damage（招式傷害）不受 Magic Guard 影響。
+- **frz 雙路徑**（champions conditions.js；2026-12-18 實測）：正常
+  `onStart` 設 `time=3`，BeforeMove 每回合 `time--`（歸零痊癒無骰）＋
+  擲 1/4；**注入 setStatus 繞過 onStart 時 `time` undefined → NaN 遞減
+  失效 → 每回合純 1/4 骰**（C 端 time=0 恆 NaN 語意——真實 0 不存在）。
+- **Pressure × 全場招**（getMoveTargets）：`pressureTargets = targets`；
+  `all` 類招（sandstorm/grassyterrain）targets = **敵方全體** → 一次
+  行動 PP 扣 1+敵方 Pressure 數；`foeSide` 例外=空、`mustpressure`
+  flag = 全 foes（M3d-2 待辦）。
 - 天氣/場地：duration 倒數於 residual；清除（歸零）→ eachEvent 1 sort
   無 callback；殘留 callback 對**所有天氣** speedSort（B4）。
   道具延長：Heat/Damp/Smooth/Icy Rock → 8 回合；Terrain Extender → 8。
