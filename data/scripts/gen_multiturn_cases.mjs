@@ -140,7 +140,10 @@ function injectState(battle, inj) {
     const src = battle.dex.moves.get('tailwind');
     const source = battle.sides[side].active[0];
     battle.sides[side].addSideCondition('tailwind', source, src);
-    inj.tailwindTurns = turns;   /* 注入指定回合數（預設 5 由招式語意） */
+    /* duration 顯式釘為 spec 值（預設 4 與 C 端 X 行注入分歧——多回合
+     * Sld 跨回合比對必爆；單回合無跨回合倒數故未爆）。 */
+    battle.sides[side].sideConditions.tailwind.duration = turns;
+    inj.tailwindTurns = turns;
   }
   if (inj.trickRoom) {
     const src = battle.dex.moves.get('trickroom');
@@ -292,6 +295,16 @@ function applyInject(battle, c) {
       inj.trickRoom || inj.hp.length || inj.flashfire.length) {
     injectState(battle, inj);
   }
+  /* frz：於注入當下快取 statusState.time（champions onStart 設 3）——
+   * U 行 dump 在全部回合跑完後才組行，屆時可能已痊癒（time undefined
+   * → dump 128 → C 端判 NaN 路徑，與注入語意分歧）。 */
+  for (const [sideN, slot, status] of inj.status) {
+    if (status === 'frz') {
+      inj.frzTime = inj.frzTime ?? {};
+      inj.frzTime[`${sideN},${slot}`] =
+        battle.sides[sideN].active[slot].statusState?.time ?? 0;
+    }
+  }
   for (const [side, slot] of inj.flashfire ?? []) {
     battle.sides[side].active[slot].addVolatile('flashfire', null);
   }
@@ -334,6 +347,7 @@ function runCase(c, seed) {
     const teamIdx = sideN === 0 ? idx : idx - c.a.length;
     const [num, forme] = speciesOf(s.species);
     const mvs = [...(s.moves ?? ['splash'])];
+    if (mvs.length > 4) throw new Error(`案例 ${c.name}：招式超過 4 槽（${mvs.length}）——M 行 4 槽，超塞必錯位`);
     while (mvs.length < 4) mvs.push(null);
     lines.push([
       'M', sideN, teamIdx,
@@ -362,10 +376,10 @@ function runCase(c, seed) {
     if (typeof status === 'number') {
       bits = status;
     } else if (status === 'frz') {
-      /* frz：setStatus 自設 time（champions 固定 3）；U 行 dump 實際值
-       * （寫死 128+n 會與引擎注入後狀態分歧——Stt/Stx 爆）。 */
-      const p = battle.sides[sideN].active[slot];
-      bits = STATUS_BITS.frz | (p.statusState?.time ?? 0);
+      /* frz：U 行 dump 用注入當下快取的 time（applyInject 時記錄）——
+       * dump 行組於全部回合後，屆時痊癒會讓 time undefined（128 陷阱）。 */
+      const cached = inj.frzTime?.[`${sideN},${slot}`] ?? 0;
+      bits = STATUS_BITS.frz | cached;
     } else {
       bits = STATUS_BITS[status];
     }
@@ -420,14 +434,15 @@ const CASES = [];
 const addCase = (c) => CASES.push(c);
 const mon = (species, opts = {}) => ({ species, ...opts });
 
-/* 共通：4 隻速度互異（洗牌序穩定）、高 HP 低威力避免擊倒 */
+/* 共通：4 隻速度互異（洗牌序穩定）、高 HP 低威力避免擊倒。
+ * 注意：招式表一律 ≤4（M 行 4 槽）——B_TEAM 的 Ferrothorn 依案例客製。 */
 const A_TEAM = () => [
   mon('Garchomp', { evs: { spe: 32 }, moves: ['splash', 'protect', 'fakeout', 'confuseray'] }),
   mon('Chansey', { moves: ['splash', 'protect'] }),
 ];
-const B_TEAM = () => [
+const B_TEAM = (ferroMoves) => [
   mon('Hydreigon', { evs: { spe: 32 }, moves: ['splash', 'protect'] }),
-  mon('Ferrothorn', { moves: ['splash', 'protect', 'sleeppowder', 'sandstorm', 'grassyterrain'] }),
+  mon('Ferrothorn', { moves: ['splash', 'protect', ...(ferroMoves ?? [])] }),
 ];
 
 /* --- 1. 守住 streak 第 2 次（成功路徑：骰 1/3 命中；述詞於 R2 末當下
@@ -486,7 +501,7 @@ const B_TEAM = () => [
 {
   const spec = {
     name: 'mt_sleep_wake',
-    a: A_TEAM(), b: B_TEAM(),
+    a: A_TEAM(), b: B_TEAM(['sleeppowder']),
     rounds: [
       { p1: 'move 1, move 1', p2: 'move 1, move 3 1' },   /* R1：Sleep Powder → Garchomp（明確目標） */
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R4：cant sleep；痊癒回合續行 */
@@ -547,7 +562,17 @@ const B_TEAM = () => [
     return b.log.some((l) => l.includes('flinch'));
   }, 512);
   addCase({ ...spec, seed, assert: (b) => {
+    const g = b.sides[0].active[0];
     if (!b.log.some((l) => l.includes('flinch'))) throw new Error('R1 Fake Out 未 flinch（空測防護）');
+    /* 「選不了」層證據（2026-12-18 實測）：R2 request 端 fakeout 即 disabled
+     * ——champions onDisableMove 作用於 request（客戶端不給選），硬送非法
+     * choice 由 server 驗證層拒絕（actions:[]、error 訊息）→ turnLoop 不啟動
+     * → 整場 no-op。C 端 -3 建模語意＝輸入防呆，非真實戰鬥路徑。 */
+    const req = g.getMoveRequestData();
+    const fo = (req.moves ?? []).find((m) => m.id === 'fakeout');
+    if (!fo || !fo.disabled) throw new Error('R2 request 端 fakeout 應 disabled（選不了層證據）');
+    const ms = g.moveSlots.find((m) => m.id === 'fakeout');
+    if (!ms || !ms.disabled) throw new Error('R2 moveSlot fakeout 應 disabled');
   } });
 }
 
@@ -602,9 +627,9 @@ addCase({
 /* --- 9. 沙暴跨回合殘留與倒數 --- */
 addCase({
   name: 'mt_weather_sandstorm_expire',
-  a: A_TEAM(), b: B_TEAM(),
+  a: A_TEAM(), b: B_TEAM(['sandstorm']),
   rounds: [
-    { p1: 'move 1, move 1', p2: 'move 1, move 4' },   /* R1：Ferrothorn Sandstorm（duration 5） */
+    { p1: 'move 1, move 1', p2: 'move 1, move 3' },   /* R1：Ferrothorn Sandstorm（3 招表之第 3 招） */
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R3：殘留傷害（Garchomp/Chansey/Hydreigon 1/16） */
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },
   ],
@@ -613,10 +638,10 @@ addCase({
 /* --- 10. 青草場地跨回合回復 --- */
 addCase({
   name: 'mt_grassy_heal',
-  a: A_TEAM(), b: B_TEAM(),
+  a: A_TEAM(), b: B_TEAM(['grassyterrain']),
   hp: [[0, 0, 100]],   /* Garchomp 低血（< 1/16 數級但非 0） */
   rounds: [
-    { p1: 'move 1, move 1', p2: 'move 1, move 5' },   /* R1：Grassy Terrain → R1 末首度 heal */
+    { p1: 'move 1, move 1', p2: 'move 1, move 3' },   /* R1：Grassy Terrain（第 3 招）→ R1 末首度 heal */
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：再度 heal */
   ],
 });

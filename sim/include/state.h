@@ -50,9 +50,13 @@ typedef struct {
     uint8_t  trap_throat_syrup;   /* bits0..2:束縛回合；bits3..4:地獄突刺回合；bits5..7:糖漿炸彈回合 */
     uint8_t  thrash_charge_info;  /* bits0..1:逆鱗類剩餘回合；bits2..4:蓄力目標槽位 */
     uint8_t  cud_chew_berry_arg;  /* 反芻待重播之樹果參數 */
+    uint8_t  active_move_actions; /* 本回合內行動次數（M3d-1）：runMove 進入即 ++（含中止）、
+                                      switchIn 歸 0、endTurn 不歸零——champions fakeout
+                                      onDisableMove（≠0 → 禁用）與 base onTry（>1 同回合
+                                      二次行動 fail）之判定基準。值域 0..3 足夠。 */
 } VolatileCounters;
 
-_Static_assert(sizeof(VolatileCounters) == 16, "VolatileCounters must be 16 bytes");
+_Static_assert(sizeof(VolatileCounters) == 18, "VolatileCounters must be 18 bytes (17 + align pad)");
 
 /* ------------------------------------------------------------------------- */
 /* 開賽前固定配置（32 bytes）                                                  */
@@ -98,7 +102,7 @@ typedef struct {
     VolatileCounters vol;                  /* 16B 多位元易變計數器 */
 } MonState;
 
-_Static_assert(sizeof(MonState) == 104, "MonState must be 104 bytes");
+_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (105 + align pad to 8)");
 
 /* ------------------------------------------------------------------------- */
 /* 單側陣營狀態（16 bytes）                                                    */

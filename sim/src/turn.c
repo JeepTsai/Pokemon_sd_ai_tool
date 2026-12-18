@@ -307,6 +307,12 @@ void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesE
     }
     mon->volatile_flags = 0u;
     memset(&mon->vol, 0, sizeof(mon->vol));
+    /* 開局 lead 語意（M3d-1 實測）：Showdown battle ctor 完成後 activeTurns
+     * = 1（換入 switchIn 才是 0；dist 三個寫入點皆非開局 +1 之源——開局事實
+     * 以 dump 對齊）；active_move_actions 起始 0（champions fakeout 語意：
+     * 開局首回合可用）。 */
+    mon->vol.active_turns = 1u;
+    mon->vol.active_move_actions = 0u;
     memset(mon->boosts, 0, sizeof(mon->boosts));
     mon->status = 0u;
 }
@@ -432,6 +438,7 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
     s->active_slots[side][pos] = (int8_t)team_idx;
     MonState* mon = &s->mons[side][team_idx];
     mon->vol.active_turns = 0u;
+    mon->vol.active_move_actions = 0u;   /* switchIn 歸零（battle-actions.js:156） */
     /* BeforeSwitchIn 事件：stub */
     /* runSwitch action（order 101）：speed = 新上場個體之當下速度；
      * 經排序窗口插入（comparePriority + PRNG 窗口）。 */
@@ -692,15 +699,31 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     /* --- DeductPP（useMoveInner；先於 hitStep）---
      * nopp：deductPP false → cant nopp → runMove 早退（無 hitStep、無尾段 Update?）；
      * runMove：nopp 路徑 `return`（moveThisTurnResult=false）→ 尾段照常。
-     * Pressure：pressureTargets（= targets，redirection 後）各扣 1（無骰）。 */
+     * Pressure：pressureTargets = getMoveTargets 之 targets（Showdown
+     * pokemon.js getMoveTargets）——**TARGET_ALL（sandstorm/grassyterrain
+     * 等全場招）之 targets = 敵方全體（foes）**：p1 場上兩隻 Pressure →
+     * 一次行動扣 1+2（mt_weather/grassy 黃金，2026-12-18 實測）；其餘
+     * 目標類沿 tgts（敵方分支）。foeSide 例外（pressureTargets=[]）與
+     * mustpressure flag 屬 M3d-2 待辦。 */
     if (attacker->pp[act->move_slot] == 0u) return;   /* nopp */
     attacker->pp[act->move_slot]--;
     attacker->vol.last_move_id = act->move_id;        /* moveUsed */
-    for (int i = 0; i < n_tgts; i++) {
-        if (tgts[i].side != act->side &&
-            tgts[i].mon->current_ability_id == ABILITY_PRESSURE &&
-            attacker->pp[act->move_slot] > 0u) {
-            attacker->pp[act->move_slot]--;
+    if (mv->target == TARGET_ALL) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[1 - act->side][slot];
+            if (ti < 0) continue;
+            if (s->mons[1 - act->side][ti].current_ability_id == ABILITY_PRESSURE &&
+                attacker->pp[act->move_slot] > 0u) {
+                attacker->pp[act->move_slot]--;
+            }
+        }
+    } else {
+        for (int i = 0; i < n_tgts; i++) {
+            if (tgts[i].side != act->side &&
+                tgts[i].mon->current_ability_id == ABILITY_PRESSURE &&
+                attacker->pp[act->move_slot] > 0u) {
+                attacker->pp[act->move_slot]--;
+            }
         }
     }
 
@@ -1740,6 +1763,26 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
     if (s->phase != PHASE_TURN_ACTION) return -1;
     if (s->game_over) return -2;
 
+    /* champions fakeout choice 驗證（M3d-1；mt_fakeout_first_only 黃金鐵證）：
+     * 上回合（或更早）行動過之個體（active_move_actions ≠ 0——switchIn 歸零、
+     * endTurn 不歸零）再選 Fake Out = 選了 disabled move → 該 side choice 無效
+     * → 雙方未同時提交 → turnLoop 不啟動 → **整回合 no-op（連 PRNG/turn/
+     * active_turns 都不動）**。onDisableMove（endTurn 每回合重判）以動態
+     * 條件等價建模，無需持久 disabled flag。 */
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const JointAction* ja = &choice->act[side][slot];
+            if (ja->kind != JOINT_MOVE) continue;
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0) continue;
+            const MonState* mon = &s->mons[side][ti];
+            if (mon->cfg.moves[ja->move_slot] == MOVE_FAKEOUT &&
+                mon->vol.active_move_actions != 0u) {
+                return -3;   /* choice 無效：回合不執行（狀態完全不動） */
+            }
+        }
+    }
+
     /* 複驗員 B2：公共 API 索引參數驗證（move_slot/target/switch_team_idx）；
      * 非法 action 視為 JOINT_NONE（跳過建佇列），不得越界存取。 */
     for (int side = 0; side < SIDE_COUNT; side++) {
@@ -1906,6 +1949,9 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 early_return = 1;
                 break;
             }
+            /* runMove 進入即 activeMoveActions++（battle-actions.js:254，含中止）；
+             * !isActive/fainted 之路徑不呼叫 runMove → 不 ++（M3d-1）。 */
+            if (mon->vol.active_move_actions < 3u) mon->vol.active_move_actions++;
             /* runMove 前段（battle-actions.ts line 312）：runEvent('BeforeMove')
              * 先於 PP 扣除。handler 鏈（priority desc：slp/frz 10 → confusion 3 →
              * par 1；同一持有者多 handler 之平局洗牌於 M3c-1 案例不觸發——
@@ -1958,15 +2004,27 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                     }
                 } else if ((st_bits & STATUS_FRZ) != 0u) {
                     uint8_t t = (uint8_t)(mon->status & STATUS_SLEEP_TURNS_MASK);
-                    if (t > 0u) t--;
                     if (t == 0u) {
-                        mon->status = 0u;   /* time<=0 → 痊癒（無骰） */
-                    } else {
-                        mon->status = (uint8_t)(STATUS_FRZ | t);
+                        /* time 未設（注入繞過 champions onStart → statusState.time
+                         * undefined → NaN 遞減失效）：倒數路徑死，純 1/4 骰。
+                         * Showdown 真實 time 0 不存在（onStart 設 3、歸零即
+                         * 痊癒）——故 0 恆 NaN 語意（mt_freeze_thaw 黃金）。 */
                         if (pr_random(s, 4u) < 1u) {
                             mon->status = 0u;   /* 1/4 解凍（續行） */
                         } else {
                             before_move_abort = 1;   /* cant freeze */
+                        }
+                    } else {
+                        t--;
+                        if (t == 0u) {
+                            mon->status = 0u;   /* time 歸零 → 痊癒（無骰） */
+                        } else {
+                            mon->status = (uint8_t)(STATUS_FRZ | t);
+                            if (pr_random(s, 4u) < 1u) {
+                                mon->status = 0u;   /* 1/4 解凍（續行） */
+                            } else {
+                                before_move_abort = 1;   /* cant freeze */
+                            }
                         }
                     }
                 }

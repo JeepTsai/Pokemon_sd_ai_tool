@@ -5,6 +5,49 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-1 完成：多回合校準引擎（13 案例 × 2–4 回合 / 4142 檢查零誤差）＋ C 端五項缺口修復（單回合 138 / 12465 恆綠）
+
+- **M3d-1 下半場交付：`test_turn.c` 多回合模式 ＋ C 端缺口全修，13 案例
+  零誤差**（守住 streak 成敗兩分支、睡眠痊癒、冰凍、Fake Out、flinch
+  不外溢、tailwind/tox/sandstorm/grassy 跨回合、混亂、TR、保護後攻擊）。
+- **C 端五項修復（Oracle 鐵證驅動）**：
+  - **VolatileCounters ＋`active_move_actions`**（16→18B 對齊補位、
+    MonState 104→112）：runMove 進入即 ++（含中止；battle-actions:254）、
+    switchIn 歸 0、endTurn 不歸零。
+  - **開局 `active_turns=1`**（Showdown ctor 後實測事實；switchIn=0）。
+  - **Fake Out choice 驗證 → `turn_step` 回 -3**：四層實測證「**選不了**」
+    ——R2 request 端即 `disabled:true`（champions onDisableMove 作用層），
+    硬送非法 choice 由 server 驗證層拒（actions:[]、error 訊息）→
+    turnLoop 不啟動 → **整場 no-op（PRNG/turn/PP 全不動）**；C 端 -3
+    語意＝輸入防呆，policy action mask 不應產生此輸入（mt_fakeout
+    R2 黃金：零快照、W 與 R1 末全同）。
+  - **frz 雙路徑**：正常路 onStart 設 time=3、每回合 time-- 歸零痊癒
+    並擲 1/4；**注入繞過 onStart → time undefined → NaN 遞減失效 →
+    純 1/4 骰**（C 端 time=0 恆 NaN 語意——Showdown 真實 0 不存在）。
+  - **Pressure × TARGET_ALL**：Showdown getMoveTargets 之 all 類
+    targets=敵方全體 → 全場招（sandstorm/grassyterrain）一次行動
+    PP 扣 1+敵方 Pressure 數（實測扣 3）；foeSide 例外與 mustpressure
+    記 M3d-2 待辦。
+- **產生器四項修復（黃金重產，--check byte-identical）**：Ferrothorn
+  5 招塞 4 槽 M 行錯位（>4 throw 防呆＋案例客製 moves）；tailwind 注入
+  顯式 duration（預設 4 ≠ spec）；**U 行 frz time 於注入當下快取**（dump
+  行組於全部回合後，痊癒會讓 time 讀 128 陷阱）；sandstorm/grassy 選招
+  槽位（move 3）。
+- **突變證據**：修復前各案 FAIL 即破壞態實證（fakeout no-op、Pressure
+  扣 3、frz 快照 PRNG——修復後回綠），符合 lessons-calibration §6
+  「案例必能抓退化」標準。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409/13056、
+  **turn 單回合 138 案例/12465 檢查 fail=0 ＋ multiturn 13 案例/4142 檢查
+  fail=0**；`make sanitize-trap` 兩檔案全 PASS（UBSAN trap 模式）；
+  `gen_multiturn_cases.mjs --check` PASS；`repo_guard.py` PASS。
+- **待辦（M3d-2）**：擊倒後強制換人（replacement switch）與 Instruct
+  同回合二次行動（base fakeout onTry >1）；foeSide Pressure 例外與
+  mustpressure；hazard 類跨回合；吞吐量正式基準（M4）。
+- **Commit**：本 commit（feat sim + generator + Makefile multiturn
+  targets）；M3d-1 複驗隨後開 c-sim-verifier。
+
+---
+
 ## 2026-12-18｜WORKLOG 機械化 prepend（吞標題 5 次之根治）＋ 知識層→機械層升級原則（§8）
 
 - **背景**：WORKLOG「插入式 append 吞掉歷史條目標題」同模式事故累計

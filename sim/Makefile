@@ -57,6 +57,7 @@ test: check-worklog $(TEST_BIN) $(DMG_BIN) $(TURN_BIN)
 	$(RUN)$(TEST_BIN)
 	$(RUN)$(DMG_BIN)
 	$(RUN)$(TURN_BIN)
+	$(RUN)$(TURN_BIN) tests/cases/multiturn_cases.txt
 
 test-turn: $(TURN_BIN)
 	$(RUN)$(TURN_BIN)
@@ -90,6 +91,7 @@ sanitize-trap: $(TRAP_BIN) $(TRAP_DMG) $(TURN_TRAP)
 	$(RUN)$(TRAP_BIN)
 	$(RUN)$(TRAP_DMG)
 	$(RUN)$(TURN_TRAP)
+	$(RUN)$(TURN_TRAP) tests/cases/multiturn_cases.txt
 
 $(TURN_TRAP): $(LIB_SRCS) tests/test_turn.c $(TURN_HDRS)
 	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) tests/test_turn.c -o $@

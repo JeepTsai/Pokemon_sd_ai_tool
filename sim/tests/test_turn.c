@@ -24,10 +24,13 @@
 static int g_pass = 0;
 static int g_fail = 0;
 static int g_case_fail = 0;
+static int g_mt_after_w = 0;   /* M3d-1：已見 W 行，回合末期望累積中 */
 static char g_case_name_buf[64];
 static const char* g_case_name = "(none)";
 
 #define MAX_QROWS 24
+#define MT_MAX_ROUNDS 8
+#define MT_STX_VALS 22   /* status/vol_lo/vol_hi/boost×7/streak/stall/turns/last_move/maxpp×4/pp×4 */
 
 typedef struct {
     uint16_t order;
@@ -39,6 +42,26 @@ typedef struct {
     int8_t   team;
     uint16_t move_id;
 } QRow;
+
+/* 多回合（M3d-1）：每回合 = 指令 + per-action 快照期望 + 回合末期望 */
+typedef struct {
+    JointChoice choice;
+    QRow rows[TURN_SNAPSHOT_MAX][MAX_QROWS];
+    int qrow_i[TURN_SNAPSHOT_MAX];
+    int snap_count[TURN_SNAPSHOT_MAX];
+    uint32_t snap_words[TURN_SNAPSHOT_MAX][4];
+    int n_snaps;
+    long w_words[4];
+    long hp_expect[SIDE_COUNT][2];
+    int n_hp;
+    long stx_expect[SIDE_COUNT][2][MT_STX_VALS];
+    int n_stx;
+    long sld_expect[SIDE_COUNT][6];
+    int n_sld;
+    long fld_expect[5];
+    int n_fld;
+    int no_op;   /* 期望 turn_step 回 -3（choice 無效：fakeout disable 路徑） */
+} MTRound;
 
 static void failf(const char* fmt, ...) {
     va_list ap;
@@ -110,10 +133,15 @@ typedef struct {
     int n_snaps;
     int has_seed;
     uint32_t seed_words[4];
+    /* 多回合（M3d-1）：A/P/Q/R 累積於上方單回合欄位，遇 W 行封裝進 mt[] */
+    int is_mt;
+    MTRound mt[MT_MAX_ROUNDS];
+    int mt_n;   /* 已封裝回合數；當前累積回合 = mt[mt_n] */
 } CaseData;
 
 static void case_reset(CaseData* c) {
     memset(c, 0, sizeof(*c));
+    g_mt_after_w = 0;
     for (int s = 0; s < SIDE_COUNT; s++)
         for (int k = 0; k < 2; k++)
             c->active_slots[s][k] = -1;
@@ -306,6 +334,190 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
     }
 }
 
+/* ------------------------------------------------------------------------- */
+/* M3d-1 多回合執行：同 seed + 逐回合 choice → turn_step → W/HPe/Stx/Sld/Fld  */
+/* 逐位元比對；回合快照數 0 = 期望 choice 無效（-3：fakeout disable 路徑），  */
+/* 整回合 no-op（PRNG/turn/active_turns 全不動）。                            */
+/* ------------------------------------------------------------------------- */
+static void mt_run_case(CaseData* c, const StaticDB* db) {
+    BattleState st;
+    memset(&st, 0, sizeof(st));
+    for (int s = 0; s < SIDE_COUNT; s++) {
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            if (c->mon_lines[s][t]) {
+                st.mons[s][t].cfg = c->cfg[s][t];
+                mon_init_from_config(&st.mons[s][t], db);
+            }
+        }
+        for (int k = 0; k < 2; k++) st.active_slots[s][k] = c->active_slots[s][k];
+        st.sides[s].tailwind_turns = c->tailwind_turns[s];
+    }
+    st.field.trick_room_turns = c->trick_room_turns;
+    for (int i = 0; i < c->n_boost; i++) {
+        const int s = (int)c->boost_inj[i][0], slot = (int)c->boost_inj[i][1];
+        const int idx = (int)c->boost_inj[i][2];
+        const int ti = st.active_slots[s][slot];
+        if (ti >= 0) st.mons[s][ti].boosts[idx] = (int8_t)c->boost_inj[i][3];
+    }
+    for (int i = 0; i < c->n_hp; i++) {
+        const int s = (int)c->hp_inj[i][0], slot = (int)c->hp_inj[i][1];
+        const int ti = st.active_slots[s][slot];
+        if (ti >= 0 && (uint32_t)c->hp_inj[i][2] <= st.mons[s][ti].max_hp) {
+            st.mons[s][ti].hp = (uint16_t)c->hp_inj[i][2];
+        }
+    }
+    for (int i = 0; i < c->n_status; i++) {
+        const int s = (int)c->status_inj[i][0], slot = (int)c->status_inj[i][1];
+        const int ti = st.active_slots[s][slot];
+        if (ti >= 0) st.mons[s][ti].status = (uint8_t)c->status_inj[i][2];
+    }
+    for (int s = 0; s < SIDE_COUNT; s++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int ti = st.active_slots[s][slot];
+            if (ti >= 0 && c->quark_inj[s][slot] != 0u) {
+                st.mons[s][ti].vol.boosted_stat_info |= (c->quark_inj[s][slot] & 0x07u);
+                st.mons[s][ti].volatile_flags |= VOL_QUARK_DRIVE;
+            }
+            if (ti >= 0 && c->flashfire_inj[s][slot] != 0u) {
+                st.mons[s][ti].volatile_flags |= VOL_FLASH_FIRE;
+            }
+        }
+    }
+    st.turn = 1;
+    st.phase = PHASE_TURN_ACTION;
+    st.game_over = 0;
+    st.winner = -1;
+    gen5_seed(&st.rng.gen5, c->seed_words[0], c->seed_words[1], c->seed_words[2], c->seed_words[3]);
+
+    const int n_rounds = c->mt_n + 1;
+    for (int r = 0; r < n_rounds; r++) {
+        MTRound* mr = &c->mt[r];
+        TurnTrace trace;
+        memset(&trace, 0, sizeof(trace));
+        const int rc = turn_step(&st, &mr->choice, db, &trace);
+        if (mr->n_snaps == 0) {
+            if (rc != -3) {
+                failf("回合 %d 應為 choice 無效 no-op（rc=%d，期望 -3）", r + 1, rc);
+            }
+        } else if (rc != 0) {
+            failf("回合 %d turn_step 失敗（rc=%d）", r + 1, rc);
+        } else {
+            /* per-action 快照比對（同單回合邏輯，期望取自 mr） */
+            if (trace.count != mr->n_snaps) {
+                failf("回合 %d 快照數不符：C=%d expected=%d", r + 1, trace.count, mr->n_snaps);
+            }
+            for (int k = 0; k < trace.count && k < mr->n_snaps; k++) {
+                const TurnSnapshot* snap = &trace.snap[k];
+                if (snap->count != mr->snap_count[k]) {
+                    failf("回合 %d 快照 %d 佇列數不符：C=%d expected=%d",
+                          r + 1, k, snap->count, mr->snap_count[k]);
+                    continue;
+                }
+                for (int i = 0; i < snap->count; i++) {
+                    const TurnAction* a = &snap->list[i];
+                    const QRow* row = &mr->rows[k][i];
+                    if (a->order != row->order || a->priority_x10 != row->prio_x10 ||
+                        a->speed != row->speed || a->kind != row->kind ||
+                        a->side != row->side || a->slot != row->slot ||
+                        a->team_idx != row->team || a->move_id != row->move_id) {
+                        failf("回合 %d 快照 %d action %d 不符", r + 1, k, i);
+                    }
+                }
+                for (int w = 0; w < 4; w++) {
+                    if (snap->rng_words[w] != mr->snap_words[k][w]) {
+                        failf("回合 %d 快照 %d PRNG 不符", r + 1, k);
+                        break;
+                    }
+                }
+            }
+        }
+        /* 回合末 PRNG */
+        uint32_t wv[4];
+        gen5_get_words(&st.rng.gen5, wv);
+        for (int w = 0; w < 4; w++) {
+            if ((long)wv[w] != mr->w_words[w]) {
+                failf("回合 %d 末 PRNG w%d 不符：C=%u expected=%ld",
+                      r + 1, w, wv[w], mr->w_words[w]);
+            }
+        }
+        /* HPe */
+        if (mr->n_hp > 0 && mr->n_hp != 4) failf("回合 %d HPe 行數 %d", r + 1, mr->n_hp);
+        for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+            for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
+                const int ti = st.active_slots[s][slot];
+                if (ti < 0) continue;
+                if ((long)st.mons[s][ti].hp != mr->hp_expect[s][slot]) {
+                    failf("回合 %d HPe s%d slot%d 不符：C=%u expected=%ld",
+                          r + 1, s, slot, st.mons[s][ti].hp, mr->hp_expect[s][slot]);
+                } else g_pass++;
+            }
+        }
+        /* Stx：22 值逐欄比對 */
+        if (mr->n_stx > 0) {
+            if (mr->n_stx != 4) failf("回合 %d Stx 行數 %d", r + 1, mr->n_stx);
+            for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+                for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
+                    const int ti = st.active_slots[s][slot];
+                    if (ti < 0) continue;
+                    const MonState* m = &st.mons[s][ti];
+                    long got[MT_STX_VALS];
+                    got[0] = m->status;
+                    got[1] = (long)(m->volatile_flags & 0xFFFFFFFFu);
+                    got[2] = (long)((m->volatile_flags >> 32) & 0x00FFFFFFu);
+                    for (int k = 0; k < 7; k++) got[3 + k] = m->boosts[k];
+                    got[10] = (long)(m->vol.protect_streak & 0x07u);
+                    got[11] = (long)((m->vol.protect_streak >> 4) & 0x03u);
+                    got[12] = m->vol.active_turns;
+                    got[13] = m->vol.last_move_id;
+                    for (int i = 0; i < MOVE_SLOTS; i++) {
+                        const MoveEntry* mv = staticdb_get_move(db, m->cfg.moves[i]);
+                        got[14 + i] = mv ? (long)(((uint32_t)mv->pp / 5u + 1u) * 4u) : 0;
+                        got[18 + i] = m->pp[i];
+                    }
+                    for (int k = 0; k < MT_STX_VALS; k++) {
+                        if (got[k] != mr->stx_expect[s][slot][k]) {
+                            failf("回合 %d Stx s%d slot%d 欄 %d 不符：C=%ld expected=%ld",
+                                  r + 1, s, slot, k, got[k], mr->stx_expect[s][slot][k]);
+                        } else g_pass++;
+                    }
+                }
+            }
+        }
+        /* Sld / Fld */
+        if (mr->n_sld > 0) {
+            if (mr->n_sld != 2) failf("回合 %d Sld 行數 %d", r + 1, mr->n_sld);
+            for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+                const SideState* sd = &st.sides[s];
+                const long got[6] = {
+                    sd->tailwind_turns, sd->reflect_turns, sd->light_screen_turns,
+                    sd->aurora_veil_turns, sd->safeguard_turns, sd->mist_turns,
+                };
+                for (int k = 0; k < 6; k++) {
+                    if (got[k] != mr->sld_expect[s][k]) {
+                        failf("回合 %d Sld s%d 欄 %d 不符：C=%ld expected=%ld",
+                              r + 1, s, k, got[k], mr->sld_expect[s][k]);
+                    } else g_pass++;
+                }
+            }
+        }
+        if (mr->n_fld > 0) {
+            const long got[5] = { st.field.trick_room_turns, st.field.weather,
+                                  st.field.weather_turns, st.field.terrain,
+                                  st.field.terrain_turns };
+            for (int k = 0; k < 5; k++) {
+                if (got[k] != mr->fld_expect[k]) {
+                    failf("回合 %d Fld 欄 %d 不符：C=%ld expected=%ld",
+                          r + 1, k, got[k], mr->fld_expect[k]);
+                } else g_pass++;
+            }
+        }
+        if (g_case_fail != 0) return;   /* 首敗即止：後續回合比對無意義 */
+    }
+    if (g_case_fail == 0) {
+        printf("[PASS] %s (%d rounds multiturn)\n", g_case_name, n_rounds);
+    }
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const char* cases_path = (argc >= 2) ? argv[1] : "tests/cases/turn_cases.txt";
@@ -367,8 +579,13 @@ int main(int argc, char** argv) {
         } else if (strcmp(tag, "HPe") == 0 && n >= 3) {
             const int s = (int)v[0], slot = (int)v[1];
             if (s < SIDE_COUNT && slot < 2) {
-                cd.hp_expect[s][slot] = v[2];
-                cd.n_hp_expect++;
+                if (cd.is_mt) {
+                    cd.mt[cd.mt_n].hp_expect[s][slot] = v[2];
+                    cd.mt[cd.mt_n].n_hp++;
+                } else {
+                    cd.hp_expect[s][slot] = v[2];
+                    cd.n_hp_expect++;
+                }
             }
         } else if (strcmp(tag, "Stt") == 0 && n >= 14) {
             const int s = (int)v[0], slot = (int)v[1];
@@ -379,18 +596,29 @@ int main(int argc, char** argv) {
         } else if (strcmp(tag, "Sld") == 0 && n >= 7) {
             const int s = (int)v[0];
             if (s < SIDE_COUNT) {
-                for (int k = 0; k < 6; k++) cd.sld_expect[s][k] = v[1 + k];
-                cd.n_sld++;
+                if (cd.is_mt) {
+                    for (int k = 0; k < 6; k++) cd.mt[cd.mt_n].sld_expect[s][k] = v[1 + k];
+                    cd.mt[cd.mt_n].n_sld++;
+                } else {
+                    for (int k = 0; k < 6; k++) cd.sld_expect[s][k] = v[1 + k];
+                    cd.n_sld++;
+                }
             }
         } else if (strcmp(tag, "Fld") == 0 && n >= 1) {
-            cd.fld_expect = v[0];
-            cd.n_fld++;
-            if (n >= 5) {
-                cd.fld_weather = (uint8_t)v[1];
-                cd.fld_weather_turns = (uint8_t)v[2];
-                cd.fld_terrain = (uint8_t)v[3];
-                cd.fld_terrain_turns = (uint8_t)v[4];
-                cd.n_fld_ext++;
+            if (cd.is_mt) {
+                /* 多回合 Fld 恒 5 值（tr wx wxt ter tert） */
+                for (int k = 0; k < 5 && k < n; k++) cd.mt[cd.mt_n].fld_expect[k] = v[k];
+                cd.mt[cd.mt_n].n_fld++;
+            } else {
+                cd.fld_expect = v[0];
+                cd.n_fld++;
+                if (n >= 5) {
+                    cd.fld_weather = (uint8_t)v[1];
+                    cd.fld_weather_turns = (uint8_t)v[2];
+                    cd.fld_terrain = (uint8_t)v[3];
+                    cd.fld_terrain_turns = (uint8_t)v[4];
+                    cd.n_fld_ext++;
+                }
             }
         } else if (strcmp(tag, "L") == 0 && n >= 3) {
             cd.active_slots[v[0]][v[1]] = (int8_t)v[2];
@@ -427,6 +655,11 @@ int main(int argc, char** argv) {
             cd.n_status++;
         } else if (strcmp(tag, "A") == 0 && n >= 9) {
             const int s = (int)v[0], slot = (int)v[1];
+            if (cd.is_mt && g_mt_after_w) {
+                /* 新一輪指令：回合期望指標前移 */
+                if (cd.mt_n + 1 < MT_MAX_ROUNDS) cd.mt_n++;
+                g_mt_after_w = 0;
+            }
             JointAction* ja = &cd.choice.act[s][slot];
             memset(ja, 0, sizeof(*ja));
             ja->kind = (uint8_t)v[2];
@@ -461,10 +694,33 @@ int main(int argc, char** argv) {
                 for (int w = 0; w < 4; w++) cd.snap_words[k][w] = (uint32_t)v[w];
             }
             cd.n_snaps++;
+        } else if (strcmp(tag, "W") == 0 && n >= 4) {
+            /* M3d-1 多回合：封裝當前累積（choice/快照）進 mt[mt_n]，
+             * 之後的 HPe/Stx/Sld/Fld 歸屬本回合末。 */
+            cd.is_mt = 1;
+            MTRound* mr = &cd.mt[cd.mt_n];
+            mr->choice = cd.choice;
+            memcpy(mr->rows, cd.rows, sizeof(cd.rows));
+            memcpy(mr->qrow_i, cd.qrow_i, sizeof(cd.qrow_i));
+            memcpy(mr->snap_count, cd.snap_count, sizeof(cd.snap_count));
+            memcpy(mr->snap_words, cd.snap_words, sizeof(cd.snap_words));
+            mr->n_snaps = cd.n_snaps;
+            for (int w = 0; w < 4; w++) mr->w_words[w] = v[w];
+            cd.n_snaps = 0;   /* 清累積區供下一輪 */
+            memset(cd.qrow_i, 0, sizeof(cd.qrow_i));
+            g_mt_after_w = 1;
+        } else if (strcmp(tag, "Stx") == 0 && n >= 2 + MT_STX_VALS) {
+            const int s = (int)v[0], slot = (int)v[1];
+            if (cd.is_mt && s < SIDE_COUNT && slot < 2) {
+                for (int k = 0; k < MT_STX_VALS; k++)
+                    cd.mt[cd.mt_n].stx_expect[s][slot][k] = v[2 + k];
+                cd.mt[cd.mt_n].n_stx++;
+            }
         } else if (strcmp(tag, "END") == 0) {
             if (cd.has_seed) {
                 g_case_fail = 0;
-                case_build_and_run(&cd, &db);
+                if (cd.is_mt) mt_run_case(&cd, &db);
+                else case_build_and_run(&cd, &db);
                 case_reset(&cd);
                 cd.has_seed = 0;
             }
