@@ -218,8 +218,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     /* Foul Play（overrideOffensivePokemon='target'）：進攻端能力值/階級改用 defender
      * （Showdown：attacker = move.overrideOffensivePokemon === 'target' ? target : source）。
      * ModifyAtk 事件 hook 仍掛原攻方（effects_modify_attack 以 ctx->in->attacker 查表）；
-     * Unaware：stat owner = defender 時 attacker 側 Unaware 只扣 def/spd/evasion、
-     * defender 側 Unaware 為 self → early return，故進攻階級不歸零。 */
+     * Unaware 歸零方向不變（見下方 stage_stat 呼叫處註解）。 */
     atk_owner = mv->offensive_from_target ? def : atk;
     atk_boost = atk_owner->boosts[boost_index(atk_stat)];
     def_boost = def->boosts[boost_index(def_stat)];
@@ -235,13 +234,13 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     if (ignore_off) atk_boost = 0;
     if (ignore_def) def_boost = 0;
 
-    /* Unaware（ModifyBoost 事件）：
-     *   守方 Unaware → 攻方進攻階級視為 0；
-     *   攻方 Unaware → 守方防守階級視為 0。
-     * Foul Play：進攻 stat owner = defender（見上）→ 兩方向皆不歸零。 */
+    /* Unaware（ModifyBoost 事件；事件 target = statUser）：
+     *   守方 Unaware → 攻擊端階級歸零（statUser 為原攻方 = activePokemon，
+     *     守方 Unaware 命中第二分支——Foul Play 亦然，因 event target 仍是原攻方）；
+     *   攻方 Unaware → 守方防守階級歸零；守方自身 Unaware 不扣自己的防守
+     *     （handler 開頭 unawareUser === pokemon early-return，對應 stage_stat 呼叫端）。 */
     attack = stage_stat(atk_owner, atk_stat, atk_boost,
-                        mv->offensive_from_target ? 0
-                            : (def->ability_id == ABILITY_UNAWARE));
+                        def->ability_id == ABILITY_UNAWARE);
     defense = stage_stat(def, def_stat, def_boost,
                          atk->ability_id == ABILITY_UNAWARE);
 

@@ -199,7 +199,7 @@ function runCase(c) {
 
   /* useMove 前置情境（Unaware / Mold Breaker 類 handler 依 activePokemon/activeTarget 判定） */
   battle.activePokemon = atk;
-  battle.activeTarget = def;
+  battle.activeTarget = c.confusion ? atk : def;   // 混亂自傷：activeTarget = 自己
 
   /* Sheer Force：C 端以 DB secondary 條件判定；此處同條件設定 hasSheerForce */
   const sheerForceActive = atk.ability === 'sheerforce' &&
@@ -1584,6 +1584,21 @@ addCase('foulplay_vs_assaultvest', {
   move: 'foulplay',
   attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
   defender: { species: 'miltank', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], item: 'assaultvest' },
+});
+addCase('foulplay_defender_unaware', {
+  move: 'foulplay',
+  attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], boosts: { atk: 2 }, ability: 'unaware' },
+});
+addCase('foulplay_defender_unaware_crit', {
+  move: 'foulplay', crit: true,
+  attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], boosts: { atk: 2 }, ability: 'unaware' },
+});
+addCase('foulplay_attacker_unaware', {
+  move: 'foulplay',
+  attacker: { species: 'miltank', evs: { atk: 0, def: 16 }, moves: ['foulplay'], ability: 'unaware' },
+  defender: { species: 'tyranitar', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], boosts: { def: 2 } },
 });
 addCase('seismictoss', {
   move: 'seismictoss',

@@ -6,7 +6,33 @@
 
 ---
 
-## 2026-12-18｜M2c：Foul Play / 固定傷害 / OHKO / 混亂自傷（406 案例 12960 檢查零誤差）
+## 2026-12-18｜M2c 複驗（驗證員 1 項阻斷發現）＋ M2c-1 修復：Foul Play×Unaware（409 案例 13056 檢查零誤差）
+
+- **複驗結果**（HEAD `1a48996`，付費 DeepSeek 驗證員）：
+  - 編譯 0 警告、staticdb 187 PASS、damage 406 案例 12960 檢查全 PASS、sanitize-trap PASS。
+  - 新案例 E 行獨立重算 **13/13 MATCH**；固定傷害路徑與混亂自傷逐項與 Showdown 一致
+    （另做免疫/1 HP/等級 100 差分探測全符）。
+  - **發現 1 項阻斷 bug**：Foul Play × 守方 Unaware × 守方 Atk 階級 ≠ 0 時 C 未歸零。
+    正確行為：`ModifyBoost` 事件 target 是 statUser（= 原攻方 = battle.activePokemon），
+    守方 Unaware 的第二分支（`pokemon === activePokemon && unawareUser === activeTarget`）
+    照樣命中 → 進攻端階級歸零。初版誤判為「stat owner = defender 時不歸零」。
+  - 非阻斷建議：混亂案例 `activeTarget` 應設為自身；其餘固定傷害招式
+    （ruination/psywave/endeavor 等）入庫時注意 `psywave` 依賴亂數、`endeavor`
+    callback 可回傳 ≤0（uint16 回繞風險）。
+- **M2c-1 修復**：
+  - `damage.c`：進攻端 Unaware 歸零條件改回無條件 `def->ability_id == ABILITY_UNAWARE`
+    （對 Foul Play 亦然——event target 是 statUser 而非 stat owner），註解同步修正。
+  - 產生器：混亂案例 `battle.activeTarget = atk`（對齊 Showdown 混亂路徑）；補
+    `foulplay_defender_unaware`、`foulplay_defender_unaware_crit`、
+    `foulplay_attacker_unaware`（守方 Def +2 被攻方 Unaware 歸零）回歸案例。
+  - `WORKLOG.md` M2c 條目之 Unaware 描述同步更正。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **409 cases / 13056 roll-checks / fail=0**；sanitize-trap PASS。
+- **Commit**：見本次提交。
+- **M2 交付至此完成**；M3（`turn.c` 回合引擎 + 命中管線 + 同種子多回合狀態校準）為下一步，
+  屆時一併處理能力型免疫、多段命中、`psywave` 亂數、`endeavor` 負值防護、吞吐量基準。
+
+
 
 - **摘要**：補完 M2c 招式級特殊傷害路徑；M2 傷害核心至此完成（能力型免疫與多段命中
   屬 M3 命中管線——Oracle `getDamage` 本身不處理，加入反而背離 Oracle）。
@@ -16,8 +42,9 @@
     新 API `damage_calc_confusion_roll()`（混亂自傷專用介面）。
   - `sim/src/damage.c`：
     - **Foul Play**：進攻端能力值/階級改用 defender（`overrideOffensivePokemon='target'`），
-      ModifyAtk 事件 hook 仍掛原攻方；Unaware 在 stat owner = defender 時不歸零
-      （Showdown onAnyModifyBoost 條件推導）。
+      ModifyAtk 事件 hook 仍掛原攻方；Unaware 歸零方向不變——守方 Unaware 照樣歸零
+      進攻端階級（`ModifyBoost` 事件 target 是 statUser=原攻方=activePokemon，
+      守方 Unaware 命中第二分支；驗證員複驗時以此發現並修正初版誤判）。
     - **固定傷害**：免疫檢查後直接回傳（`move.ohko` → defender.max_hp、
       `damage:'level'` → attacker.level、常數/damageCallback 結果），不走威力/STAB/
       相剋/亂數；全部 16 roll 輸出同一值。
