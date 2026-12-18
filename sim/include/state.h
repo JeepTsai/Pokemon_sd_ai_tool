@@ -54,9 +54,16 @@ typedef struct {
                                       switchIn 歸 0、endTurn 不歸零——champions fakeout
                                       onDisableMove（≠0 → 禁用）與 base onTry（>1 同回合
                                       二次行動 fail）之判定基準。值域 0..3 足夠。 */
+    uint8_t  last_move_target;    /* moveUsed 之 lastMoveTargetLoc（M3d-2 批六二）：
+                                      bits0 = side、bit1 = slot；0xFF = 無明確目標
+                                      （self/allySide/all 類——instructed action 由
+                                      目標語意自解）。moveUsed 寫入（exec_move_damage
+                                      PP 段）、clearVolatile（switch-out memset）清空；
+                                      與 last_move_id 同生命週期（Showdown pokemon.js
+                                      moveUsed/clearVolatile 1:1）。 */
 } VolatileCounters;
 
-_Static_assert(sizeof(VolatileCounters) == 18, "VolatileCounters must be 18 bytes (17 + align pad)");
+_Static_assert(sizeof(VolatileCounters) == 18, "VolatileCounters must be 18 bytes (17 data + last_move_target absorbed the old align pad byte)");
 
 /* ------------------------------------------------------------------------- */
 /* 開賽前固定配置（32 bytes）                                                  */
@@ -106,7 +113,7 @@ typedef struct {
     VolatileCounters vol;                  /* 16B 多位元易變計數器 */
 } MonState;
 
-_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (maxpp[4] absorbed the old tail pad)");
+_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (maxpp[4] absorbed the old tail pad; last_move_target absorbed VolatileCounters' pad byte)");
 
 /* ------------------------------------------------------------------------- */
 /* 單側陣營狀態（16 bytes）                                                    */

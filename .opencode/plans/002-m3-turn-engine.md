@@ -14,7 +14,7 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
 | M3a | 行動佇列與速度線 | **✅ 完成** | `turn.h/turn.c/statcalc.c` + Gen5 PRNG + `test_turn.c`（22 案例） |
 | M3b | 命中與免疫管線 | **✅ 結案**（驗證員宣告無剩餘阻斷，38 案例/995 檢查 + 38/38 獨立 Oracle 比對）| move 執行主幹（目標/命中/免疫/多擊/反傷/固定傷害/瀕死標記）+ effect_id 編碼 + HPe 比對（案例擴至 36） |
 | M3c | 異常/易變狀態與守住 | 🚧 M3c-1/2/3/4/5 ✅（`e509e56`/`4ac5f87`/`d946869`/`a58fd2e`/`7909d67`）＋ 複驗 B1–B18 全修（`d2e06c1`/`19e2243`/`c06c17b`；135 案例/12195 檢查）；剩餘屬 M3d（同種子多回合校準）＋ M3c 全量複驗 | 異常/易變狀態、守住家族、回合末 residual |
-| M3d | 同種子多回合校準 | 🚧 **M3d-1 ✅**（`9645b89` 產生器+黃金、`bb0c453` 引擎+13 案例/4142 檢查零誤差、複驗 PASS＋N1 更正 `c6631ae` 後續）→ M3d-2 待辦：擊倒後強制換人／Instruct 同回合二次行動／foeSide Pressure 例外+mustpressure／nopp 案例（N2）／maxpp[] 欄位（N4）／-3 文件化（N3） | 多回合狀態逐位元比對（W 回合末 PRNG＋Stx 22 欄） |
+| M3d | 同種子多回合校準 | 🚧 **M3d-1 ✅**（`9645b89` 產生器+黃金、`bb0c453` 引擎+13 案例/4142 檢查零誤差、複驗 PASS＋N1 更正 `c6631ae` 後續）→ **M3d-2**：擊倒後強制換人（批二至五全閉環）＋批六一 maxpp[] 持久化＋批六二 Instruct 同回合二次行動皆 ✅；剩餘：foeSide Pressure 例外+mustpressure、N-b 正式 bench（M4） | 多回合狀態逐位元比對（W 回合末 PRNG＋Stx 22 欄） |
 
 ---
 
@@ -161,6 +161,15 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
   - 批三候選：Instruct 同回合二次行動（base fakeout onTry>1）、
     MonState maxpp[]（N4）、多替換（雙側同回合擊倒）案例、
     foeSide Pressure 例外+mustpressure（需 hazard 路徑）。
+  - ✅ Instruct 同回合二次行動（批六二，2026-12-18）：effect_id 16 +
+    MOVE_FLAG_FAILINSTRUCT(bit26) 編碼；turn.c instruct 分派（失敗條件
+    lastMove/flags/pp、prioritizeAction order=3 unshift、resolveAction
+    完整解析含 FractionalPriority）；base fakeout onTry（>1 → -fail，
+    deductPP 之後、hitStep 之前）；VolatileCounters.last_move_target
+    （moveUsed/clearVolatile 生命週期，尺寸 18 不變——吸收 pad byte）；
+    4 案例（repeat/fakeout onTry fail/nopp fail/cross-turn）＋突變
+    a-d 自查；產生器 choiceLines 負 loc regex 修（單回合同修、輸出
+    byte 不變）。剩餘：foeSide Pressure+mustpressure、N-b 正式 bench。
 
 ## 5. 風險與既有債務連結
 

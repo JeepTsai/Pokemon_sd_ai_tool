@@ -277,7 +277,11 @@ function choiceLines(choices, sideN, key) {
       const mega = tok.includes('mega') ? 1 : 0;
       const tera = tok.includes('terastallize') ? 1 : 0;
       let tgtSide = 255, tgtSlot = 255;
-      if (tok[2] !== undefined && /^[0-9]+$/.test(tok[2])) {
+      /* M3d-2 批六二：負數 loc（-1/-2 = 己方槽）——原 regex 不吃負號，
+       * 'move 1 -1'（instruct 指向隊友）被靜默丟成 255/255 → C 端
+       * targetless 骰 + instruct 自瞄（根因實錄：mt_instruct_repeat
+       * 快照 0 PRNG 分歧 + 無插入）。 */
+      if (tok[2] !== undefined && /^-?[0-9]+$/.test(tok[2])) {
         const loc = parseInt(tok[2], 10);
         if (loc === 1) { tgtSide = 1 - sideN; tgtSlot = 0; }
         else if (loc === 2) { tgtSide = 1 - sideN; tgtSlot = 1; }
@@ -823,6 +827,193 @@ addCase({
     { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R3：protect——stall counter 語意 dump 對齊 */
   ],
 });
+
+/* ------------------------------------------------------------------ */
+/* M3d-2 批六二：Instruct 同回合二次行動（queue 插入重複 action）          */
+/*                                                                      */
+/* Oracle 事實（2026-12-18 逐行釘清，dist battle-queue.js /             */
+/* battle-actions.js / data/moves.js instruct / pokemon.js moveUsed）：    */
+/*   - instruct.onHit 成功 → queue.prioritizeAction(resolveAction(       */
+/*     {choice:'move', pokemon:target, moveid, targetLoc})[0])：新       */
+/*     action 不在 list → splice 不命中 → order=3、list.unshift 最前。   */
+/*   - instructed action 走完整 runMove（僅 Instruct/Pursuit/Dancer）：  */
+/*     activeMoveActions++、deductPP（含 Pressure）、moveUsed、base      */
+/*     fakeout onTry（activeMoveActions>1 → -fail，先於所有 hitStep）。 */
+/*   - 失敗條件（onHit return false → -fail（runMoveEffects didAnything */
+/*     =false 路徑，battle-actions.js:1157-1159））：無 lastMove、      */
+/*     lastMove.flags failinstruct/charge/recharge、moveSlot.pp<=0。    */
+/*   - instructed action 不入任何 P/Q 快照（插入於某 action 執行中、     */
+/*     下一快照前已 shift）——可觀察特徵＝快照數 +1＋「相鄰兩快照佇列     */
+/*     逐字相同」（插入前後各一次同佇列）。                              */
+/*   - lastMove/lastMoveTargetLoc：moveUsed 寫入、clearVolatile         */
+/*     （switch-out）清空、跨回合持久（R2 instruct 可重播 R1 之招）。     */
+/* ------------------------------------------------------------------ */
+
+/* --- 17. Instruct 重播 Dragon Claw：同回合二次行動（order=3 插入、
+ *     instructed action 完整 runMove：PP 雙扣 + Pressure + moveUsed 覆寫）。
+ *     速度線：Garchomp 154 > Hydreigon 150 > Oranguru 80 > Ferrothorn 40
+ *     ——instructed DC（order 3）先於 Ferrothorn 執行（跳過速度序）。
+ *     目標選 Ferrothorn（DC vs Grass/Steel 抗性 ½——probe 實測單擊 ~26；
+ *     打 Hydreigon 為 2× SE，champions 傷害尺度下 crit 一擊即 199 KO）。 --- */
+{
+  const spec = {
+    name: 'mt_instruct_repeat',
+    a: [
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['dragonclaw', 'splash'] }),
+      mon('Oranguru', { moves: ['instruct', 'splash'] }),
+    ],
+    b: [
+      /* hp+32（199）防誤擊；spe+32（150）介於 154/80 之間 */
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash'] }),
+      mon('Ferrothorn', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 2, move 1 -1', p2: 'move 1, move 1' },   /* R1：DC→Ferro；instruct→Garchomp（同回合重播） */
+      { p1: 'move 2, move 2', p2: 'move 1, move 1' },        /* R2：splash 觀察 */
+      { p1: 'move 2, move 2', p2: 'move 1, move 1' },        /* R3：收斂態 */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    /* R1 執行 7 個 action（beforeTurn + 4 move + instructed + residual） */
+    if (snaps[0].cps.length !== 7) {
+      throw new Error(`R1 快照數應 7（instructed action），實為 ${snaps[0].cps.length}`);
+    }
+    /* 插入特徵：cps[3]（instruct 執行前）與 cps[4]（instructed 執行前）
+     * 之佇列逐字相同（皆 = [Ferro-splash, residual]）——instructed action
+     * 本身不入快照（插入於 instruct 執行中、下一快照前已 shift）。 */
+    if (JSON.stringify(snaps[0].cps[3].queue) !== JSON.stringify(snaps[0].cps[4].queue)) {
+      throw new Error('R1 cps[3]/cps[4] 佇列應相同（instructed 插入特徵）');
+    }
+    const ferro = b.sides[1].active[1];
+    if (ferro.hp > ferro.maxhp - 30 || ferro.hp <= 0) {
+      throw new Error(`Ferrothorn HP 應落 2 次 DC（≤ ${ferro.maxhp - 30} 且 > 0），實為 ${ferro.hp}`);
+    }
+    const gc = b.sides[0].active[0];
+    if (gc.moveSlots[0].pp !== 12) {
+      throw new Error(`Garchomp DC pp 應 12（16 - 2×2 Pressure），實為 ${gc.moveSlots[0].pp}`);
+    }
+  } });
+}
+
+/* --- 18. Instruct 重播 Fake Out：base onTry（activeMoveActions>1）失敗——
+ *     PP 先扣（deductPP 於 onTry 前）後 -fail、無命中/傷害骰；
+ *     首擊 flinch 使 Hydreigon 當回合 cant。 --- */
+{
+  const spec = {
+    name: 'mt_instruct_fakeout',
+    a: [
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['fakeout', 'splash'] }),
+      mon('Oranguru', { moves: ['instruct', 'splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash'] }),
+      mon('Ferrothorn', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1 -1', p2: 'move 1, move 1' },   /* R1：fakeout（flinch）；instructed fakeout → onTry fail */
+      { p1: 'move 2, move 2', p2: 'move 1, move 1' },        /* R2：fakeout 已 disable（champions onDisableMove）→ splash */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    if (snaps[0].cps.length !== 7) {
+      throw new Error(`R1 快照數應 7，實為 ${snaps[0].cps.length}`);
+    }
+    /* 插入特徵：cps[3]/cps[4] 佇列相同（instruct 為第 4 個 action） */
+    if (JSON.stringify(snaps[0].cps[3].queue) !== JSON.stringify(snaps[0].cps[4].queue)) {
+      throw new Error('R1 cps[3]/cps[4] 佇列應相同（instructed 插入特徵）');
+    }
+    /* base onTry fail → battle-actions.js:553-555 -fail（Pokémon 層） */
+    if (!b.log.some((l) => l.includes('-fail') && l.includes('Garchomp'))) {
+      throw new Error('instructed Fake Out 應 -fail（base onTry activeMoveActions>1）');
+    }
+    const gc = b.sides[0].active[0];
+    if (gc.moveSlots[0].pp !== 8) {
+      throw new Error(`fakeout pp 應 8（12 - 2×2：onTry 失敗仍扣），實為 ${gc.moveSlots[0].pp}`);
+    }
+    const hyd = b.sides[1].active[0];
+    if (hyd.hp >= hyd.maxhp) {
+      throw new Error('Hydreigon HP 應已下降（僅首擊 fakeout 命中）');
+    }
+  } });
+}
+
+/* --- 19. Instruct 失敗路徑（moveSlot.pp<=0）：onHit return false →
+ *     instruct 本體 -fail、無佇列插入（快照數 6）。PP 注入壓 1 錨定。 --- */
+{
+  const spec = {
+    name: 'mt_instruct_fail_nopp',
+    a: [
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['dragonclaw', 'splash'] }),
+      mon('Oranguru', { moves: ['instruct', 'splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { hp: 32, spe: 32 }, moves: ['splash'] }),
+      mon('Ferrothorn', { moves: ['splash'] }),
+    ],
+    pp: [[0, 0, 0, 1]],   /* Garchomp DC slot pp 壓 1：R1 用畢（1→0）→ instruct 條件爆 */
+    rounds: [
+      { p1: 'move 1 2, move 1 -1', p2: 'move 1, move 1' },   /* R1：DC→Ferro pp→0；instruct → moveSlot.pp<=0 fail */
+      { p1: 'move 2, move 2', p2: 'move 1, move 1' },        /* R2：DC pp=0（選 splash 避開 -3 防護） */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    /* instruct 失敗 → 無插入 → R1 僅 6 action（beforeTurn + 4 + residual） */
+    if (snaps[0].cps.length !== 6) {
+      throw new Error(`R1 快照數應 6（instruct 失敗無插入），實為 ${snaps[0].cps.length}`);
+    }
+    if (!b.log.some((l) => l.includes('-fail') && l.includes('Oranguru'))) {
+      throw new Error('instruct 本體應 -fail（moveSlot.pp<=0）');
+    }
+    const gc = b.sides[0].active[0];
+    if (gc.moveSlots[0].pp !== 0) throw new Error(`DC pp 應 0，實為 ${gc.moveSlots[0].pp}`);
+    const org = b.sides[0].active[1];
+    if (org.moveSlots[0].pp !== 15) {
+      throw new Error(`instruct pp 應 15（16-1：失敗仍扣），實為 ${org.moveSlots[0].pp}`);
+    }
+  } });
+}
+
+/* --- 20. Instruct 跨回合重播：R1 無 lastMove → fail；R2 以 R1 之 splash
+ *     （lastMove 跨回合持久）成功插入 instructed splash（self 目標、
+ *     無骰）。Oranguru Jolly+32（123）先於 Garchomp（122，無點數）。 --- */
+{
+  const spec = {
+    name: 'mt_instruct_cross_turn',
+    a: [
+      mon('Oranguru', { evs: { spe: 32 }, nature: 'Jolly', moves: ['instruct', 'splash'] }),
+      mon('Garchomp', { moves: ['splash', 'dragonclaw'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { spe: 32 }, moves: ['splash'] }),
+      mon('Ferrothorn', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 -2, move 1', p2: 'move 1, move 1' },   /* R1：instruct 先手——Garchomp 尚無 lastMove → fail */
+      { p1: 'move 1 -2, move 1', p2: 'move 1, move 1' },   /* R2：lastMove=R1 splash（跨回合）→ instructed splash */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    if (snaps[0].cps.length !== 6) {
+      throw new Error(`R1 快照數應 6（無 lastMove → fail），實為 ${snaps[0].cps.length}`);
+    }
+    if (!b.log.some((l) => l.includes('-fail') && l.includes('Oranguru'))) {
+      throw new Error('R1 instruct 應 -fail（!target.lastMove）');
+    }
+    if (snaps[1].cps.length !== 7) {
+      throw new Error(`R2 快照數應 7（跨回合 instructed splash），實為 ${snaps[1].cps.length}`);
+    }
+    /* R2 之 Oranguru 為第 3 個 action → 插入特徵對 = (cps[2], cps[3]) */
+    if (JSON.stringify(snaps[1].cps[2].queue) !== JSON.stringify(snaps[1].cps[3].queue)) {
+      throw new Error('R2 cps[2]/cps[3] 佇列應相同（instructed 插入特徵）');
+    }
+    const gc = b.sides[0].active[1];
+    /* splash maxpp：champions scripts.init() pp>20 夾 20（build_static_db
+     * 同步夾制）→ (20/5+1)*4 = 20；3 用（R1 自用、R2 instructed+自用）→ 17 */
+    if (gc.moveSlots[0].pp !== 17) {
+      throw new Error(`Garchomp splash pp 應 17（20-1-1-1），實為 ${gc.moveSlots[0].pp}`);
+    }
+  } });
+}
 
 /* ------------------------------------------------------------------ */
 /* 主流程                                                               */

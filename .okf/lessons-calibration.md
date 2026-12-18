@@ -104,3 +104,22 @@ maxpp/pp×4）。比對欄位清單見 test_turn.c 解析器與各格式頭註�
 - [ ] 不會擊倒（除非該案例就在測擊倒——強制換人屬 M3d-2）
 - [ ] volatile/狀態的**跨回合**生命週期（duration 1 的東西 residual 要清）
 - [ ] 產生器 assert 防空測
+
+## §7 產生器 choice 解析陷阱（M3d-2 批六二實錄，2026-12-18）
+
+**發生過**：mt_instruct_repeat 首版全爆——症狀為「快照 0 PRNG 即分歧
+＋instruct 無插入」。根因：`choiceLines` 之目標 regex `/^[0-9]+$/`
+**不吃負號**——`'move 1 -1'`（指向隊友）被靜默丟成 255/255：
+- Oracle 端正常（Showdown choice 字串自己解析 -1）→ 黃金內容正確；
+- C 端 A 行失目標 → 建構期多擲 targetless 骰（PRNG 整體位移）＋
+  instruct 自瞄（lastMove=0 → fail）。
+案例「看起來對」（Oracle assert 全過）但 C 永遠不可能對——**兩側
+解析器不對稱**的契約破口。
+
+**規則**：
+1. A 行是新欄位值域時，先 grep 產生器 choiceLines 是否解析得出該值域
+   （負 loc、mega/tera 旗標等），再寫案例。
+2. 「快照 0 PRNG 分歧」＝建構期消耗不對稱的指紋——先查 choice 解析，
+   再查引擎。
+3. 單回合產生器（gen_turn_cases.mjs:1366）同病已修（regex 加 `-?`），
+   其案集無負 loc、輸出逐位元不變（--check 驗證）。

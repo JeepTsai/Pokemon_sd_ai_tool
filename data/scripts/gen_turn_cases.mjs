@@ -1361,9 +1361,11 @@ function runCase(c) {
         const moveSlot = parseInt(tok[1], 10) - 1;
         const mega = tok.includes('mega') ? 1 : 0;
         const tera = tok.includes('terastallize') ? 1 : 0;
-        /* 目標：targetLoc 1=敵左 2=敵右 -1=我方左 -2=我方右（缺省 = self/全體） */
+        /* 目標：targetLoc 1=敵左 2=敵右 -1=我方左 -2=我方右（缺省 = self/全體）。
+         * M3d-2 批六二：regex 吃負號（原 /^[0-9]+$/ 靜默丟棄 -1/-2——
+         * 與 gen_multiturn_cases.mjs 同根因；本案集無負 loc 案例，輸出不變）。 */
         let tgtSide = 255, tgtSlot = 255;
-        if (tok[2] !== undefined && /^[0-9]+$/.test(tok[2])) {
+        if (tok[2] !== undefined && /^-?[0-9]+$/.test(tok[2])) {
           const loc = parseInt(tok[2], 10);
           if (loc === 1) { tgtSide = 1 - sideN; tgtSlot = 0; }
           else if (loc === 2) { tgtSide = 1 - sideN; tgtSlot = 1; }

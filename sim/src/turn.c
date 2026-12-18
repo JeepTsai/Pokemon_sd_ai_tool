@@ -612,7 +612,8 @@ typedef struct {
 } MoveTgt;
 
 static void exec_move_damage(BattleState* s, const TurnAction* act, const StaticDB* db,
-                             int32_t speed_cache[][2], int will_act_after) {
+                             int32_t speed_cache[][2], int will_act_after,
+                             TurnQueue* q) {
     MonState* attacker = &s->mons[act->side][act->team_idx];
     const MoveEntry* mv = staticdb_get_move(db, act->move_id);
     if (!mv) return;
@@ -775,6 +776,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     if (attacker->pp[act->move_slot] == 0u) return;   /* nopp */
     attacker->pp[act->move_slot]--;
     attacker->vol.last_move_id = act->move_id;        /* moveUsed */
+    /* moveUsed 之 lastMoveTargetLoc（pokemon.js:569-578）＝action.targetLoc
+     * （玩家選擇之 loc，非重導向後目標——battle-actions.js:311 傳 runMove 之
+     * targetLoc 參數）。0xFF = self/allySide/all 類無 loc（instructed action
+     * 由招式目標語意自解，同 Showdown loc=0 → resolveAction 之 getRandomTarget
+     * 走 self/目標類分支——無骰）。M3d-2 批六二。 */
+    attacker->vol.last_move_target = (act->target_side == 0xFFu)
+        ? 0xFFu
+        : (uint8_t)(act->target_side | (uint8_t)(act->target_slot << 1));
     if (mv->target == TARGET_ALL) {
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[1 - act->side][slot];
@@ -792,6 +801,18 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 attacker->pp[act->move_slot]--;
             }
         }
+    }
+
+    /* --- singleEvent('Try')（battle-actions.js:551 && 鏈首）---
+     * move.onTry 分派於 deductPP 之後、hitSteps（命中/傷害/secondary）之前：
+     * base fakeout（dist data/moves.js fakeout.onTry）：
+     *   source.activeMoveActions > 1 → hint + return false → -fail →
+     *   useMoveInner false（無 hitStep、零骰）。同回合二次行動僅 Instruct 之
+     *   instructed action 可達（M3d-2 批六二；Pursuit/Dancer 路徑 M4 前不建）。
+     * champions 無 onTry 覆寫（僅 onDisableMove＝request 層 -3，見 turn_step）。 */
+    if (act->move_id == MOVE_FAKEOUT &&
+        attacker->vol.active_move_actions > 1u) {
+        return;   /* move fail（PP 已扣——Oracle 順序：deductPP 先於 onTry） */
     }
 
     /* --- PrepareHit（protect 家族 / Endure 之 onPrepareHit → willAct + StallMove）---
@@ -1277,6 +1298,74 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     int healed = (int)target->max_hp - (int)target->hp;
                     if (healed > amount) healed = amount;
                     target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                }
+            } else if (eid == MOVE_EFFECT_INSTRUCT) {
+                /* instruct.onHit（dist data/moves.js instruct；M3d-2 批六二）：
+                 * 失敗條件 → return false（-fail；damage[i]=false）：
+                 *   !target.lastMove（vol.last_move_id==0）、lastMove.flags
+                 *   failinstruct/charge/recharge（isZ/isMax、beakblast/
+                 *   focuspunch/shelltrap volatile 檢查：gen9 champions 無
+                 *   dynamax；focuspunch/beakblast 屬 charge-flag 招——flag
+                 *   涵蓋，volatile 檢查為 flag 之前置閘之冗餘）、
+                 *   moveSlot.pp <= 0。last_move_id 不在 cfg.moves = 防禦性
+                 *   fail（Showdown moveSlot undefined 時 `moveSlot && pp<=0`
+                 *   為 false 續行——但 C 之 last_move_id 僅由 moveUsed 寫入
+                 *   （恆為自身槽招）→ 該路徑不可達）。
+                 * 成功 → queue.prioritizeAction(resolveAction({choice:'move',
+                 *   pokemon:target, moveid, targetLoc})[0])（battle-queue.js:
+                 *   179-187）：新 action 不在 list → splice 不命中 →
+                 *   order=3、list.unshift 最前。 */
+                const uint16_t lm_id = target->vol.last_move_id;
+                const MoveEntry* lm = (lm_id != 0u) ? staticdb_get_move(db, lm_id) : NULL;
+                int lm_slot = -1;
+                if (lm != NULL) {
+                    for (int k = 0; k < MOVE_SLOTS; k++) {
+                        if (target->cfg.moves[k] == lm_id) { lm_slot = k; break; }
+                    }
+                }
+                if (lm == NULL || lm_slot < 0 ||
+                    (lm->effect_flags & (MOVE_FLAG_FAILINSTRUCT | MOVE_FLAG_CHARGE |
+                                         MOVE_FLAG_RECHARGE)) != 0u ||
+                    target->pp[lm_slot] == 0u) {
+                    eff_ok = 0;   /* onHit false → -fail（單目標 → hit===1 早退） */
+                } else if (q != NULL && q->count < TURN_QUEUE_MAX) {
+                    TurnAction ia;
+                    memset(&ia, 0, sizeof(ia));
+                    ia.kind = TA_MOVE;
+                    ia.order = TA_ORDER_INSTASWITCH;   /* prioritizeAction：order=3 */
+                    /* resolveAction(!midTurn)（battle-queue.js:152）：Fractional
+                     * Priority 事件（Quick Claw/Quick Draw 道具骰同源；案例
+                     * 範圍無該類道具＝0 無骰）。beforeTurnMove/mega/tera/
+                     * runDynamax/priorityCharge 拆分（battle-queue.js:107-151）
+                     * 對 instructed action 不可達：charge 系屬失敗條件、gen9
+                     * champions 無 dynamax、instructed move 無 mega/tera 宣告。 */
+                    ia.frac_x10 = (int16_t)resolve_fractional_x10(s, target, lm);
+                    /* getActionSpeed（battle-queue.js:173）：priority +
+                     * fractional；ModifyPriority 鏈（Prankster 等）同常規。 */
+                    ia.priority_x10 = (int16_t)(resolve_priority_x10(s, target, lm) +
+                                                ia.frac_x10);
+                    ia.speed = mon_calc_speed(s, target, t_side, db);
+                    ia.side = (int8_t)t_side;
+                    ia.slot = tgts[i].slot;
+                    ia.team_idx = (int8_t)tgts[i].team;
+                    ia.move_id = lm_id;
+                    ia.move_slot = (uint8_t)lm_slot;
+                    /* targetLoc = lastMoveTargetLoc（moveUsed 快取，pokemon.js:
+                     * 577）；0xFF = self/allySide/all 類無 loc → 單目標分支
+                     * 自解（self 類 = 行動者自身，同 Showdown getRandomTarget
+                     * self 分支）。 */
+                    if (target->vol.last_move_target != 0xFFu) {
+                        ia.target_side = (uint8_t)(target->vol.last_move_target & 0x01u);
+                        ia.target_slot = (uint8_t)((target->vol.last_move_target >> 1) & 0x01u);
+                    }
+                    /* list.unshift（order 3 → 恆先於其餘 move/residual——
+                     * Showdown「skipping speed order」語意） */
+                    memmove(&q->list[1], &q->list[0],
+                            (size_t)q->count * sizeof(TurnAction));
+                    q->list[0] = ia;
+                    q->count++;
+                } else {
+                    eff_ok = 0;   /* 佇列滿：TURN_QUEUE_MAX 界檢之防禦性 fail */
                 }
             }
             if (!eff_ok) eff_fail++;
@@ -2146,7 +2235,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 }
                 if (before_move_abort) break;   /* 中止 → 尾段照常 */
             }
-            exec_move_damage(s, &act, db, speed_cache, will_act_after);
+            exec_move_damage(s, &act, db, speed_cache, will_act_after, &q);
             break;
         }
         case TA_RESIDUAL:

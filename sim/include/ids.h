@@ -181,6 +181,9 @@ typedef enum {
 #define MOVE_FLAG_WILLCRIT    (1u << 23)  /* 必定要害（引擎不擲 crit 骰） */
 #define MOVE_FLAG_STATUS_TYPE_IMMUNE (1u << 24)  /* 變化技仍受型別免疫（thunderwave ignoreImmunity:false） */
 #define MOVE_FLAG_SELF_BOOST   (1u << 25)  /* 傷害招式之 move.self.boosts（effect_arg2/arg3 編碼） */
+#define MOVE_FLAG_FAILINSTRUCT (1u << 26)  /* instruct.onHit 失敗條件（M3d-2 批六二；
+                                              move.flags.failinstruct——列於 build_static_db
+                                              MOVE_FLAG_BITS，與本表同步） */
 
 /* 招式 recoil_drain_pct：bit7 = 1 表 recoil，bit7 = 0 表 drain；低 7 bits 為百分比 */
 #define MOVE_RECOIL_FLAG      0x80u
@@ -208,7 +211,9 @@ typedef enum {
  * 8=pseudoWeather(arg variant)、9=volatileStatus confusion。
  * 守住 variant：0=protect 1=spikyshield 2=banefulbunker 3=burningbulwark 4=silktrap 5=kingsshield
  * 場地 variant：0=tailwind 1=reflect 2=lightscreen 3=auroraveil 4=safeguard 5=mist
- * pseudoWeather variant：0=trickroom */
+ * pseudoWeather variant：0=trickroom
+ * M3c-2+：10=endure、11=followme、12=ragepowder、13=heal、14=weather、15=terrain；
+ * M3d-2 批六二：16=instruct.onHit（佇列插入重複 action——turn.c 特製分派）。 */
 #define MOVE_EFFECT_STATUS       3
 #define MOVE_EFFECT_BOOSTS       4
 #define MOVE_EFFECT_SELF_BOOSTS  5
@@ -222,6 +227,7 @@ typedef enum {
 #define MOVE_EFFECT_HEAL        13   /* arg = num | den<<4 */
 #define MOVE_EFFECT_WEATHER     14   /* arg = WeatherID（sunny/rain/sandstorm/snow） */
 #define MOVE_EFFECT_TERRAIN     15   /* arg = TerrainID */
+#define MOVE_EFFECT_INSTRUCT    16   /* instruct.onHit：lastMove 之佇列插入（order=3 unshift） */
 /* SECONDARY 狀態碼 7 = flinch（secondary_arg bits0..2） */
 
 /* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */

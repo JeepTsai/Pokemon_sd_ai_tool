@@ -5,6 +5,56 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批六（二）：Instruct 同回合二次行動——佇列插入重複 action（order=3 unshift）＋ base fakeout onTry 落地＋ 4 案例 / 突變 a-d 自查（multiturn 6106 檢查恆綠）
+
+- **交付（Oracle 事實全數 dist 逐行釘清，見 oracle-notes §4）**：
+  - `instruct.onHit` 成功 → `prioritizeAction(resolveAction(...)[0])`：
+    新 action 不在 list → splice 不命中 → `order=3`、`unshift` 最前
+    （跳過速度序）。instructed action 走**完整 runMove**（僅
+    Instruct/Pursuit/Dancer 用 runMove）：activeMoveActions++、
+    deductPP（含 Pressure）、moveUsed 覆寫、base fakeout onTry。
+  - **base fakeout onTry（>1 → -fail）**：分派點＝battle-actions.js:551
+    `singleEvent('Try')`——deductPP 之後、全部 hitStep 之前（失敗零骰、
+    PP 已扣——案例錨定 12→8）。
+  - 失敗條件（onHit false → -fail 走 runMoveEffects didAnything=false
+    路徑）：無 lastMove、flags failinstruct/charge/recharge、
+    moveSlot.pp<=0。
+- **編碼**：`effect_id 16`（instruct）＋ `MOVE_FLAG_FAILINSTRUCT(bit26)`
+  （build_static_db MOVE_FLAG_BITS 尾部擴充；schema 2 不變——純值域
+  擴充）；`VolatileCounters.last_move_target`（moveUsed 寫入 /
+  clearVolatile（switch-out memset）清空，與 last_move_id 同生命週期；
+  **尺寸 18 不變**——新欄位吸收原 align pad byte，MonState 112 不動）。
+- **4 新案例**（multiturn 16→20；5125→6106 檢查）：
+  mt_instruct_repeat（同回合重播 DC：PP 雙扣+Pressure、快照 7＋
+  cps[3]/[4] 佇列逐字同）、mt_instruct_fakeout（instructed fakeout
+  onTry fail）、mt_instruct_fail_nopp（moveSlot.pp<=0 → instruct 本體
+  -fail 無插入）、mt_instruct_cross_turn（R1 無 lastMove fail；R2 跨
+  回合重播 splash——lastMove 持久性）。
+- **突變自查 a-d 全爆**：a 插入停用 → repeat/fakeout/cross_turn 爆
+  （快照數+PRNG）；b onTry 閘停用 → fakeout 爆（多擲命中/傷害骰）；
+  c pp 條件繞過 → nopp 爆（插入多餘 action）；d last_move_target 恆
+  0xFF → repeat 爆（instructed DC 自傷 55/183）＋fakeout 爆（自瞄少扣
+  Pressure pp 9≠8）。還原後全套回綠。
+- **事故與修復**：mt_instruct_repeat 首版全爆——根因＝產生器
+  `choiceLines` regex `/^[0-9]+$/` **不吃負 loc**，`'move 1 -1'` 靜默
+  丟成 255/255 → C 建構期多擲 targetless 骰（快照 0 PRNG 即分歧）＋
+  instruct 自瞄。修：regex 加 `-?`（gen_multiturn + gen_turn_cases
+  同修；後者輸出 byte 不變、--check 驗證）。教訓收斂 lessons-calibration
+  §7。另：champions scripts.init() **全表 pp>20 夾 20**（splash 40→20
+  → maxpp 20 非 36；build_static_db.py:803 早已同步——查 pp 以
+  staticdb.bin 為準）已記 oracle-notes §2。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 單回合 138/12467＋multiturn 20/6106 fail=0；sanitize-trap 兩檔
+  PASS；雙產生器 `--check` byte-identical；repo_guard/pre-commit 於
+  commit 時跑。**註**：`make sanitize`（ASAN 版）本機 MinGW 8.1.0 無
+  libasan runtime、link 失敗（既有環境缺口，trivial probe 同爆）——
+  本機認證路徑為 sanitize-trap；ASAN 建議複驗員於 Linux/Clang 環境補跑。
+- **M3d-2 剩餘**：foeSide Pressure+mustpressure（需 hazard 路徑，批六
+  三候選）；N-b 正式 bench（M4）。
+- **Commit**：本 commit（批六二）。
+
+---
+
 ## 2026-12-18｜M3d-2 批六（一）：MonState.maxpp[] 持久化（N4 落地）——零 ABI 尺寸變更（吸收原 tail padding）＋ Stx 斷言力升級（init 錯誤可抓）
 
 - **N4 落地**：`MonState.maxpp[MOVE_SLOTS]`——`mon_init_from_config` 以

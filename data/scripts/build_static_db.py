@@ -125,6 +125,7 @@ MOVE_FLAG_BITS = [
     ("distance", 20),
     ("noassist", 21),
     ("futuremove", 22),
+    ("failinstruct", 26),   # M3d-2 批六二：instruct.onHit 之失敗條件（lastMove.flags.failinstruct）
 ]
 
 # 特性 effect_flags 位元（對齊 ids.h 的 ABILITY_FLAG_*）
@@ -425,6 +426,7 @@ STATUS_MOVE_EFFECT_PROTECT   = 6
 STATUS_MOVE_EFFECT_SIDE      = 7
 STATUS_MOVE_EFFECT_FIELD     = 8
 STATUS_MOVE_EFFECT_CONFUSION = 9
+STATUS_MOVE_EFFECT_INSTRUCT  = 16   # M3d-2 批六二：instruct.onHit（佇列插入重複 action）
 
 PROTECT_VARIANTS = {"protect": 0, "spikyshield": 1, "banefulbunker": 2,
                     "burningbulwark": 3, "silktrap": 4, "kingsshield": 5}
@@ -487,7 +489,10 @@ def encode_move_effect(move):
       8 = pseudoWeather：arg = variant（FIELD_COND_VARIANTS）
       9 = volatileStatus 'confusion'：arg 0
     多重效果招式（守住+接觸反制除外——接觸反制由 variant 涵蓋）不在 M3c-1
-    案例範圍，不得編碼（C 端不得猜測未編碼效果）。"""
+    案例範圍，不得編碼（C 端不得猜測未編碼效果）。
+    M3d-2 批六二：16 = instruct.onHit（prioritizeAction 佇列插入——
+    dist data/moves.js instruct.onHit；非 runMoveEffects 之表驅動效果，
+    onHit 語意由 turn.c 特製分派）。"""
     if move.get("category") != "Status":
         # --- 傷害招式（M3b 語意不變） ---
         dmg = move.get("damage")
@@ -548,6 +553,8 @@ def encode_move_effect(move):
         return 5
     if eff == 4:
         return 4
+    if name == "instruct":
+        return STATUS_MOVE_EFFECT_INSTRUCT
     return 0
 
 

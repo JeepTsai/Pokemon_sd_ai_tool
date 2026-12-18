@@ -30,9 +30,10 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 
 ## §3 ABI 契約（state.h / staticdb.h）
 
-- `_Static_assert` 鎖定的尺寸：`VolatileCounters 16→(M3d-1 擴 17)`、
-  `MonConfig 32`、`MonState 104→(隨 vol 擴)`、`SideState 16`、
-  `FieldState 8`、`BattleState ≤2048`、`SpeciesEntry 28`、`MoveEntry 28`（schema 2）。
+- `_Static_assert` 鎖定的尺寸：`VolatileCounters 18`（17 資料 + 1 pad
+  ——2026-12-18 M3d-2 批六二 last_move_target 吸收原 pad byte，尺寸不變）、
+  `MonConfig 32`、`MonState 112`、`SideState 16`、`FieldState 8`、
+  `BattleState ≤2048`、`SpeciesEntry 28`、`MoveEntry 28`（schema 2）。
 - 尾部擴充允許；**改既有欄位語意/位移 = 推翻 = 禁止**。
 - `staticdb.bin` 佈局 = `build_static_db.py` 的 `struct.pack` 逐欄位鏡像：
   改任一端必須同時改另一端 + `STATICDB_SCHEMA` 遞增 + 重跑 build +

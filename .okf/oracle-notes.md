@@ -36,6 +36,11 @@
 | `activeMoveActions` | 0 | **0** | **+1（進入即加，含中止）** | 不歸零 | endTurn 之 `runEvent('DisableMove')` 每回合重判 |
 | PP | maxpp | — | -1（nopp 早退不扣；雙扣路徑見 turn.c 693-703） | — | maxpp = (pp/5+1)*4 |
 
+- **champions mod scripts.init()：全招式表 pp>20 一律夾 20**（資料層，
+  dist data/mods/champions/scripts.js init()；build_static_db.py:803
+  同步夾制——splash 40→20 → maxpp 20，非 36。查 pp 值以 staticdb.bin
+  為準，勿用 base dex 原始 pp 推算）。
+
 ## §3 endTurn 順序（battle.ts 1656–1835）
 
 1. `turn++` → dynamax 移除（Gen9 VGC 不觸發）
@@ -92,6 +97,30 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - spread 招式（TARGET_ALL_ADJACENT/FOES）：resolveAction 的 getTarget
   恆擲 1 骰；TARGET_ALL/FOE_SIDE/ALLY_SIDE/ALLY_TEAM **不走**
   hitStepMoveHitLoop → champions 2× Update 不觸發（B4 gate）。
+- **Instruct 佇列插入（M3d-2 批六二，dist 逐行釘清 2026-12-18）**：
+  - `instruct.onHit` 成功 → `queue.prioritizeAction(resolveAction(
+    {choice:'move', pokemon:target, moveid, targetLoc})[0])`——新
+    action **不在 list** → splice 不命中 → `order=3`、`list.unshift`
+    最前（跳過速度序）。instructed action 走**完整 runMove**
+    （battle-actions.js:372 註解：僅 Instruct/Pursuit/Dancer 用
+    runMove）：activeMoveActions++、deductPP（含 Pressure）、
+    moveUsed（lastMove 覆寫）、base fakeout onTry。
+  - 失敗條件（onHit return false）：無 lastMove、lastMove.flags
+    failinstruct/charge/recharge、moveSlot.pp<=0；`-fail` 由
+    runMoveEffects 之 didAnything=false 路徑印出
+    （battle-actions.js:1155-1161，非 hitStepMoveHitLoop）。
+  - **base fakeout onTry（activeMoveActions>1）分派點＝
+    battle-actions.js:551 `singleEvent('Try')`**——在 deductPP
+    之後、全部 hitStep 之前：失敗＝-fail 且零骰、PP 已扣
+    （instructed Fake Out 實測 pp 12→8）。
+  - `lastMove`/`lastMoveTargetLoc`：moveUsed 寫入（目標loc＝玩家
+    選擇、非重導向後）、clearVolatile（switch-out）清 null、
+    **跨回合持久**（R2 instruct 重播 R1 之招實證）。
+  - **instructed action 不入任何 P/Q 快照**（插入於某 action 執行
+    中、下一快照前已 shift）——可觀察特徵＝快照數 +1＋「instruct
+    執行前後兩快照佇列逐字相同」。
+  - resolveAction 對 instructed action 跑**完整解析**（!midTurn）：
+    FractionalPriority 事件（Quick Claw 骰）＋ getActionSpeed。
 
 ## §5 狀態與 volatile 語意快查
 
