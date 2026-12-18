@@ -51,7 +51,7 @@
 - **下一站（Phase 2 前置清單）**：deploy/ ONNX 匯出與 Showdown 客戶端
   （PLAN.md Phase 4 對接）；引擎 revealed_moves 事件驅動寫入（CTS 資料
   源，M4-c 檔註）；完整 ASAN Linux/Clang 補跑（既有環境缺口）。
-- **Commit**：本 commit（M4-d）；hash 待回填。
+- **Commit**：`1833497`（M4-d）。
 
 ---
 
