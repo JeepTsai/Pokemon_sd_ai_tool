@@ -45,11 +45,15 @@ TURN_TRAP := test_turn_trap$(EXE)
 TURN_HDRS := include/ids.h include/rng.h include/state.h include/staticdb.h include/damage.h \
              include/effects.h include/turn.h include/registry_ids.h
 
-.PHONY: all test test-turn sanitize sanitize-trap clean
+.PHONY: all test test-turn sanitize sanitize-trap clean check-worklog
 
 all: test
 
-test: $(TEST_BIN) $(DMG_BIN) $(TURN_BIN)
+# WORKLOG 完整性防呆（編碼亂碼/條目遺失/案例數倒退——多次損壞後之教訓）
+check-worklog:
+	@python ../data/scripts/check_worklog.py
+
+test: check-worklog $(TEST_BIN) $(DMG_BIN) $(TURN_BIN)
 	$(RUN)$(TEST_BIN)
 	$(RUN)$(DMG_BIN)
 	$(RUN)$(TURN_BIN)
