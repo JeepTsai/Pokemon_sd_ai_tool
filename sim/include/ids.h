@@ -213,6 +213,11 @@ typedef enum {
 #define MOVE_EFFECT_SIDE         7
 #define MOVE_EFFECT_FIELD        8
 #define MOVE_EFFECT_CONFUSION    9
+#define MOVE_EFFECT_ENDURE      10
+#define MOVE_EFFECT_FOLLOWME    11
+#define MOVE_EFFECT_RAGEPOWDER  12
+#define MOVE_EFFECT_HEAL        13   /* arg = num | den<<4 */
+/* SECONDARY 狀態碼 7 = flinch（secondary_arg bits0..2） */
 
 /* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */
 #define BOOST_ARG_IDX(v)   ((v) & 0x07)

@@ -357,6 +357,11 @@ def encode_secondary_arg(move):
             break
     if arg == 0:
         for c in candidates:
+            if c.get("volatileStatus") == "flinch":
+                arg = 7   # SECONDARY_FLINCH（addVolatile，無骰）
+                break
+    if arg == 0:
+        for c in candidates:
             boosts = c.get("boosts")
             if isinstance(boosts, dict) and boosts:
                 idx_down = encode_boost_arg(boosts) if len(boosts) == 1 else 0
@@ -380,6 +385,11 @@ def encode_secondary_arg(move):
             arg = SIDE_COND_VARIANTS[move.get("sideCondition")]
         elif move.get("pseudoWeather") in FIELD_COND_VARIANTS:
             arg = FIELD_COND_VARIANTS[move.get("pseudoWeather")]
+    if arg == 0 and move.get("category") == "Status":
+        # heal（effect_id 13）：arg = num | den<<4
+        heal = move.get("heal")
+        if isinstance(heal, list) and len(heal) == 2 and 1 <= int(heal[0]) <= 7 and 1 <= int(heal[1]) <= 7:
+            arg = (int(heal[0]) & 0x07) | ((int(heal[1]) & 0x07) << 4)
     return arg & 0xFF
 
 
@@ -447,10 +457,27 @@ def encode_move_effect(move):
         if isinstance(dmg, int) and dmg > 0:
             return 100 + dmg
         if move.get("hasDamageCallback"):
-            return 0  # M3c：damageCallback 系待建表，暫不編碼（案例不使用）
+            name = move.get("name", "").lower().replace(" ", "")
+            # damageCallback 系（M3c-2 編碼；getDamage 直回值、無骰、無 randomizer）
+            if name == "superfang":
+                return 60   # clampIntRange(target.hp / 2, 1)
+            if name == "ruination":
+                return 61   # clampIntRange(floor(target.hp / 2), 1)
+            if name == "endeavor":
+                return 62   # target.hp - source.hp（onTryImmunity：source.hp < target.hp）
+            return 0  # 其餘 damageCallback（psywave 等）M3c-3（案例不使用）
         return 0
-    # --- 變化技（M3c-1）---
+    # --- 變化技（M3c-1/M3c-2）---
     name = move.get("name", "").lower().replace(" ", "")
+    if name == "endure":
+        return 10
+    if name == "followme":
+        return 11
+    if name == "ragepowder":
+        return 12
+    heal = move.get("heal")
+    if isinstance(heal, list) and len(heal) == 2 and 1 <= int(heal[0]) <= 7 and 1 <= int(heal[1]) <= 7:
+        return 13   # arg = num | den<<4（recover/roost/moonlight = [1,2]）
     if move.get("volatileStatus") == "confusion":
         return STATUS_MOVE_EFFECT_CONFUSION
     if name in PROTECT_VARIANTS:

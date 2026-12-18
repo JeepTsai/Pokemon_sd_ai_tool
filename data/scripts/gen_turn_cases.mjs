@@ -667,6 +667,157 @@ addCase('st_trickroom_move', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* ================================================================== */
+/* M3c-2：重導向 / spread / flinch / Endure / heal / damageCallback      */
+/* ================================================================== */
+
+/* --- 重導向：Follow Me（單一目標招式被吸走；無骰）--- */
+addCase('red_followme', {
+  a: [mon('Whimsicott', { evs: { spe: 32 }, moves: ['followme'] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+});
+
+/* --- 重導向：Rage Powder × 草系攻擊者免疫（powder → 不被吸）--- */
+addCase('red_ragepowder_grass', {
+  a: [mon('Amoonguss', { evs: { spe: 16 }, moves: ['ragepowder'] }), mon('Chansey')],
+  b: [mon('Whimsicott', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+});
+
+/* --- spread：地震 allAdjacent（鄰接隊友 + 雙敵 = 3 目標；acc true 無骰；
+ *     每目標獨立 randomizer/crit 骰）--- */
+addCase('spread_eq_two', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- spread：地震 vs 單邊守住（TryHit 逐目標：守住者被擋、另一目標命中）--- */
+addCase('spread_eq_protect', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['protect'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Endure：致命傷害 → 殘 1 HP（onDamage 回傳 hp-1）--- */
+addCase('st_endure_survive', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['endure'] }), mon('Ferrothorn')],
+  hp: [[1, 0, 40]],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- flinch：Fake Out（secondary flinch 100% + priority；受害者行動中止）--- */
+addCase('st_flinch_fakeout', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fakeout'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['splash'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- flinch：鐵頭 20%（編碼 secondary flinch；種子掃描觸發/未觸發）--- */
+addCase('sec_flinch_ironhead_hit', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['ironhead'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['splash'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanFlinch: [1, 0, 1],
+});
+addCase('sec_flinch_ironhead_none', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['ironhead'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['splash'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanFlinch: [1, 0, 0],
+});
+
+/* --- heal：生態回復滿血 → -fail（heal 失敗 = damage[i]=false → 早退、0 Update）--- */
+addCase('st_recover_full', {
+  a: [mon('Chansey', { evs: {}, moves: ['recover'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- heal：注入低血 → 回復 round(baseMaxhp/2)（clamp 至 maxhp）--- */
+addCase('st_recover_heal', {
+  a: [mon('Chansey', { evs: {}, moves: ['recover'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  hp: [[0, 0, 100]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- damageCallback：爆裂拳一半（superfang：trunc(target.hp/2) clamp≥1；acc 90）--- */
+addCase('dmg_superfang', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['superfang'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- damageCallback：破滅之願（ruination：floor(target.hp/2) clamp≥1；acc 90）--- */
+addCase('dmg_ruination', {
+  a: [mon('Mismagius', { evs: { spa: 32 }, moves: ['ruination'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- damageCallback：垂死掙扎（endeavor：target.hp - source.hp；
+ *     onTryImmunity：source.hp >= target.hp → -immune 過濾無骰）--- */
+addCase('dmg_endeavor', {
+  a: [mon('Garchomp', { evs: {}, moves: ['endeavor'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  hp: [[0, 0, 30]],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+addCase('dmg_endeavor_fail', {
+  a: [mon('Garchomp', { evs: {}, moves: ['endeavor'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B3 回歸（複驗員）：失敗效果 × 速度平局（Update 洗牌之 PRNG 分岔）--- */
+addCase('b3_boost_fail_tie', {
+  a: [mon('Garchomp', { evs: {}, moves: ['swordsdance'] }), mon('Garchomp')],
+  b: [mon('Garchomp', { evs: {}, moves: ['swordsdance'] }), mon('Garchomp')],
+  boosts: [[0, 0, 0, 6]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B3 回歸：順風已存在再放（addSideCondition fail → 早退）× 平局 --- */
+addCase('b3_tailwind_dup_tie', {
+  a: [mon('Garchomp', { evs: {}, moves: ['tailwind'] }), mon('Garchomp')],
+  b: [mon('Garchomp', { evs: {}, moves: ['splash'] }), mon('Garchomp')],
+  tailwind: [[0, 4]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B4 回歸：Trick Room 重開（onFieldRestart → remove、不重加 → 0）--- */
+addCase('b4_trickroom_reuse', {
+  a: [mon('Garchomp', { evs: {}, moves: ['trickroom'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  trickRoom: true,
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B5 回歸：全員守住（最慢者 willAct null → 招式失敗、streak 不動）--- */
+addCase('b5_protect_last_fails', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['protect'] }), mon('Ferrothorn', { moves: ['protect'] })],
+  b: [mon('Chansey', { moves: ['protect'] }), mon('Blissey', { moves: ['protect'] })],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- thunderwave vs Ground（MOVE_FLAG_STATUS_TYPE_IMMUNE：型別免疫零骰）--- */
+addCase('st_thunderwave_ground', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 混亂自傷分岔（confusion onBeforeMove 33% self-hit；種子掃描）--- */
+addCase('st_confuseray_selfhit', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['confuseray'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 }, moves: ['splash'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanConfusionHit: [1, 0, 1],
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */
@@ -810,6 +961,7 @@ function runCase(c) {
   const VOLBITS = {
     protect: 1n << 0n, spikyshield: 1n << 1n, banefulbunker: 1n << 2n,
     burningbulwark: 1n << 3n, silktrap: 1n << 4n, endure: 1n << 5n,
+    flinch: 1n << 6n, followme: 1n << 7n, ragepowder: 1n << 8n,
     confusion: 1n << 24n, protosynthesis: 1n << 43n, quarkdrive: 1n << 44n,
     flashfire: 1n << 45n, unburden: 1n << 46n, focusenergy: 1n << 47n,
     charged: 1n << 48n, gastroacid: 1n << 49n, smackdown: 1n << 50n,
@@ -935,6 +1087,38 @@ function runCase(c) {
     }
     if (!found) throw new Error(`scanStatus 種子掃描失敗：${c.name}（${st} want=${want}）`);
     process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
+  }
+
+  /* M3c-2 pre-pass：flinch / 混亂自傷之確定性種子掃描 */
+  for (const c of CASES) {
+    if (c.scanFlinch) {
+      const [sideN, slot, want] = c.scanFlinch;
+      let found = false;
+      for (let k = 1; k <= 512 && !found; k++) {
+        const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), mk(k));
+        battle.choose('p1', c.choices.p1);
+        battle.choose('p2', c.choices.p2);
+        const flinched = battle.log.some((l) =>
+          l.startsWith(`|cant|p${sideN + 1}`) && l.includes('flinch'));
+        if (flinched === !!want) { c.seed = mk(k); found = true; }
+      }
+      if (!found) throw new Error(`scanFlinch 種子掃描失敗：${c.name}`);
+      process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
+    }
+    if (c.scanConfusionHit) {
+      const [sideN, slot, want] = c.scanConfusionHit;
+      let found = false;
+      for (let k = 1; k <= 512 && !found; k++) {
+        const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), mk(k));
+        battle.choose('p1', c.choices.p1);
+        battle.choose('p2', c.choices.p2);
+        const p = battle.sides[sideN].active[slot];
+        const hit = p.hp < p.maxhp;   /* 混亂自傷 → HP 減少 */
+        if (hit === !!want) { c.seed = mk(k); found = true; }
+      }
+      if (!found) throw new Error(`scanConfusionHit 種子掃描失敗：${c.name}`);
+      process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
+    }
   }
 }
 

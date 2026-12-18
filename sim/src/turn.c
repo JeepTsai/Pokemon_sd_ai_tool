@@ -251,6 +251,8 @@ static int try_set_status(BattleState* s, int t_side, MonState* target,
 /* battle.boost 單項（getCappedBoost + boostBy）：回傳實際階數變化（0 = 無變化=fail）。
  * idx 依 BOOST_STAT_COUNT（0..6 = atk/def/spa/spd/spe/acc/eva）。 */
 static int apply_boost(MonState* mon, int idx, int delta) {
+    /* 複驗員 B2：apply_boost 索引保護（arg 解碼出 idx 7 → OOB） */
+    if (idx < 0 || idx >= BOOST_STAT_COUNT) return 0;
     if (delta == 0) return 0;
     int cur = mon->boosts[idx];
     int capped = cur + delta;
@@ -268,8 +270,7 @@ static void boost_arg_decode(uint8_t arg, int* idx, int* delta) {
     if (BOOST_ARG_DOWN(arg)) *delta = -*delta;
 }
 
-void mon_init_from_config(MonState* mon, const StaticDB* db) {
-    const SpeciesEntry* entry = staticdb_get_species(db, mon->cfg.species_id, mon->cfg.forme_id);
+void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesEntry* entry = staticdb_get_species(db, mon->cfg.species_id, mon->cfg.forme_id);
     if (!entry) return;
     mon->current_species_id = mon->cfg.species_id;
     mon->current_forme_id = mon->cfg.forme_id;
@@ -493,7 +494,7 @@ static void resolve_faints(BattleState* s) {
 /*   無重導向/semi-invulnerable、無 ability 型吸收免疫、目標無 Pressure。       */
 /* ------------------------------------------------------------------------- */
 
-/* 守住家族 volatile 旗標（TryHit 攔截用；VOL_ENDURE 不在此列——不攔截） */
+/* 守住家族 volatile 旗標（TryHit 攔截用；VOL_ENDURE/FOLLOW_ME/RAGE_POWDER 不攔截） */
 #define VOL_PROTECT_FAMILY (VOL_PROTECT | VOL_SPIKY_SHIELD | VOL_BANEFUL_BUNKER | \
                             VOL_BURNING_BULWARK | VOL_SILK_TRAP | VOL_KINGSSHIELD)
 
@@ -509,43 +510,155 @@ static int protect_blocks_move(const MoveEntry* mv, uint8_t variant) {
     return 1;   /* HitProtect 事件無 handler（M3c-1 案例範圍）→ 必過 */
 }
 
+/* 目標槽位（getMoveTargets 結果；spread 最多 3 個 = 鄰接隊友 + 雙敵） */
+typedef struct {
+    MonState* mon;
+    int8_t    side;
+    int8_t    team;
+    int8_t    slot;
+} MoveTgt;
+
 static void exec_move_damage(BattleState* s, const TurnAction* act, const StaticDB* db,
-                             int32_t speed_cache[][2]) {
+                             int32_t speed_cache[][2], int will_act_after) {
     MonState* attacker = &s->mons[act->side][act->team_idx];
     const MoveEntry* mv = staticdb_get_move(db, act->move_id);
     if (!mv) return;
 
-    /* --- runMove：PP 檢查與扣除 ---
-     * useMoveInner 之 DeductPP 事件：Pressure（每個持壓力之目標多扣 1，無骰）。
-     * M3b 簡版：僅處理單一目標之 pressure；多重目標/pressure 夾雜 M3c 補。 */
-    if (attacker->pp[act->move_slot] == 0u) return;   /* nopp：不進 hitStep */
+    /* --- getMoveTargets（先於 DeductPP；redirection 於此）---
+     * targets 陣列序 = Showdown（allAdjacent：adjacentAllies → adjacentFoes；
+     * adjacentFoes = 敵方 slot 0 → 1）。
+     * spread 招式 → runMove 之 getTarget：validTargetLoc 恆 false →
+     * getRandomTarget 擲 1 骰（結果不影響 spread 目標集）。 */
+    if (mv->target == TARGET_ALL_ADJACENT || mv->target == TARGET_ALL_ADJACENT_FOES) {
+        int alive_foes = 0;
+        for (int fslot = 0; fslot < 2; fslot++) {
+            const int8_t fti = s->active_slots[1 - act->side][fslot];
+            if (fti >= 0 && s->mons[1 - act->side][fti].hp != 0u) alive_foes++;
+        }
+        if (alive_foes > 0) {
+            (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+        }
+    }
+
+    /* --- getMoveTargets（先於 DeductPP；redirection 於此）---
+     * targets 陣列序 = Showdown（allAdjacent：adjacentAllies → adjacentFoes；
+     * adjacentFoes = 敵方 slot 0 → 1）。 */
+    MoveTgt tgts[4];
+    int n_tgts = 0;
+    const int is_status_move = (mv->category == CATEGORY_STATUS);
+    const int tgt = mv->target;
+    if (tgt == TARGET_SELF || tgt == TARGET_ALLY_SIDE || tgt == TARGET_ALL ||
+        tgt == TARGET_ALLY_TEAM) {
+        tgts[0].mon = attacker;
+        tgts[0].side = (int8_t)act->side;
+        tgts[0].team = (int8_t)act->team_idx;
+        tgts[0].slot = (int8_t)act->slot;
+        n_tgts = 1;
+    } else if (tgt == TARGET_ALL_ADJACENT_FOES) {
+        /* adjacentFoes：敵方場上左→右（spreadingHit；不重導向） */
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[1 - act->side][slot];
+            if (ti < 0) continue;
+            tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
+            tgts[n_tgts].side = (int8_t)(1 - act->side);
+            tgts[n_tgts].team = ti;
+            tgts[n_tgts].slot = (int8_t)slot;
+            n_tgts++;
+        }
+    } else if (tgt == TARGET_ALL_ADJACENT) {
+        /* adjacentAllies（不含自身）→ adjacentFoes（地震：雙打 3 目標） */
+        const int8_t ai = s->active_slots[act->side][1 - act->slot];
+        if (ai >= 0) {
+            tgts[n_tgts].mon = &s->mons[act->side][ai];
+            tgts[n_tgts].side = (int8_t)act->side;
+            tgts[n_tgts].team = ai;
+            tgts[n_tgts].slot = (int8_t)(1 - act->slot);
+            n_tgts++;
+        }
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[1 - act->side][slot];
+            if (ti < 0) continue;
+            tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
+            tgts[n_tgts].side = (int8_t)(1 - act->side);
+            tgts[n_tgts].team = ti;
+            tgts[n_tgts].slot = (int8_t)slot;
+            n_tgts++;
+        }
+    } else {
+        /* 單一目標（normal / any / adjacentFoe / randomNormal / scripted） */
+        int t_side = act->side, t_slot = act->slot, t_team = act->team_idx;
+        if (act->target_side != 0xFFu) {
+            t_side = act->target_side;
+            t_slot = act->target_slot;
+            t_team = s->active_slots[t_side][t_slot];
+            if (t_team < 0) return;                       /* notarget */
+        }
+        /* RedirectTarget（priorityEvent，fastExit）：雙打且非 tracksTarget 之
+         * 單一目標招式——攻方敵側之 followme/ragepowder volatile handler
+         * （onFoeRedirectTargetPriority 1），比較 = priority desc → speed desc →
+         * effectOrder（volatile 建立序；同回合建立時以 slot 次序近似）。
+         * followme：validTarget（M3c-2 案例皆為可指向敵方之 normal 目標）；
+         * ragepowder：另需攻方 runStatusImmunity('powder')（草系 → 不吸）。
+         * 重導向對傷害/變化技皆生效；self/ally 目標不適用。 */
+        if (t_side != act->side) {
+            /* compareRedirectOrder：priority(1) desc → speed desc → effectOrder；
+             * 以 speed_cache 排序敵方兩槽（同速平局之 effectOrder 近似 = slot 序，
+             * 案例範圍單一重導向者不受影響） */
+            const int32_t sp0 = speed_cache[1 - act->side][0];
+            const int32_t sp1 = speed_cache[1 - act->side][1];
+            const int order0 = 0, order1 = 1;
+            const int first_slot = (sp1 > sp0) ? order1 : order0;
+            for (int pass = 0; pass < 2; pass++) {
+                const int slot = (pass == 0) ? first_slot : (1 - first_slot);
+                const int8_t ti = s->active_slots[1 - act->side][slot];
+                if (ti < 0) continue;
+                MonState* r = &s->mons[1 - act->side][ti];
+                uint64_t rbit = 0u;
+                if ((r->volatile_flags & VOL_FOLLOW_ME) != 0u) rbit = VOL_FOLLOW_ME;
+                else if ((r->volatile_flags & VOL_RAGE_POWDER) != 0u) rbit = VOL_RAGE_POWDER;
+                if (rbit == 0u) continue;
+                if (rbit == VOL_RAGE_POWDER &&
+                    mon_has_type(attacker, TYPE_GRASS)) continue;   /* powder 免疫 */
+                /* validTarget：normal/any 目標可指向敵方任一存活個體（案例範圍） */
+                t_side = 1 - act->side;
+                t_slot = slot;
+                t_team = ti;
+                break;
+            }
+        }
+        tgts[0].mon = &s->mons[t_side][t_team];
+        tgts[0].side = (int8_t)t_side;
+        tgts[0].team = (int8_t)t_team;
+        tgts[0].slot = (int8_t)t_slot;
+        n_tgts = 1;
+        /* fainted 目標之 retarget（getRandomTarget sample）屬 M3d */
+    }
+
+    /* --- DeductPP（useMoveInner；先於 hitStep）---
+     * nopp：deductPP false → cant nopp → runMove 早退（無 hitStep、無尾段 Update?）；
+     * runMove：nopp 路徑 `return`（moveThisTurnResult=false）→ 尾段照常。
+     * Pressure：pressureTargets（= targets，redirection 後）各扣 1（無骰）。 */
+    if (attacker->pp[act->move_slot] == 0u) return;   /* nopp */
     attacker->pp[act->move_slot]--;
     attacker->vol.last_move_id = act->move_id;        /* moveUsed */
-
-    /* --- 目標解析（M3b：單一目標或自身）--- */
-    int t_side = act->side, t_slot = act->slot, t_team = act->team_idx;
-    if (act->target_side != 0xFFu && mv->target != TARGET_SELF) {
-        t_side = act->target_side;
-        t_slot = act->target_slot;
-        t_team = s->active_slots[t_side][t_slot];
-        if (t_team < 0) return;                       /* notarget */
-    }
-    MonState* target = &s->mons[t_side][t_team];
-
-    /* Pressure（useMoveInner 之 DeductPP）：目標持壓力 → extraPP 1（無骰）。
-     * 「非自身」以 side 判定（B6 修復：team_idx 為 side 內索引，不可混用）；
-     * 引擎 pressure.onDeductPP 豁免 ally。多重 pressure 目標 M3c 補。 */
-    if (t_side != act->side && target->current_ability_id == ABILITY_PRESSURE) {
-        if (attacker->pp[act->move_slot] > 0u) {
+    for (int i = 0; i < n_tgts; i++) {
+        if (tgts[i].side != act->side &&
+            tgts[i].mon->current_ability_id == ABILITY_PRESSURE &&
+            attacker->pp[act->move_slot] > 0u) {
             attacker->pp[act->move_slot]--;
         }
     }
 
-    /* --- PrepareHit（protect 家族之 onPrepareHit → StallMove 事件）---
-     * stall volatile 存在時：success = randomChance(1, counter)，counter = 3^n
-     * （n = protect_streak bits0..2，上限 6 = counter 729）；失敗 → 刪除 stall
-     * （streak 歸零）→ 招式失敗（-fail，無 hitStep）。首用（無 stall）不擲骰。 */
-    if (mv->effect_id == MOVE_EFFECT_PROTECT) {
+    /* --- PrepareHit（protect 家族 / Endure 之 onPrepareHit → willAct + StallMove）---
+     * 1) !!queue.willAct()：佇列已無 move/switch/instaswitch/shift → 招式失敗
+     *    （短路、不擲 StallMove 骰、不清 streak）；複驗員 B5。
+     * 2) stall volatile 存在時：success = randomChance(1, counter)，counter = 3^n
+     *    （n = protect_streak bits0..2，上限 6 = counter 729）；失敗 → 刪除 stall
+     *    （streak 歸零）→ 招式失敗（-fail，無 hitStep）。首用（無 stall）不擲骰。 */
+    if (mv->effect_id == MOVE_EFFECT_PROTECT || mv->effect_id == MOVE_EFFECT_ENDURE) {
+        if (!will_act_after) {
+            return;   /* willAct() null → 招式失敗（無骰、streak 不動） */
+        }
         const int n = attacker->vol.protect_streak & 0x07u;
         if (n > 0) {
             static const uint32_t POW3[7] = {1, 3, 9, 27, 81, 243, 729};
@@ -556,248 +669,317 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
-    /* --- hitStepTryHitEvent（step 1，先於型別免疫/命中骰）---
-     * 守住家族攔截：目標帶守住家族 volatile 且招式不繞過 → 攔截
-     * （實測 dist：攔截發生於 hitStepTryHitEvent，目標被過濾 → 後續步驟全跳過；
-     * 接觸反制於攔截內無骰結算）。 */
-    const uint64_t prot_bits = target->volatile_flags & VOL_PROTECT_FAMILY;
-    if (prot_bits != 0u && t_side != act->side) {
-        uint8_t variant = 0xFFu;
-        if (prot_bits & VOL_PROTECT) variant = 0u;
-        else if (prot_bits & VOL_SPIKY_SHIELD) variant = 1u;
-        else if (prot_bits & VOL_BANEFUL_BUNKER) variant = 2u;
-        else if (prot_bits & VOL_BURNING_BULWARK) variant = 3u;
-        else if (prot_bits & VOL_SILK_TRAP) variant = 4u;
-        else if (prot_bits & VOL_KINGSSHIELD) variant = 5u;
-        if (protect_blocks_move(mv, variant)) {
-            /* -activate（無骰）；lockedmove 重置屬 M3c-2 */
-            if ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u &&
-                attacker->current_item_id != ITEM_PROTECTIVEPADS) {
-                switch (variant) {
-                case 1u: {  /* Spiky Shield：damage(attacker.baseMaxhp / 8) */
-                    int d = (int)(attacker->max_hp / 8u);
-                    if (d < 1) d = 1;
-                    if (d > (int)attacker->hp) d = (int)attacker->hp;
-                    attacker->hp = (uint16_t)(attacker->hp - (uint16_t)d);
-                    if (attacker->hp == 0u) faint_mon(s, act->side, act->team_idx);
-                    break;
+    /* --- hitStepTryHitEvent / hitStepTypeImmunity / hitStepAccuracy ---
+     * 逐目標（目標序 = targets 陣列序；每步過濾 → targets[i]=false）。 */
+    int alive[4];
+    for (int i = 0; i < n_tgts; i++) alive[i] = 1;
+    for (int i = 0; i < n_tgts; i++) {
+        if (!alive[i]) continue;
+        MonState* target = tgts[i].mon;
+    /* --- TryHit 事件（守住家族攔截；onTryHitPriority 3）---
+     * 不分敵我（Showdown onTryHit 不檢查來源陣營——N3）；self 目標之
+     * own volatile 於本回合尚未設立（攔截先於 effect dispatch）→ 不自擋。 */
+        const uint64_t prot_bits = target->volatile_flags & VOL_PROTECT_FAMILY;
+        if (prot_bits != 0u) {
+            uint8_t variant = 0xFFu;
+            if (prot_bits & VOL_PROTECT) variant = 0u;
+            else if (prot_bits & VOL_SPIKY_SHIELD) variant = 1u;
+            else if (prot_bits & VOL_BANEFUL_BUNKER) variant = 2u;
+            else if (prot_bits & VOL_BURNING_BULWARK) variant = 3u;
+            else if (prot_bits & VOL_SILK_TRAP) variant = 4u;
+            else if (prot_bits & VOL_KINGSSHIELD) variant = 5u;
+            if (protect_blocks_move(mv, variant)) {
+                if ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u &&
+                    attacker->current_item_id != ITEM_PROTECTIVEPADS) {
+                    switch (variant) {
+                    case 1u: {  /* Spiky Shield：damage(attacker.baseMaxhp / 8) */
+                        int d = (int)(attacker->max_hp / 8u);
+                        if (d < 1) d = 1;
+                        if (d > (int)attacker->hp) d = (int)attacker->hp;
+                        attacker->hp = (uint16_t)(attacker->hp - (uint16_t)d);
+                        if (attacker->hp == 0u) faint_mon(s, act->side, act->team_idx);
+                        break;
+                    }
+                    case 2u: try_set_status(s, act->side, attacker, 3u, tgts[i].side); break;
+                    case 3u: try_set_status(s, act->side, attacker, 1u, tgts[i].side); break;
+                    case 4u: apply_boost(attacker, 5, -1); break;  /* Silk Trap: spe -1 */
+                    case 5u: apply_boost(attacker, 0, -1); break;  /* King's Shield: atk -1 */
+                    default: break;
+                    }
                 }
-                case 2u: try_set_status(s, act->side, attacker, 3u, t_side); break;  /* psn */
-                case 3u: try_set_status(s, act->side, attacker, 1u, t_side); break;  /* brn */
-                case 4u: apply_boost(attacker, 5, -1); break;  /* Silk Trap: spe -1 */
-                case 5u: apply_boost(attacker, 0, -1); break;  /* King's Shield: atk -1 */
-                default: break;  /* protect：無反制 */
-                }
+                alive[i] = 0;
+                continue;
             }
-            resolve_faints(s);
-            return;   /* 目標被過濾 → runMove false（尾段由 runAction 處理） */
         }
-    }
-
-    /* --- hitStepTypeImmunity（runImmunity；status 招式預設 ignoreImmunity）--- */
-    DamageInput din;
-    build_damage_input(s, attacker, act->side, target, t_side, mv, 0, db, &din);
-    const int is_status_move = (mv->category == CATEGORY_STATUS);
-    /* hitStepTypeImmunity：status 招式預設 ignoreImmunity=true（跳過型別免疫）；
-     * 例外（MOVE_FLAG_STATUS_TYPE_IMMUNE，如 thunderwave ignoreImmunity:false）
-     * → 照樣走型別免疫（雷霆波 vs Ground → -immune、無骰）。 */
-    const int immune = (!is_status_move ||
-                        (mv->effect_flags & MOVE_FLAG_STATUS_TYPE_IMMUNE) != 0u) &&
-                       damage_is_immune(&din);
-    if (immune) {
-        /* -immune：目標被過濾 → targets 空 → hitStepMoveHitLoop 不執行（0 次 Update）*/
-        resolve_faints(s);
-        return;
-    }
-
-    /* --- hitStepAccuracy（每目標；OHKO 特例）--- */
-    int acc_true = 0;
-    if (mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
-        acc_true = 1;  /* self-target status 或 accuracy:true → 必中、不擲骰 */
-    }
-    if (!acc_true) {
-        int accuracy = (int)mv->accuracy;
-        if (mv->effect_id == 2u) {   /* OHKO：繞過階級修正 */
-            accuracy = 30;
-            /* Sheer Cold 對非冰系 → 20（M3b 案例僅用 Fissure；Ice 判斷 M3c 補全） */
-            if (attacker->cfg.level >= target->cfg.level) {
-                accuracy += (int)attacker->cfg.level - (int)target->cfg.level;
+        /* --- hitStepTypeImmunity --- */
+        {
+            DamageInput din0;
+            build_damage_input(s, attacker, act->side, target, tgts[i].side, mv, 0, db, &din0);
+            /* status 招式預設 ignoreImmunity=true；例外旗標照走型別免疫 */
+            const int immune = (!is_status_move ||
+                                (mv->effect_flags & MOVE_FLAG_STATUS_TYPE_IMMUNE) != 0u) &&
+                               damage_is_immune(&din0);
+            if (immune) {
+                alive[i] = 0;   /* -immune：目標被過濾 */
+                continue;
+            }
+        }
+        /* --- hitStepTryImmunity（Endeavor：onTryImmunity source.hp < target.hp；
+         *      失敗 → -immune 過濾，先於命中骰）--- */
+        if (mv->effect_id == 62u && attacker->hp >= target->hp) {
+            alive[i] = 0;
+            continue;
+        }
+        /* --- hitStepAccuracy（OHKO 特例；每目標一骰）--- */
+        int acc_true = 0;
+        if (mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
+            acc_true = 1;  /* self-target status 或 accuracy:true → 必中、不擲骰 */
+        }
+        if (!acc_true) {
+            int accuracy = (int)mv->accuracy;
+            if (mv->effect_id == 2u) {   /* OHKO：繞過階級修正 */
+                accuracy = 30;
+                if (attacker->cfg.level >= target->cfg.level) {
+                    accuracy += (int)attacker->cfg.level - (int)target->cfg.level;
+                } else {
+                    alive[i] = 0;   /* -immune [ohko] */
+                    continue;
+                }
             } else {
-                resolve_faints(s);
-                return;  /* -immune [ohko] */
+                int boost = attacker->boosts[5] - target->boosts[6];
+                if (boost > 6) boost = 6;
+                if (boost < -6) boost = -6;
+                if (boost > 0) {
+                    accuracy = (int)((uint32_t)accuracy * (3u + (uint32_t)boost) / 3u);
+                } else if (boost < 0) {
+                    accuracy = (int)((uint32_t)accuracy * 3u / (3u - (uint32_t)boost));
+                }
             }
-        } else {
-            /* 階級修正：boost = Acc(攻方) - Eva(守方)；ModifyBoost 事件屬 M3c */
-            int boost = attacker->boosts[5] - target->boosts[6];
-            if (boost > 6) boost = 6;
-            if (boost < -6) boost = -6;
-            if (boost > 0) {
-                accuracy = (int)((uint32_t)accuracy * (3u + (uint32_t)boost) / 3u);
-            } else if (boost < 0) {
-                accuracy = (int)((uint32_t)accuracy * 3u / (3u - (uint32_t)boost));
+            if (gen5_random(&s->rng.gen5, 100u) >= (uint32_t)accuracy) {
+                alive[i] = 0;   /* miss */
+                continue;
             }
-        }
-        /* Accuracy 事件（M3c stub）；randomChance(acc, 100) = random(100) */
-        if (gen5_random(&s->rng.gen5, 100u) >= (uint32_t)accuracy) {
-            resolve_faints(s);
-            return;   /* miss：目標被過濾 → 0 次迴圈 Update */
         }
     }
 
     /* --- hitStepMoveHitLoop --- */
-    /* 多擊骰：MoveEntry.crit_multihit bits4..7（M1 編碼）
-     * 0=1 擊、1..4=固定 2..5、5=固定 ≥6（M3b 案例不用）、6=[2,5] sample(20) */
+    /* 多擊骰：MoveEntry.crit_multihit bits4..7
+     * 0=1 擊、1..4=固定 2..5、5=固定 ≥6（案例不用）、6=[2,5] sample(20)。
+     * 目標全數被過濾（miss/immune/protect）→ steps 迴圈 break 於 step 7 前 →
+     * 不擲多擊骰、不進 hit 迴圈。 */
     int target_hits = 1;
+    int any_alive = 0;
+    for (int i = 0; i < n_tgts; i++) {
+        if (alive[i]) { any_alive = 1; break; }
+    }
     const int mh_code = (mv->crit_multihit >> 4) & 0x0Fu;
-    if (mh_code == 6u) {
-        /* sample：35-35-15-15 out of 100 → random(20) → 2×7/3×7/4×3/5×3 */
+    if (any_alive && mh_code == 6u) {
         static const uint8_t MH_TABLE[20] = {2,2,2,2,2,2,2,3,3,3,3,3,3,3,4,4,4,5,5,5};
         target_hits = MH_TABLE[gen5_random(&s->rng.gen5, 20u)];
-    } else if (mh_code >= 1 && mh_code <= 4) {
+    } else if (any_alive && mh_code >= 1 && mh_code <= 4) {
         target_hits = (int)mh_code + 1;
     }
 
     const int crit_ratio = (int)(mv->crit_multihit & 0x07u);
-    int crit_ratio_c = crit_ratio > 4 ? 4 : crit_ratio;   /* 引擎 clampIntRange(0..4) */
-    /* 是否傷害招式：固定傷害（effect_id）或 basePower > 0（動態 BP 招式屬 M3c，
-     * getDamage 於 basePower 0 時早退於 crit 塊之前 → status 招式不擲骰） */
+    int crit_ratio_c = crit_ratio > 4 ? 4 : crit_ratio;
     const int fixed_mode = (mv->effect_id == 1u || mv->effect_id == 2u || mv->effect_id >= 100u);
-    const int damaging = fixed_mode || mv->base_power > 0u;
-    /* willCrit 招式（必中要害；引擎對 willCrit !== undefined 不擲 crit 骰） */
+    const int cb_mode = (mv->effect_id >= 60u && mv->effect_id <= 62u);   /* damageCallback 系 */
+    const int damaging = fixed_mode || cb_mode || mv->base_power > 0u;
+    const int no_roll = fixed_mode || cb_mode;   /* damageCallback/固定傷害不擲骰 */
     const int will_crit = (mv->effect_flags & MOVE_FLAG_WILLCRIT) != 0u;
+    const int spread_hit = (n_tgts > 1);
 
     int total_damage = 0;
     int hits_executed = 0;
-    int hit_failed = 0;   /* effect 3 失敗 → damage[i]=false → break（hit===1 早退路徑） */
+    int any_false = 0;     /* damage.includes(false) → 下一次 hit 前 break */
+    int hit_failed = 0;    /* effect 3 失敗（damage[i]=false）→ break */
+    DamageInput din;
     for (int hit = 1; hit <= target_hits; hit++) {
-        /* 目標 HP=0 → targets.every(!target.hp) → break（引擎判 hp 而非瀕死旗標，
-         * resolveFaints 於迴圈後才標記；B4 修復） */
-        if (target->hp == 0u) break;
-
-        /* getSpreadDamage → getDamage（每擊重擲）：
-         * crit roll（critRatio>0 且非 willCrit → random(24)）先於 randomizer（random(16)）；
-         * 固定傷害不擲任何骰；status/0 威力招式早退不擲骰。 */
-        uint8_t crit = 0;
-        uint8_t roll_idx = 0;
-        if (damaging && !fixed_mode && will_crit) {
-            crit = 1u;   /* 必定要害、不擲骰 */
-        } else if (damaging && !fixed_mode && crit_ratio_c > 0) {
-            /* ModifyCritRatio 事件 stub（聚焦等 M3c）；gen 7+ critMult 表 */
-            static const uint16_t CRIT_MULT[5] = {0, 24, 8, 2, 1};
-            crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio_c]) < 1u) ? 1u : 0u;
+        if (any_false) break;
+        /* targets.every(t => !t?.hp) → break（引擎判 hp；resolveFaints 於迴圈後） */
+        int all_dead = 1;
+        for (int i = 0; i < n_tgts; i++) {
+            if (alive[i] && tgts[i].mon->hp != 0u) { all_dead = 0; break; }
         }
-        if (damaging && !fixed_mode) {
-            /* B3：randomizer = tr(base * (100 - r) / 100)，r = random(16)；
-             * damage_calc_roll 之 roll_idx 係數 = 85 + roll_idx → roll_idx = 15 - r */
-            roll_idx = (uint8_t)(15 - gen5_random(&s->rng.gen5, 16u));
-        }
-        build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
-        const int dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
-        hits_executed++;
+        if (all_dead) break;
 
-        /* spreadDamage：HP 套用（Endure/替身屬 M3c；dmg>0 clamp ≥1）；
-         * 實際傷害 = 截到剩餘 HP（spreadDamage 回傳 target.damage() 之值） */
-        int applied = 0;
-        if (dmg > 0) {
-            applied = (dmg < (int)target->hp) ? dmg : (int)target->hp;
-            target->hp = (uint16_t)(target->hp - (uint16_t)applied);
-            total_damage += applied;   /* B5：反傷基數為實際扣血 */
-        }
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            MonState* target = tgts[i].mon;
+            const int t_side = tgts[i].side;
 
-        /* --- runMoveEffects 附加效果（M3c-1 編碼集；僅變化技）---
-         * 逐效果順序對齊引擎：boosts → status → volatileStatus → side/field。
-         * effect 3 失敗（type 免疫/Safeguard/已有異常）→ damage[i]=false → break
-         * → hit===1 早退（無 per-hit Update、無 loop-end Update）；
-         * 其餘效果失敗（階級已滿/已存在）→ didSomething null → 不 break、續跑 Update。 */
-        if (!damaging) {
-            const uint8_t eid = mv->effect_id;
-            if (eid == MOVE_EFFECT_STATUS) {
-                if (!try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side)) {
+            /* getSpreadDamage → getDamage（每擊每目標重擲）：crit roll 先於 randomizer；
+             * 固定傷害/damageCallback 不擲任何骰；status/0 威力招式早退不擲骰。 */
+            uint8_t crit = 0;
+            uint8_t roll_idx = 0;
+            if (damaging && !no_roll && will_crit) {
+                crit = 1u;
+            } else if (damaging && !no_roll && crit_ratio_c > 0) {
+                static const uint16_t CRIT_MULT[5] = {0, 24, 8, 2, 1};
+                crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio_c]) < 1u) ? 1u : 0u;
+            }
+            if (damaging && !no_roll) {
+                roll_idx = (uint8_t)(15 - gen5_random(&s->rng.gen5, 16u));
+            }
+            int dmg;
+            if (cb_mode) {
+                /* damageCallback：superfang/ruination = clamp(trunc(target.hp/2),1)；
+                 * endeavor = target.hp - attacker.hp（TryImmunity 保證 >0，仍 clamp 1） */
+                dmg = (mv->effect_id == 62u)
+                    ? ((int)target->hp - (int)attacker->hp)
+                    : ((int)target->hp / 2);
+                if (dmg < 1) dmg = 1;
+            } else {
+                build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
+            din.move.spread_hit = (uint8_t)spread_hit;   /* move.spreadHit：雙打分散 0.75x */
+                dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
+            }
+            hits_executed++;
+
+            /* spreadDamage：HP 套用（Endure：damage>=hp → hp-1；dmg>0 clamp ≥1） */
+            int applied = 0;
+            if (dmg > 0) {
+                if ((target->volatile_flags & VOL_ENDURE) != 0u && dmg >= (int)target->hp) {
+                    /* Endure condition onDamage（priority -10）：回傳 hp-1 */
+                    applied = (int)target->hp - 1;
+                    if (applied < 0) applied = 0;
+                } else {
+                    applied = (dmg < (int)target->hp) ? dmg : (int)target->hp;
+                }
+                target->hp = (uint16_t)(target->hp - (uint16_t)applied);
+                total_damage += applied;   /* B5：反傷基數為實際扣血 */
+            }
+
+            /* --- runMoveEffects 附加效果（M3c 編碼集；僅變化技）---
+             * 對齊引擎三態語意：效果「無事發生/被阻斷」→ didSomething null/false →
+             * damage[i]=false → hit===1 早退（複驗員 B3：失敗亦不跑 per-hit 與
+             * loop-end Update，速度平局下 PRNG 串流才一致）。
+             * 成功回 1、失敗回 0；TR 重開（onFieldRestart）視為成功（B4）。 */
+            if (!damaging) {
+                const uint8_t eid = mv->effect_id;
+                int eff_ok = 1;
+                if (eid == MOVE_EFFECT_STATUS) {
+                    eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
+                } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
+                    int b_idx = 0, b_delta = 0;
+                    boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
+                    const int applied_d = (eid == MOVE_EFFECT_BOOSTS)
+                        ? apply_boost(target, b_idx, b_delta)
+                        : apply_boost(attacker, b_idx, b_delta);
+                    eff_ok = (applied_d != 0);   /* boostBy 0 → null → damage[i]=false */
+                } else if (eid == MOVE_EFFECT_PROTECT || eid == MOVE_EFFECT_ENDURE) {
+                    const uint64_t vbit = (eid == MOVE_EFFECT_ENDURE)
+                        ? VOL_ENDURE
+                        : (mv->secondary_arg & 0x07u) == 0u ? VOL_PROTECT :
+                          (mv->secondary_arg & 0x07u) == 1u ? VOL_SPIKY_SHIELD :
+                          (mv->secondary_arg & 0x07u) == 2u ? VOL_BANEFUL_BUNKER :
+                          (mv->secondary_arg & 0x07u) == 3u ? VOL_BURNING_BULWARK :
+                          (mv->secondary_arg & 0x07u) == 4u ? VOL_SILK_TRAP : VOL_KINGSSHIELD;
+                    if (eid == MOVE_EFFECT_PROTECT) {
+                        target->volatile_flags &= ~VOL_PROTECT_FAMILY;
+                    }
+                    target->volatile_flags |= vbit;
+                    /* move.onHit → addVolatile('stall')：onStart(counter=3)/onRestart(*3) */
+                    {
+                        const int n = target->vol.protect_streak & 0x07u;
+                        target->vol.protect_streak =
+                            (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
+                    }
+                } else if (eid == MOVE_EFFECT_FOLLOWME) {
+                    target->volatile_flags |= VOL_FOLLOW_ME;
+                } else if (eid == MOVE_EFFECT_RAGEPOWDER) {
+                    target->volatile_flags |= VOL_RAGE_POWDER;
+                } else if (eid == MOVE_EFFECT_SIDE) {
+                    SideState* sd = &s->sides[act->side];
+                    uint8_t* slot_ptr = NULL;
+                    switch (mv->secondary_arg & 0x07u) {
+                    case 0u: slot_ptr = &sd->tailwind_turns; break;
+                    case 1u: slot_ptr = &sd->reflect_turns; break;
+                    case 2u: slot_ptr = &sd->light_screen_turns; break;
+                    case 3u: slot_ptr = &sd->aurora_veil_turns; break;
+                    case 4u: slot_ptr = &sd->safeguard_turns; break;
+                    case 5u: slot_ptr = &sd->mist_turns; break;
+                    default: break;
+                    }
+                    if (slot_ptr != NULL) {
+                        if (*slot_ptr > 0u) {
+                            eff_ok = 0;   /* addSideCondition 已存在且無 onSideRestart → fail */
+                        } else {
+                            *slot_ptr = (uint8_t)((mv->secondary_arg & 0x07u) == 0u ? 4u : 5u);
+                        }
+                    }
+                } else if (eid == MOVE_EFFECT_FIELD) {
+                    /* addPseudoWeather：已存在且有 onFieldRestart → 執行 restart
+                     *（trickroom：removePseudoWeather，不重加 → turns=0，招式成功）；
+                     * 複驗員 B4。 */
+                    if (s->field.trick_room_turns > 0u) {
+                        s->field.trick_room_turns = 0u;
+                    } else {
+                        s->field.trick_room_turns = 5u;
+                    }
+                } else if (eid == MOVE_EFFECT_CONFUSION) {
+                    /* addVolatile：已存在（無 onRestart → fail）、Safeguard
+                     * onTryAddVolatile（Move、target !== source）→ fail */
+                    if ((target->volatile_flags & VOL_CONFUSION) != 0u ||
+                        (s->sides[t_side].safeguard_turns > 0u && t_side != act->side)) {
+                        eff_ok = 0;
+                    } else {
+                        target->volatile_flags |= VOL_CONFUSION;
+                        target->vol.confusion_turns = (uint8_t)gen5_random_from(&s->rng.gen5, 2u, 6u);
+                    }
+                } else if (eid == MOVE_EFFECT_HEAL) {
+                    /* runMoveEffects heal：hp >= maxhp → -fail（damage[i]=false、
+                     * didAnything null → break 早退）；heal amount =
+                     * round(baseMaxhp * num/den)（gen>=5 round），無骰 */
+                    if (target->hp >= target->max_hp) {
+                        eff_ok = 0;
+                    } else {
+                        const int num = (int)(mv->secondary_arg & 0x07u);
+                        const int den = (int)((mv->secondary_arg >> 4) & 0x07u);
+                        int amount = ((int)target->max_hp * num + den / 2) / den;
+                        if (amount < 1) amount = 1;
+                        int healed = (int)target->max_hp - (int)target->hp;
+                        if (healed > amount) healed = amount;
+                        target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                    }
+                }
+                if (!eff_ok) {
                     hit_failed = 1;
+                    any_false = 1;
                     break;
                 }
-            } else if (eid == MOVE_EFFECT_BOOSTS) {
-                int b_idx = 0, b_delta = 0;
-                boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
-                apply_boost(target, b_idx, b_delta);
-            } else if (eid == MOVE_EFFECT_SELF_BOOSTS) {
-                int b_idx = 0, b_delta = 0;
-                boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
-                apply_boost(attacker, b_idx, b_delta);
-            } else if (eid == MOVE_EFFECT_PROTECT) {
-                const uint8_t variant = mv->secondary_arg & 0x07u;
-                const uint64_t vbit =
-                    variant == 0u ? VOL_PROTECT :
-                    variant == 1u ? VOL_SPIKY_SHIELD :
-                    variant == 2u ? VOL_BANEFUL_BUNKER :
-                    variant == 3u ? VOL_BURNING_BULWARK :
-                    variant == 4u ? VOL_SILK_TRAP : VOL_KINGSSHIELD;
-                /* volatileStatus → addVolatile（同回合重複不可達；Safeguard 不擋自身） */
-                target->volatile_flags &= ~VOL_PROTECT_FAMILY;
-                target->volatile_flags |= vbit;
-                /* move.onHit → addVolatile('stall')：onStart(counter=3)/onRestart(*3) */
-                {
-                    const int n = target->vol.protect_streak & 0x07u;
-                    target->vol.protect_streak =
-                        (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
-                }
-            } else if (eid == MOVE_EFFECT_SIDE) {
-                /* addSideCondition：已存在且無 onSideRestart → fail（無骰） */
-                SideState* sd = &s->sides[act->side];
-                uint8_t dur = 0u;
-                switch (mv->secondary_arg & 0x07u) {
-                case 0u: if (sd->tailwind_turns == 0u) { sd->tailwind_turns = 4u; } break;
-                case 1u: if (sd->reflect_turns == 0u) { sd->reflect_turns = 5u; } break;
-                case 2u: if (sd->light_screen_turns == 0u) { sd->light_screen_turns = 5u; } break;
-                case 3u: if (sd->aurora_veil_turns == 0u) { sd->aurora_veil_turns = 5u; } break;
-                case 4u: if (sd->safeguard_turns == 0u) { sd->safeguard_turns = 5u; } break;
-                case 5u: if (sd->mist_turns == 0u) { sd->mist_turns = 5u; } break;
-                default: break;
-                }
-                (void)dur;
-            } else if (eid == MOVE_EFFECT_FIELD) {
-                /* addPseudoWeather（trickroom，duration 5；已存在 → fail 無骰） */
-                if (s->field.trick_room_turns == 0u) {
-                    s->field.trick_room_turns = 5u;
-                }
-            } else if (eid == MOVE_EFFECT_CONFUSION) {
-                /* addVolatile('confusion')：已存在（無 onRestart → fail）、
-                 * Safeguard onTryAddVolatile（Move、target !== source）→ fail；
-                 * onStart：time = random(2,6) = 2..5 */
-                if ((target->volatile_flags & VOL_CONFUSION) == 0u &&
-                    !(s->sides[t_side].safeguard_turns > 0u && t_side != act->side)) {
-                    target->volatile_flags |= VOL_CONFUSION;
-                    target->vol.confusion_turns = (uint8_t)gen5_random_from(&s->rng.gen5, 2u, 6u);
-                }
+            } else if (mv->effect_id >= 60u && mv->effect_id <= 62u) {
+                /* damageCallback 傷害系（getDamage 直回值：無 crit/randomizer/骰）；
+                 * Endeavor 之 TryImmunity 於上方 steps 檢查 */
+                /* dmg 由下段 damage 計算取代（cb_mode） */
             }
-        }
 
-        /* --- secondaries（傷害招式；per hit per target）---
-         * secondaries()：每個 secondary 必擲 random(100)（chance 檢查在骰後）；
-         * 失敗不產生 damage[i]=false（didSomething null）→ 不 break。
-         * M3c-1 編碼：單一 secondary（status 或單項 boost）。
-         * flinch 等 unencodable secondary 僅消耗骰（M3c-2 補狀態）。 */
-        if (damaging && mv->secondary_chance > 0u) {
-            const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
-            if ((int)roll < (int)mv->secondary_chance) {
-                const uint8_t arg = mv->secondary_arg;
-                if ((arg & BOOST_ARG_MARKER) != 0u) {
-                    /* 能力階級類（bit3 標記；次招式固定作用於目標） */
-                    int b_idx = 0, b_delta = 0;
-                    boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
-                    if (target->hp != 0u) apply_boost(target, b_idx, b_delta);
-                } else if ((arg & 0x07u) != 0u) {
-                    /* 狀態碼類：trySetStatus（失敗 → 無事、不 break） */
-                    try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
+            /* --- secondaries（傷害招式；per hit per target）--- */
+            if (damaging && mv->secondary_chance > 0u) {
+                const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
+                if ((int)roll < (int)mv->secondary_chance) {
+                    const uint8_t arg = mv->secondary_arg;
+                    if ((arg & BOOST_ARG_MARKER) != 0u) {
+                        int b_idx = 0, b_delta = 0;
+                        boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
+                        if (target->hp != 0u) apply_boost(target, b_idx, b_delta);
+                    } else if ((arg & 0x07u) == 7u) {
+                        /* SECONDARY_FLINCH：addVolatile('flinch')（duration 1，無骰） */
+                        if (target->hp != 0u) target->volatile_flags |= VOL_FLINCH;
+                    } else if ((arg & 0x07u) != 0u) {
+                        try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
+                    }
+                    /* arg == 0：unencodable secondary —— 僅消耗骰 */
                 }
-                /* arg == 0：unencodable secondary（如 flinch）——僅消耗骰（M3c-2 補） */
             }
         }
+        if (hit_failed) break;   /* damage[i]=false → break 於 hit 迴圈（同引擎
+                                  * line 1019）→ 跳過本擊 per-hit Update（B3） */
 
         /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）
          * → inner eachEvent('Update')；M3b 下每執行之擊必觸發 */
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
-        if (!attacker->hp) { hit++; break; }   /* 攻擊者自斃（引擎 hit++ 後 break） */
+        if (!attacker->hp) break;   /* 攻擊者自斃（hit++ 語意由 hit_failed=false 涵蓋） */
     }
     /* hit===1 早退（line 1037）：無 resolveFaints/反傷/loop-end Update
      * （resolveFaints 由 runAction 尾段照常執行） */
@@ -817,17 +999,12 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     }
 
     /* 迴圈後 eachEvent('Update')：damage.some(!!val || val === 0)
-     * —— accounting 後 damage[i] ∈ {0, number}，M3b 下有擊必觸發；
-     * （hit===1 全部提前 break 之路徑已於上方 return） */
+     * —— accounting 後 damage[i] ∈ {0, number}，M3b 下有擊必觸發 */
     if (hits_executed > 0) {
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
     }
-    /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-2 */
+    /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-3 */
 }
-
-/* ------------------------------------------------------------------------- */
-/* 回合執行                                                                    */
-/* ------------------------------------------------------------------------- */
 
 /* ------------------------------------------------------------------------- */
 /* 回合末 residual（case 'residual'：updateSpeed 後 eachEvent('Residual')）      */
@@ -848,6 +1025,10 @@ typedef struct {
     uint64_t vbit;       /* kind 3：volatile 位元 */
     uint8_t  scond;      /* kind 4：side variant */
 } ResHandler;
+
+/* 上限計算：field 1 + 2 side×6 side cond = 12 + 4 mon×(status 1 + volatile 6 + stall 1)
+ * = 28 → 合計 41；取 48 留餘裕（複驗員 B1：原 16 會溢位）。 */
+#define RES_HANDLER_MAX 48
 
 static int res_compare(const ResHandler* a, const ResHandler* b) {
     /* comparePriority：order asc（0 → 4294967296）→ priority(0) → speed desc →
@@ -872,7 +1053,7 @@ static void residual_direct_damage(BattleState* s, int side, int team_idx, uint3
 }
 
 static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
-    ResHandler h[16];
+    ResHandler h[RES_HANDLER_MAX];
     int n = 0;
 
     /* field pseudoWeather（onFieldResidualOrder 27 / subOrder 1） */
@@ -922,34 +1103,49 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
+            if (n >= RES_HANDLER_MAX - 8) continue;   /* 邊界保護（B1） */
             const MonState* mon = &s->mons[side][ti];
-            /* status handler（onResidual callback；order/subOrder 依 conditions.ts） */
+            /* status handler（onResidual callback；order/subOrder 依 conditions.ts；
+             * effectType 'Status' 無 effectTypeOrder 預設 → subOrder 0（N4）） */
             if (mon->status & STATUS_PSN) {
                 memset(&h[n], 0, sizeof(h[n]));
-                h[n].order = 9u; h[n].sub_order = 2u; h[n].kind = 0u;
+                h[n].order = 9u; h[n].sub_order = 0u; h[n].kind = 0u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
             if (mon->status & STATUS_TOX) {
                 memset(&h[n], 0, sizeof(h[n]));
-                h[n].order = 9u; h[n].sub_order = 2u; h[n].kind = 2u;
+                h[n].order = 9u; h[n].sub_order = 0u; h[n].kind = 2u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
             if (mon->status & STATUS_BRN) {
                 memset(&h[n], 0, sizeof(h[n]));
-                h[n].order = 10u; h[n].sub_order = 2u; h[n].kind = 1u;
+                h[n].order = 10u; h[n].sub_order = 0u; h[n].kind = 1u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
-            /* volatile handlers（duration 存在即收集；守住家族 dur 1、stall dur 2；
-             * 收集序：守住家族 volatile 先、stall 後（onHit 於 volatileStatus 之後）） */
+            /* volatile handlers（duration 存在即收集；守住家族/endure/followme/
+             * ragepowder/flinch dur 1、stall dur 2；收集序 = volatile 建立序之
+             * 固定近似：守住家族 → endure → followme → ragepowder → flinch → stall；
+             * 同持有者多 handler 平局洗牌由排序結構處理） */
             if ((mon->volatile_flags & VOL_PROTECT_FAMILY) != 0u) {
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
                 h[n].vbit = mon->volatile_flags & VOL_PROTECT_FAMILY; n++;
+            }
+            for (int vb = 0; vb < 4; vb++) {
+                static const uint64_t VD_BITS[4] = {VOL_ENDURE, VOL_FOLLOW_ME,
+                                                    VOL_RAGE_POWDER, VOL_FLINCH};
+                if ((mon->volatile_flags & VD_BITS[vb]) != 0u) {
+                    memset(&h[n], 0, sizeof(h[n]));
+                    h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                    h[n].speed = speed_cache[side][slot];
+                    h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                    h[n].vbit = VD_BITS[vb]; n++;
+                }
             }
             if ((mon->vol.protect_streak >> 4) != 0u) {   /* stall 剩餘回合 > 0 */
                 memset(&h[n], 0, sizeof(h[n]));
@@ -964,7 +1160,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
     {
         int sorted = 0;
         while (sorted + 1 < n) {
-            int next_idx[16];
+            int next_idx[RES_HANDLER_MAX];
             int nidx = 1;
             next_idx[0] = sorted;
             for (int i = sorted + 1; i < n; i++) {
@@ -1025,6 +1221,9 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             if ((rh->vbit & VOL_PROTECT_FAMILY) != 0u) {
                 /* 守住家族 volatile（duration 1）→ 結束移除 */
                 mon->volatile_flags &= ~rh->vbit;
+            } else if (rh->vbit != 0u) {
+                /* endure/followme/ragepowder/flinch（duration 1）→ 結束移除 */
+                mon->volatile_flags &= ~rh->vbit;
             } else {
                 /* stall（duration 2）：回合末 -1；歸 0 → counter 歸零 */
                 uint8_t turns = (uint8_t)(mon->vol.protect_streak >> 4);
@@ -1077,6 +1276,24 @@ static void tail_resort(BattleState* s, TurnQueue* q, const StaticDB* db,
                         int32_t speed_cache[SIDE_COUNT][2]) {
     if (q->count == 0) return;
     if (q->list[0].kind != TA_MOVE) return;  /* 'move' / 'runDynamax'（後者 M4 前） */
+    /* getActionSpeed 重算：champions getTarget 對 spread 目標之
+     * validTargetLoc 恆 false → 每個佇列中 spread move 各擲 1 randomFoe 骰 */
+    for (int i = 0; i < q->count; i++) {
+        const TurnAction* ra = &q->list[i];
+        if (ra->kind != TA_MOVE || ra->side < 0) continue;
+        const MoveEntry* rmv = staticdb_get_move(db, ra->move_id);
+        if (rmv && (rmv->target == TARGET_ALL_ADJACENT ||
+                    rmv->target == TARGET_ALL_ADJACENT_FOES)) {
+            int alive_foes = 0;
+            for (int fslot = 0; fslot < 2; fslot++) {
+                const int8_t fti = s->active_slots[1 - ra->side][fslot];
+                if (fti >= 0 && s->mons[1 - ra->side][fti].hp != 0u) alive_foes++;
+            }
+            if (alive_foes > 0) {
+                (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+            }
+        }
+    }
     update_speed_cache(s, speed_cache, db);  /* this.updateSpeed() */
     for (int i = 0; i < q->count; i++) {
         TurnAction* a = &q->list[i];
@@ -1099,6 +1316,22 @@ static void tail_resort(BattleState* s, TurnQueue* q, const StaticDB* db,
 int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, TurnTrace* trace) {
     if (s->phase != PHASE_TURN_ACTION) return -1;
     if (s->game_over) return -2;
+
+    /* 複驗員 B2：公共 API 索引參數驗證（move_slot/target/switch_team_idx）；
+     * 非法 action 視為 JOINT_NONE（跳過建佇列），不得越界存取。 */
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            JointAction* ja = (JointAction*)&choice->act[side][slot];
+            if (ja->kind == JOINT_MOVE &&
+                (ja->move_slot >= MOVE_SLOTS ||
+                 !(ja->target_side == 0xFFu ||
+                   (ja->target_side < SIDE_COUNT && ja->target_slot < 2)))) {
+                memset(ja, 0, sizeof(*ja));
+            } else if (ja->kind == JOINT_SWITCH && ja->switch_team_idx >= TEAM_SIZE) {
+                memset(ja, 0, sizeof(*ja));
+            }
+        }
+    }
 
     TurnQueue q;
     q.count = 0;
@@ -1157,6 +1390,34 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 a.move_slot = ja->move_slot;
                 a.target_side = ja->target_side;
                 a.target_slot = ja->target_slot;
+                /* resolveAction（commit）：getActionSpeed（champions）→ getTarget →
+                 * validTargetLoc 對 spread 目標恆 false → getRandomTarget 必擲 1 骰；
+                 * targetless（無法在選擇階段指定目標者僅 spread 類）再加 1 骰
+                 * （targetLoc pick）。fainted 敵方不列入；全滅 → 無骰。 */
+                const int spread_tgt =
+                    (mv->target == TARGET_ALL_ADJACENT || mv->target == TARGET_ALL_ADJACENT_FOES);
+                if (spread_tgt || (a.target_side == 0xFFu &&
+                    mv->target != TARGET_SELF && mv->target != TARGET_ALL &&
+                    mv->target != TARGET_ALLY_SIDE && mv->target != TARGET_ALLY_TEAM &&
+                    mv->target != TARGET_ADJACENT_ALLY_OR_SELF)) {
+                    int foe_slots[2];
+                    int alive_foes = 0;
+                    for (int fslot = 0; fslot < 2; fslot++) {
+                        const int8_t fti = s->active_slots[1 - side][fslot];
+                        if (fti < 0) continue;
+                        if (s->mons[1 - side][fti].hp == 0u) continue;
+                        foe_slots[alive_foes++] = fslot;
+                    }
+                    if (alive_foes > 0) {
+                        uint32_t pick;
+                        if (a.target_side == 0xFFu) {
+                            pick = gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+                            a.target_side = (uint8_t)(1 - side);
+                            a.target_slot = (uint8_t)foe_slots[pick];
+                        }
+                        (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);   /* getActionSpeed 之 getTarget */
+                    }
+                }
                 queue_push(&q, &a);
             } else if (ja->kind == JOINT_SWITCH) {
                 memset(&a, 0, sizeof(a));
@@ -1235,6 +1496,13 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
              *     未中續行
              *   - par（champions 覆寫 1/8）：命中 → cant 中止
              * 中止 = BeforeMove false → MoveAborted → runMove 早退（尾段照常）。 */
+            /* willAct（battle-queue.ts）：佇列剩餘 move/switch/instaswitch/shift；
+             * protect 家族 onPrepareHit 短路用（複驗員 B5）。 */
+            int will_act_after = 0;
+            for (int qi = 0; qi < q.count; qi++) {
+                const uint8_t k = q.list[qi].kind;
+                if (k == TA_MOVE || k == TA_SWITCH) { will_act_after = 1; break; }
+            }
             {
                 int before_move_abort = 0;
                 const uint8_t st_bits = mon->status & 0xF8u;
@@ -1261,6 +1529,11 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                             before_move_abort = 1;   /* cant freeze */
                         }
                     }
+                }
+                if (!before_move_abort && (mon->volatile_flags & VOL_FLINCH) != 0u) {
+                    /* flinch condition onBeforeMove（priority 8）：cant 中止；
+                     * volatile 留待 residual 清除（duration 1） */
+                    before_move_abort = 1;
                 }
                 if (!before_move_abort && (mon->volatile_flags & VOL_CONFUSION) != 0u) {
                     uint8_t t = mon->vol.confusion_turns;
@@ -1293,7 +1566,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 }
                 if (before_move_abort) break;   /* 中止 → 尾段照常 */
             }
-            exec_move_damage(s, &act, db, speed_cache);
+            exec_move_damage(s, &act, db, speed_cache, will_act_after);
             break;
         }
         case TA_RESIDUAL:

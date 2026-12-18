@@ -6,6 +6,66 @@
 
 ---
 
+## 2026-12-18｜M3c-2 交付：重導向/spread/flinch/Endure/heal/damageCallback ＋ 複驗員 5 項阻斷修復（84 案例 / 7269 檢查零誤差）
+
+- **複驗員（M3c-1）判定 FAIL → 全數修復**：
+  - **B1** residual handler 陣列 `h[16]` 溢位（理論上限 41）→ `RES_HANDLER_MAX 48`
+    + 收集邊界保護；volatile handler 收集擴至 endure/followme/ragepowder/flinch
+    （各為獨立 handler，duration 1 → residual 移除）。
+  - **B2** 公共 API 索引未驗證 → `turn_step` 入口驗證 move_slot/target_side/
+    target_slot/switch_team_idx（非法 → JOINT_NONE）；`apply_boost` idx 界檢。
+  - **B3** 失敗效果（boost 階級已滿/side condition 已存在/confusion 已存在或被
+    Safeguard 擋/heal 滿血）未走 hit===1 早退 → 統一三態 dispatch（成功 1/失敗 0
+    → `hit_failed` → break 於 hit 迴圈（跳過 per-hit Update）→ 無 loop-end Update）
+    ——實測速度平局下 PRNG 串流一致（b3_boost_fail_tie/b3_tailwind_dup_tie 回歸）。
+  - **B4** Trick Room 重複使用：`onFieldRestart` → removePseudoWeather（不重加
+    → turns=0、招式視為成功）。
+  - **B5** 守住家族 `onPrepareHit` 缺 `!!queue.willAct()` → 佇列無剩餘
+    move/switch 時招式失敗（無骰、streak 不動；b5_protect_last_fails 回歸）。
+  - 非阻斷：N3（守住攔截移除敵我限制）、N4（status handler subOrder 2→0）、
+    N9（`.gitattributes` 固定案例檔 LF）。N1/N2/N5/N6/N8/N10 記入 M3c-3/M3d 待辦。
+- **M3c-2 新功能**：
+  - **重導向**：getMoveTargets 內 RedirectTarget（priorityEvent fastExit）——
+    followme/ragepowder volatile（onFoeRedirectTargetPriority 1、speed desc）；
+    ragepowder 草系攻擊者免疫（runStatusImmunity('powder')）。
+  - **spread 多目標管線**：exec_move_damage 重構（MoveTgt 陣列；allAdjacent =
+    鄰接隊友→雙敵；逐目標 TryHit 攔截/免疫/命中骰 → 多目標 hit loop；
+    **spread ×0.75**（modifyDamage spreadHit 分支——damage.c 已有實作，
+    `din.move.spread_hit` 接線）；多目標反傷 totalDamage 累計）。
+  - **getTarget/PRNG 骰序完整解碼**（實測 dist）：`validTargetLoc` 對 spread
+    目標恆 false → 每次 getActionSpeed 對佇列中每個 spread move 擲 1 randomFoe 骰：
+    commit（resolveAction targetless pick + getActionSpeed）2 骰、
+    每次 tail_resort 對每個佇列 spread move 1 骰、執行時 getTarget 1 骰；
+    targetless 一般目標招式在雙打選擇階段即被拒（不存在）。
+  - **flinch**：secondary 編碼碼 7（volatileStatus 'flinch'；fakeout 100%/
+    ironhead 20% 等）；onBeforeMove priority 8（cant 中止）；
+    secondary per-target 施加（無骰）。
+  - **Endure**：effect_id 10（VOL_ENDURE + 共用 stall streak）；
+    onDamage（priority -10）damage ≥ hp → hp-1（殘 1 HP）。
+  - **heal**：effect_id 13（arg num|den<<4；recover/roost [1,2]）；
+    滿血 → fail（早退）；round(baseMaxhp×num/den) clamp（無骰）。
+  - **damageCallback 傷害系**：effect_id 60 superfang / 61 ruination
+    （trunc(target.hp/2) clamp≥1）、62 endeavor（target.hp − source.hp；
+    onTryImmunity source.hp ≥ target.hp → -immune 無骰）——getDamage 直回值、
+    無 crit/randomizer 骰。
+- **校準**：案例 64 → **84**（+20：red_followme、red_ragepowder_grass、
+  spread_eq_two、spread_eq_protect、st_endure_survive、st_flinch_fakeout、
+  sec_flinch_ironhead_hit/none（scanFlinch 種子掃描）、st_recover_full/heal、
+  dmg_superfang、dmg_ruination、dmg_endeavor（+fail 變體）、st_confuseray_selfhit
+  （scanConfusionHit）、st_thunderwave_ground、b3_boost_fail_tie、
+  b3_tailwind_dup_tie、b4_trickroom_reuse、b5_protect_last_fails）；
+  產生器確定（sha `A7389204…` 重跑逐位元相同）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=189/FAIL=0；
+  damage 409/13056 fail=0；**turn 84 案例/7269 檢查 fail=0**；sanitize-trap PASS。
+- **未處理（M3c-3 待辦）**：absorb 型 TryHit 免疫副作用（Flash Fire/Water Absorb/
+  Volt Absorb 等 onTryHit → null/NOT_FAIL 攔截 + volatile/heal 副作用）、
+  weather/terrain 招式、多重能力階級招式（schema 擴充）、psywave/damageCallback
+  其餘、tox stage 7 上限、fainted 個體 volatile 殘留、ability Immunity handler、
+  N1/N2/N5/N6/N8/N10（複驗員清單）、吞吐量基準（M4）。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-1 交付：secondary 管線 + 異常施加/免疫 + 能力升降 + 守住家族 + 場地狀態 + 回合末 residual 基礎（64 案例 / 5549 檢查零誤差）
 
 - **摘要**：M3c-1 完成——`turn.c` 擴充：① secondary 管線（傷害招式 per hit per target
