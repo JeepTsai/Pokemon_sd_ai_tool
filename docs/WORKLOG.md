@@ -39,7 +39,7 @@
   雙產生器 --check PASS。
 - **M3d-2 全閉環**（批二至批六三全數落地＋複驗全 PASS）——下一站
   M4：OpenMP 平行＋Python 綁定＋N-b 正式吞吐 bench。
-- **Commit**：本 commit（批六三複驗收斂；M3d-2 關帳）。
+- **Commit**：`c45321a`（批六三複驗收斂；M3d-2 關帳）。
 
 ---
 
