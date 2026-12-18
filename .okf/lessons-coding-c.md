@@ -142,3 +142,13 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
    狀態（高位旗標）再判純旗標；邊界值（重疊首位）一律入測試。
    同源引擎級碰撞（turn.c/damage.c/effects.c 之 BRN 讀點）為
    既有缺陷、另立批次（見 WORKLOG 待辦）。
+
+**B3 修復批次補充（2026-12-19）**：
+9. **擴寬共用欄位之值域＝掃全部消費端**——M3d-2 N2 把 tox 計數 mask
+   0x07 拓寬 0x0F（修 cap 7→15），只改了寫入端與 tox 自身讀點，**未掃
+   同欄位之其他旗標讀點**：bit3=STATUS_BRN 於 stage 8..15 被計數位元
+   撞上 → 回合末 burn 殘餘多扣 1/16、物攻誤減半、Flare Boost 誤觸
+   （M4-c 複驗探針揭露；校準案例未達 stage 8 故潛伏一整個里程碑）。
+   規則：改任何「多位共用」之位元欄位值域時，grep 同欄位全部旗標常數
+   之讀點逐一審；BRN 家族讀點一律謂詞 `(BRN && !TOX)`（tox_stage8_
+   burn_collision 案例錨定，突變 a/b/c 三點全爆）。

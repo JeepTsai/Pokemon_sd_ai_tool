@@ -5,6 +5,46 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜B3 引擎級修復：tox stage≥8 × STATUS_BRN(bit3) 碰撞——案例先行的三讀點謂詞修（回合末 burn 殘餘/物攻灼傷減半/Flare Boost）；新校準案例 tox_stage8_burn_collision（tox 注入器擴 stage 參數；turn 139 案例/12557 檢查 fail=0）
+
+- **背景（M4-c 複驗探針揭露之既有缺陷，2026-12-18 列首位待辦）**：
+  ids.h status bits0..3 為 tox/frz/slp 共用計數、bit3=STATUS_BRN；
+  M3d-2 N2 把 tox mask 0x07 拓寬 0x0F（cap 7→15 修復）時未掃 BRN 讀點
+  → stage 8..15 撞 bit3：回合末 burn 殘餘多扣 1/16（複驗實測 stage 9
+  扣 120≠108）、物攻灼傷誤減半、Flare Boost 誤觸。既有校準案例未達
+  stage 8（潛伏自 M3d-2）。
+- **交付（案例先行——校準體系標準流程）**：
+  - **gen_turn_cases.mjs 注入器擴充**：status 元組可帶第 4 元素＝tox
+    段數（vendor setStatus 後直寫 statusState.stage，無骰——frz time
+    同族先例）；U 行輸出 64+stage。既有案例輸出 byte 不變（--check
+    PASS、diff 純新增 55 行）。
+  - **新案例 tox_stage8_burn_collision**（turn 138→139）：Conkeldurr
+    （bodyslam 物理探針）＋Chandelure（flareboost+flamethrower 特攻
+    探針）雙活躍同注 tox stage 8（U=72）——一案例三分歧探針。
+    產生期自抓：首版 Heatran（Steel）被 vendor setStatus 免疫拒絕——
+    產生器 throw 防呆即攔（換 Chandelure）。
+  - **三讀點謂詞修**（BRN 家族一律 `(BRN && !TOX)`；註解引 B3）：
+    turn.c 回合末殘餘收集、damage.c burn_halve、effects.c Flare Boost。
+    slp 前置閘（st_bits==0 含 TOX 位）與 aggregate mask（含 TOX）掃描
+    證不受碰撞影響——不動。
+- **修復前 tripwire 實錄**：新案例對未修引擎 FAIL——HPe s0 slot0
+  C=70 expected=81（多扣 1/16=11）——校準體系如設計咬合。
+- **突變自查 a/b/c 全爆（temp 副本）**：逐一還原各讀點為修前條件——
+  a 回合末殘餘 → C=70≠81；b 物攻減半 → HPe s1 C=159≠57（Blissey
+  受擊不足）；c Flare Boost → C=23≠57（×1.5 誤觸）。還原後全套回綠。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 139 案例/12557 檢查 fail=0**（12467+90：新案例全列比對）、
+  **multiturn 24 案例/7217 檢查 fail=0**、test_api 78 斷言 fail=0、
+  test_encode 52 斷言 fail=0；`make sanitize-trap` 全綠；雙產生器
+  `--check` PASS（byte 一致）；案例檔 diff 純新增（0 刪改）。
+- **OKF 回寫**：lessons-coding-c §8 增條 9（擴寬共用欄位值域＝掃全部
+  消費端；BRN 家族讀點謂詞化）。
+- **待辦**：複驗 B3 批次；其後 M4-d Python bindings（M4 收官）。
+  既有備註：完整 ASAN 待 Linux/Clang 補跑。
+- **Commit**：本 commit（B3）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-c 複驗 re-confirm PASS（全閉環）＋殘留 N-r1..3 順手收斂——M4-c 關帳；B3 引擎級 tox-BRN 碰撞升為首位待辦
 
 - **複驗（c-sim-verifier，對 fix `bb9200f`）針對性複確認 PASS**：

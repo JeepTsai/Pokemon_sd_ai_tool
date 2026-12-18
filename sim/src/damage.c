@@ -321,8 +321,10 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
         }
     }
 
-    /* --- 灼傷減半 --- */
-    p->burn_halve = (atk->status & STATUS_BRN) && is_physical &&
+    /* --- 灼傷減半（複驗 B3：tox stage≥8 計數位元撞 BRN bit3——
+     *     帶 !TOX 謂詞，劇毒物攻不得誤減半）--- */
+    p->burn_halve = (atk->status & STATUS_BRN) != 0u &&
+                    (atk->status & STATUS_TOX) == 0u && is_physical &&
                     atk->ability_id != ABILITY_GUTS &&
                     !(entry != NULL && entry->move_id == MOVE_FACADE);
 

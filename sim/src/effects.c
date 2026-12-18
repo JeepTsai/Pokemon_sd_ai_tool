@@ -290,8 +290,9 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         /* champions mod：Toxic Boost 為 chainModify(2)（主線為 1.5x） */
         acc = effect_chain(acc, 2, 1);
     }
+    /* 複驗 B3：BRN 位元在 tox stage≥8 被計數位元撞上——帶 !TOX 謂詞。 */
     if (atk->ability_id == ABILITY_FLAREBOOST && move_category(ctx) == CATEGORY_SPECIAL &&
-        (atk->status & STATUS_BRN)) {
+        (atk->status & STATUS_BRN) != 0u && (atk->status & STATUS_TOX) == 0u) {
         acc = effect_chain(acc, 3, 2);
     }
 

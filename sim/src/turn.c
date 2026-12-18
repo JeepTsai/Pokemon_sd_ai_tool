@@ -1709,7 +1709,11 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
-            if (mon->status & STATUS_BRN) {
+            /* 複驗 B3（M4-c 探針揭露）：tox stage 8..15 之計數位元（bits0..3）
+             * 與 STATUS_BRN（bit3）重疊——BRN 讀點一律帶 !TOX 謂詞，
+             * 否則劇毒個體回合末多扣 1/16（tox_stage8_burn_collision 錨定）。 */
+            if ((mon->status & STATUS_BRN) != 0u &&
+                (mon->status & STATUS_TOX) == 0u) {
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 10u; h[n].sub_order = 0u; h[n].kind = 1u;
                 h[n].speed = speed_cache[side][slot];

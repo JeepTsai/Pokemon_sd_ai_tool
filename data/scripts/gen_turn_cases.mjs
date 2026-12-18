@@ -123,9 +123,14 @@ function injectState(battle, inj) {
   for (const [side, slot, hp] of inj.hp ?? []) {
     battle.sides[side].active[slot].hp = Math.min(hp, battle.sides[side].active[slot].maxhp);
   }
-  for (const [side, slot, status] of inj.status ?? []) {
+  for (const [side, slot, status, toxStage] of inj.status ?? []) {
     const ok = battle.sides[side].active[slot].setStatus(status, null);
     if (!ok) throw new Error(`setStatus(${status}) 失敗（免疫？）side=${side} slot=${slot}`);
+    /* B3（M4-c 複驗）：tox 可帶第 4 元素＝注入段數（statusState.stage——
+     * setStatus 後直寫，無骰；frz time 同族先例）。tox 預設 stage 0。 */
+    if (status === 'tox' && toxStage !== undefined) {
+      battle.sides[side].active[slot].statusState.stage = toxStage;
+    }
   }
   for (const [side, slot, idx, value] of inj.boosts ?? []) {
     const keys = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
@@ -1208,6 +1213,23 @@ addCase('facade_tox', {
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* --- B3（M4-c 複驗揭露）：tox stage≥8 之計數位元（bits0..3）與
+ *     STATUS_BRN（bit3）重疊——引擎三處 BRN 讀點不得誤觸：
+ *     (a) turn.c 回合末 burn 殘餘（不得與 tox 9/16 疊加）；
+ *     (b) damage.c 物攻灼傷減半（Conkeldurr bodyslam 不得減半）；
+ *     (c) effects.c Flare Boost（Heatran flamethrower 特攻不得 ×1.5）。
+ *     雙活躍同注 tox stage 8（U=72）：一次案例三探針；Stt 回合末 status
+ *     = 64+9=73 兩活躍各一對。--- */
+addCase('tox_stage8_burn_collision', {
+  a: [
+    mon('Conkeldurr', { evs: { atk: 32 }, moves: ['bodyslam', 'splash'] }),
+    mon('Chandelure', { ability: 'flareboost', evs: { spa: 32 }, moves: ['flamethrower', 'splash'] }),
+  ],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn', { evs: {} })],
+  status: [[0, 0, 'tox', 8], [0, 1, 'tox', 8]],
+  choices: { p1: `move 1 1, move 1 1`, p2: `move 1, move 1` },
+});
+
 /* --- B4：天氣/場地事件 speedSort（4 隻同速 30；WeatherChange/TerrainChange
  *     與 eachEvent('Weather')/Update 之洗牌耗 PRNG）--- */
 const TIE4 = {
@@ -1345,12 +1367,17 @@ function runCase(c) {
   for (const [sideN, slot, stat] of c.quark ?? []) lines.push(`V ${sideN} ${slot} ${stat}`);
   for (const [sideN, slot] of c.flashfire ?? []) lines.push(`F ${sideN} ${slot}`);
   /* U 行：異常注入（16=par 8=brn 32=psn 64=tox 128=frz）；slp 需攤平計數骰、
-   * 不支援注入（案例不得使用） */
+   * 不支援注入（案例不得使用）；tox 第 4 元素＝段數（64+stage；B3 案例
+   * stage 8..15 → 計數位元與 brn bit3 重疊之校準）。 */
   const STATUS_BITS = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
-  for (const [sideN, slot, status] of c.status ?? []) {
+  for (const [sideN, slot, status, toxStage] of c.status ?? []) {
     const bits = STATUS_BITS[status];
     if (bits === undefined) throw new Error(`U 注入不支援狀態 '${status}'（案例 ${c.name}）`);
-    lines.push(`U ${sideN} ${slot} ${bits}`);
+    if (status === 'tox' && toxStage !== undefined) {
+      lines.push(`U ${sideN} ${slot} ${bits + toxStage}`);
+    } else {
+      lines.push(`U ${sideN} ${slot} ${bits}`);
+    }
   }
 
   /* A 行（玩家選擇）：由 choices 字串解析為結構化行動 */
