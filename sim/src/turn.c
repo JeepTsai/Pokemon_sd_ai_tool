@@ -2053,7 +2053,10 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
     for (int side = 0; side < SIDE_COUNT; side++) {
         for (int slot = 0; slot < 2; slot++) {
             const JointAction* ja = &choice->act[side][slot];
-            if (ja->kind != JOINT_MOVE) continue;
+            /* 複驗 N1（M4-a sim_step 對外直通後升級）：界檢須先於索引讀取
+             * ——move_slot>=4 於此處先跳過，下方清洗迴圈隨後將其歸零為
+             * JOINT_NONE；合法輸入行為完全不變（既有 12467/7217 案例）。 */
+            if (ja->kind != JOINT_MOVE || ja->move_slot >= MOVE_SLOTS) continue;
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
             const MonState* mon = &s->mons[side][ti];

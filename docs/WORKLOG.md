@@ -5,6 +5,61 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-a 複驗 FAIL（B1/B2/B3）→ 收斂：RolloutResult padding 全清零（跨行程指紋穩定 1794fad4）、未知 species 守衛隔離測試、雪崩向量硬編碼釘死、turn.c -3 界檢前置（test_api 54→60 斷言）
+
+- **複驗（c-sim-verifier）判定 FAIL——B1/B2/B3（N1-N3 併入本次收斂）**：
+  - **PASS 面全數獨立重現**：全套基準 clean rebuild（0 警告、四套案例
+    數一致）、等價探針自寫版（16/18 回合全狀態 memcmp=0）、-3 鏡像
+    探針（3 場抽樣、96 招位檢查 fail=0）、DLL -static 冒煙（匯入表僅
+    KERNEL32/msvcrt/USER32）、衛生（repo_guard/git status/U+FFFD 全淨）。
+  - **B1（阻斷）**：RolloutResult 有 3 bytes padding（offset 1/6/7）
+    從不寫入——同 seed 同欄位值下 0x00 vs 0xAA 預填緩衝 memcmp 差
+    20000/20000；bench 聚合指紋跨行程漂移（b9ca987f/9284e2d9/
+    ba11dc5f 三趟三值，單趟內四檔位一致＝同一 malloc 緩衝重用掩蓋）；
+    DLL 邊界外洩未初始化堆積記憶體。test_api 靜態零初值陣列亦掩蓋。
+  - **B2**：未知 species 9999 測試跑在 mask on——ruleset 層之
+    species>=SPECIES_MAX 兜底先攔，staticdb 存在性守衛未被隔離
+    （突變 b 存活；複驗以 mask off 探針證守衛確實必要：突變版 rc=0、
+    原版 -5）。
+  - **B3**：gen5 種子「展開」斷言為套套邏輯（reset 與檢查兩側同用
+    sim_seed_words；gen5_get_words 原字回吐）——突變 c 存活。
+  - **N1**：turn_step -3 迴圈先以 move_slot 索引 cfg.moves/pp、
+    清洗迴圈在後——OOB 讀（M3 既有防禦缺口，sim_step 對外直通後
+    升級）；N2：sim_seed_words 無 NULL 檢；N3：本日誌前條
+    「memcmp 60 回合」實為上限 60、實跑 12。
+- **修復（本 commit）**：
+  - **B1**：rollout_one 開頭 `memset(out, 0, sizeof(*out))`——bench
+    兩次獨立行程聚合指紋皆 **1794fad4**（=複驗零填充探針預測值，
+    跨行程穩定）；test_api §4 之 r4/r1b 以 **0xAA 預填**鎖回歸
+    （移除 memset 即爆）。
+  - **B2**：mask off 段補隔離測試「未知 species 9999 + 無 ruleset →
+    -5」（突變 b 於此必爆）。
+  - **B3**：雪崩向量硬編碼釘死——sim_seed_words(0x1234)=
+    {3888,d5e2,2f87,5f64}、sim_seed_words(0)={cdaf,7b1d,a839,e220}
+    （向量以 splitmix64 參考實現獨立複算核實後才釘）；原管線接線
+    檢查保留（針 reset 內部沿用展開，非雪崩斷言）。
+  - **N1**：turn.c -3 迴圈守衛併入 `move_slot >= MOVE_SLOTS` 界檢
+    （OOB 條目跳過 -3、下方清洗迴圈仍歸零為 JOINT_NONE；合法輸入
+    行為完全不變）＋test_api 補「move_slot=200 → 回合正常推進」；
+  **N2**：sim_seed_words NULL guard；**N3**：前條措辭就地修正。
+- **OKF 回寫**：lessons-coding-c §8 增條 6/7（餵 FNV/memcmp/DLL 邊界
+  之 struct 須全位元組確定＋0xAA 預填鎖／界檢先於索引讀取）；
+  lessons-calibration §1 增 M4-a B2/B3 條（守衛測試須隔離到只剩該守衛
+  把關／禁回環斷言、純函數輸出硬編碼向量釘死）。
+- **驗證**：`mingw32-make clean && mingw32-make test` 0 警告——
+  staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**
+  （turn.c N1 修改零回歸）、**test_api 60 斷言 fail=0**（54→60：
+  +2 雪崩向量、+1 隔離守衛、+2 move_slot 越界、+1 0xAA 預填改寫）；
+  `make sanitize-trap` 全綠；bench 20000 場兩次獨立行程：8T
+  91743/90498 場/秒、agg=1794fad4 一致、retries 0。
+- **待辦**：複驗員 re-confirm（B1-B3 修後突變重跑＋指紋重現）；其後
+  進 M4-b（sim_legal_actions ActionMask）——M4-c encode、M4-d
+  bindings 依序。ASAN 仍待 Linux/Clang 補跑（既有環境缺口）。
+- **Commit**：本 commit（M4-a 複驗收斂）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-a：api.h/.c 對外 C API（init/reset/step/replace façade＋RulesetMask 驗證層）＋ sim_rollout_batch OpenMP 平行 ＋ N-b 正式吞吐 bench 入庫（8T 91743 場/秒）
 
 - **交付（M4 首批；藍圖 .opencode/plans/001 §7/§8，M3d-2 關帳後開工）**：
@@ -35,7 +90,8 @@
 - **驗證**：`mingw32-make test` 0 警告；staticdb 189、damage 409/13056、
   **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
   **test_api 54 斷言 fail=0**（1T vs 4T rollout 結果逐 byte 一致＋同 seed
-  重跑一致＋異 seed 相異；façade vs 引擎直呼逐回合全狀態 memcmp 60 回合；
+  重跑一致＋異 seed 相異；façade vs 引擎直呼逐回合全狀態 memcmp（上限
+  60、實跑 12 回合即終局）；
   -3/-2「狀態完全不動」memcmp；256/256 場自然終局、雙方皆有勝場）；
   `make sanitize-trap` 全綠（API_TRAP 為無 -fopenmp 序列版——api.c 以
   #ifdef _OPENMP 守衛 pragma）；repo_guard PASS；.gitignore 補 sim/*.dll。

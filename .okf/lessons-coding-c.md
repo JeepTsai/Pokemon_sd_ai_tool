@@ -118,3 +118,16 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
    `if (n_haz > 0)`——缺行時靜默跳過）。契約寫「每回合恆雙行」，
    比對就無條件要求雙行；既有 Sld/Fld 的 `> 0` 閘屬歷史格式寬容，
    新格式行一律從嚴。
+
+**M4-a 複驗補充（B1/N1，2026-12-18）**：
+6. **餵 FNV/memcmp/DLL 邊界的 struct 必須全位元組確定**——
+   RolloutResult 只寫欄位不寫 padding（3 bytes），bench 聚合指紋
+   跨行程漂移（同一 malloc 緩衝重用掩蓋了單趟內一致），DLL 邊界
+   外洩堆積殘值。修：寫欄位前 memset 全清零；測試以 **0xAA 預填**
+   鎖回歸——**靜態零初值陣列會完全掩蓋此病**（test_api 首版即被
+   掩蓋而全綠）。
+7. **界檢先於索引讀取**（§5 同病之「排序」變體）：turn_step -3 迴圈
+   先以 move_slot 索引 cfg.moves/pp、清洗迴圈在後——OOB 讀 UB。
+   對外直通（M4-a sim_step）後由 N 級升級必修。修：界檢併入迴圈
+   守衛（OOB 條目跳過 -3 檢查、仍由清洗迴圈歸零），合法輸入行為
+   完全不變（12467/7217 恆綠為證）。

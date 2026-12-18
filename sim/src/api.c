@@ -49,6 +49,7 @@ static uint64_t splitmix64(uint64_t* state) {
 }
 
 void sim_seed_words(uint64_t seed, uint32_t out_words[4]) {
+    if (out_words == NULL) return;   /* 複驗 N2：與其他公共入口同級防禦 */
     uint64_t s = seed;
     const uint64_t a = splitmix64(&s);
     out_words[0] = (uint32_t)(a & 0xFFFFu);
@@ -343,6 +344,10 @@ static void rollout_one(const MonConfig team_a[TEAM_SIZE],
                          const MonConfig team_b[TEAM_SIZE],
                          const int leads[4], const uint32_t words[4],
                          int max_turns, RolloutResult* out) {
+    /* 複驗 B1：全清零後才寫欄位——RolloutResult 有 3 bytes padding
+     * （offset 1、6、7），不清零則外洩呼叫端緩衝殘值（DLL 邊界外洩堆積
+     * 記憶體）且 FNV 聚合指紋跨行程不可重現（test_api 以 0xAA 預填鎖定）。 */
+    memset(out, 0, sizeof(*out));
     BattleState st;   /* 純值、執行緒私有（state.h：無內部指標） */
     reset_core(team_a, team_b, leads, words, &st);
 

@@ -228,12 +228,26 @@ int main(int argc, char** argv) {
               st.mons[0][0].pp[0] > 0,
           "pp = maxpp = calculatePP（Earthquake pp=%u）",
           (unsigned)st.mons[0][0].pp[0]);
+    /* 複驗 B3：splitmix64 雪崩向量硬編碼釘死（原「reset 灌字 vs gen5 回吐」
+     * 比對兩側同用 sim_seed_words，為套套邏輯——突變 c 存活）。向量已以
+     * 參考實現獨立複算核實。 */
     uint32_t w[4];
+    sim_seed_words(0x1234u, w);
+    check(w[0] == 0x3888u && w[1] == 0xd5e2u && w[2] == 0x2f87u &&
+              w[3] == 0x5f64u,
+          "sim_seed_words(0x1234) 雪崩向量釘死（%04x %04x %04x %04x）",
+          (unsigned)w[0], (unsigned)w[1], (unsigned)w[2], (unsigned)w[3]);
+    sim_seed_words(0u, w);
+    check(w[0] == 0xcdafu && w[1] == 0x7b1du && w[2] == 0xa839u &&
+              w[3] == 0xe220u,
+          "sim_seed_words(0) 雪崩向量釘死（%04x %04x %04x %04x）",
+          (unsigned)w[0], (unsigned)w[1], (unsigned)w[2], (unsigned)w[3]);
+    /* 管線接線（非雪崩斷言）：reset 之 gen5 種子確為 sim_seed_words 展開 */
     sim_seed_words(0x1234u, w);
     uint32_t wchk[4];
     gen5_get_words(&st.rng.gen5, wchk);
     check(wchk[0] == w[0] && wchk[1] == w[1] && wchk[2] == w[2] && wchk[3] == w[3],
-          "gen5 種子 = sim_seed_words 展開");
+          "reset 之 gen5 種子 = sim_seed_words 展開");
 
     const int bad_range[4] = {0, 6, 0, 1};
     rc = sim_reset(API_TEAM_A, API_TEAM_B, bad_range, 1u, &st);
@@ -267,6 +281,11 @@ int main(int argc, char** argv) {
     check(rc == SIM_OK && sim_ruleset_active() == 0, "mask off 重新 init");
     rc = sim_reset(ta_illegal, API_TEAM_B, API_LEADS, 1u, &st);
     check(rc == SIM_OK, "Chi-Yu + mask off → 放行（0），實得 %d", rc);
+    /* 複驗 B2：未知 species 守衛之隔離測試——mask off 下 ruleset 層不再
+     * 兜底（其 species>=SPECIES_MAX 攔截），唯 staticdb 存在性守衛把關；
+     * 突變 b（移除守衛）於此必爆。 */
+    rc = sim_reset(ta_unknown, API_TEAM_B, API_LEADS, 1u, &st);
+    check(rc == SIM_ERR_ILLEGAL, "未知 species（9999）+ mask off → -5，實得 %d", rc);
     /* 還原正式組態（mask on）供後續段落 */
     sim_shutdown();
     rc = sim_init(db_path, ruleset_path);
@@ -334,6 +353,19 @@ int main(int argc, char** argv) {
     /* -2 直通：game_over 後 step */
     api_st.game_over = 1u;
     check(sim_step(&api_st, &ch, NULL) == -2, "game_over → -2");
+    /* 複驗 N1：move_slot 越界 → 清洗為 JOINT_NONE（界檢先於 -3 索引讀取；
+     * 修前為 OOB 讀 UB）。回合正常推進。 */
+    rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 7u, &api_st);
+    check(rc == SIM_OK, "move_slot 越界前置 reset");
+    memset(&ch, 0, sizeof(ch));
+    for (int s = 0; s < SIDE_COUNT; s++)
+        for (int k = 0; k < 2; k++) ch.act[s][k].target_side = 0xFFu;
+    ch.act[0][0].kind = (uint8_t)JOINT_MOVE;
+    ch.act[0][0].move_slot = 200u;
+    snap = api_st;
+    check(sim_step(&api_st, &ch, NULL) == 0,
+          "move_slot=200 → 清洗後正常回合（0）");
+    check(memcmp(&api_st, &snap, sizeof(api_st)) != 0, "回合已推進（狀態變動）");
 
     /* ------------------------------------------------------------------ */
     section("4. sim_rollout_batch：OpenMP 確定性與統計");
@@ -352,14 +384,16 @@ int main(int argc, char** argv) {
 #ifdef _OPENMP
     omp_set_num_threads(4);
 #endif
+    memset(r4, 0xAA, sizeof(r4));   /* 複驗 B1 回歸鎖：padding 清零契約 */
     rc = sim_rollout_batch(API_TEAM_A, API_TEAM_B, API_LEADS, 0xC0FFEE42u,
                            N_DET, 300, r4);
     check(rc == SIM_OK, "rollout 4T == 0，實得 %d", rc);
     check(memcmp(r1, r4, sizeof(r1)) == 0,
-          "1T vs 4T 結果逐 byte 一致（OpenMP 確定性）");
+          "1T vs 4T 結果逐 byte 一致（0xAA 預填後 padding 契約成立）");
 #ifdef _OPENMP
     omp_set_num_threads(1);
 #endif
+    memset(r1b, 0xAA, sizeof(r1b));
     rc = sim_rollout_batch(API_TEAM_A, API_TEAM_B, API_LEADS, 0xC0FFEE42u,
                            N_DET, 300, r1b);
     check(rc == SIM_OK, "rollout 1T 重跑 == 0");
