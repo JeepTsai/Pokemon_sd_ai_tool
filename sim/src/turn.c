@@ -300,10 +300,13 @@ void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesE
     mon_recalc_stats(mon, entry);
     mon->max_hp = mon->stats[STAT_HP];
     mon->hp = mon->max_hp;
-    /* pp 上限（champions calculatePP：(pp/5+1)*4）；ID 0（保留槽）pp = 0 */
+    /* pp 上限（champions calculatePP：(pp/5+1)*4）；ID 0（保留槽）pp = 0。
+     * maxpp 持久化（M3d-2 N4）——init 計算一次，Stx 比對直讀 state。 */
     for (int i = 0; i < MOVE_SLOTS; i++) {
         const MoveEntry* mv = staticdb_get_move(db, mon->cfg.moves[i]);
-        mon->pp[i] = mv ? (uint8_t)(((uint32_t)mv->pp / 5u + 1u) * 4u) : 0u;
+        const uint8_t cap = mv ? (uint8_t)(((uint32_t)mv->pp / 5u + 1u) * 4u) : 0u;
+        mon->pp[i] = cap;
+        mon->maxpp[i] = cap;
     }
     mon->volatile_flags = 0u;
     memset(&mon->vol, 0, sizeof(mon->vol));

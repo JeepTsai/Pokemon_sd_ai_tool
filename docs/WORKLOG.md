@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批六（一）：MonState.maxpp[] 持久化（N4 落地）——零 ABI 尺寸變更（吸收原 tail padding）＋ Stx 斷言力升級（init 錯誤可抓）
+
+- **N4 落地**：`MonState.maxpp[MOVE_SLOTS]`——`mon_init_from_config` 以
+  champions calculatePP 公式計算一次並存 state；`test_turn` Stx 比對改
+  **直讀 state**（原測試端動態重算無法抓 init/runtime 錯誤）。
+- **ABI 零尺寸變更**：maxpp[4] 吸收原 tail padding（原 106→112 有 6B
+  pad；現 110→112 僅 2B pad）——`sizeof(MonState)` **仍 112**，無任何
+  尺寸/位移影響。
+- **突變自查**：init 公式破壞（/5+1 → /5+2）→ Stx maxpp 欄立爆
+  （C=24 vs 20 等）——**新斷言力成立**（修復前此類錯誤 Stx 抓不到）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 單回合 138/12467＋multiturn 16/5125 fail=0；sanitize-trap 兩檔；
+  repo_guard PASS；案例檔 byte 不變（maxpp dump 值同公式）。
+- **批六（二）候選**：Instruct 同回合二次行動（queue 插入重複 action）；
+  foeSide Pressure+mustpressure（需 hazard 招式路徑，可能獨立批）。
+- **Commit**：本 commit（批六一）。
+
+---
+
 ## 2026-12-18｜M3d-2 批五複驗 PASS（全閉環）＋ 收斂項：sanitize 補 multiturn（N-a）與 game over -2 單元負測（N-c）（16 案例 / 5125 檢查；單回合 12467）
 
 - **批五複驗（c-sim-verifier）判定 PASS——M3d-2 全閉環**：

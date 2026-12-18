@@ -495,8 +495,7 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                     got[12] = m->vol.active_turns;
                     got[13] = m->vol.last_move_id;
                     for (int i = 0; i < MOVE_SLOTS; i++) {
-                        const MoveEntry* mv = staticdb_get_move(db, m->cfg.moves[i]);
-                        got[14 + i] = mv ? (long)(((uint32_t)mv->pp / 5u + 1u) * 4u) : 0;
+                        got[14 + i] = m->maxpp[i];   /* N4：直讀 state（鎖定 runtime） */
                         got[18 + i] = m->pp[i];
                     }
                     for (int k = 0; k < MT_STX_VALS; k++) {

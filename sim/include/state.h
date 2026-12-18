@@ -97,12 +97,16 @@ typedef struct {
     int8_t           boosts[BOOST_STAT_COUNT]; /* Atk/Def/SpA/SpD/Spe/Acc/Eva (-6..+6) */
     uint8_t          status;               /* 異常狀態旗標 + 睡眠計數（見 ids.h STATUS_*） */
     uint8_t          pp[MOVE_SLOTS];       /* 4 招剩餘 PP */
+    uint8_t          maxpp[MOVE_SLOTS];    /* 4 招 PP 上限（champions calculatePP：
+                                              (pp/5+1)*4；M3d-2 N4 持久化——Stx
+                                              比對鎖定 runtime 值，原測試端重算
+                                              無法抓 init 錯誤） */
     uint32_t         stellar_boosted_mask; /* 星晶太晶已消耗首次增幅之屬性遮罩 (bits 0..18) */
     uint64_t         volatile_flags;       /* 64-bit 三分區狀態旗標（見 ids.h §5） */
     VolatileCounters vol;                  /* 16B 多位元易變計數器 */
 } MonState;
 
-_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (105 + align pad to 8)");
+_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (maxpp[4] absorbed the old tail pad)");
 
 /* ------------------------------------------------------------------------- */
 /* 單側陣營狀態（16 bytes）                                                    */
