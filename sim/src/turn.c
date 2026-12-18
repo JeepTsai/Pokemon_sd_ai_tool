@@ -1512,7 +1512,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             case 2u: {   /* tox：stage++ 後 clamp(maxhp/16,1) × stage */
                 MonState* tm = &s->mons[rh->side][rh->slot];
                 int stage = (int)(tm->status & STATUS_SLEEP_TURNS_MASK);
-                if (stage < 7) stage++;
+                if (stage < 15) stage++;   /* conditions.js tox cap 15（複驗 N2） */
                 tm->status = (uint8_t)((tm->status & ~STATUS_SLEEP_TURNS_MASK) | (uint8_t)stage);
                 if (!mguard) {
                     const uint32_t per = (tm->max_hp / 16u) < 1u ? 1u : (tm->max_hp / 16u);

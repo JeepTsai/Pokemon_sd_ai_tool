@@ -80,9 +80,9 @@ const speciesOf = (name) => {
 };
 
 const idOf = (table, key) => {
-  const id = REGISTRY[`${table}_ids`]?.[key] ?? REGISTRY[`${table}_ids`]?.[key.toLowerCase?.() ?? key];
-  if (id === undefined) throw new Error(`registry 缺少 ${table}:${key}`);
-  return id;
+  const v = REGISTRY[table][key];
+  if (v === undefined) throw new Error(`registry_lock 缺少 ${table}:${key}`);
+  return v;
 };
 
 const TYPE_ORDER = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting',
@@ -278,8 +278,8 @@ function choiceLines(choices, sideN, key) {
 /* 案例執行                                                             */
 /* ------------------------------------------------------------------ */
 
-function runCase(c, seed) {
-  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), seed);
+/* 注入（runCase 與 scanSeed 共用——掃描若不注入，依賴注入的述詞恆 false） */
+function applyInject(battle, c) {
   const inj = {
     status: c.status ?? [],
     boosts: c.boosts ?? [],
@@ -295,6 +295,12 @@ function runCase(c, seed) {
   for (const [side, slot] of inj.flashfire ?? []) {
     battle.sides[side].active[slot].addVolatile('flashfire', null);
   }
+  return inj;
+}
+
+function runCase(c, seed) {
+  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), seed);
+  const inj = applyInject(battle, c);
   const initWords = battle.prng.rng.seed.slice();
 
   const rounds = c.rounds;   /* [{p1, p2}, ...] */
@@ -352,7 +358,17 @@ function runCase(c, seed) {
   for (const [sideN, slot] of c.flashfire ?? []) lines.push(`F ${sideN} ${slot}`);
   const STATUS_BITS = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
   for (const [sideN, slot, status] of c.status ?? []) {
-    const bits = typeof status === 'number' ? status : STATUS_BITS[status];
+    let bits;
+    if (typeof status === 'number') {
+      bits = status;
+    } else if (status === 'frz') {
+      /* frz：setStatus 自設 time（champions 固定 3）；U 行 dump 實際值
+       * （寫死 128+n 會與引擎注入後狀態分歧——Stt/Stx 爆）。 */
+      const p = battle.sides[sideN].active[slot];
+      bits = STATUS_BITS.frz | (p.statusState?.time ?? 0);
+    } else {
+      bits = STATUS_BITS[status];
+    }
     if (bits === undefined) throw new Error(`U 注入不支援狀態 '${status}'（案例 ${c.name}）`);
     lines.push(`U ${sideN} ${slot} ${bits}`);
   }
@@ -373,25 +389,27 @@ function runCase(c, seed) {
 }
 
 /* ------------------------------------------------------------------ */
-/* seed pre-pass 掃描：以述詞挑選分歧路徑種子                            */
+/* seed pre-pass 掃描：以述詞挑選分歧路徑種子（round-aware：
+ * 每回合結束即呼叫 predicate(battle, r)，任一回合命中即回種子——
+ * volatile/counter 有生命週期，掃描必須在「該回合當下」檢查） */
 /* ------------------------------------------------------------------ */
 
 function scanSeed(spec, predicate, maxK = 512) {
   for (let k = 1; k <= maxK; k++) {
     const seed = [k, k, k, k];
     const battle = newBattle(spec.a.map(specToMonSpec), spec.b.map(specToMonSpec), seed);
-    if (spec.preInject) spec.preInject(battle);
-    let ok = true;
+    applyInject(battle, spec);   /* 掃描必須與正式執行同注入（frz/tox 等依賴注入） */
+    let ok = false;
     try {
-      for (const round of spec.rounds) {
-        battle.choose('p1', round.p1);
-        battle.choose('p2', round.p2);
+      for (let r = 0; r < spec.rounds.length; r++) {
+        battle.choose('p1', spec.rounds[r].p1);
+        battle.choose('p2', spec.rounds[r].p2);
+        if (predicate(battle, r)) { ok = true; break; }
       }
-      ok = predicate(battle);
     } catch { ok = false; }
     if (ok) return seed;
   }
-  throw new Error(`scanSeed：512 個種子內未命中（案例 ${spec.name}）`);
+  throw new Error(`scanSeed：${maxK} 個種子內未命中（案例 ${spec.name}）`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,7 +430,8 @@ const B_TEAM = () => [
   mon('Ferrothorn', { moves: ['splash', 'protect', 'sleeppowder', 'sandstorm', 'grassyterrain'] }),
 ];
 
-/* --- 1. 守住 streak 第 2 次（成功路徑：骰 1/3 命中） --- */
+/* --- 1. 守住 streak 第 2 次（成功路徑：骰 1/3 命中；述詞於 R2 末當下
+ *     檢查——R3 起不用保護招，回合末 stall volatile 移除後 counter 不可考） --- */
 {
   const spec = {
     name: 'mt_protect_streak2_success',
@@ -420,21 +439,28 @@ const B_TEAM = () => [
     rounds: [
       { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp protect 首用（必成） */
       { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R2：第 2 次（1/3 骰） */
-      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：觀察 streak 保留 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：觀察 stall 殘留倒數 */
     ],
   };
-  const seed = scanSeed(spec, (b) => {
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 1) return false;   /* R2 末當下 */
     const g = b.sides[0].active[0];
-    /* R2 後 protect volatile 仍在（成功）且 streak counter=9（3^2） */
-    return !!g.volatiles.protect && g.volatiles.stall && g.volatiles.stall.counter === 9;
+    /* protect volatile 於回合末必被 residual 清除——成功特徵 =
+     * stall volatile 存在且 counter 已 ×3（3→9）；失敗時 stall 被刪。 */
+    return !!g.volatiles.stall && g.volatiles.stall.counter === 9;
   });
+  /* assert：R2 dump 之 Stx 行（token 13 = streak_n；R3 後 stall 已清，
+   * 最終態不可檢——volatile 生命週期） */
+  const stxN = (snaps, round, side, slot, tok) => {
+    const line = snaps[round].endLines.find((l) => l.startsWith(`Stx ${side} ${slot} `));
+    return line ? parseInt(line.split(' ')[tok], 10) : -1;
+  };
   addCase({ ...spec, seed, assert: (b, snaps) => {
-    const g = b.sides[0].active[0];
-    if (!g.volatiles.protect) throw new Error('R2 protect 未成功（空測防護）');
+    if (stxN(snaps, 1, 0, 0, 13) !== 2) throw new Error('R2 streak_n 應為 2（掃描失效）');
   } });
 }
 
-/* --- 2. 守住 streak 第 2 次（失敗路徑） --- */
+/* --- 2. 守住 streak 第 2 次（失敗路徑：onStallMove fail → stall 刪除） --- */
 {
   const spec = {
     name: 'mt_protect_streak2_fail',
@@ -445,9 +471,9 @@ const B_TEAM = () => [
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },
     ],
   };
-  const seed = scanSeed(spec, (b) => {
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 1) return false;
     const g = b.sides[0].active[0];
-    /* R2 失敗：無 protect volatile、stall volatile 已刪（streak 歸零） */
     return !g.volatiles.protect && !g.volatiles.stall;
   });
   addCase({ ...spec, seed, assert: (b) => {
@@ -462,18 +488,16 @@ const B_TEAM = () => [
     name: 'mt_sleep_wake',
     a: A_TEAM(), b: B_TEAM(),
     rounds: [
-      { p1: 'move 1, move 1', p2: 'move 1, move 3' },   /* R1：Ferrothorn Sleep Powder → Garchomp */
-      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R3：cant sleep；痊癒回合續行 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 3 1' },   /* R1：Sleep Powder → Garchomp（明確目標） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R4：cant sleep；痊癒回合續行 */
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },
     ],
   };
-  const seed = scanSeed(spec, (b) => {
-    /* Ferrothorn 的 Sleep Powder 打 Garchomp（速度慢於 Garchomp → 後手；
-     * 要求：R1 命中且 R4 前（R3 末）已痊癒。掃「睡眠全程 <=2 回合」之種子。 */
-    const logs = b.log;
-    const cantP1a = logs.filter((l) => l.includes('|cant|') && l.includes('p1a')).length;
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 3) return false;   /* R4 末：已痊癒且期間有 cant */
     const g = b.sides[0].active[0];
+    const cantP1a = b.log.filter((l) => l.includes('|cant|') && l.includes('p1a')).length;
     return g.status === '' && cantP1a >= 1;
   }, 2048);
   addCase({ ...spec, seed, assert: (b) => {
@@ -482,21 +506,24 @@ const B_TEAM = () => [
   } });
 }
 
-/* --- 4. 冰凍跨回合倒數與解凍（注入 frz；掃 R3 解凍） --- */
+/* --- 4. 冰凍跨回合倒數與解凍（注入 frz；setStatus 自設 time=3——
+ *     R1/R2 各擲 1/4 不解、R3 time 歸 0 痊癒續行） --- */
 {
   const base = {
     a: A_TEAM(), b: B_TEAM(),
-    status: [[0, 0, 128 + 2]],   /* Garchomp frz time=2 */
+    status: [[0, 0, 'frz']],   /* bits/time 由引擎注入後實測 dump */
     rounds: [
-      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：cant（不解凍） */
-      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：cant（掃未解） */
-      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：解凍續行（掃中） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：cant（1/4 未解） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：cant（1/4 未解） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：time 歸 0 痊癒續行 */
     ],
   };
   const spec = { ...base, name: 'mt_freeze_thaw' };
-  const seed = scanSeed(spec, (b) => {
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 2) return false;
     const g = b.sides[0].active[0];
-    return g.status === '';   /* R3 之 1/4 解凍命中 */
+    const cantP1a = b.log.filter((l) => l.includes('|cant|') && l.includes('p1a')).length;
+    return g.status === '' && cantP1a >= 2;   /* R1+R2 皆凍住、R3 痊癒 */
   }, 2048);
   addCase({ ...spec, seed, assert: (b) => {
     const g = b.sides[0].active[0];
@@ -510,13 +537,16 @@ const B_TEAM = () => [
     name: 'mt_fakeout_first_only',
     a: A_TEAM(), b: B_TEAM(),
     rounds: [
-      { p1: 'move 3, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp Fake Out（flinch Hydreigon） */
-      { p1: 'move 3, move 1', p2: 'move 1, move 1' },   /* R2：再選 → 已被 disable（cant/fail 路徑） */
+      { p1: 'move 3 1, move 1', p2: 'move 1, move 1' },   /* R1：Fake Out → Hydreigon（priority 3 先手 flinch） */
+      { p1: 'move 3 1, move 1', p2: 'move 1, move 1' },   /* R2：再選 → 已被 disable（champions onDisableMove） */
     ],
   };
-  addCase({ ...spec, seed: [3, 3, 3, 3], assert: (b) => {
-    /* R1 flinch 已生效（log 有 flinch）與 R2 的處理路徑由 dump 對齊；
-     * 此處僅防空測：R1 log 必含 flinch */
+  /* 100 acc 仍擲命中骰（84% 帶）→ 掃「R1 命中且 flinch」之種子 */
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 0) return false;
+    return b.log.some((l) => l.includes('flinch'));
+  }, 512);
+  addCase({ ...spec, seed, assert: (b) => {
     if (!b.log.some((l) => l.includes('flinch'))) throw new Error('R1 Fake Out 未 flinch（空測防護）');
   } });
 }
@@ -527,16 +557,17 @@ const B_TEAM = () => [
     name: 'mt_flinch_cleared',
     a: A_TEAM(), b: B_TEAM(),
     rounds: [
-      /* R1：Ferrothorn 慢速 → Hydreigon 先手？改以 Garchomp(快) 對 Hydreigon：
-       * Hydreigon 選 splash、Garchomp Fake Out 打 Hydereigon… 已有案例 5。
-       * 本例：Hydreigon flinch Garchomp？Hydreigon 無 fakeout——用速度反轉不可行。
-       * 改以「Garchomp 先手 Fake Out 打 Hydreigon，Hydreigon 本回合被 flinch 中止、
-       * R2 正常」——與案例 5 差異：觀察點=被 flinch 者之 R2 行動與 Stx flinch=0。 */
-      { p1: 'move 3, move 1', p2: 'move 1, move 1' },
+      /* R1：Garchomp Fake Out 先手 → Hydreigon 本回合被 flinch 中止；
+       * R2 flinch volatile 已清 → 正常行動（Stx R2 flinch=0）。 */
+      { p1: 'move 3 1, move 1', p2: 'move 1, move 1' },
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },
     ],
   };
-  addCase({ ...spec, seed: [5, 5, 5, 5], assert: (b, snaps) => {
+  const seed = scanSeed(spec, (b, r) => {
+    if (r !== 0) return false;
+    return b.log.some((l) => l.includes('flinch'));
+  }, 512);
+  addCase({ ...spec, seed, assert: (b) => {
     const h = b.sides[1].active[0];
     if (h.volatiles.flinch) throw new Error('flinch volatile 外溢至 R2（不應存在）');
   } });
@@ -558,7 +589,7 @@ addCase({
 addCase({
   name: 'mt_tox_escalate',
   a: A_TEAM(), b: B_TEAM(),
-  status: [[0, 1, 64]],   /* Chansey tox（stage 0 起） */
+  status: [[0, 1, 'tox']],   /* 注入一律字串狀態名（數字會炸 vendor setStatus） */
   hp: [[0, 1, 600]],      /* 高 HP 防擊倒 */
   rounds: [
     { p1: 'move 1, move 1', p2: 'move 1, move 1' },
@@ -596,15 +627,17 @@ addCase({
     name: 'mt_confusion_snap_out',
     a: A_TEAM(), b: B_TEAM(),
     rounds: [
-      { p1: 'move 4, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp Confuse Ray → Hydreigon */
+      { p1: 'move 4 2, move 1', p2: 'move 1, move 1' },   /* R1：Confuse Ray → Ferrothorn（明確目標；惡系免疫 Ghost） */
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Hydreigon 混亂骰（自傷/續行） */
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3-R4 */
       { p1: 'move 1, move 1', p2: 'move 1, move 1' },
     ],
   };
-  const seed = scanSeed(spec, (b) => {
-    /* 要求：R2 出現至少一次混亂自傷（log |hit...confusion）→ 覆蓋自傷分支 */
-    return b.log.some((l) => l.includes('confusion') && (l.includes('|-hit|') || l.includes('|-damage|p2a')));
+  const seed = scanSeed(spec, (b, r) => {
+    /* Confuse Ray 是 Ghost 招——Hydreigon（惡）免疫 → 目標 Ferrothorn（p2b）；
+     * 混亂自傷 = 33% 骰命中後 getConfusionDamage 自擊。 */
+    return b.log.some((l) => l.includes('confusion') &&
+      (l.includes('|-hit|') || l.includes('|-damage|p2b')));
   }, 2048);
   addCase({ ...spec, seed, assert: (b) => {
     if (!b.log.some((l) => l.includes('confusion'))) throw new Error('混亂未發生（空測防護）');

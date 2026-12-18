@@ -1199,6 +1199,15 @@ addCase('abs_magicguard_tox', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* --- Facade × tox（M3d-1 順帶修復）：原 `!(status & MASK)` 對 tox 誤判
+ *     「無異常」→ 漏 ×2；brn 對照已有（damage 層 burn_facade）。--- */
+addCase('facade_tox', {
+  a: [mon('Conkeldurr', { evs: { atk: 32 }, moves: ['facade', 'splash'] }), mon('Chansey', { evs: {} })],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn', { evs: {} })],
+  status: [[0, 0, 'tox']],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* --- B4：天氣/場地事件 speedSort（4 隻同速 30；WeatherChange/TerrainChange
  *     與 eachEvent('Weather')/Update 之洗牌耗 PRNG）--- */
 const TIE4 = {

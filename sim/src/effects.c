@@ -354,8 +354,12 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
      * Facade（champions mod）：攻方帶異常（非睡眠）→ chainModify(2)
      * Brine：守方 HP ≤ 半 → chainModify(2)
      * Electro Ball（champions mod）：命中超倍 → chainModify([5461,4096]) */
+    /* Facade（champions mod）：攻方 brn/par/psn/tox → chainModify(2)。
+     * 精確旗標判定：frz 不加成（Showdown facade 條件不含 frz）；slp 不行動
+     * 不觸發。原 `!(status & MASK)` 寫法對 tox（帶 stage 計數位）誤判為
+     * 「無異常」→ 漏加成（M3d-1 修復）。 */
     if (entry != NULL && entry->move_id == MOVE_FACADE &&
-        atk->status != 0 && !(atk->status & STATUS_SLEEP_TURNS_MASK)) {
+        (atk->status & (STATUS_BRN | STATUS_PAR | STATUS_PSN | STATUS_TOX)) != 0u) {
         acc = effect_chain(acc, 2, 1);
     }
     if (entry != NULL && entry->move_id == MOVE_BRINE &&

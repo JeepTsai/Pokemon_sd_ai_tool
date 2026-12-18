@@ -6,7 +6,66 @@
 
 ---
 
+## 2026-12-18｜M3d-1 上半場：multiturn Oracle 產生器跑通（13 案例 × 2–4 回合黃金；Stx 16 欄/W 行）＋ 複驗 N2/N3 修復（tox stage cap 15 ＋ Facade×tox）（單回合 138 案例 / 12465 檢查零誤差）
+
+- **B3/B7 聚焦複驗（c-sim-verifier）判定 PASS——可進入 M3d**（其報告之
+  N2/N3 帶入本條目處理）：
+  - B3 突變複驗雙向：恆 grounded → b3 兩案 FAIL（與 Oracle 對照 282/89
+    吻合）；恆 ungrounded → 套件 12 案例覆蓋（雙向達成）。
+  - B7 獨立實測 Clefable brn/tox 回合末 HP 不動 ✓；mguard=0 → 兩案 FAIL；
+    mguard=1 → 既有 6 案 FAIL（正向雙向覆蓋）。
+  - N1（b3 單向性，套件層已覆蓋）接受；N3 覆蓋缺口（tox 正向殘留傷害）
+    → 本條目 mt_tox_escalate 補。
+- **複驗 N2 修復（tox stage 上限）**：C 端原 `stage < 7`（3-bit mask 0x07
+  共用）與 Showdown conditions.js `stage < 15`（4-bit）不符——多回合
+  tox ≥8 回合必分歧。修：`STATUS_SLEEP_TURNS_MASK 0x07 → 0x0F`（bits0..3；
+  slp 1..3/frz 3/tox 0..15 互斥共存無衝突）＋ turn.c residual `stage < 15`。
+- **順帶修復（掃 N2 時發現）——Facade × tox**：effects.c Facade 原判定
+  `!(status & MASK)` 對 **tox（帶 stage 計數位）誤判「無異常」→ 漏 ×2**
+  （frz/slp 不加成為正確語意）。修：旗標精確判定
+  `status & (BRN|PAR|PSN|TOX)`。新案例 facade_tox（Conkeldurr×Blissey，
+  Oracle 擊倒 HPe=0 斷言）；**突變自查**：Facade 條件改 0 → 該案 FAIL
+  （C=151 vs 0）→ 還原全綠。damage 層 burn_facade（brn 對照）原有。
+- **M3d-1 上半場交付：`gen_multiturn_cases.mjs` 跑通＋黃金產出**
+  （sim/tests/cases/multiturn_cases.txt，38,275 bytes，`--check` 重跑
+  byte-identical PASS）：
+  - 13 案例 × 2–4 回合：protect streak 成功/失敗（1/3 骰兩分支、seed
+    4/1）、sleep_wake（Sleep Powder 命中+倒數痊癒）、freeze_thaw
+  （frz 注入 time=3、R1/R2 未解 R3 痊癒）、fakeout_first_only（R1 flinch
+    R2 champions disable 路徑）、flinch_cleared、tailwind_speed_expire、
+    tox_escalate、weather_sandstorm_expire、grassy_heal、
+    confusion_snap_out（Ferrothorn 33% 自傷）、trickroom_expire、
+    protect_then_attack。
+  - 格式（002 §4 設計落地）：A×4 → P/Q/R per-action 快照 → **W 回合末
+    PRNG** → HPe×4 → **Stx×4**（Stt 12 欄＋active_turns/last_move_id/
+    maxpp×4/pp×4）→ Sld×2 → Fld；多回合 = 同戰場逐回合 choose。
+  - **產生器除錯收穫（教訓入 OKF）**：① scanSeed 述詞必須 round-aware
+    （volatile 有生命週期——protect volatile 回合末必清、stall 失敗即刪，
+    掃描須於該回合當下檢查）；② scanSeed 必須與正式執行同注入
+    （applyInject 共用——frz 依賴注入）；③ frz 的 U 行 dump 引擎實際
+    time（setStatus 自設 3；寫死 128+n 必分歧）；④ 注入 spec 一律字串
+    狀態名（數字 64 直接炸 vendor setStatus 的 getByID）；⑤ Confuse Ray
+    是 Ghost 招——惡系 Hydreigon 免疫，目標改 Ferrothorn；⑥ Fake Out
+    100 acc 仍擲 84% 帶——掃種子釘命中。
+  - **Oracle 事實（轉 C 端實作規格）**：R1 首用保護無骰；R2 1/3 骰於
+    protect action 執行時擲（快照 #2→#3 間）；stall onRestart counter×3
+    duration=2；Stx 之 active_turns 開局後 =1+回合數；PP 逐回合累扣；
+    W 行 = 回合末 4×16-bit PRNG 字組。
+- **驗證**：`mingw32-make test` 0 警告；staticdb 189；damage 409/13056；
+  **turn 138 案例/12465 檢查 fail=0**（+facade_tox）；sanitize-trap PASS；
+  multiturn `--check` PASS；單回合 turn_cases.txt 新 sha
+  `FC58445F475A456A10D5CD91EC96DC277EC9772E2C39B0841C7340BC68D81954`。
+- **待辦（M3d-1 下半場）**：test_turn.c 多回合解析模式（W/Stx）→
+  VolatileCounters 尾部擴 active_move_actions（17B）＋ mon_init
+  active_turns=1 開局語意 ＋ Fake Out champions onDisableMove 實作 →
+  逐案例修到零誤差 → make test 整合 → c-sim-verifier 複驗。
+- **Commit**：本條目上半場（N2/Facade 修復＋multiturn 產生器＋黃金）
+  = 本 commit；下半場 C 端隨後。
+
+---
+
 ## 2026-12-18｜M3c 全量複驗 FAIL → B3（案例空測重寫）/B7（Magic Guard 殘留免疫）修復 ＋ OKF 知識庫 ＋ 機械防線（repo_guard/pre-commit）（137 案例 / 12375 檢查零誤差；突變自查雙證）
+
 
 - **M3c 全量複驗（c-sim-verifier，依新 OKF 規範先讀 .okf 再驗）判定 FAIL**：
   - 編譯 0 警告、staticdb 189、damage 409/13056、turn 當時基準 135 案例

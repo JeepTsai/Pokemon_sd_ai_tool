@@ -143,9 +143,11 @@ typedef enum {
 } MoveTarget;
 
 /* 異常狀態位元（MonState.status）：bits 3..7 = 互斥異常旗標；
- * bits 0..2 為計數欄（互斥狀態共用）：slp = 剩餘行動次數（sample([2,3,3])），
- * frz = 解凍倒數（champions 固定 3，每次嘗試遞減）；其餘異常不用 bits0..2 */
-#define STATUS_SLEEP_TURNS_MASK  0x07u
+ * bits 0..3 為計數欄（互斥狀態共用）：slp = 剩餘行動次數（sample([2,3,3])，
+ * 1..3）、frz = 解凍倒數（champions 固定 3，每次嘗試遞減）、
+ * tox = 段數 stage（0..15，conditions.js cap 15——複驗 N2：原 3-bit mask
+ * 0x07 上限 7 與 Showdown 不符，擴為 0x0F）；其餘異常不用 bits0..3 */
+#define STATUS_SLEEP_TURNS_MASK  0x0Fu
 #define STATUS_BRN               (1u << 3)
 #define STATUS_PAR               (1u << 4)
 #define STATUS_PSN               (1u << 5)
