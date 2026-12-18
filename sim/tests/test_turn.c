@@ -550,7 +550,10 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                 }
             }
             if (g_case_fail == 0) {
-                battle_replace_commit(&st);
+                const int rc3 = battle_replace_commit(&st);
+                if (rc3 != 0) {
+                    failf("回合 %d 後替換 commit 失敗：rc=%d", r + 1, rc3);
+                }
             }
         }
         if (g_case_fail != 0) return;   /* 首敗即止：後續回合比對無意義 */
@@ -704,9 +707,12 @@ int main(int argc, char** argv) {
         } else if (strcmp(tag, "A") == 0 && n >= 9) {
             const int s = (int)v[0], slot = (int)v[1];
             if (cd.is_mt && g_mt_after_w) {
-                /* 新一輪指令：回合期望指標前移 */
+                /* 新一輪指令：回合期望指標前移；清上輪 choice 殘留
+                 * （單 choice 格式——僅 1 活體——之未覆寫 slot 須回 NONE，
+                 * 否則死者槽會被建入 queue）。 */
                 if (cd.mt_n + 1 < MT_MAX_ROUNDS) cd.mt_n++;
                 g_mt_after_w = 0;
+                memset(&cd.choice, 0, sizeof(cd.choice));
             }
             JointAction* ja = &cd.choice.act[s][slot];
             memset(ja, 0, sizeof(*ja));

@@ -68,12 +68,15 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - `faint` 不清 `activeTurns`（死者 Stx 比對維持 init 值）。
 - **Showdown side.pokemon 有 position swap**（替換後陣列序變）——
   dump 的 team 一律 remap 回 M 行原始編號（C 端 mons 索引為 ABI 基礎）。
-- **雙死替換時序 ≠ 單死（2026-12-18 dbg_double 實測；多替換案例因此
-  撤銷）**：單死=choice 一送即生效（commit 補跑 endTurn）；**雙死=p1
-  choice 提交不生效（p2 pending 無 commit）→ p2 提交後僅 p2 的
-  instaswitch 跑、p1 的 switch 延至 R2 choice 之 commit**——「回合末
-  between 雙 apply」模型不適用，需先研究 allChoicesDone 雙死時序
-  （M3d-2 後續批）。
+- **雙死替換時序（2026-12-18 複驗 B1 更正——先前「p1 延至 R2」為 dbg
+  印表不足之誤判）**：雙死僅是「兩側同時 pending → **第一側 choice 不
+  commit**」；第二側提交之 commit **同批執行兩側 instaswitch、endTurn
+  一次**——到達狀態與 C 之 apply×N+commit×1 完全一致（探針 5124 檢查
+  全綠）。choice 編號皆在 identity 期送出；remap 須**批次後雙側重建**
+  （逐側重建會 stale）。**全滅**（無活成員）→ checkWin → game over
+  → runAction 即 return（後續 move/residual/endTurn 全不跑——小隊伍
+  以 cfg.species_id≠0 界定成員，板凳不算活）。「僅 1 活體」之 choice
+  為**單 token**（雙 choice 會被拒 "more choices than unfainted"）。
 
 ## §4 行動順序與佇列（battle-queue.ts / battle.ts）
 

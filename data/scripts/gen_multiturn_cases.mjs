@@ -385,17 +385,20 @@ function runCase(c, seed) {
     const between = c.between?.[r + 1] ?? [];
     for (const [side, slot, team] of between) {
       const key = `p${side + 1}`;
-      /* 複驗 N3：choice 編號＝當前 side.pokemon position（Oracle 以陣列
-       * 索引解析），以 remap 反查原始 team → 當前 position；單次替換時
-       * remap=identity（pos=team）與舊行為同，二次起防錯位。 */
+      /* choice 編號＝當前 remap 反查（複驗 N1/B1：雙死時兩側 choice 皆
+       * 在 identity 期送出（swap 未發生）、同批於第二側提交之 commit
+       * 執行——批次結束後才需重建 remap（兩側皆換序）。 */
       const pos = remap[side].indexOf(team);
       if (pos < 0) throw new Error(`remap 反查失敗（team ${team}）案例 ${c.name}`);
       const sw = `switch ${pos + 1}`;
       const choiceStr = slot === 0 ? `${sw}, pass` : `pass, ${sw}`;
       const rr = battle.choose(key, choiceStr);
       if (rr !== true) throw new Error(`案例 ${c.name} 替換 choice 被拒（${key} '${choiceStr}'）`);
-      rebuildRemap(side);
     }
+    /* 批次後雙側重建（複驗 B1：逐側重建會使第一側之 remap stale——其
+     * swap 在第二側提交之 commit 才發生；單死不受影響、雙死必炸）。 */
+    rebuildRemap(0);
+    rebuildRemap(1);
     if (between.length) roundSnaps[r].endLines.push(...between.map(([side, slot, team]) => `Rp ${side} ${slot} ${team}`));
   }
 
@@ -760,12 +763,33 @@ addCase({
   ],
 });
 
-/* --- 16（保留編號，撤銷）：雙側同回合擊倒→多替換 —— **Oracle 實測撤銷**
- *     （2026-12-18 dbg_double）：雙死之 switch request 時序與單死根本不同
- *     ——p1 choice 提交後**不立即生效**（p2 仍 pending → 無 commit），p2
- *     提交後僅 p2 的 instaswitch 執行、p1 的 switch 延至 R2 choice 之
- *     commit 補跑（單死=立即生效+endTurn 補跑）。between「R1 末」模型
- *     不適用；需先研究 Showdown allChoicesDone 雙死時序——M3d-2 後續批。 */
+/* --- 16. 雙側同回合擊倒→多替換（M3d-2 批五復原；複驗 B1 釘清事實：
+ *     雙死=兩側 choice 皆「pending 至第二側提交」→ **同批**執行兩側
+ *     instaswitch、endTurn 一次——與 C 之 apply×N+commit×1 完全一致
+ *     （探針 C 全綠 5124 檢查）。先前「p1 延至 R2」為 dbg 印表不足之
+ *     誤判（見 lessons-process §7——歸因前先印全）。Garchomp 地震一次
+ *     雙殺：隊友 Chansey(10) 與敵方 Ferrothorn(10)。 --- */
+addCase({
+  name: 'mt_faint_double_replace',
+  a: [
+    mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake', 'splash'] }),
+    mon('Chansey', { moves: ['splash', 'protect'] }),
+    mon('Lucario', { moves: ['splash', 'protect'] }),
+  ],
+  b: [
+    mon('Hydreigon', { moves: ['earthquake', 'splash'] }),
+    mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    mon('Blissey', { moves: ['splash', 'protect'] }),
+  ],
+  hp: [[0, 1, 10], [1, 1, 10]],   /* Chansey 與 Ferrothorn 壓 10 → 地震雙殺 */
+  between: { 1: [[0, 1, 2], [1, 1, 2]] },   /* R1 末：雙側 slot1 各換入備援（同批 commit） */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：地震雙殺 */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Lucario/Blissey 已在場（R2 地震再雙殺二者） */
+    { p1: 'move 1', p2: 'move 1' },   /* R3：兩側各僅 1 活體——單 choice 格式
+                                         （"more choices than unfainted Pokémon"） */
+  ],
+});
 
 /* --- 15. 擊倒後強制替換（M3d-2；Oracle dbg_faint 實測：回合間 switch
  *     request、PRNG 零耗、換入者下回合正常行動） --- */

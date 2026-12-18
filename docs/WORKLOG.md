@@ -5,6 +5,50 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批四複驗 FAIL（B1）→ 批五修復：雙死替換事實更正（同批 commit）＋ #16 案例復原 C 全綠 ＋ game over 中止 turnLoop ＋ 單 choice 殘留（16 案例 / 5124 檢查零誤差）
+
+- **批四複驗判定 FAIL（B1：批四之「雙死撤銷」決策錯誤）**：
+  - C 實作面全數獨立重現（-5 雙向、pending 突變、serAction 過濾必要
+    且正確）；**但「雙死=p1 延至 R2」的 Oracle 觀察不成立**——複驗以
+    vendor 獨立重跑證明：雙死僅「第一側 choice 不 commit（pending）」，
+    **第二側提交之 commit 同批執行兩側 instaswitch、endTurn 一次**；
+    探針案例（temp 產生器修 remap 時序後）C 全綠 5124 檢查——
+    **到達狀態與 C 之 apply×N+commit×1 完全一致，撤銷無據**。
+  - 誤判根源（本人 dbg 印表不足→歸因錯誤）：已在 p2 提交後未印 p1
+    狀態，即把「R2 後 p1 已換」歸因為「R2 choice 期補跑」——教訓入
+    lessons-process §7 事故 0（「歸因前先印全」）。
+- **批五修復（本 commit）**：
+  - **#16 mt_faint_double_replace 復原**（Garchomp 地震 R1 雙殺 →
+    between 雙 apply 一 commit → R2 地震再殺 Lucario/Blissey（雙無備援
+    → endTurn 照跑）→ R3 僅存雙活體 → Garchomp 地震殺 Hydreigon →
+    **p2 全滅 → game over → turnLoop 立即中止**（僅 2 快照））——
+    三回合覆蓋：雙死同批 commit／無備援 endTurn 照跑／全滅中止。
+  - **產生器**：between 批次結束後**雙側 rebuildRemap**（複驗 N1——
+    逐側重建 stale 之真兇）；R3 之「僅 1 活體」**單 choice 格式**
+    （'move 1'——雙 choice 被 Oracle 拒"more choices than unfainted"）。
+  - **C 端 game over 中止**（battle.js:2379）：resolve_faints 後
+    game_over → runAction 即 return（後續 move/residual/endTurn 全
+    不跑）；**checkWin 以 cfg.species_id≠0 界定隊伍成員**（未 init
+    板凳不算活——否則小隊伍全滅永遠判不出）。
+  - **test 解析**：新回合 A 行前清 cd.choice 殘留（單 choice 格式之
+    未覆寫 slot 須回 NONE，否則死者槽被建入 queue）；mt_run 之
+    commit 回傳值檢查（複驗 N2）。
+  - **突變自查**：game over 中止移除 → 16 案 R3 立爆（快照/PRNG）→
+    還原全綠；remap 批次化與 choice 清殘留由「修復前=破壞態」天然
+    證明。
+  - **oracle-notes §3b 更正**：雙死段改記正確事實（同批 commit、
+    identity 期 choice、全滅中止、單 token choice）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 單回合 138/12466＋**multiturn 16 案例/5124 檢查 fail=0**；
+  sanitize-trap 兩檔；`--check` byte-identical；repo_guard PASS。
+- **N3（reserved 殘留語意）**：批六文件化（apply 後不 commit 之殘留
+  bit——現行 API 契約無此用法，低風險）。
+- **M3d-2 剩餘**：Instruct；MonState maxpp[]（N4）；foeSide
+  Pressure+mustpressure。
+- **Commit**：本 commit（批五）；複驗隨後。
+
+---
+
 ## 2026-12-18｜M3d-2 批三複驗 PASS ＋ 批四：replace_pending（-5 落地＋單元負測）與雙死替換之 Oracle 撤銷實錄（15 案例 / 4797 恆綠）
 
 - **批三複驗（c-sim-verifier）判定 PASS**：

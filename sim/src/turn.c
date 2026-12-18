@@ -561,11 +561,14 @@ static int resolve_faints(BattleState* s) {
             }
         }
     }
-    /* checkWin（M3b 基礎版：全隊瀕死 → 結束） */
+    /* checkWin（M3b 基礎版：全隊瀕死 → 結束）——「隊伍成員」以
+     * cfg.species_id != 0 界定（未 init 之板凳不算活人；否則小隊伍
+     * 全滅永遠判定不出——mt_faint_double_replace R3 黃金）。 */
     for (int side = 0; side < SIDE_COUNT; side++) {
         int any = 0;
         for (int t = 0; t < TEAM_SIZE; t++) {
-            if ((s->mons[side][t].volatile_flags & MON_PERM_FAINTED) == 0u) { any = 1; break; }
+            if (s->mons[side][t].cfg.species_id != 0u &&
+                (s->mons[side][t].volatile_flags & MON_PERM_FAINTED) == 0u) { any = 1; break; }
         }
         if (!any) {
             s->game_over = 1u;
@@ -2158,6 +2161,13 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
         /* --- runAction 尾段（Gen 9 路徑）--- */
         /* phazing / switchFlag / EmergencyExit：M3b stub */
         resolve_faints(s);   /* 基礎版（擊倒替換＝battle_replace） */
+        if (s->game_over) {
+            /* battle.js:2377-2379：resolveFaints → checkWin → ended →
+             * runAction 直接 return true；turnLoop `if (ended) return`
+             * ——後續 action（含已排之 move）/residual/endTurn 全不跑
+             * （mt_faint_double_replace R3 黃金：僅 2 快照）。 */
+            return 0;
+        }
         /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG） */
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
         /* gen >= 8 且下一個 action 為 move：動態重排（含 updateSpeed 快取刷新） */
