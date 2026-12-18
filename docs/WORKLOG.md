@@ -5,6 +5,60 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-c：encode.h/.c——NN 觀測特徵編碼（SIM_OBS_SCHEMA_VERSION=1；int32 全圖鑑 234＋float 336；OTS=Reg M-D 正式模式／CTS 遮蔽；test_encode 46 斷言 fail=0）
+
+- **交付（M4 第三批；藍圖 .opencode/plans/001 §7.1 四原則之落地）**：
+  - `sim/include/encode.h`＋`sim/src/encode.c`：
+    `SIM_OBS_SCHEMA_VERSION=1`、`EncodedObservation`（234 int32＋336 float
+    ＝2280B，佈局表全註明——bindings/ONNX 消費端之唯一佈局契約）、
+    `CrossGameContext`（8B，bo3 勝場絕對側索引、編碼時換位）、
+    `sim_encode_observation`（純函式：不動 s、同輸入同輸出）＋
+    `sim_encode_batch`（OpenMP guarded pragma；與計畫簽名之偏差＝
+    batch 共用 bo3_ctx，檔註明）。
+  - **維度設計**：mon 塊 17 int32（species/forme/ability/item/tera_type
+    （255=hidden，0=Normal 有效故另立哨兵）/moves×4/level/status_code
+    （SECONDARY_STATUS_* 分解＋slp 純計數判定）/status_counter/
+    active_pos/fainted/last_move/types×2）＋28 float（hp_ratio/max_hp/
+    stats×6/boosts×7/pp×4/maxpp×4/sub_hp/active_turns/protect_streak/
+    confusion/taunt）；全局 30 int32（雙側條件×9×2＋場地×8＋turn＋bo3×3）。
+  - **OTS（is_ots=1，Reg M-D 正式——ruleset open_team_sheets=true）**：
+    對手全透明唯 **pp/maxpp 恆 0**（Showdown 私有；is_ally 與 foe_cts
+    兩軸分離——首版單軸條件使 OTS 對手也寫入 pp，測試即抓）。
+  - **CTS（is_ots=0）遮蔽語意**：可見性＝現任／已擊倒（faint 必在場上）
+    ／reveal 位元任一；已見＝species/types/level 照實＋能力值以**種族值**
+    ＋max_hp 種族值下界（base+75）（計畫 §7.1「僅輸出種族值與等級推算」）；
+    招式 bits0..3／道具 bit4／特性 bit5／太晶 bit6 逐位元閘控；未見板凳
+    全零（fainted 旗標仍公開）。**資料源現況註**：BattleState.
+    revealed_moves 為 M1 骨架、**引擎尚無寫入點**（grep 實證）——CTS
+    位元目前呼叫端/測試自設，引擎事件驅動寫入屬後續批次（需錨定
+    Showdown 揭露語意）；encode.h 檔註明。
+  - 場地/側條件/天氣/戲法空間＝公開資訊，兩模式照實（含對手側）。
+- **test_encode.c 46 斷言 fail=0**（新二進位，入 make test/trap/san 三鏈）：
+  OTS 開局欄位、**視角交換對稱（ids 全欄位＋floats 除 pp/maxpp 私有列——
+  私有語意另正面釘死：換視角後 team B pp 可知）**、CTS 逐位元閘控＋
+  未見板凳全零＋已擊倒公開、status 分解（tox 段數 5／slp 純計數 2）、
+  純函式（s 前後 memcmp）＋重跑一致、batch[i]==單發[i]＋1T vs 4T 逐 byte
+  一致、錯誤碼（side/is_ots/persp 界外、shutdown 後 -100）。
+- **開發期自抓兩 bug**（皆測試先抓）：OTS 對手 pp 誤寫（兩軸分離修）；
+  測試期望物種誤記（Sinistcha=1013 非 Hydrapple）。**DLL -static 冒煙**
+  （temp python）：ctypes 全路徑——MonConfig 32B 鏡像＋sim_reset＋
+  encode（ids[0]=445、bo3 換位、hp=1.0）OK。
+- **流程實錄**：本條目首版經 write 工具產出一個損毀字元（「誤寫」二字
+  之首位元組），worklog_prepend 之 U+FFFD 防呆當場拒寫並原子回滾——
+  機械防線實戰攔截第四次同類事故；因命令以分號串接，程式 commit 先行
+  落地，日誌以修正版補入並 amend 回 feature commit。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  test_api 78 斷言 fail=0、**test_encode 46 斷言 fail=0**；
+  `make sanitize-trap` 全綠（含 46/0）；repo_guard PASS（64 檔）。
+- **M4 剩餘**：M4-d Python bindings（ctypes＋numpy.frombuffer 零拷貝——
+  EncodedObservation 2280B/ActionMask 8B 已可直出；DLL 已含 encode）；
+  後續批次：引擎 revealed_moves 事件驅動寫入（CTS 資料源）、完整
+  ASAN Linux/Clang 補跑（既有備註）。
+- **Commit**：本 commit（M4-c）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-b 複驗 re-confirm PASS（全閉環）：突變 d 必爆（mega_mask 0x01→0x03）、死者 slot 語意鎖與探針一致——M4-b 關帳
 
 - **複驗（c-sim-verifier，對 fix `26c36b2`）針對性複確認 PASS**：
