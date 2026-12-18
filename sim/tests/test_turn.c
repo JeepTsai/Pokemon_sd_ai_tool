@@ -61,6 +61,8 @@ typedef struct {
     long fld_expect[5];
     int n_fld;
     int no_op;   /* 期望 turn_step 回 -3（choice 無效：fakeout disable 路徑） */
+    long rp_expect[4][3];   /* Rp：回合末擊倒替換 <side> <slot> <team>（M3d-2） */
+    int n_rp;
 } MTRound;
 
 static void failf(const char* fmt, ...) {
@@ -447,6 +449,16 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
         /* 回合末 PRNG */
         uint32_t wv[4];
         gen5_get_words(&st.rng.gen5, wv);
+        if (getenv("MT_DEBUG")) {
+            int perm = 0;
+            for (int sd = 0; sd < SIDE_COUNT; sd++)
+                for (int t = 0; t < TEAM_SIZE; t++)
+                    if ((st.mons[sd][t].volatile_flags & MON_PERM_FAINTED) != 0u) perm++;
+            const int8_t dbg_ti = st.active_slots[0][0];
+            fprintf(stderr, "[mt %s] R%d: perm=%d turn=%u p1a_turns=%d rc=%d\n",
+                    g_case_name, r + 1, perm, st.turn,
+                    dbg_ti >= 0 ? (int)st.mons[0][dbg_ti].vol.active_turns : -1, rc);
+        }
         for (int w = 0; w < 4; w++) {
             if ((long)wv[w] != mr->w_words[w]) {
                 failf("回合 %d 末 PRNG w%d 不符：C=%u expected=%ld",
@@ -522,6 +534,19 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                     failf("回合 %d Fld 欄 %d 不符：C=%ld expected=%ld",
                           r + 1, k, got[k], mr->fld_expect[k]);
                 } else g_pass++;
+            }
+        }
+        if (mr->n_rp > 0) {
+            /* 擊倒替換（回合邊界）：比對完回合末後執行，再進下一回合 */
+            for (int i = 0; i < mr->n_rp && g_case_fail == 0; i++) {
+                const int rc2 = battle_replace(&st, (int)mr->rp_expect[i][0],
+                                              (int)mr->rp_expect[i][1],
+                                              (int)mr->rp_expect[i][2]);
+                if (rc2 != 0) {
+                    failf("回合 %d 後替換失敗：side=%ld slot=%ld team=%ld rc=%d",
+                          r + 1, mr->rp_expect[i][0], mr->rp_expect[i][1],
+                          mr->rp_expect[i][2], rc2);
+                }
             }
         }
         if (g_case_fail != 0) return;   /* 首敗即止：後續回合比對無意義 */
@@ -734,6 +759,17 @@ int main(int argc, char** argv) {
                 for (int k = 0; k < MT_STX_VALS; k++)
                     cd.mt[cd.mt_n].stx_expect[s][slot][k] = v[2 + k];
                 cd.mt[cd.mt_n].n_stx++;
+            }
+        } else if (strcmp(tag, "Rp") == 0 && n >= 3) {
+            /* M3d-2 擊倒替換：歸屬「剛封裝之回合」的邊界操作 */
+            if (cd.is_mt) {
+                const int k = cd.mt[cd.mt_n].n_rp;
+                if (k < 4) {
+                    cd.mt[cd.mt_n].rp_expect[k][0] = v[0];
+                    cd.mt[cd.mt_n].rp_expect[k][1] = v[1];
+                    cd.mt[cd.mt_n].rp_expect[k][2] = v[2];
+                    cd.mt[cd.mt_n].n_rp++;
+                }
             }
         } else if (strcmp(tag, "END") == 0) {
             if (cd.has_seed) {

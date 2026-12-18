@@ -51,6 +51,24 @@
 C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip）；
 回合末差分取樣點 = `turn_step` 返回後（與 `battle.choose()` 返回同點）。
 
+## §3b 擊倒與替換（M3d-2 三回合鐵證 mt_faint_replace，2026-12-18 實測）
+
+- **擊倒回合之 endTurn**：死者側**有活備援** → requestState='switch' →
+  turnLoop 提前返回 → **endTurn 不跑**（turn/active_turns 凍結）；
+  **無備援** → 無 request → turnLoop 正常收尾 → **endTurn 照跑**。
+- **替換是回合間 request 子階段**：`choose(side,'pass, switch N')` 一送即
+  生效（PRNG 零耗；內部 instaswitch+runSwitch 兩 action 屬回合間語意、
+  不入回合快照）；**替換 commit 補跑 endTurn**（turn++、場上含剛換入者
+  active_turns++）。
+- **開局 lead activeTurns=1 之謎的最終統一解**：ctor 期 commit 跑
+  endTurn——與替換 commit 同構；換入當下=0（switchIn），補跑 ++ → 1。
+  「經 request 階段的換入，值=1；回合內 switch action 換入=0」。
+- 換入者**當回合即可行動**（與主動 switch action「當回合不行動」不同）；
+  active_move_actions=0（換入回合 Fake Out 可用）。
+- `faint` 不清 `activeTurns`（死者 Stx 比對維持 init 值）。
+- **Showdown side.pokemon 有 position swap**（替換後陣列序變）——
+  dump 的 team 一律 remap 回 M 行原始編號（C 端 mons 索引為 ABI 基礎）。
+
 ## §4 行動順序與佇列（battle-queue.ts / battle.ts）
 
 - resolveAction orders：team 1 / start 2 / instaswitch 3 / beforeTurn 4 /

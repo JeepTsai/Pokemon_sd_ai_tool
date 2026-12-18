@@ -154,8 +154,10 @@ function injectState(battle, inj) {
   }
 }
 
-/* 快照序列化（同 gen_turn_cases.mjs） */
-function serAction(a) {
+/* 快照序列化（同 gen_turn_cases.mjs；team 欄 remap——M3d-2：Showdown 替換
+ * 會 swap side.pokemon position，dump 一律 remap 回 M 行原始 team 編號，
+ * 與 C 端 BattleState.mons 索引語意一致。） */
+function serAction(a, remap) {
   const kind = KIND[a.choice];
   if (kind === undefined) throw new Error(`未知 action choice: ${a.choice}`);
   let side = -1, slot = -1, team = -1, moveId = 0;
@@ -166,6 +168,8 @@ function serAction(a) {
     if (a.choice === 'switch') {
       team = a.pokemon.side.pokemon.indexOf(a.target);
     }
+    const mapped = remap?.[side]?.[team];
+    if (mapped !== undefined) team = mapped;
     if (a.moveid) moveId = idOf('moves', a.moveid);
   }
   const prio = Math.round((a.priority ?? 0) * 10);
@@ -324,6 +328,24 @@ function runCase(c, seed) {
   const inj = applyInject(battle, c);
   const initWords = battle.prng.rng.seed.slice();
 
+  /* team remap（Oracle side.pokemon position ↔ M 行原始 team 編號）：
+   * 初始 identity；擊倒替換（between）後 Showdown 會 swap position——
+   * 以物種身分重建（撞名物種 throw）。 */
+  const normName = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const origSpecies = [c.a, c.b].map((team) => team.map((s) => normName(s.species)));
+  const remap = [0, 1].map((sd) => [0, 1, 2, 3, 4, 5]);
+  const rebuildRemap = (sideN) => {
+    remap[sideN] = battle.sides[sideN].pokemon.map((p) => {
+      const key = normName(p.species.name);
+      const orig = origSpecies[sideN].indexOf(key);
+      if (orig < 0) throw new Error(`remap 失敗：${p.species.name}`);
+      if (origSpecies[sideN].indexOf(key, orig + 1) >= 0) {
+        throw new Error(`remap 撞名物種：${p.species.name}（案例 ${c.name}）`);
+      }
+      return orig;
+    });
+  };
+
   const rounds = c.rounds;   /* [{p1, p2}, ...] */
   const roundSnaps = [];    /* 每回合 [{queue, words}, ...] + 末差分行 */
   const origRunAction = battle.runAction.bind(battle);
@@ -331,7 +353,7 @@ function runCase(c, seed) {
     const cps = [];
     battle.runAction = function (action) {
       cps.push({
-        queue: battle.queue.list.map(serAction),
+        queue: battle.queue.list.map((x) => serAction(x, remap)),
         words: battle.prng.rng.seed.slice(),
       });
       return origRunAction(action);
@@ -340,7 +362,23 @@ function runCase(c, seed) {
     battle.choose('p2', rounds[r].p2);
     const lines = [];
     dumpRoundEnd(battle, lines, c.name);
-    roundSnaps.push({ cps, endLines: lines });
+    /* 快照先封裝（slice 斷引用——替換之 instaswitch/runSwitch 兩 action
+     * 屬 Showdown 回合間語意，C 端 battle_replace 無此 action 概念，
+     * patch 仍掛著會把這 2 個 P0 快照灌進本回合）。 */
+    roundSnaps.push({ cps: cps.slice(), endLines: lines });
+    /* 擊倒替換（M3d-2）：回合間 switch request 階段——逐 side 送
+     * 'pass/switch' 組合（單死槽語意）；Oracle 實測：送出即生效、
+     * PRNG 零消耗、requestState 回 move。 */
+    const between = c.between?.[r + 1] ?? [];
+    for (const [side, slot, team] of between) {
+      const key = `p${side + 1}`;
+      const sw = `switch ${team + 1}`;
+      const choiceStr = slot === 0 ? `${sw}, pass` : `pass, ${sw}`;
+      const rr = battle.choose(key, choiceStr);
+      if (rr !== true) throw new Error(`案例 ${c.name} 替換 choice 被拒（${key} '${choiceStr}'）`);
+      rebuildRemap(side);
+    }
+    if (between.length) roundSnaps[r].endLines.push(...between.map(([side, slot, team]) => `Rp ${side} ${slot} ${team}`));
   }
 
   /* 產生器端自檢（B10 空測教訓）：案例作者斷言 */
@@ -701,6 +739,28 @@ addCase({
     { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R1：protect 用畢（pp 1→0；首用無骰成功） */
     { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R2：nopp cant */
     { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R3：nopp cant */
+  ],
+});
+
+/* --- 15. 擊倒後強制替換（M3d-2；Oracle dbg_faint 實測：回合間 switch
+ *     request、PRNG 零耗、換入者下回合正常行動） --- */
+addCase({
+  name: 'mt_faint_replace',
+  a: [
+    mon('Garchomp', { moves: ['splash', 'protect'] }),
+    mon('Chansey', { moves: ['splash', 'protect'] }),
+    mon('Lucario', { moves: ['splash', 'protect'] }),
+  ],
+  b: [
+    mon('Hydreigon', { evs: { spa: 32 }, moves: ['earthquake', 'splash'] }),
+    mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+  ],
+  hp: [[0, 1, 10]],   /* Chansey 壓 10 → R1 地震擊倒 */
+  between: { 1: [[0, 1, 2]] },   /* R1 末：p1 slot1 擊倒 → 換入 team 2 Lucario */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：地震擊倒 Chansey */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Lucario 已在場正常行動 */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：觀察 Lucario 計數 */
   ],
 });
 

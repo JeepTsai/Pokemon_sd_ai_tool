@@ -5,6 +5,43 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批二：擊倒後強制替換（battle_replace ＋ mt_faint_replace）——擊倒回合 endTurn 語意/position swap remap/開局謎統一解（15 案例 / 4796 檢查零誤差）
+
+- **交付：`battle_replace(side, slot, team_idx)` API ＋ `Rp` 案例行 ＋
+  mt_faint_replace 案例**（R1 地震擊倒 Chansey → R1 末換入 Lucario →
+  R2 Lucario 正常行動 → R3 Lucario 亦被擊倒（無備援）→ 三回合 endTurn
+  語意全覆盖）。**multiturn 15 案例 / 4796 檢查 fail=0**；單回合
+  138/12465 恆綠；sanitize-trap 兩檔 PASS；`--check` byte-identical。
+- **Oracle 架構事實（dbg_seq/dbg_sw 三輪實測，全數釘進 OKF §3b）**：
+  - **替換＝回合間 request 子階段**：`choose(side,'pass, switch N')`
+    一送即生效、PRNG 零耗（內部 instaswitch+runSwitch 兩 action 不入
+    回合快照——產生器先 push 快照 slice 再做替換）。
+  - **擊倒回合 endTurn 雙分支**：死者側有活備援 → turnLoop 提前返回
+    （turn/active_turns 凍結）→ **替換 commit 補跑 endTurn**；**無備援
+    → endTurn 照跑**（R3 鐵證：Lucario 死、p1 僅剩 Garchomp → 照 ++）。
+  - **開局 lead activeTurns=1 之謎統一解**：ctor 期 commit 跑 endTurn
+    ——與替換 commit 同構（「經 request 階段的換入=1；回合內 switch
+    action 換入=0」）。換入當下=0、補跑 ++ → 1。
+  - `faint` 不清 `activeTurns`（死者 Stx 維持 init 值）。
+  - **Showdown side.pokemon position swap**：替換後陣列序變——dump
+    的 team 欄以物種身分 remap 回 M 行原始編號（C 端 mons 索引=ABI）。
+- **突變自查**：battle_replace 之補跑 endTurn 移除 → mt_faint_replace
+  R2 立爆（C=2 vs 期望 3）→ 還原全綠；另「resolve_faints 場上掃」
+  修正過程天然突變證明（板凳誤判版本使全 mt 案例 endTurn 凍結全爆）。
+- **事故實錄（回寫 OKF lessons-process §1）**：以 PowerShell
+  `-replace` 對 test_turn.c 加 include——**全檔中文毀成 ?**（codepage
+  重解碼）；git restore + 重做四個 edit 復原。**機械化規則：repo 檔
+  文字操作只用 read/edit/write 工具。**
+- **M3d-2 剩餘待辦**：Instruct 同回合二次行動（base fakeout onTry>1）；
+  foeSide Pressure 例外+mustpressure（需 hazard 路徑）；MonState
+  maxpp[]（N4）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 12465＋4796 fail=0；sanitize-trap 同；`--check` PASS；
+  repo_guard PASS。
+- **Commit**：本 commit（feat M3d-2 批二）；複驗隨後。
+
+---
+
 ## 2026-12-18｜M3d-2 第一批：nopp choice 層鐵證（同 fakeout「選不了」模式）＋ PPi 注入行 ＋ -3 錯誤碼文件化（14 案例 / 4469 檢查零誤差）
 
 - **複驗 N2/N3 收斂**：

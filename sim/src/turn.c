@@ -487,17 +487,58 @@ static void faint_mon(BattleState* s, int side, int team_idx) {
     mon->hp = 0u;
     mon->volatile_flags |= MON_PERM_FAINTED;
     mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
+    /* Oracle：faint 不清 activeTurns（mt_faint_replace 黃金——死者 R1 末
+     * Stx active_turns 維持 init 值；其餘計數器/boosts 照清）。 */
+    const uint8_t keep_turns = mon->vol.active_turns;
     memset(&mon->vol, 0, sizeof(mon->vol));
+    mon->vol.active_turns = keep_turns;
     memset(mon->boosts, 0, sizeof(mon->boosts));
-    /* Faint 事件 / 后備替換：M3c / M3d-M4 */
+    /* Faint 事件：M3c。后備替換：battle_replace（M3d-2）。 */
 }
 
-static void resolve_faints(BattleState* s) {
+int battle_replace(BattleState* s, int side, int slot, int team_idx) {
+    if (side < 0 || side >= SIDE_COUNT || slot < 0 || slot >= 2) return -1;
+    if (team_idx < 0 || team_idx >= TEAM_SIZE) return -2;
+    const int8_t cur = s->active_slots[side][slot];
+    if (cur >= 0 && (s->mons[side][cur].volatile_flags & MON_PERM_FAINTED) == 0u) {
+        return -3;   /* 現任未 faint：非擊倒替換場景 */
+    }
+    MonState* mon = &s->mons[side][team_idx];
+    if (mon->hp == 0u || (mon->volatile_flags & MON_PERM_FAINTED) != 0u) {
+        return -4;   /* 換入者不可用 */
+    }
+    s->active_slots[side][slot] = (int8_t)team_idx;
+    mon->vol.active_turns = 0u;
+    mon->vol.active_move_actions = 0u;
+    /* 換入語意（Oracle dbg_seq2/dbg_sw 實測）：switchIn 設 active_turns=0
+     * （battle-actions:155）；**替換 commit 補跑 endTurn**（turnLoop 續至
+     * 空 → endTurn）——turn++、場上（含剛換入者）active_turns++。
+     * 開局 lead=1 之謎同構（ctor 期 commit 跑 endTurn）。 */
+    s->turn++;
+    for (int sd = 0; sd < SIDE_COUNT; sd++) {
+        for (int sl = 0; sl < 2; sl++) {
+            const int8_t ti = s->active_slots[sd][sl];
+            if (ti < 0) continue;
+            MonState* m = &s->mons[sd][ti];
+            if ((m->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            m->vol.active_turns++;
+        }
+    }
+    return 0;
+}
+
+static int resolve_faints(BattleState* s) {
+    int new_faints = 0;
+    /* 只掃場上（Showdown resolveFaints 處理 faintQueue——由場上傷害觸發）；
+     * 板凳個體 hp=0 無 PERM，掃全隊會誤判新擊倒（M3d-2 實測）。 */
     for (int side = 0; side < SIDE_COUNT; side++) {
-        for (int t = 0; t < TEAM_SIZE; t++) {
-            MonState* mon = &s->mons[side][t];
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0) continue;
+            MonState* mon = &s->mons[side][ti];
             if (mon->hp == 0u && (mon->volatile_flags & MON_PERM_FAINTED) == 0u) {
-                faint_mon(s, side, t);
+                faint_mon(s, side, ti);
+                new_faints++;
             }
         }
     }
@@ -512,6 +553,7 @@ static void resolve_faints(BattleState* s) {
             s->winner = (int8_t)(1 - side);
         }
     }
+    return new_faints;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1915,6 +1957,17 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
     int32_t speed_cache[SIDE_COUNT][2];
     update_speed_cache(s, speed_cache, db);
 
+    /* 擊倒回合判定（Oracle：擊倒觸發 requestState → turnLoop 提前返回，
+     * endTurn 不跑——turn/active_turns 不動；caller battle_replace 換入
+     * 後 commit 補跑 endTurn）。以 PERM 旗標總數比對（faint_mon 只增不減；
+     * exec_move_damage 內部之 resolve_faints 會先標——計數法會漏）。 */
+    int perm_before = 0;
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            if ((s->mons[side][t].volatile_flags & MON_PERM_FAINTED) != 0u) perm_before++;
+        }
+    }
+
     /* --- turnLoop 執行迴圈 ---
      * Showdown：while ((action = queue.shift())) runAction(action) —— 快照取
      * 「shift 之後、執行之前」之佇列（校準產生器以 runAction monkey-patch 取樣）。 */
@@ -2085,22 +2138,55 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
 
         /* --- runAction 尾段（Gen 9 路徑）--- */
         /* phazing / switchFlag / EmergencyExit：M3b stub */
-        resolve_faints(s);   /* resolveFaints 基礎版（後備替換屬 M3d/M4） */
+        resolve_faints(s);   /* 基礎版（擊倒替換＝battle_replace） */
         /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG） */
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
         /* gen >= 8 且下一個 action 為 move：動態重排（含 updateSpeed 快取刷新） */
         tail_resort(s, &q, db, speed_cache);
     }
 
-    /* --- turnLoop 尾段：endTurn + midTurn = false --- */
-    s->turn++;
+    /* --- turnLoop 尾段：endTurn + midTurn = false ---
+     * 擊倒回合之 endTurn 語意（Oracle mt_faint_replace 三回合鐵證）：
+     *   - 死者側「有可用備援」→ requestState='switch' → turnLoop 提前返回
+     *     → endTurn 延後至 battle_replace 之 commit 補跑（R1：Chansey 死、
+     *     Lucario 備援 → turn/turns 凍結）；
+     *   - 死者側「無備援」→ 無 switch request → turnLoop 正常收尾 →
+     *     endTurn 照跑（R3：Lucario 死、p1 僅剩 Garchomp → turns 照 ++）。 */
+    int perm_after = 0;
     for (int side = 0; side < SIDE_COUNT; side++) {
-        for (int slot = 0; slot < 2; slot++) {
-            const int8_t ti = s->active_slots[side][slot];
-            if (ti < 0) continue;
-            MonState* mon = &s->mons[side][ti];
-            if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
-            mon->vol.active_turns++;
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            if ((s->mons[side][t].volatile_flags & MON_PERM_FAINTED) != 0u) perm_after++;
+        }
+    }
+    int needs_replace = 0;
+    if (perm_after > perm_before) {
+        for (int side = 0; side < SIDE_COUNT && !needs_replace; side++) {
+            for (int slot = 0; slot < 2 && !needs_replace; slot++) {
+                const int8_t ti = s->active_slots[side][slot];
+                if (ti < 0) continue;
+                if ((s->mons[side][ti].volatile_flags & MON_PERM_FAINTED) == 0u) continue;
+                /* 死者側有活備援（未 PERM、不在場）→ 等待 replace */
+                for (int t = 0; t < TEAM_SIZE; t++) {
+                    if (t == s->active_slots[side][0] || t == s->active_slots[side][1]) continue;
+                    const MonState* bench = &s->mons[side][t];
+                    if (bench->hp > 0u && (bench->volatile_flags & MON_PERM_FAINTED) == 0u) {
+                        needs_replace = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (!needs_replace) {
+        s->turn++;
+        for (int side = 0; side < SIDE_COUNT; side++) {
+            for (int slot = 0; slot < 2; slot++) {
+                const int8_t ti = s->active_slots[side][slot];
+                if (ti < 0) continue;
+                MonState* mon = &s->mons[side][ti];
+                if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+                mon->vol.active_turns++;
+            }
         }
     }
     return 0;

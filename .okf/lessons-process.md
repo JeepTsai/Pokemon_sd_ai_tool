@@ -21,7 +21,13 @@
 1. 寫 WORKLOG / 案例檔一律 UTF-8（無 BOM）、LF 行尾。
 2. Windows PowerShell 輸出中文亂碼時，**不要**用它判讀檔案內容——
    用 `read` 工具或 `git diff`，不要「看起來亂碼就重寫檔案」。
-3. `make test` 先跑 check-worklog——日誌壞了測試就該紅。
+3. **絕對禁止用 PowerShell 管線讀寫 repo 內任何 UTF-8 檔**
+   （`Get-Content`/`-replace`/`Set-Content` 以系統 codepage 重解碼——
+   2026-12-18 實錄：對 test_turn.c 做一次 `-replace` 即把全檔中文毀成
+   `?`，被迫 git restore + 重做四個 edit。知識層失效又一例——**機械化
+   規則：repo 檔的文字操作只用 read/edit/write 工具**，PowerShell
+   僅用於跑命令與 byte 級操作）。
+4. `make test` 先跑 check-worklog——日誌壞了測試就該紅。
 
 ## §2 並行隔離——背景有人在跑，你在改什麼？
 
