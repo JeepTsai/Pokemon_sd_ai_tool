@@ -5,6 +5,56 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M4-d：bindings/ Python 綁定（ctypes＋numpy 零拷貝）——跨語言確定性指紋鎖 0x719B49F0（e2e 24 斷言 fail=0）；M4 全里程碑收官
+
+- **交付（M4 末批；藍圖 §7.1 原則 2「numpy.frombuffer 零拷貝」＋ §8
+  「Python zero-copy 讀寫與觀測編碼驗證通過」）**：
+  - `bindings/sim.py`＋`bindings/__init__.py`：ctypes 鏡像 13 結構
+    （欄位序/型別逐一面射 sim/include/*.h）——**匯入即跑 _assert_abis()
+    size 鎖**（MonConfig 32 … BattleState 1440 … EncodedObservation
+    2280）：C 端 ABI 漂移在 import 當下炸（實測：開發期我誤記
+    JointChoice 16B，assert 即攔——鏡像 32B 才是對的）。
+  - **零拷貝**：rollout_batch/encode_batch 以 structured dtype
+    frombuffer（offsets 逐一＝C 佈局、**itemsize 含 padding——M4-a
+    B1 教訓**）共享 C 緩衝；單欄位索引 strided view 非 copy。
+  - `Sim` 門面：init/shutdown（context manager）、reset/step（-3 契約
+    直通）／replace／legal_actions（SideActionMask）／rollout_batch／
+    encode/encode_batch＋`Teams`（與 api_teams.h 逐 byte 相同雙隊）。
+  - `bindings/test_bindings.py`（**24 斷言 fail=0**；`make
+    test-bindings`）——核心鎖：**跨語言確定性**——經 ctypes 之 256 場
+    rollout（seed 0xC0FFEE42）聚合指紋＝C 端 test_api 釘死值
+    **0x719B49F0**，且 OMP_NUM_THREADS=1 子行程同值（執行緒數無關）；
+    encode OTS/CTS 逐點、batch[i]==單發[i] 16/16、錯誤路徑
+    （leads/side 界外 ValueError）。
+  - `requirements.txt` 建立（numpy>=1.24——本機執行期依賴；訓練依賴
+    一律 training/requirements-cloud.txt，AGENTS 分流規則）；本機
+    安裝 numpy 2.0.2。
+  - 開發期自抓：Python 3.9 類體內 staticmethod 不可呼叫（3.10+ 特性）
+    → 改模組層建構函數；測試端塊寬誤記（foe mon0 species 在
+    ids[17*6]=102 非 ids[17]）。
+- **驗證**：`python bindings/test_bindings.py` → **PASS=24 FAIL=0**
+  （`mingw32-make test-bindings` 同綠）；跨語言指紋 719b49f0 兩環境
+  （預設執行緒＋OMP=1 子行程）；C 全套於 B3 關帳時 0 警告恆綠
+  （本批未動 sim/ C 源——僅 Makefile 加 target）；repo_guard PASS
+  （68 檔）。
+- **M4 全里程碑收官盤點**（M3d-2 關帳後四批＋一引擎修復批）：
+  - M4-a `2964fda`：api façade＋OpenMP rollout＋N-b bench（8T 9.1 萬
+    場/秒，門檻 3000）＋DLL -static；複驗 B1/B2/B3→收斂 `e314c25`
+    →re-confirm PASS。
+  - M4-b `abe7c4f`：sim_legal_actions ActionMask（單一合法性真相來源，
+    重構等價指紋 1794fad4 不變）；B1→收斂 `26c36b2`→PASS。
+  - M4-c `e0d135a`：encode.h/.c 觀測編碼（schema 1、OTS/CTS）；B1/B2
+    →收斂 `bb9200f`→PASS＋N-r 順手 `c6337b9`。
+  - B3 `59db18b`：tox≥8×BRN bit3 引擎修復（案例先行、三讀點謂詞、
+    turn 139 案例/12557 檢查）；複驗 PASS→N1/N2 收斂 `74093de`。
+  - M4-d 本批：bindings＋跨語言指紋鎖。
+- **下一站（Phase 2 前置清單）**：deploy/ ONNX 匯出與 Showdown 客戶端
+  （PLAN.md Phase 4 對接）；引擎 revealed_moves 事件驅動寫入（CTS 資料
+  源，M4-c 檔註）；完整 ASAN Linux/Clang 補跑（既有環境缺口）。
+- **Commit**：本 commit（M4-d）；hash 待回填。
+
+---
+
 ## 2026-12-19｜B3 複驗 PASS（B=0）＋N1/N2 收斂：gen_turn_cases --check 真實化（原無實作）、toxStage 值域 0..15 硬閘——B3 關帳
 
 - **複驗（c-sim-verifier，對 `59db18b`）判定 PASS（B 級 0）**：

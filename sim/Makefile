@@ -10,6 +10,9 @@
 #   make dll             共享庫 sim.dll / libsim.so（bindings/ M4-d 對接用）
 #   make bench           編譯 bench/bench_throughput（M4 N-b 正式吞吐基準；
 #                         手動執行：bench_throughput [static_dir] [n_games] [max_turns]）
+#   make test-bindings   M4-d Python 綁定 e2e（需 numpy＝requirements.txt；
+#                         先建 sim.dll 再跑 bindings/test_bindings.py——
+#                         跨語言指紋鎖 0x719B49F0）
 #   make clean           清除建置產物
 #
 # 傷害校準案例由 data/scripts/gen_calibration_cases.mjs 產生：
@@ -68,7 +71,7 @@ TURN_HDRS := include/ids.h include/rng.h include/state.h include/staticdb.h incl
 API_HDRS  := include/api.h tests/api_teams.h
 ENC_HDRS  := include/encode.h
 
-.PHONY: all test test-turn sanitize sanitize-trap dll bench clean check-worklog
+.PHONY: all test test-turn sanitize sanitize-trap dll bench test-bindings clean check-worklog
 
 all: test
 
@@ -112,6 +115,11 @@ dll: $(DLL_FILE)
 
 # M4 N-b：正式吞吐基準（編譯；執行為手動——數字隨機器而異，記錄於 WORKLOG）
 bench: $(BENCH_BIN)
+
+# M4-d：Python 綁定 e2e（DLL＋numpy；跨語言指紋鎖——經 ctypes 之 256 場
+# rollout 聚合指紋必等於 C 端 test_api 釘死值 0x719B49F0）
+test-bindings: $(DLL_FILE)
+	python ../bindings/test_bindings.py
 
 $(BENCH_BIN): $(LIB_SRCS) src/api.c bench/bench_throughput.c $(TURN_HDRS) $(API_HDRS)
 	$(CC) $(CFLAGS_TEST) -Itests $(LIB_SRCS) src/api.c bench/bench_throughput.c -o $@

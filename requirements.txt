@@ -1,0 +1,4 @@
+# 本機執行期依賴（輕薄本：編譯/測試 C 模擬器、資料管線、ONNX 推理）
+# 訓練相關依賴（PyTorch、peft 等）一律放 training/requirements-cloud.txt——
+# 本機嚴禁訓練（AGENTS 鐵則 #2）。
+numpy>=1.24
