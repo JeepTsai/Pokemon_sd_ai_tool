@@ -5,6 +5,38 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-1 複驗 PASS（4 Oracle 抽查＋5 突變自查全重現）→ N1 記載錯誤即時更正（frz defensive-only）
+
+- **c-sim-verifier 判定 PASS——可進 M3d-2**：
+  - 編譯 0 警告、staticdb 189、damage 409/13056、turn 單回合 138/12465
+    ＋ multiturn 13/4142、sanitize-trap 兩檔、兩產生器確定性（mt sha
+    `4FD857F4…`、單回合 `FC58445F…` 不變）全數獨立重現。
+  - **4 Oracle 抽查全吻合**：protect 1/3 骰時機（action 執行時擲、
+    R1 首用無骰、R2 末 counter=9）；fakeout「選不了」四層證據（request
+    disabled → choose 回 false → choice.error → runAction 增量 0，
+    合法重送後 turn 3）；frz 倒數（R1/R2 time 3→2→1＋1/4 未中 cant、
+    R3 time 歸 0 短路痊癒無骰）；Pressure×TARGET_ALL（sandstorm pp
+    8→7→5 兩筆 deductPP、grassy 12→9、加驗 HPe/Fld 全同）。
+  - **突變自查 4/5 如預期**（-3 刪除、active_move_actions++ 刪除、
+    active_turns=1→0、Pressure ALL 中和 → 對應 mt 案例 FAIL；
+    每次還原 byte-identical）。
+- **N1（複驗抓到之記載錯誤，本 commit 更正）**：frz「注入繞過 onStart
+  → NaN」記載**有誤**——獨立證實 setStatus('frz') 有跑 champions
+  onStart（time=3）；128 之真因＝U 行 dump 時序（痊癒後讀空），已由
+  快取修復。C 端 `t==0` 純骰分支＝**defensive-only**（Showdown 正常
+  API 到不了、無案例錨定、突變 E 刪之不爆）——oracle-notes 與 turn.c
+  註解均已更正標注。
+- **N2–N4 記入 M3d-2**：N2 nopp 零覆蓋（補低 PP 跨 0 案例）；N3 -3
+  「可重送、非終局」文件化（WebSocket 客戶端接入時注意）；N4 Stx 之
+  maxpp 為測試端動態重算——MonState 增 `maxpp[4]`（ABI 變更，隨 M3d-2
+  擊倒/替換批一併做）。
+- **吞吐量參考**（複驗員臨時 harness）：1T 50 萬回合/秒、8T 225 萬
+  （×4.48）；正式 OpenMP 場級基準屬 M4。
+- **驗證**：註解層更正後 `make test` 全綠（12465＋4142 fail=0）。
+- **Commit**：本 commit（docs 更正＋WORKLOG）。
+
+---
+
 ## 2026-12-18｜M3d-1 完成：多回合校準引擎（13 案例 × 2–4 回合 / 4142 檢查零誤差）＋ C 端五項缺口修復（單回合 138 / 12465 恆綠）
 
 - **M3d-1 下半場交付：`test_turn.c` 多回合模式 ＋ C 端缺口全修，13 案例

@@ -82,10 +82,13 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   傷害**——沙暴 ✓、brn/psn 回合末 ✓、tox 回合末（**stage++ 前置照做**、
   僅傷害被攔，Clefable tox 回合末 HP 不動 + stage=1 實測）。
   反例：direct damage（招式傷害）不受 Magic Guard 影響。
-- **frz 雙路徑**（champions conditions.js；2026-12-18 實測）：正常
-  `onStart` 設 `time=3`，BeforeMove 每回合 `time--`（歸零痊癒無骰）＋
-  擲 1/4；**注入 setStatus 繞過 onStart 時 `time` undefined → NaN 遞減
-  失效 → 每回合純 1/4 骰**（C 端 time=0 恆 NaN 語意——真實 0 不存在）。
+- **frz 雙路徑（2026-12-18 複驗更正）**：`setStatus('frz')` **有**跑
+  champions onStart（`startTime=time=3`）——此前「注入繞過 onStart →
+  time undefined → NaN」之記載**有誤**（128 之真因＝U 行 dump 組於全部
+  回合後、痊癒使 time 讀空——已由注入當下快取修復）。正常路：每回合
+  BeforeMove `time--`（歸零痊癒無骰）＋擲 1/4（time>0 時）。C 端
+  status bits time==0 之「純 1/4 骰」分支為 **defensive-only**（Showdown
+  正常 API 到不了——真實 time 0 不存在），無案例錨定、勿當已測行為。
 - **Pressure × 全場招**（getMoveTargets）：`pressureTargets = targets`；
   `all` 類招（sandstorm/grassyterrain）targets = **敵方全體** → 一次
   行動 PP 扣 1+敵方 Pressure 數；`foeSide` 例外=空、`mustpressure`

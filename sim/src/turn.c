@@ -2005,10 +2005,11 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 } else if ((st_bits & STATUS_FRZ) != 0u) {
                     uint8_t t = (uint8_t)(mon->status & STATUS_SLEEP_TURNS_MASK);
                     if (t == 0u) {
-                        /* time 未設（注入繞過 champions onStart → statusState.time
-                         * undefined → NaN 遞減失效）：倒數路徑死，純 1/4 骰。
-                         * Showdown 真實 time 0 不存在（onStart 設 3、歸零即
-                         * 痊癒）——故 0 恆 NaN 語意（mt_freeze_thaw 黃金）。 */
+                        /* defensive-only（複驗 N1）：status bits 無 time（0x80 純旗標）
+                         * ——Showdown 正常 API 到不了（setStatus 必跑 champions
+                         * onStart 設 time=3；真實 time 0 不存在）。此分支僅為
+                         * 錯誤注入之防禦近似（恆 1/4 骰），**無案例錨定**，
+                         * 勿當已測行為宣稱。 */
                         if (pr_random(s, 4u) < 1u) {
                             mon->status = 0u;   /* 1/4 解凍（續行） */
                         } else {
