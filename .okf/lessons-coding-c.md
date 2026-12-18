@@ -131,3 +131,14 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
    對外直通（M4-a sim_step）後由 N 級升級必修。修：界檢併入迴圈
    守衛（OOB 條目跳過 -3 檢查、仍由清洗迴圈歸零），合法輸入行為
    完全不變（12467/7217 恆綠為證）。
+
+**M4-c 複驗補充（B1，2026-12-18）**：
+8. **共用計數欄與旗標位重疊時，分解判斷序「有關」**——ids.h 之
+   status bits0..3 為 tox/frz/slp 共用計數、bit3 又是 BRN 旗標；
+   M3d-2 N2 把 tox mask 0x07 拓寬 0x0F 後 stage 8..15 必撞 BRN。
+   decode_status 首版註解宣稱「互斥故判斷序無關」——**對旗標間成立、
+   對計數位不成立**，複驗以 STATUS_TOX|8 探針抓爆。規則：任何
+   「flag 欄＋共用計數欄」之位元佈局，消費端必須先判使用計數之
+   狀態（高位旗標）再判純旗標；邊界值（重疊首位）一律入測試。
+   同源引擎級碰撞（turn.c/damage.c/effects.c 之 BRN 讀點）為
+   既有缺陷、另立批次（見 WORKLOG 待辦）。

@@ -172,7 +172,10 @@ int main(int argc, char** argv) {
     /* ------------------------------------------------------------------ */
     /* 手設 reveal（引擎未寫入——encode.h 現況註；呼叫端自設）：
      * foe lead0 僅招式槽 0 揭露；foe idx3 已擊倒（未見板凳擊倒前理論不可
-     * 達——此處手術態驗證 faint 公開語意）。 */
+     * 達——此處手術態驗證 faint 公開語意）。
+     * 複驗 B2：foe lead 之 current_item_id 必須非零——否則「未揭露 item=0」
+     * 恆真，bit4 閘控屬空測（突變 f/g 存活根因）。 */
+    st.mons[1][0].current_item_id = 234u;
     st.revealed_moves[1][0] = 0x01u;
     st.mons[1][3].hp = 0u;
     st.mons[1][3].volatile_flags |= MON_PERM_FAINTED;
@@ -213,6 +216,37 @@ int main(int argc, char** argv) {
     rc = sim_encode_observation(&st, 0, 0, &bo3, &cts);
     check(mon_ids(&cts, 1, 1)[4] == (int32_t)st.mons[1][1].cfg.tera_type,
           "bit6 → tera_type 揭露");
+    /* 複驗 B2 之 128 mask 窮舉（bits0..3 招、bit4 道具（非零正例 234）、
+     * bit5 特性、bit6 太晶）——突變 f（移除 item 閘）與 g（bit4/5 對調）
+     * 於此必爆。 */
+    int mask_fail = 0;
+    for (int m = 0; m < 128; m++) {
+        st.revealed_moves[1][0] = (uint8_t)m;
+        rc = sim_encode_observation(&st, 0, 0, &bo3, &cts);
+        if (rc != SIM_OK) { mask_fail++; continue; }
+        const int32_t* fi = mon_ids(&cts, 1, 0);
+        for (int b = 0; b < MOVE_SLOTS; b++) {
+            const int32_t want =
+                (m & (1 << b)) ? (int32_t)st.mons[1][0].cfg.moves[b] : 0;
+            if (fi[5 + b] != want) mask_fail++;
+        }
+        if (fi[3] != (((m & 0x10) != 0) ? 234 : 0)) mask_fail++;
+        if (fi[2] != (((m & 0x20) != 0)
+                          ? (int32_t)st.mons[1][0].current_ability_id
+                          : 0)) mask_fail++;
+        if (fi[4] != (((m & 0x40) != 0)
+                          ? (int32_t)st.mons[1][0].cfg.tera_type
+                          : OBS_TERA_HIDDEN)) mask_fail++;
+    }
+    st.revealed_moves[1][0] = 0x01u;   /* 還原 */
+    check(mask_fail == 0,
+          "CTS reveal mask 0..127 窮舉（bits0..3 招／bit4 道具／bit5 特性／bit6 太晶）");
+    /* 替身語意（複驗 N2）：ally 精確 HP、foe 壓縮 0/1 */
+    st.mons[1][0].vol.substitute_hp = 42u;
+    st.mons[0][1].vol.substitute_hp = 99u;
+    rc = sim_encode_observation(&st, 0, 0, &bo3, &cts);
+    check(mon_fl(&cts, 1, 0)[23] == 1.0f && mon_fl(&cts, 0, 1)[23] == 99.0f,
+          "替身：ally 精確、foe 壓縮 0/1（Showdown 不顯對手替身 HP）");
 
     /* ------------------------------------------------------------------ */
     section("4. status 位元組分解");
@@ -227,6 +261,33 @@ int main(int argc, char** argv) {
     check(mon_ids(&obs, 0, 1)[10] == SECONDARY_STATUS_SLP &&
               mon_ids(&obs, 0, 1)[11] == 2,
           "slp（無旗標純計數）：code=5 counter=2");
+    /* 複驗 B1 之邊界鎖＋N5 掃描：tox 計數位（bits0..3）與 STATUS_BRN
+     * （bit3）重疊——stage 8..15 必須先判 TOX；窮舉 12 例。 */
+    {
+        struct { uint8_t raw; int code; int cnt; } sc[] = {
+            {STATUS_BRN, SECONDARY_STATUS_BRN, 0},
+            {STATUS_PAR, SECONDARY_STATUS_PAR, 0},
+            {STATUS_PSN, SECONDARY_STATUS_PSN, 0},
+            {(uint8_t)(STATUS_TOX | 0u), SECONDARY_STATUS_TOX, 0},
+            {(uint8_t)(STATUS_TOX | 5u), SECONDARY_STATUS_TOX, 5},
+            {(uint8_t)(STATUS_TOX | 7u), SECONDARY_STATUS_TOX, 7},
+            {(uint8_t)(STATUS_TOX | 8u), SECONDARY_STATUS_TOX, 8},
+            {(uint8_t)(STATUS_TOX | 15u), SECONDARY_STATUS_TOX, 15},
+            {(uint8_t)(STATUS_FRZ | 3u), SECONDARY_STATUS_FRZ, 3},
+            {1u, SECONDARY_STATUS_SLP, 1},
+            {2u, SECONDARY_STATUS_SLP, 2},
+            {0u, SECONDARY_STATUS_NONE, 0},
+        };
+        int sweep_fail = 0;
+        for (int i = 0; i < 12; i++) {
+            st.mons[0][0].status = sc[i].raw;
+            sim_encode_observation(&st, 0, 1, NULL, &obs);
+            const int32_t* ai = mon_ids(&obs, 0, 0);
+            if (ai[10] != sc[i].code || ai[11] != sc[i].cnt) sweep_fail++;
+        }
+        check(sweep_fail == 0,
+              "status 分解掃描 12 例（含 tox 5/7/8/15 邊界——bit3 重疊鎖）");
+    }
 
     /* ------------------------------------------------------------------ */
     section("5. 純函式與確定性");
@@ -283,6 +344,12 @@ int main(int argc, char** argv) {
     memset(bad_persp, 2, sizeof(bad_persp));
     rc = sim_encode_batch(batch_st, bad_persp, 1, N_B, &bo3, batch_out);
     check(rc == SIM_ERR_ARGS, "perspective 界外 → -6，實得 %d", rc);
+    rc = sim_encode_batch(batch_st, persp, 1, 0, &bo3, batch_out);
+    check(rc == SIM_ERR_ARGS, "n=0 → -6，實得 %d", rc);
+    rc = sim_encode_batch(batch_st, NULL, 1, N_B, &bo3, batch_out);
+    check(rc == SIM_ERR_ARGS, "perspective_sides NULL → -6，實得 %d", rc);
+    rc = sim_encode_batch(batch_st, persp, 1, N_B, &bo3, NULL);
+    check(rc == SIM_ERR_ARGS, "out_batch NULL → -6，實得 %d", rc);
 
     sim_shutdown();
     check(sim_encode_observation(&st, 0, 1, NULL, &obs) == SIM_ERR_NOT_INIT,

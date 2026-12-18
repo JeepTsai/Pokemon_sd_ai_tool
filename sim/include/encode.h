@@ -14,12 +14,17 @@
  *
  * CTS 遮蔽語意（is_ots=0，對 perspective_side 之對手側）：
  *   - 可見性判定 = 現任 active ／ 已擊倒（faint 必然發生於場上，物種已見）
- *     ／ revealed_masks[side][team_idx] 任一位元設置。未見過之對手板凳：
+ *     ／ revealed_moves[side][team_idx] 任一位元設置。未見過之對手板凳：
  *     species/level/types/stats/max_hp/hp 全 0（僅 slot 結構與 fainted 公開）。
  *   - 已見過：species/current_types/level 照實；實算能力值以**種族值**
  *     輸出（SpeciesEntry.base_stats——計畫 §7.1「僅輸出種族值與等級推算」）、
  *     max_hp 以種族值下界估計（base+75，CL 點數未知）；招式/道具/特性/
  *     太晶屬性以 reveal 位元閘控。
+ *   - 對手替身僅見存在不見 HP：substitute_hp 壓縮為 0/1（M4-c 複驗 N2）；
+ *     active_turns/protect_streak/confusion/taunt 為 log 可推之公開量，照實。
+ *   - hp_ratio 之分母恆為**真實 max_hp**（Showdown 對手顯示之百分比亦為
+ *     真值）——與 CTS 之 max_hp 估計欄（base+75）不可互相還原，屬刻意
+ *     設計（M4-c 複驗 N3）：ratio 是可見量、max_hp 是信念量。
  *   - 兩模式共通之私有資訊（依 Showdown 語意）：**對手 pp/maxpp 一律 0**
  *     （OTS 亦不顯示對手 PP）。
  *
@@ -68,7 +73,8 @@ extern "C" {
 #define OBS_TERA_HIDDEN 255
 
 /* bo3 跨場脈絡（8 bytes；NULL = 全零語意）。wins 為**絕對側**索引
- * [side0, side1]；編碼時換位為 perspective-relative（ally 在前）。 */
+ * [side0, side1]；編碼時換位為 perspective-relative（ally 在前）。
+ * reserved 為契約保留欄——編碼端**一律忽略**（不驗證、不外洩）。 */
 typedef struct {
     uint8_t wins[2];
     uint8_t game_index;   /* bo3 第幾場（1 起；0 = 非 bo3 語境） */

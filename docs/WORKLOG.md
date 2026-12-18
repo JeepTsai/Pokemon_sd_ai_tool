@@ -5,6 +5,52 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-c 複驗 FAIL（B1/B2/B3）→ 收斂：decode_status 計數狀態先判（tox 8..15 撞 BRN bit3）、CTS item 閘控非零正例＋128 mask 窮舉、替身壓縮/文檔漂移修（test_encode 46→52 斷言）；B3 引擎級 tox-BRN 碰撞另立批次
+
+- **複驗（c-sim-verifier，對 `e0d135a`）判定 FAIL——B1/B2 屬 M4-c、B3 為引擎既有**：
+  - PASS 面全數獨立重現：全套 clean rebuild（0 警告、五套案例數一致、
+    test_encode 46/0、trap 全綠）、bench agg=1794fad4（8T 86957 場/秒）、
+    獨立探針 A/B/C/E 段 1254 檢查（純函式 9 狀態×72 組、視角交換 666
+    欄位、CTS 128 mask 窮舉、批次 24 狀態 1/4/8T 逐 byte 一致）、
+    突變 a-e 全爆（含 memset 移除之 0xAA/0x55 預填殘值）、DLL 冒煙
+    （2280B/234×336、batch==單發）、衛生全淨。
+  - **B1**：decode_status 之 tox stage 8..15 撞 STATUS_BRN(bit3)——首版
+    BRN 先判＋註解誤稱「互斥故判斷序無關」；複驗探針 STATUS_TOX|8/
+    |15 得 code=BRN。修（複驗已 temp 驗證可行）：TOX/FRZ（計數狀態）
+    先判、註解更正、12 例邊界掃描入測試（tox 0/5/7/8/15）。
+  - **B2**：CTS item 閘控（bit4）空測——手術態 foe item=0，「未揭露=0」
+    與真值不可判別 → 突變 f（移除閘）/g（bit4↔5 對調）存活（M4-b B1
+    同型）。修：foe lead current_item_id=234 非零正例＋**128 mask
+    窮舉**（bits0..3 招／bit4 道具／bit5 特性／bit6 太晶）＋bit 對調
+    由此可判。
+  - **B3（引擎級既有，非 e0d135a 引入；另立批次）**：ids.h status
+    bits0..3 共用計數×M3d-2 N2 拓寬 0x0F → stage≥8 時 BRN 讀點誤觸發：
+    turn.c:1712 回合末 burn 殘餘誤收（探針實測 stage 9 扣 120≠108、
+    多扣 1/16）、damage.c:325 物攻灼傷減半誤觸、effects.c:294 Flare
+    Boost 誤觸。止血修法＝BRN 讀點改謂詞 `(BRN && !TOX)`；根治需計數
+    欄移位（ABI 評估）。**校準案例缺口**：既有 tox 案例未達 stage 8
+    （「單回合測不到的欄位」家族）——修復批次須先補深度 toxic
+    multiturn 案例（Oracle 產生器）再改引擎。
+  - N1-N5 全數處置：encode.h revealed_masks→revealed_moves 文檔漂移修；
+    foe 替身 HP 壓縮 0/1（ally 精確——Showdown 不顯對手替身值）、其餘
+    vol 計數註明 log 可推之公開依據；hp_ratio 真分母 vs max_hp 估計欄
+    「可見量/信念量」刻意設計註明；batch n=0/persp NULL/out NULL 錯誤
+    路徑測試＋reserved 一律忽略入檔註；status 掃描 12 例（N5）。
+- **OKF 回寫**：lessons-coding-c §8 增條 8（計數欄×旗標位重疊——分解
+  判斷序有關、邊界值入測試）；lessons-calibration §1 增 M4-c B2 條
+  （遮蔽類斷言必須非零正例＋逐位元獨立——「0 vs 0」＝空測）。
+- **驗證**：`mingw32-make test` 0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  test_api 78 斷言 fail=0、**test_encode 52 斷言 fail=0**（46→52：
+  +128 mask 窮舉、+替身、+status 12 例掃描、+batch 錯誤路徑×3）；
+  `make sanitize-trap` 全綠（52/0）。
+- **待辦（依優先序）**：B3 引擎級修復批次（先補深度 toxic 校準案例：
+  gen_multiturn_cases.mjs 產生 Oracle 黃金 → BRN 讀點謂詞修 →
+  全套綠 → 複驗）；複驗員 re-confirm M4-c 收斂；其後 M4-d bindings。
+- **Commit**：本 commit（M4-c 複驗收斂）；hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-c：encode.h/.c——NN 觀測特徵編碼（SIM_OBS_SCHEMA_VERSION=1；int32 全圖鑑 234＋float 336；OTS=Reg M-D 正式模式／CTS 遮蔽；test_encode 46 斷言 fail=0）
 
 - **交付（M4 第三批；藍圖 .opencode/plans/001 §7.1 四原則之落地）**：

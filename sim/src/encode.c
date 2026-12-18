@@ -15,16 +15,34 @@
 /* ------------------------------------------------------------------------- */
 
 /* status 位元組 → SECONDARY_STATUS_* 碼＋計數（ids.h：bits3..7 互斥旗標、
- * bits0..3 共用計數；slp 無旗標＝純計數表示；tox 段數 0..15、frz 倒數、
- * slp 剩餘次數 1..3——互斥故判斷序無關）。 */
+ * bits0..3 共用計數）。**判斷序有關**（複驗 M4-c B1）：tox 計數於
+ * M3d-2 N2 拓寬為 0x0F 後，stage 8..15 之計數 bits 與 STATUS_BRN（bit3）
+ * 重疊——使用計數之狀態（tox bit6／frz bit7）必須先於 brn 判；brn/par/psn
+ * 為純旗標無計數。slp 無旗標＝純計數（1..3，不觸 bit3）。
+ * 引擎執行層之同源碰撞（B3）另立批次修復。 */
 static void decode_status(uint8_t status, int32_t* code, int32_t* counter) {
-    if (status & STATUS_BRN) { *code = SECONDARY_STATUS_BRN; *counter = 0; }
-    else if (status & STATUS_PAR) { *code = SECONDARY_STATUS_PAR; *counter = 0; }
-    else if (status & STATUS_PSN) { *code = SECONDARY_STATUS_PSN; *counter = 0; }
-    else if (status & STATUS_TOX) { *code = SECONDARY_STATUS_TOX; *counter = (int32_t)(status & 0x0Fu); }
-    else if (status & STATUS_FRZ) { *code = SECONDARY_STATUS_FRZ; *counter = (int32_t)(status & 0x0Fu); }
-    else if ((status & 0x0Fu) != 0u) { *code = SECONDARY_STATUS_SLP; *counter = (int32_t)(status & 0x0Fu); }
-    else { *code = SECONDARY_STATUS_NONE; *counter = 0; }
+    if (status & STATUS_TOX) {
+        *code = SECONDARY_STATUS_TOX;
+        *counter = (int32_t)(status & 0x0Fu);
+    } else if (status & STATUS_FRZ) {
+        *code = SECONDARY_STATUS_FRZ;
+        *counter = (int32_t)(status & 0x0Fu);
+    } else if (status & STATUS_BRN) {
+        *code = SECONDARY_STATUS_BRN;
+        *counter = 0;
+    } else if (status & STATUS_PAR) {
+        *code = SECONDARY_STATUS_PAR;
+        *counter = 0;
+    } else if (status & STATUS_PSN) {
+        *code = SECONDARY_STATUS_PSN;
+        *counter = 0;
+    } else if ((status & 0x0Fu) != 0u) {
+        *code = SECONDARY_STATUS_SLP;
+        *counter = (int32_t)(status & 0x0Fu);
+    } else {
+        *code = SECONDARY_STATUS_NONE;
+        *counter = 0;
+    }
 }
 
 /* CTS 對手可見性（encode.h 檔註之判定）：現任／已擊倒（faint 必在場上）／
@@ -115,7 +133,11 @@ static void encode_mon(const BattleState* s, const StaticDB* db,
             fl[19 + i] = (float)mon->maxpp[i];
         }
     }
-    fl[23] = (float)mon->vol.substitute_hp;
+    fl[23] = is_ally ? (float)mon->vol.substitute_hp
+                     : ((mon->vol.substitute_hp > 0u) ? 1.0f : 0.0f);
+    /* 複驗 N2：對手替身僅見存在不見 HP——壓縮 0/1；其餘 vol 計數
+     * （active_turns/protect_streak/confusion/taunt）為 log 可推之公開量
+     * （入場回合與持續期皆可數），照實輸出。 */
     fl[24] = (float)mon->vol.active_turns;
     fl[25] = (float)(mon->vol.protect_streak & 0x07u);
     fl[26] = (float)mon->vol.confusion_turns;
