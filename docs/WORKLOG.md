@@ -34,7 +34,7 @@
   - `python data/scripts/repo_guard.py` / `check_worklog.py`：PASS（commit 前再跑）。
   - c-sim-verifier 第一輪：編譯/測試/sanitize-trap/ABI/bindings/bench 全 PASS，提出 3 阻斷（Helping Hand targetless、擊倒替補未跑 SwitchIn、TryBoost 不完整）＋非阻斷；第二輪：第一輪阻斷 1/2 關閉、TryBoost 通過，但指出 White Herb 多建自身 onSwitchIn handler（新阻斷）；已移除該 handler、補案例 43（lead 雙 Intimidate＋White Herb 自身換入）、修正 Mist/Mirror Armor 排序、residual Weather 排序排除 fainted、補 Sturdy -30。**第三輪複驗 PASS、無阻斷**：`-B test` 零警告全綠（staticdb 189 / damage 409+13056 / turn 12558 / multiturn 43 案 11736 / api 78 / encode 52）、`sanitize-trap` 全綠（Windows MinGW 無 ASAN runtime，完整 ASAN 待 Linux/Clang）、gen `--check` PASS、ABI `BattleState=1440`、bindings 26 PASS 指紋 `0xE1830608`（含 OMP=1）、bench 20k 場 8T 83,682 場/s（1T 19,120、agg_fnv d5d20ed5、retries 0）。
 - **待辦 / 風險**：Commander、Weather Ball/Terrain Pulse 動態屬性/威力、Air Balloon 破、Throat Spray/Weakness Policy/其他樹果、Protosynthesis/Quark Drive 自動天氣/場地觸發、Natural Cure/Regenerator 等 SwitchOut 事件尚未建模；weather suppression (Cloud Nine/Air Lock)、Red Orb/Blue Orb 例外、Klutz/Embargo/Magic Room/Unnerve、Sand Force 沙暴免疫、White Herb 其餘 callback（onAnyAfterMega/onAnyAfterMove/onResidual）、Mirror Armor 反彈未再過來源 TryBoost、Sheer Force 副效果/增傷（Life Orb 反傷抑制）、Ripen + Sitrus、targetless HH 無隊友邊界顯式阻斷未處理；EV 未知問題仍在，重播需保留近似標記。
-- **Commit**：待提交。
+- **Commit**：`8301d53`（M3e 效果層第一批＋擊倒替補/targetless/TryBoost/White Herb 修復；`0xE1830608` 指紋重釘）。
 
 ---
 
