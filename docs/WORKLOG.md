@@ -42,7 +42,7 @@
 - **M4 剩餘**：M4-c `encode.h/.c`（NN 觀測編碼＋SIM_OBS_SCHEMA_VERSION＋
   CTS 遮蔽）；M4-d Python bindings（ctypes＋numpy 零拷貝，對接 sim.dll——
   SideActionMask 8B 已可直出）。既有備註：ASAN 待 Linux/Clang 補跑。
-- **Commit**：本 commit（M4-b）；hash 待回填。
+- **Commit**：`abe7c4f`（M4-b）。
 
 ---
 
