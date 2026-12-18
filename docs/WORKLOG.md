@@ -41,7 +41,7 @@
 - **待辦**：複驗員 re-confirm（突變 d 重跑必爆）；其後 M4-c
   （encode.h/.c——NN 觀測編碼＋SIM_OBS_SCHEMA_VERSION＋CTS 遮蔽）、
   M4-d（Python bindings）。既有備註：ASAN 待 Linux/Clang 補跑。
-- **Commit**：本 commit（M4-b 複驗收斂）；hash 待回填。
+- **Commit**：`26c36b2`（M4-b 複驗收斂）。
 
 ---
 
