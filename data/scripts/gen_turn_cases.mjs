@@ -671,18 +671,19 @@ addCase('st_trickroom_move', {
 /* M3c-2：重導向 / spread / flinch / Endure / heal / damageCallback      */
 /* ================================================================== */
 
-/* --- 重導向：Follow Me（單一目標招式被吸走；無骰）--- */
+/* --- 重導向：Follow Me（攻擊方目標為另一槽位——重導向實際生效）--- */
 addCase('red_followme', {
-  a: [mon('Whimsicott', { evs: { spe: 32 }, moves: ['followme'] }), mon('Chansey')],
+  a: [mon('Whimsicott', { evs: { hp: 16 }, moves: ['followme'] }), mon('Chansey')],
   b: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Ferrothorn')],
-  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+  choices: { p1: `move 1, move 1`, p2: `move 1 2, move 1` },
 });
 
-/* --- 重導向：Rage Powder × 草系攻擊者免疫（powder → 不被吸）--- */
+/* --- 重導向：Rage Powder × 草系攻擊者免疫（powder → 不被吸；
+ *     攻擊方目標為另一槽位）--- */
 addCase('red_ragepowder_grass', {
-  a: [mon('Amoonguss', { evs: { spe: 16 }, moves: ['ragepowder'] }), mon('Chansey')],
+  a: [mon('Amoonguss', { evs: { hp: 16 }, moves: ['ragepowder'] }), mon('Chansey')],
   b: [mon('Whimsicott', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Ferrothorn')],
-  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+  choices: { p1: `move 1, move 1`, p2: `move 1 2, move 1` },
 });
 
 /* --- spread：地震 allAdjacent（鄰接隊友 + 雙敵 = 3 目標；acc true 無骰；
@@ -889,6 +890,44 @@ addCase('abs_goodasgold', {
 addCase('abs_wellbakedbody', {
   a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
   b: [mon('Dachsbun', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* ================================================================== */
+/* M3c-2 複驗員 B6–B9 回歸案例                                           */
+/* ================================================================== */
+
+/* --- B6：spread + secondary 骰序（Icy Wind 雙目標：
+ *     全目標傷害骰 → secondaries random(100) → Update）--- */
+addCase('b6_spread_icywind', {
+  a: [mon('Mismagius', { evs: { spa: 32 }, moves: ['icywind'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 16 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B7：spread 招式被 flinch 中止（執行期 getTarget 骰於 BeforeMove 前
+ *     照樣消耗）--- */
+addCase('b7_spread_flinch_abort', {
+  a: [mon('Whimsicott', { evs: { spe: 32 }, moves: ['fakeout'] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B8：多目標變化技部分失敗（Garchomp atk+6 飽和 → 失敗；
+ *     Ferrothorn atk0 → 成功 -1；不中止、Update 照跑）--- */
+addCase('b8_spread_growl_partial', {
+  a: [mon('Chansey', { evs: {}, moves: ['growl'] }), mon('Chansey')],
+  b: [mon('Garchomp', { evs: {} }), mon('Ferrothorn')],
+  boosts: [[1, 0, 0, 6]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B9：spread 目標濾已瀕死（Garchomp 先擊倒 20 HP Blissey；
+ *     慢速 Chansey EQ → 目標僅 ally Garchomp + 存活 Ferrothorn）--- */
+addCase('b9_spread_fainted', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey', { evs: { hp: 16 }, moves: ['earthquake'] })],
+  b: [mon('Blissey', { evs: {}, level: 1 }), mon('Ferrothorn')],
+  hp: [[1, 0, 20]],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 

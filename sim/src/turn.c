@@ -527,18 +527,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     /* --- getMoveTargets（先於 DeductPP；redirection 於此）---
      * targets 陣列序 = Showdown（allAdjacent：adjacentAllies → adjacentFoes；
      * adjacentFoes = 敵方 slot 0 → 1）。
-     * spread 招式 → runMove 之 getTarget：validTargetLoc 恆 false →
-     * getRandomTarget 擲 1 骰（結果不影響 spread 目標集）。 */
-    if (mv->target == TARGET_ALL_ADJACENT || mv->target == TARGET_ALL_ADJACENT_FOES) {
-        int alive_foes = 0;
-        for (int fslot = 0; fslot < 2; fslot++) {
-            const int8_t fti = s->active_slots[1 - act->side][fslot];
-            if (fti >= 0 && s->mons[1 - act->side][fti].hp != 0u) alive_foes++;
-        }
-        if (alive_foes > 0) {
-            (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
-        }
-    }
+     * spread 招式之執行期 getTarget 骰已移至 turn_step TA_MOVE
+     * （runMove getTarget 於 BeforeMove 之前——複驗員 B7）。 */
 
     /* --- getMoveTargets（先於 DeductPP；redirection 於此）---
      * targets 陣列序 = Showdown（allAdjacent：adjacentAllies → adjacentFoes；
@@ -555,10 +545,12 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         tgts[0].slot = (int8_t)act->slot;
         n_tgts = 1;
     } else if (tgt == TARGET_ALL_ADJACENT_FOES) {
-        /* adjacentFoes：敵方場上左→右（spreadingHit；不重導向） */
+        /* adjacentFoes：敵方場上左→右（spreadingHit；不重導向）；
+         * allies()/foes() 過濾已瀕死者（複驗員 B9） */
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[1 - act->side][slot];
             if (ti < 0) continue;
+            if (s->mons[1 - act->side][ti].hp == 0u) continue;
             tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
             tgts[n_tgts].side = (int8_t)(1 - act->side);
             tgts[n_tgts].team = ti;
@@ -566,9 +558,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             n_tgts++;
         }
     } else if (tgt == TARGET_ALL_ADJACENT) {
-        /* adjacentAllies（不含自身）→ adjacentFoes（地震：雙打 3 目標） */
+        /* adjacentAllies（不含自身）→ adjacentFoes（地震：雙打 3 目標）；
+         * 已瀕死者過濾（複驗員 B9） */
         const int8_t ai = s->active_slots[act->side][1 - act->slot];
-        if (ai >= 0) {
+        if (ai >= 0 && s->mons[act->side][ai].hp != 0u) {
             tgts[n_tgts].mon = &s->mons[act->side][ai];
             tgts[n_tgts].side = (int8_t)act->side;
             tgts[n_tgts].team = ai;
@@ -578,6 +571,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[1 - act->side][slot];
             if (ti < 0) continue;
+            if (s->mons[1 - act->side][ti].hp == 0u) continue;
             tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
             tgts[n_tgts].side = (int8_t)(1 - act->side);
             tgts[n_tgts].team = ti;
@@ -924,7 +918,12 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
         if (all_dead) break;
 
+        /* --- phase A：getSpreadDamage —— 先對全部目標擲 crit/randomizer 並計算傷害
+         *     （複驗員 B6：dist spreadMoveHit 為「先全目標傷害、後 secondaries」；
+         *     多目標傷害招式之 secondary 骰於所有傷害骰之後）--- */
+        int dmg_i[4];
         for (int i = 0; i < n_tgts; i++) {
+            dmg_i[i] = 0;
             if (!alive[i]) continue;
             MonState* target = tgts[i].mon;
             const int t_side = tgts[i].side;
@@ -952,12 +951,18 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 if (dmg < 1) dmg = 1;
             } else {
                 build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
-            din.move.spread_hit = (uint8_t)spread_hit;   /* move.spreadHit：雙打分散 0.75x */
+                din.move.spread_hit = (uint8_t)spread_hit;   /* move.spreadHit：雙打分散 0.75x */
                 dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
             }
             hits_executed++;
+            dmg_i[i] = dmg;
+        }
 
-            /* spreadDamage：HP 套用（Endure：damage>=hp → hp-1；dmg>0 clamp ≥1） */
+        /* --- phase B：spreadDamage（HP 套用；Endure：damage>=hp → hp-1）--- */
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            const int dmg = dmg_i[i];
+            MonState* target = tgts[i].mon;
             int applied = 0;
             if (dmg > 0) {
                 if ((target->volatile_flags & VOL_ENDURE) != 0u && dmg >= (int)target->hp) {
@@ -970,112 +975,117 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 target->hp = (uint16_t)(target->hp - (uint16_t)applied);
                 total_damage += applied;   /* B5：反傷基數為實際扣血 */
             }
+        }
 
-            /* --- runMoveEffects 附加效果（M3c 編碼集；僅變化技）---
-             * 對齊引擎三態語意：效果「無事發生/被阻斷」→ didSomething null/false →
-             * damage[i]=false → hit===1 早退（複驗員 B3：失敗亦不跑 per-hit 與
-             * loop-end Update，速度平局下 PRNG 串流才一致）。
-             * 成功回 1、失敗回 0；TR 重開（onFieldRestart）視為成功（B4）。 */
-            if (!damaging) {
-                const uint8_t eid = mv->effect_id;
-                int eff_ok = 1;
-                if (eid == MOVE_EFFECT_STATUS) {
-                    eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
-                } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
-                    int b_idx = 0, b_delta = 0;
-                    boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
-                    const int applied_d = (eid == MOVE_EFFECT_BOOSTS)
-                        ? apply_boost(target, b_idx, b_delta)
-                        : apply_boost(attacker, b_idx, b_delta);
-                    eff_ok = (applied_d != 0);   /* boostBy 0 → null → damage[i]=false */
-                } else if (eid == MOVE_EFFECT_PROTECT || eid == MOVE_EFFECT_ENDURE) {
-                    const uint64_t vbit = (eid == MOVE_EFFECT_ENDURE)
-                        ? VOL_ENDURE
-                        : (mv->secondary_arg & 0x07u) == 0u ? VOL_PROTECT :
-                          (mv->secondary_arg & 0x07u) == 1u ? VOL_SPIKY_SHIELD :
-                          (mv->secondary_arg & 0x07u) == 2u ? VOL_BANEFUL_BUNKER :
-                          (mv->secondary_arg & 0x07u) == 3u ? VOL_BURNING_BULWARK :
-                          (mv->secondary_arg & 0x07u) == 4u ? VOL_SILK_TRAP : VOL_KINGSSHIELD;
-                    if (eid == MOVE_EFFECT_PROTECT) {
-                        target->volatile_flags &= ~VOL_PROTECT_FAMILY;
-                    }
-                    target->volatile_flags |= vbit;
-                    /* move.onHit → addVolatile('stall')：onStart(counter=3)/onRestart(*3) */
-                    {
-                        const int n = target->vol.protect_streak & 0x07u;
-                        target->vol.protect_streak =
-                            (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
-                    }
-                } else if (eid == MOVE_EFFECT_FOLLOWME) {
-                    target->volatile_flags |= VOL_FOLLOW_ME;
-                } else if (eid == MOVE_EFFECT_RAGEPOWDER) {
-                    target->volatile_flags |= VOL_RAGE_POWDER;
-                } else if (eid == MOVE_EFFECT_SIDE) {
-                    SideState* sd = &s->sides[act->side];
-                    uint8_t* slot_ptr = NULL;
-                    switch (mv->secondary_arg & 0x07u) {
-                    case 0u: slot_ptr = &sd->tailwind_turns; break;
-                    case 1u: slot_ptr = &sd->reflect_turns; break;
-                    case 2u: slot_ptr = &sd->light_screen_turns; break;
-                    case 3u: slot_ptr = &sd->aurora_veil_turns; break;
-                    case 4u: slot_ptr = &sd->safeguard_turns; break;
-                    case 5u: slot_ptr = &sd->mist_turns; break;
-                    default: break;
-                    }
-                    if (slot_ptr != NULL) {
-                        if (*slot_ptr > 0u) {
-                            eff_ok = 0;   /* addSideCondition 已存在且無 onSideRestart → fail */
-                        } else {
-                            *slot_ptr = (uint8_t)((mv->secondary_arg & 0x07u) == 0u ? 4u : 5u);
-                        }
-                    }
-                } else if (eid == MOVE_EFFECT_FIELD) {
-                    /* addPseudoWeather：已存在且有 onFieldRestart → 執行 restart
-                     *（trickroom：removePseudoWeather，不重加 → turns=0，招式成功）；
-                     * 複驗員 B4。 */
-                    if (s->field.trick_room_turns > 0u) {
-                        s->field.trick_room_turns = 0u;
+        /* --- phase C：runMoveEffects（逐目標獨立；M3c 編碼集；僅變化技）---
+         * 對齊引擎三態語意：效果「無事發生/被阻斷」→ damage[i]=false。
+         * 複驗員 B8：部分目標失敗不 break（damage.some(!==false) 仍 true、
+         * Update 照跑）；全部活目標皆失敗才 hit===1 早退。
+         * TR 重開（onFieldRestart）視為成功（B4）。 */
+        int eff_alive = 0;
+        int eff_fail = 0;
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            eff_alive++;
+            if (damaging) continue;
+            MonState* target = tgts[i].mon;
+            const int t_side = tgts[i].side;
+            const uint8_t eid = mv->effect_id;
+            int eff_ok = 1;
+            if (eid == MOVE_EFFECT_STATUS) {
+                eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
+            } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
+                int b_idx = 0, b_delta = 0;
+                boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
+                const int applied_d = (eid == MOVE_EFFECT_BOOSTS)
+                    ? apply_boost(target, b_idx, b_delta)
+                    : apply_boost(attacker, b_idx, b_delta);
+                eff_ok = (applied_d != 0);   /* boostBy 0 → null → damage[i]=false */
+            } else if (eid == MOVE_EFFECT_PROTECT || eid == MOVE_EFFECT_ENDURE) {
+                const uint64_t vbit = (eid == MOVE_EFFECT_ENDURE)
+                    ? VOL_ENDURE
+                    : (mv->secondary_arg & 0x07u) == 0u ? VOL_PROTECT :
+                      (mv->secondary_arg & 0x07u) == 1u ? VOL_SPIKY_SHIELD :
+                      (mv->secondary_arg & 0x07u) == 2u ? VOL_BANEFUL_BUNKER :
+                      (mv->secondary_arg & 0x07u) == 3u ? VOL_BURNING_BULWARK :
+                      (mv->secondary_arg & 0x07u) == 4u ? VOL_SILK_TRAP : VOL_KINGSSHIELD;
+                if (eid == MOVE_EFFECT_PROTECT) {
+                    target->volatile_flags &= ~VOL_PROTECT_FAMILY;
+                }
+                target->volatile_flags |= vbit;
+                /* move.onHit → addVolatile('stall')：onStart(counter=3)/onRestart(*3) */
+                {
+                    const int n = target->vol.protect_streak & 0x07u;
+                    target->vol.protect_streak =
+                        (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
+                }
+            } else if (eid == MOVE_EFFECT_FOLLOWME) {
+                target->volatile_flags |= VOL_FOLLOW_ME;
+            } else if (eid == MOVE_EFFECT_RAGEPOWDER) {
+                target->volatile_flags |= VOL_RAGE_POWDER;
+            } else if (eid == MOVE_EFFECT_SIDE) {
+                SideState* sd = &s->sides[act->side];
+                uint8_t* slot_ptr = NULL;
+                switch (mv->secondary_arg & 0x07u) {
+                case 0u: slot_ptr = &sd->tailwind_turns; break;
+                case 1u: slot_ptr = &sd->reflect_turns; break;
+                case 2u: slot_ptr = &sd->light_screen_turns; break;
+                case 3u: slot_ptr = &sd->aurora_veil_turns; break;
+                case 4u: slot_ptr = &sd->safeguard_turns; break;
+                case 5u: slot_ptr = &sd->mist_turns; break;
+                default: break;
+                }
+                if (slot_ptr != NULL) {
+                    if (*slot_ptr > 0u) {
+                        eff_ok = 0;   /* addSideCondition 已存在且無 onSideRestart → fail */
                     } else {
-                        s->field.trick_room_turns = 5u;
-                    }
-                } else if (eid == MOVE_EFFECT_CONFUSION) {
-                    /* addVolatile：已存在（無 onRestart → fail）、Safeguard
-                     * onTryAddVolatile（Move、target !== source）→ fail */
-                    if ((target->volatile_flags & VOL_CONFUSION) != 0u ||
-                        (s->sides[t_side].safeguard_turns > 0u && t_side != act->side)) {
-                        eff_ok = 0;
-                    } else {
-                        target->volatile_flags |= VOL_CONFUSION;
-                        target->vol.confusion_turns = (uint8_t)gen5_random_from(&s->rng.gen5, 2u, 6u);
-                    }
-                } else if (eid == MOVE_EFFECT_HEAL) {
-                    /* runMoveEffects heal：hp >= maxhp → -fail（damage[i]=false、
-                     * didAnything null → break 早退）；heal amount =
-                     * round(baseMaxhp * num/den)（gen>=5 round），無骰 */
-                    if (target->hp >= target->max_hp) {
-                        eff_ok = 0;
-                    } else {
-                        const int num = (int)(mv->secondary_arg & 0x07u);
-                        const int den = (int)((mv->secondary_arg >> 4) & 0x07u);
-                        int amount = ((int)target->max_hp * num + den / 2) / den;
-                        if (amount < 1) amount = 1;
-                        int healed = (int)target->max_hp - (int)target->hp;
-                        if (healed > amount) healed = amount;
-                        target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                        *slot_ptr = (uint8_t)((mv->secondary_arg & 0x07u) == 0u ? 4u : 5u);
                     }
                 }
-                if (!eff_ok) {
-                    hit_failed = 1;
-                    any_false = 1;
-                    break;
+            } else if (eid == MOVE_EFFECT_FIELD) {
+                /* addPseudoWeather：已存在且有 onFieldRestart → 執行 restart
+                 *（trickroom：removePseudoWeather，不重加 → turns=0，招式成功）；
+                 * 複驗員 B4。 */
+                if (s->field.trick_room_turns > 0u) {
+                    s->field.trick_room_turns = 0u;
+                } else {
+                    s->field.trick_room_turns = 5u;
                 }
-            } else if (mv->effect_id >= 60u && mv->effect_id <= 62u) {
-                /* damageCallback 傷害系（getDamage 直回值：無 crit/randomizer/骰）；
-                 * Endeavor 之 TryImmunity 於上方 steps 檢查 */
-                /* dmg 由下段 damage 計算取代（cb_mode） */
+            } else if (eid == MOVE_EFFECT_CONFUSION) {
+                /* addVolatile：已存在（無 onRestart → fail）、Safeguard
+                 * onTryAddVolatile（Move、target !== source）→ fail */
+                if ((target->volatile_flags & VOL_CONFUSION) != 0u ||
+                    (s->sides[t_side].safeguard_turns > 0u && t_side != act->side)) {
+                    eff_ok = 0;
+                } else {
+                    target->volatile_flags |= VOL_CONFUSION;
+                    target->vol.confusion_turns = (uint8_t)gen5_random_from(&s->rng.gen5, 2u, 6u);
+                }
+            } else if (eid == MOVE_EFFECT_HEAL) {
+                /* runMoveEffects heal：hp >= maxhp → -fail（damage[i]=false、
+                 * didAnything null）；heal amount = round(baseMaxhp * num/den)
+                 * （gen>=5 round），無骰 */
+                if (target->hp >= target->max_hp) {
+                    eff_ok = 0;
+                } else {
+                    const int num = (int)(mv->secondary_arg & 0x07u);
+                    const int den = (int)((mv->secondary_arg >> 4) & 0x07u);
+                    int amount = ((int)target->max_hp * num + den / 2) / den;
+                    if (amount < 1) amount = 1;
+                    int healed = (int)target->max_hp - (int)target->hp;
+                    if (healed > amount) healed = amount;
+                    target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                }
             }
+            if (!eff_ok) eff_fail++;
+        }
 
-            /* --- secondaries（傷害招式；per hit per target）--- */
+        /* --- phase D：secondaries（傷害招式；per hit per target；B6：
+         *     於全部傷害骰之後）--- */
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            MonState* target = tgts[i].mon;
+            const int t_side = tgts[i].side;
             if (damaging && mv->secondary_chance > 0u) {
                 const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
                 if ((int)roll < (int)mv->secondary_chance) {
@@ -1094,8 +1104,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 }
             }
         }
-        if (hit_failed) break;   /* damage[i]=false → break 於 hit 迴圈（同引擎
-                                  * line 1019）→ 跳過本擊 per-hit Update（B3） */
+
+        if (eff_alive > 0 && eff_fail >= eff_alive) {
+            /* damage.some(val => val !== false) = false（全部失敗）→ line 1019
+             * break → hit===1 早退（無 per-hit/loop-end Update）（B3/B8） */
+            hit_failed = 1;
+            any_false = 1;
+            break;
+        }
 
         /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）
          * → inner eachEvent('Update')；M3b 下每執行之擊必觸發 */
@@ -1617,6 +1633,23 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
              *     未中續行
              *   - par（champions 覆寫 1/8）：命中 → cant 中止
              * 中止 = BeforeMove false → MoveAborted → runMove 早退（尾段照常）。 */
+            /* runMove 前段（battle-actions.ts）：getTarget（line 260）在 BeforeMove
+             * （line 312）之前 —— spread 招式之執行期 getTarget 骰於中止判定前
+             * 消耗（複驗員 B7）。 */
+            {
+                const MoveEntry* mv0 = staticdb_get_move(db, act.move_id);
+                if (mv0 && (mv0->target == TARGET_ALL_ADJACENT ||
+                            mv0->target == TARGET_ALL_ADJACENT_FOES)) {
+                    int alive_foes = 0;
+                    for (int fslot = 0; fslot < 2; fslot++) {
+                        const int8_t fti = s->active_slots[1 - act.side][fslot];
+                        if (fti >= 0 && s->mons[1 - act.side][fti].hp != 0u) alive_foes++;
+                    }
+                    if (alive_foes > 0) {
+                        (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+                    }
+                }
+            }
             /* willAct（battle-queue.ts）：佇列剩餘 move/switch/instaswitch/shift；
              * protect 家族 onPrepareHit 短路用（複驗員 B5）。 */
             int will_act_after = 0;

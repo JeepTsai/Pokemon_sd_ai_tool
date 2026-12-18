@@ -6,6 +6,34 @@
 
 ---
 
+## 2026-12-18｜M3c-2 複驗（B6–B9 阻斷）＋ M3c-3 複驗前修復：spread 兩階段管線/部分失敗/瀕死過濾/中止骰序（98 案例 / 8473 檢查零誤差）
+
+- **複驗員（M3c-2）判定 FAIL → B6–B9 全數修復**（M3c-1/2 官方 84 案例、獨立
+  Oracle 19/19、B1–B5 驗證全 PASS；新發現之 spread 多目標缺口）：
+  - **B6 spread+secondary 骰序**：hit 迴圈重構為兩階段——phase A 逐目標
+    crit/randomizer 骰＋傷害計算 → phase B HP 套用 → phase C runMoveEffects →
+    phase D secondaries（random(100) 於全部傷害骰之後）→ per-hit Update。
+    b6_spread_icywind（Icy Wind 雙目標）回歸。
+  - **B7 spread 中止漏骰**：執行期 getTarget 骰（spread → getRandomTarget）由
+    exec_move_damage 移至 turn_step TA_MOVE 之 before_move_abort 判定前
+    （dist runMove line 260 於 BeforeMove 之前）。b7_spread_flinch_abort 回歸。
+  - **B8 多目標變化技部分失敗**：逐目標效果獨立計（失敗不 break）；
+    全部活目標皆失敗才 damage 全 false → 早退。b8_spread_growl_partial
+    （Garchomp atk+6 飽和失敗 + Ferrothorn 成功）回歸。
+  - **B9 spread 目標未濾瀕死**：adjacentAllies()/adjacentFoes() 建構時加
+    hp 過濾。b9_spread_fainted（先擊倒低血 Blissey 再 EQ）回歸。
+  - 非阻斷：N1 重導向案例修正（原目標指向重導向者本身=空測 → 改指另一槽位）；
+    N2 `.gitattributes` 還原 `* text=auto` + binary 規則並附加 case LF；
+    N3/N4/N5/N6/N7/N8/N9/N10 記入待辦（Endure×confusion 自傷邊界、
+    effectOrder/smartTarget/tracksTarget、Fake Out activeMoveActions、
+    Roost 附帶效果、combineResults 完整移植、turn_step const 清零副作用、
+    handler 檢界粒度、註解清理）。
+- **驗證**：0 警告；staticdb 189；damage 409/13056；**turn 98 案例/8473 檢查
+  fail=0**；sanitize-trap PASS；產生器確定（sha `24ED5414…`）。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-3 交付：特性 onTryHit（absorb/immune 型）+ Levitate + 能力重導向 + Flash Fire 強化（94 案例 / 8129 檢查零誤差）
 
 - **摘要**：M3c-3 完成——`turn.c` TryHit 步驟新增特性 onTryHit 派發

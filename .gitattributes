@@ -1,1 +1,15 @@
+* text=auto
+
+# 二進位資產：禁止行尾轉換與 diff 顯示
+*.bin binary
+*.docx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.onnx binary
+*.dll binary
+*.so binary
+*.exe binary
+
+# 校準案例檔（產生器輸出 LF）：固定 LF，避免 Windows checkout 產生假差異
 sim/tests/cases/*.txt text eol=lf
