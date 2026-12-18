@@ -5,6 +5,59 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜Phase 2 前置：Replay 禮貌爬蟲 crawl_replays.py（PLAN §6.1 軌道 B）＋離線單元測試 17/17 PASS＋真機煙霧 1 筆
+
+- **交付（`data/scripts/crawl_replays.py`；規格 = PLAN §6.1 軌道 B）**：
+  - 天梯種子檢索：`ladder/{基礎format}.json`（bo3 自動去後綴）→
+    `search.json?user=&format=&page=` → `{id}.json`；format id 實測為
+    `gen9championsvgc2026regmd` / `gen9championsvgc2026regmdbo3`。
+  - 禮貌限流：單執行緒 Limiter（min 0.9s + jitter 0.1–0.5s →
+    每請求含重試 1.0–1.4s）；Transport 可注入（urllib 預設，無 UA 實測 403）。
+  - SQLite 索引（`data/raw/replay_index.sqlite`）：`replays`（PK
+    replay_id、rating、uploadtime、has_showteam、status、chunk_file）、
+    `cursors(format,userid → next_page/done)`、`chunks`。抓取前先寫
+    pending 佔位、成功改 downloaded、失敗/中斷刪 pending（崩潰殘留
+    pending 下次可安全重抓）；**非 pending 已索引 ID 絕不再請求**。
+  - 退避：429/5xx/網路錯誤 → Retry-After（秒數或 HTTP-date）優先，
+    否則 5→15→45→120s（上限重複 120）、最多 5 次重試；單筆 4xx 記
+    `skipped_http_<code>` 續跑；連續 429 達門檻（預設 3）→ 安全存檔
+    退出 exit 2（每筆即時 commit）。private/低於 `--min-rating` 不發請求
+    直接記 skipped。
+  - 壓縮落盤：`data/raw/replays/replays-{format}-{seq:05d}.jsonl.gz`，
+    逐筆 gzip member 追加、每塊預設 500 筆輪替。
+  - CLI：`--format/--users/--max-users/--max-replays(-per-user)/
+    --max-pages-per-user/--min-rating/--chunk-size/--max-retries/
+    --max-consecutive-429/--ladder-url` 等；`main()` 可注入 transport/
+    limiter（測試用）。
+- **重大資料限制（實測＋源碼，已記 .okf/oracle-notes）**：OTS replay 的
+  `|showteam|` 由 `sim/battle.ts` 刻意把 evs/ivs 設 null（VGC 隊伍表
+  不公開努力值）；champions `statModify` 把 `set.evs` 直接當能力點數
+  （HP=base+evs+75、其餘=base+evs+20）→ replay 無法還原精確能力值。
+  後續 replay→C 模擬狀態重建須處理此不確定性（推論/搜尋/自對弈補資料
+  之方案待定）。
+- **驗證**：
+  - `python data/scripts/test_crawl_replays.py` → **Ran 17 tests OK**
+    （FakeTransport/FakeClock 離線）：限流間隔 1.0–1.4s、ladder bo3
+    基礎 format、分塊輪替 2 檔＋gzip 內容還原、去重續抓（budget 中斷
+    續跑不重抓 replay）、page 上限游標、pending 崩潰重抓、Retry-After 7s
+    優先、503 退避 [5,15] 後 FetchFailed、TransportError 可重試、連續
+    429 安全退出且先前下載持久化、4xx 單筆略過續跑、min-rating 過濾、
+    CLI 端到端 exit 0。
+  - 真機煙霧（寫入 temp 目錄，不污染 repo raw）：`--format
+    gen9championsvgc2026regmdbo3 --users vonhemmoltz --max-replays 1` →
+    summary downloaded=1 showteam=1 requests=2；gzip 還原 log 7713 字元、
+    含 `|showteam|`。`--max-users 1` 走天梯名單成功（該榜首無 bo3 replay，
+    search 空頁正確收 done）。
+  - `python data/scripts/repo_guard.py` PASS；未動 `sim/`（無需
+    c-sim-verifier）。
+- **待辦 / 風險**：下一步＝replay parser（showteam 解包→MonConfig 候選、
+  log 事件→每回合 joint action）與狀態重建策略（能力點數不確定性）；
+  之後才接 C encode 產出訓練集與 `training/bc/` 雲端腳本。
+  `.okf/oracle-notes` 已補 showteam 欄序與 Replay API 實測事實。
+- **Commit**：本 commit（Phase 2 前置爬蟲；hash 待回填）。
+
+---
+
 ## 2026-12-19｜M4-d 複驗 PASS（B=0）＋N1-N5 收斂：offset 層 ABI 鎖（sizeof 對同尺寸對調盲）、dtype offsets 機械導出、哨兵等價註記——M4 全里程碑收官
 
 - **複驗（c-sim-verifier，對 `1833497`）判定 PASS（B 級 0；N1-N5）**：

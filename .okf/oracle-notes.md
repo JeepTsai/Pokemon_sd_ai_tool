@@ -28,6 +28,20 @@
 - 查 mod 覆寫：`dist/data/mods/champions/{moves,abilities,items,conditions,
   scripts}.js`；查不到再回 `dist/data/*.js`（base）。
 
+- **OTS `|showteam|` 不含 EV/IV（2026-12-19 實測＋源碼）**：replay log 之
+  `|showteam|p1|<packed>` 由 `sim/battle.ts` 產生，刻意設
+  `evs: null!, ivs: null!`（VGC 隊伍表不公開努力值）——packed 欄序
+  `name|species|item|ability|moves|nature|evs|gender|ivs|shiny|level|happiness|misc(hpType,pokeball,gigantamax,dynamaxLevel,teraType)`
+  （`sim/teams.ts pack()`）。champions `scripts.ts statModify` 把
+  `set.evs[stat]` 直接當能力點數用（HP=base+evs+75、其餘=base+evs+20），
+  故 replay 無法還原精確能力值——replay→C 狀態重建必須處理此不確定性。
+- **Replay API（2026-12-19 實測）**：format id = `gen9championsvgc2026regmd`
+  / `gen9championsvgc2026regmdbo3`；天梯名單
+  `https://pokemonshowdown.com/ladder/{基礎format}.json`（bo3 去後綴）；
+  `search.json?user=&format=&page=`（page 1 起、空陣列=完）；
+  `https://replay.pokemonshowdown.com/{id}.json`。無 User-Agent 標頭會
+  403，帶一般 UA 即可。
+
 ## §2 回合生命週期計數器（實測 2026-12-18）
 
 | 計數器 | init | 換入(switchIn) | runMove | endTurn | 備註 |
