@@ -3,18 +3,18 @@
  "built_by": "data/scripts/build_static_db.py",
  "upstream_commit": "71f3f3178ae50583272f9686a29c6c3a877f3e6f",
  "vgc_mod": "champions",
- "staticdb_sha256": "36a676fb7a105c3b5a8cb7fa0af696e4ba7e69bc6e4f538bba430e6dbb6cc8ad",
+ "staticdb_sha256": "b50e245e5cffcb40f767a345deb5652fe6a2bd386bc5cecfa63998f75167430a",
  "staticdb_bytes": 89948,
  "stats": {
   "num_dex_entries": 1380,
   "num_moves": 955,
   "num_abilities": 323,
   "num_items": 588,
-  "payload_crc32": 3492152396,
+  "payload_crc32": 3999341587,
   "num_species": 1025
  },
  "file_sha256": {
-  "staticdb.bin": "36a676fb7a105c3b5a8cb7fa0af696e4ba7e69bc6e4f538bba430e6dbb6cc8ad",
+  "staticdb.bin": "b50e245e5cffcb40f767a345deb5652fe6a2bd386bc5cecfa63998f75167430a",
   "ruleset_reg_md.bin": "7fca87a9d4caf728dd04fb70e352ac2515fb060144b655ad3644591354c87d3c",
   "ruleset_all_dex.bin": "57ba6a218441577204d78e587bbbee1dd1e8f30830da46e83691cc72405860cb",
   "registry_lock.json": "044628c7c6062274465377088651ea32fb224ced806181243ee0ec185cd48fa1"

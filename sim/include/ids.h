@@ -142,7 +142,9 @@ typedef enum {
     TARGET_COUNT = 14
 } MoveTarget;
 
-/* 異常狀態位元（MonState.status）：bits 0..2 = 睡眠剩餘回合；bits 3..7 = 互斥異常旗標 */
+/* 異常狀態位元（MonState.status）：bits 3..7 = 互斥異常旗標；
+ * bits 0..2 為計數欄（互斥狀態共用）：slp = 剩餘行動次數（sample([2,3,3])），
+ * frz = 解凍倒數（champions 固定 3，每次嘗試遞減）；其餘異常不用 bits0..2 */
 #define STATUS_SLEEP_TURNS_MASK  0x07u
 #define STATUS_BRN               (1u << 3)
 #define STATUS_PAR               (1u << 4)
@@ -175,13 +177,19 @@ typedef enum {
 #define MOVE_FLAG_NOASSIST    (1u << 21)
 #define MOVE_FLAG_FUTUREMOVE  (1u << 22)
 #define MOVE_FLAG_WILLCRIT    (1u << 23)  /* 必定要害（引擎不擲 crit 骰） */
+#define MOVE_FLAG_STATUS_TYPE_IMMUNE (1u << 24)  /* 變化技仍受型別免疫（thunderwave ignoreImmunity:false） */
 
 /* 招式 recoil_drain_pct：bit7 = 1 表 recoil，bit7 = 0 表 drain；低 7 bits 為百分比 */
 #define MOVE_RECOIL_FLAG      0x80u
 #define MOVE_RECOIL_DRAIN_PCT(v) ((v) & 0x7Fu)
 #define MOVE_IS_RECOIL(v)       (((v) & MOVE_RECOIL_FLAG) != 0)
 
-/* 招式 secondary_arg 編碼：bits0..2 = 異常碼（0=無），bits4..6 = 能力索引，bit7 = 能力下降 */
+/* 招式 secondary_arg / 狀態技效果 arg 編碼（M3c 統一）：
+ *   狀態類：bits0..2 = 狀態碼（0=無）
+ *   能力階級類：bits0..2 = 能力索引(0..6)，bits4..6 = 階數(1..3)，bit7 = 下降
+ *   傷害招式之 secondary：另以 bit3 = 1 標記能力階級類（狀態碼不使用 bit3）；
+ *   變化技 effect_id 4/5 之 arg 直接為能力階級類（無 bit3 標記）
+ * 兩者以 effect_id / secondary_chance 區分。 */
 #define SECONDARY_STATUS_NONE 0
 #define SECONDARY_STATUS_BRN  1
 #define SECONDARY_STATUS_PAR  2
@@ -189,6 +197,28 @@ typedef enum {
 #define SECONDARY_STATUS_TOX  4
 #define SECONDARY_STATUS_SLP  5
 #define SECONDARY_STATUS_FRZ  6
+
+/* 招式 effect_id（M3b/M3c 編碼，build_static_db.py encode_move_effect 同步）：
+ * 傷害招式：0=標準威力、1=damage:'level'、2=OHKO、100+N=固定常數。
+ * 變化技（category==Status）：3=trySetStatus(arg 狀態碼)、4=boosts(target)、
+ * 5=self.boosts、6=守住家族(arg variant)、7=sideCondition(arg variant)、
+ * 8=pseudoWeather(arg variant)、9=volatileStatus confusion。
+ * 守住 variant：0=protect 1=spikyshield 2=banefulbunker 3=burningbulwark 4=silktrap 5=kingsshield
+ * 場地 variant：0=tailwind 1=reflect 2=lightscreen 3=auroraveil 4=safeguard 5=mist
+ * pseudoWeather variant：0=trickroom */
+#define MOVE_EFFECT_STATUS       3
+#define MOVE_EFFECT_BOOSTS       4
+#define MOVE_EFFECT_SELF_BOOSTS  5
+#define MOVE_EFFECT_PROTECT      6
+#define MOVE_EFFECT_SIDE         7
+#define MOVE_EFFECT_FIELD        8
+#define MOVE_EFFECT_CONFUSION    9
+
+/* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */
+#define BOOST_ARG_IDX(v)   ((v) & 0x07)
+#define BOOST_ARG_MAG(v)   (((v) >> 4) & 0x07)
+#define BOOST_ARG_DOWN(v)  (((v) >> 7) & 0x01)
+#define BOOST_ARG_MARKER   0x08u   /* secondary 用：bit3 = 能力階級類 */
 
 /* 特性 effect_flags */
 #define ABILITY_FLAG_BREAKABLE    (1u << 0)  /* 可被破格無視 */
@@ -266,7 +296,8 @@ enum {
 #define VOL_POWDER               (1ULL << 18)
 #define VOL_BEAK_BLAST_CHARGE    (1ULL << 19)
 #define VOL_FOCUS_PUNCH_CHARGE   (1ULL << 20)
-/* bits 21..23 reserved */
+#define VOL_KINGSSHIELD          (1ULL << 21)
+/* bits 22..23 reserved */
 
 /* --- 區段 B：換下場自動清除（bits 24..55） --- */
 #define VOL_CONFUSION            (1ULL << 24)

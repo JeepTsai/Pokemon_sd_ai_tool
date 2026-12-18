@@ -470,6 +470,7 @@ async function main() {
     hasCrashDamage: Boolean(m.hasCrashDamage),
     critRatio: m.critRatio ?? 1,
     willCrit: Boolean(m.willCrit),
+    ignoreImmunity: m.ignoreImmunity ?? null,
     multihit: m.multihit ?? null,
     /* M3b：固定傷害路徑（getDamage 之 ohko / damage / damageCallback 分支） */
     damage: m.damage ?? null,
@@ -482,6 +483,7 @@ async function main() {
     selfSwitch: m.selfSwitch ?? null,
     heal: m.heal ?? null,
     status: m.status ?? null,
+    boosts: jsonable(m.boosts) ?? null,
     volatileStatus: m.volatileStatus ?? null,
     sideCondition: m.sideCondition ?? null,
     slotCondition: m.slotCondition ?? null,

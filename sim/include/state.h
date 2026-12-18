@@ -38,7 +38,8 @@ typedef struct {
     uint16_t substitute_hp;       /* 0=無替身；>0 為替身剩餘 HP */
     uint16_t last_move_id;        /* 上次施放招式 ID（再來一次/定身法/血月/巨力錘/無理取鬧） */
     uint8_t  active_turns;        /* 在場經過回合數（0=本回剛上場；擊掌奇襲/迎頭一擊判定） */
-    uint8_t  protect_streak;      /* 連續守住次數（成功率 1/3^n） */
+    uint8_t  protect_streak;      /* bits0..2:連續守住 n（成功率 1/3^n，上限 6=counter 729）；
+                                     bits4..5:stall volatile 剩餘回合（2=本回施放守住） */
     uint8_t  locked_move_slot;    /* 講究道具/一猩一意/逆鱗鎖定招式槽（0..3, 0xFF=未鎖定） */
     uint8_t  boosted_stat_info;   /* bits0..2:古代活性/夸克充能能力索引；bit3:驅勁能量；bits4..5:寄生種子吸取槽 */
     uint8_t  confusion_turns;     /* 混亂剩餘回合 (0..5) */

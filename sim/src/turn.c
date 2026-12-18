@@ -192,6 +192,82 @@ static int32_t resolve_fractional_x10(BattleState* s, const MonState* mon,
 /* 個體輔助                                                                    */
 /* ------------------------------------------------------------------------- */
 
+static int mon_has_type(const MonState* mon, uint8_t type) {
+    return mon->current_types[0] == type || mon->current_types[1] == type;
+}
+
+/* Showdown dex.getImmunity 之型別型異常免疫（typechart damageTaken === 3）：
+ * brn→Fire、par→Electric（Gen6+）、psn/tox→Poison 或 Steel、frz→Ice；slp 無型別免疫。
+ *（abilities.ts 之 onImmunity / Immunity 事件 handler 屬 M3c-2，案例不得使用） */
+static int status_type_immune(const MonState* target, uint8_t code) {
+    switch (code) {
+    case 1: return mon_has_type(target, TYPE_FIRE);
+    case 2: return mon_has_type(target, TYPE_ELECTRIC);
+    case 3:
+    case 4: return mon_has_type(target, TYPE_POISON) || mon_has_type(target, TYPE_STEEL);
+    case 6: return mon_has_type(target, TYPE_ICE);
+    default: return 0;
+    }
+}
+
+/* pokemon.trySetStatus（champions 語意）：回傳 1=施加成功、0=失敗（無 PRNG 消耗，
+ * slp 施加之 sample([2,3,3]) → random(3) 除外）。
+ * src_side：效果來源陣營（Safeguard 豁免我方自身施加）。 */
+static int try_set_status(BattleState* s, int t_side, MonState* target,
+                          uint8_t code, int src_side) {
+    if (target->hp == 0u) return 0;
+    if (code < 1u || code > 6u) return 0;
+    /* trySetStatus: setStatus(this.status || status) — 已有任何異常（含 slp 計數）
+     * → 施加現有異常 → status === status.id → fail。 */
+    if (target->status != 0u) return 0;
+    if (status_type_immune(target, code)) return 0;
+    /* Safeguard：onSetStatus（Move 效果、非穿透、target !== source）→ 阻斷 */
+    if (s->sides[t_side].safeguard_turns > 0u && src_side != t_side) return 0;
+    if (code == 5u) {
+        /* champions slp.onStart：startTime = sample([2,3,3]) = [2,3,3][random(3)]；
+         * 計數存 status bits0..2（行動時遞減）。slp 呈現為「bits3..7 全 0 + 計數>0」，
+         * 判定點以「無旗標且計數>0」解讀（sleep 與其他異常互斥）。 */
+        const uint8_t start_time = (pr_random(s, 3u) == 0u) ? 2u : 3u;
+        target->status = (uint8_t)(start_time & STATUS_SLEEP_TURNS_MASK);
+    } else {
+        uint8_t flag = 0u;
+        switch (code) {
+        case 1u: flag = STATUS_BRN; break;
+        case 2u: flag = STATUS_PAR; break;
+        case 3u: flag = STATUS_PSN; break;
+        case 4u: flag = STATUS_TOX; break;
+        case 6u: flag = STATUS_FRZ; break;
+        default: return 0;
+        }
+        target->status = flag;
+        if (code == 6u) {
+            /* champions frz.onStart：startTime = 3（無骰）；bits0..2 = 解凍倒數 */
+            target->status |= 3u;
+        }
+    }
+    return 1;
+}
+
+/* battle.boost 單項（getCappedBoost + boostBy）：回傳實際階數變化（0 = 無變化=fail）。
+ * idx 依 BOOST_STAT_COUNT（0..6 = atk/def/spa/spd/spe/acc/eva）。 */
+static int apply_boost(MonState* mon, int idx, int delta) {
+    if (delta == 0) return 0;
+    int cur = mon->boosts[idx];
+    int capped = cur + delta;
+    if (capped > 6) capped = 6;
+    if (capped < -6) capped = -6;
+    const int applied = capped - cur;
+    mon->boosts[idx] = (int8_t)capped;
+    return applied;
+}
+
+/* 保護 arg 解碼（能力階級版面：idx bits0..2 / mag bits4..6 / down bit7） */
+static void boost_arg_decode(uint8_t arg, int* idx, int* delta) {
+    *idx = (int)(arg & 0x07u);
+    *delta = (int)BOOST_ARG_MAG(arg);
+    if (BOOST_ARG_DOWN(arg)) *delta = -*delta;
+}
+
 void mon_init_from_config(MonState* mon, const StaticDB* db) {
     const SpeciesEntry* entry = staticdb_get_species(db, mon->cfg.species_id, mon->cfg.forme_id);
     if (!entry) return;
@@ -417,6 +493,22 @@ static void resolve_faints(BattleState* s) {
 /*   無重導向/semi-invulnerable、無 ability 型吸收免疫、目標無 Pressure。       */
 /* ------------------------------------------------------------------------- */
 
+/* 守住家族 volatile 旗標（TryHit 攔截用；VOL_ENDURE 不在此列——不攔截） */
+#define VOL_PROTECT_FAMILY (VOL_PROTECT | VOL_SPIKY_SHIELD | VOL_BANEFUL_BUNKER | \
+                            VOL_BURNING_BULWARK | VOL_SILK_TRAP | VOL_KINGSSHIELD)
+
+/* battle.checkMoveBypassesProtect（dist battle.js 1084）：
+ *   (category !== 'Status' || blockStatus) && move.flags.protect && HitProtect
+ * → 不繞過（false）→ 攔截。否則繞過（true）。
+ * variant 0..2（protect/spiky/baneful）blockStatus 預設 true；3..5
+ * （burning/silk/king's）傳 blockStatus=false（不擋變化技）。 */
+static int protect_blocks_move(const MoveEntry* mv, uint8_t variant) {
+    const int block_status = (variant <= 2);
+    if ((mv->effect_flags & MOVE_FLAG_PROTECT) == 0u) return 0;
+    if (mv->category == CATEGORY_STATUS && !block_status) return 0;
+    return 1;   /* HitProtect 事件無 handler（M3c-1 案例範圍）→ 必過 */
+}
+
 static void exec_move_damage(BattleState* s, const TurnAction* act, const StaticDB* db,
                              int32_t speed_cache[][2]) {
     MonState* attacker = &s->mons[act->side][act->team_idx];
@@ -449,11 +541,69 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
+    /* --- PrepareHit（protect 家族之 onPrepareHit → StallMove 事件）---
+     * stall volatile 存在時：success = randomChance(1, counter)，counter = 3^n
+     * （n = protect_streak bits0..2，上限 6 = counter 729）；失敗 → 刪除 stall
+     * （streak 歸零）→ 招式失敗（-fail，無 hitStep）。首用（無 stall）不擲骰。 */
+    if (mv->effect_id == MOVE_EFFECT_PROTECT) {
+        const int n = attacker->vol.protect_streak & 0x07u;
+        if (n > 0) {
+            static const uint32_t POW3[7] = {1, 3, 9, 27, 81, 243, 729};
+            if (pr_random(s, POW3[n]) != 0u) {
+                attacker->vol.protect_streak = 0u;   /* onStallMove fail → delete stall */
+                return;   /* PrepareHit false → runMove false（尾段照常） */
+            }
+        }
+    }
+
+    /* --- hitStepTryHitEvent（step 1，先於型別免疫/命中骰）---
+     * 守住家族攔截：目標帶守住家族 volatile 且招式不繞過 → 攔截
+     * （實測 dist：攔截發生於 hitStepTryHitEvent，目標被過濾 → 後續步驟全跳過；
+     * 接觸反制於攔截內無骰結算）。 */
+    const uint64_t prot_bits = target->volatile_flags & VOL_PROTECT_FAMILY;
+    if (prot_bits != 0u && t_side != act->side) {
+        uint8_t variant = 0xFFu;
+        if (prot_bits & VOL_PROTECT) variant = 0u;
+        else if (prot_bits & VOL_SPIKY_SHIELD) variant = 1u;
+        else if (prot_bits & VOL_BANEFUL_BUNKER) variant = 2u;
+        else if (prot_bits & VOL_BURNING_BULWARK) variant = 3u;
+        else if (prot_bits & VOL_SILK_TRAP) variant = 4u;
+        else if (prot_bits & VOL_KINGSSHIELD) variant = 5u;
+        if (protect_blocks_move(mv, variant)) {
+            /* -activate（無骰）；lockedmove 重置屬 M3c-2 */
+            if ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u &&
+                attacker->current_item_id != ITEM_PROTECTIVEPADS) {
+                switch (variant) {
+                case 1u: {  /* Spiky Shield：damage(attacker.baseMaxhp / 8) */
+                    int d = (int)(attacker->max_hp / 8u);
+                    if (d < 1) d = 1;
+                    if (d > (int)attacker->hp) d = (int)attacker->hp;
+                    attacker->hp = (uint16_t)(attacker->hp - (uint16_t)d);
+                    if (attacker->hp == 0u) faint_mon(s, act->side, act->team_idx);
+                    break;
+                }
+                case 2u: try_set_status(s, act->side, attacker, 3u, t_side); break;  /* psn */
+                case 3u: try_set_status(s, act->side, attacker, 1u, t_side); break;  /* brn */
+                case 4u: apply_boost(attacker, 5, -1); break;  /* Silk Trap: spe -1 */
+                case 5u: apply_boost(attacker, 0, -1); break;  /* King's Shield: atk -1 */
+                default: break;  /* protect：無反制 */
+                }
+            }
+            resolve_faints(s);
+            return;   /* 目標被過濾 → runMove false（尾段由 runAction 處理） */
+        }
+    }
+
     /* --- hitStepTypeImmunity（runImmunity；status 招式預設 ignoreImmunity）--- */
     DamageInput din;
     build_damage_input(s, attacker, act->side, target, t_side, mv, 0, db, &din);
     const int is_status_move = (mv->category == CATEGORY_STATUS);
-    const int immune = !is_status_move && damage_is_immune(&din);
+    /* hitStepTypeImmunity：status 招式預設 ignoreImmunity=true（跳過型別免疫）；
+     * 例外（MOVE_FLAG_STATUS_TYPE_IMMUNE，如 thunderwave ignoreImmunity:false）
+     * → 照樣走型別免疫（雷霆波 vs Ground → -immune、無骰）。 */
+    const int immune = (!is_status_move ||
+                        (mv->effect_flags & MOVE_FLAG_STATUS_TYPE_IMMUNE) != 0u) &&
+                       damage_is_immune(&din);
     if (immune) {
         /* -immune：目標被過濾 → targets 空 → hitStepMoveHitLoop 不執行（0 次 Update）*/
         resolve_faints(s);
@@ -518,6 +668,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
 
     int total_damage = 0;
     int hits_executed = 0;
+    int hit_failed = 0;   /* effect 3 失敗 → damage[i]=false → break（hit===1 早退路徑） */
     for (int hit = 1; hit <= target_hits; hit++) {
         /* 目標 HP=0 → targets.every(!target.hp) → break（引擎判 hp 而非瀕死旗標，
          * resolveFaints 於迴圈後才標記；B4 修復） */
@@ -553,10 +704,105 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             total_damage += applied;   /* B5：反傷基數為實際扣血 */
         }
 
+        /* --- runMoveEffects 附加效果（M3c-1 編碼集；僅變化技）---
+         * 逐效果順序對齊引擎：boosts → status → volatileStatus → side/field。
+         * effect 3 失敗（type 免疫/Safeguard/已有異常）→ damage[i]=false → break
+         * → hit===1 早退（無 per-hit Update、無 loop-end Update）；
+         * 其餘效果失敗（階級已滿/已存在）→ didSomething null → 不 break、續跑 Update。 */
+        if (!damaging) {
+            const uint8_t eid = mv->effect_id;
+            if (eid == MOVE_EFFECT_STATUS) {
+                if (!try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side)) {
+                    hit_failed = 1;
+                    break;
+                }
+            } else if (eid == MOVE_EFFECT_BOOSTS) {
+                int b_idx = 0, b_delta = 0;
+                boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
+                apply_boost(target, b_idx, b_delta);
+            } else if (eid == MOVE_EFFECT_SELF_BOOSTS) {
+                int b_idx = 0, b_delta = 0;
+                boost_arg_decode(mv->secondary_arg, &b_idx, &b_delta);
+                apply_boost(attacker, b_idx, b_delta);
+            } else if (eid == MOVE_EFFECT_PROTECT) {
+                const uint8_t variant = mv->secondary_arg & 0x07u;
+                const uint64_t vbit =
+                    variant == 0u ? VOL_PROTECT :
+                    variant == 1u ? VOL_SPIKY_SHIELD :
+                    variant == 2u ? VOL_BANEFUL_BUNKER :
+                    variant == 3u ? VOL_BURNING_BULWARK :
+                    variant == 4u ? VOL_SILK_TRAP : VOL_KINGSSHIELD;
+                /* volatileStatus → addVolatile（同回合重複不可達；Safeguard 不擋自身） */
+                target->volatile_flags &= ~VOL_PROTECT_FAMILY;
+                target->volatile_flags |= vbit;
+                /* move.onHit → addVolatile('stall')：onStart(counter=3)/onRestart(*3) */
+                {
+                    const int n = target->vol.protect_streak & 0x07u;
+                    target->vol.protect_streak =
+                        (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
+                }
+            } else if (eid == MOVE_EFFECT_SIDE) {
+                /* addSideCondition：已存在且無 onSideRestart → fail（無骰） */
+                SideState* sd = &s->sides[act->side];
+                uint8_t dur = 0u;
+                switch (mv->secondary_arg & 0x07u) {
+                case 0u: if (sd->tailwind_turns == 0u) { sd->tailwind_turns = 4u; } break;
+                case 1u: if (sd->reflect_turns == 0u) { sd->reflect_turns = 5u; } break;
+                case 2u: if (sd->light_screen_turns == 0u) { sd->light_screen_turns = 5u; } break;
+                case 3u: if (sd->aurora_veil_turns == 0u) { sd->aurora_veil_turns = 5u; } break;
+                case 4u: if (sd->safeguard_turns == 0u) { sd->safeguard_turns = 5u; } break;
+                case 5u: if (sd->mist_turns == 0u) { sd->mist_turns = 5u; } break;
+                default: break;
+                }
+                (void)dur;
+            } else if (eid == MOVE_EFFECT_FIELD) {
+                /* addPseudoWeather（trickroom，duration 5；已存在 → fail 無骰） */
+                if (s->field.trick_room_turns == 0u) {
+                    s->field.trick_room_turns = 5u;
+                }
+            } else if (eid == MOVE_EFFECT_CONFUSION) {
+                /* addVolatile('confusion')：已存在（無 onRestart → fail）、
+                 * Safeguard onTryAddVolatile（Move、target !== source）→ fail；
+                 * onStart：time = random(2,6) = 2..5 */
+                if ((target->volatile_flags & VOL_CONFUSION) == 0u &&
+                    !(s->sides[t_side].safeguard_turns > 0u && t_side != act->side)) {
+                    target->volatile_flags |= VOL_CONFUSION;
+                    target->vol.confusion_turns = (uint8_t)gen5_random_from(&s->rng.gen5, 2u, 6u);
+                }
+            }
+        }
+
+        /* --- secondaries（傷害招式；per hit per target）---
+         * secondaries()：每個 secondary 必擲 random(100)（chance 檢查在骰後）；
+         * 失敗不產生 damage[i]=false（didSomething null）→ 不 break。
+         * M3c-1 編碼：單一 secondary（status 或單項 boost）。
+         * flinch 等 unencodable secondary 僅消耗骰（M3c-2 補狀態）。 */
+        if (damaging && mv->secondary_chance > 0u) {
+            const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
+            if ((int)roll < (int)mv->secondary_chance) {
+                const uint8_t arg = mv->secondary_arg;
+                if ((arg & BOOST_ARG_MARKER) != 0u) {
+                    /* 能力階級類（bit3 標記；次招式固定作用於目標） */
+                    int b_idx = 0, b_delta = 0;
+                    boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
+                    if (target->hp != 0u) apply_boost(target, b_idx, b_delta);
+                } else if ((arg & 0x07u) != 0u) {
+                    /* 狀態碼類：trySetStatus（失敗 → 無事、不 break） */
+                    try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
+                }
+                /* arg == 0：unencodable secondary（如 flinch）——僅消耗骰（M3c-2 補） */
+            }
+        }
+
         /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）
          * → inner eachEvent('Update')；M3b 下每執行之擊必觸發 */
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
-        if (!attacker->hp) break;   /* 攻擊者自斃（自爆類，M3b 案例不用） */
+        if (!attacker->hp) { hit++; break; }   /* 攻擊者自斃（引擎 hit++ 後 break） */
+    }
+    /* hit===1 早退（line 1037）：無 resolveFaints/反傷/loop-end Update
+     * （resolveFaints 由 runAction 尾段照常執行） */
+    if (hit_failed) {
+        return;
     }
     resolve_faints(s);
 
@@ -576,12 +822,245 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     if (hits_executed > 0) {
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
     }
-    /* afterMoveSecondaryEvent：M3b 案例無 secondary（M3c） */
+    /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-2 */
 }
 
 /* ------------------------------------------------------------------------- */
 /* 回合執行                                                                    */
 /* ------------------------------------------------------------------------- */
+
+/* ------------------------------------------------------------------------- */
+/* 回合末 residual（case 'residual'：updateSpeed 後 eachEvent('Residual')）      */
+/*   handler 收集序（Showdown findEventHandlers）：field → per side（side conds）
+ *   → per active（status → volatiles）；排序 = comparePriority（order asc →
+ *   speed desc → subOrder asc）＋ 平局 PRNG 洗牌。
+ *   每個 handler：先 duration--（0 → 結束並移除），再跑 callback。
+ *   M3c-1 callback 集：psn/brn/tox 傷害；其餘（束縛/詛咒/天氣等）屬 M3c-2。      */
+/* ------------------------------------------------------------------------- */
+
+typedef struct {
+    uint32_t order;      /* onResidualOrder（0 = 未定義 → 比較視為 2^32） */
+    int32_t  speed;      /* 持有者速度（side/field handler = 0） */
+    uint8_t  sub_order;
+    uint8_t  kind;       /* 0=psn 1=brn 2=tox 3=mon volatile 4=side 5=field */
+    int8_t   side;
+    int8_t   slot;
+    uint64_t vbit;       /* kind 3：volatile 位元 */
+    uint8_t  scond;      /* kind 4：side variant */
+} ResHandler;
+
+static int res_compare(const ResHandler* a, const ResHandler* b) {
+    /* comparePriority：order asc（0 → 4294967296）→ priority(0) → speed desc →
+     * subOrder asc */
+    const uint32_t ao = a->order ? a->order : 0xFFFFFFFFu;
+    const uint32_t bo = b->order ? b->order : 0xFFFFFFFFu;
+    if (ao != bo) return (ao < bo) ? -1 : 1;
+    if (a->speed != b->speed) return (a->speed > b->speed) ? -1 : 1;
+    if (a->sub_order != b->sub_order) return (a->sub_order < b->sub_order) ? -1 : 1;
+    return 0;
+}
+
+static void residual_direct_damage(BattleState* s, int side, int team_idx, uint32_t amount) {
+    /* battle.damage(amount) → spreadDamage clamp≥1 → pokemon.damage trunc */
+    MonState* mon = &s->mons[side][team_idx];
+    if (mon->hp == 0u) return;
+    uint32_t d = amount;
+    if (d < 1u) d = 1u;
+    if (d > mon->hp) d = mon->hp;
+    mon->hp = (uint16_t)(mon->hp - (uint16_t)d);
+    if (mon->hp == 0u) faint_mon(s, side, team_idx);
+}
+
+static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
+    ResHandler h[16];
+    int n = 0;
+
+    /* field pseudoWeather（onFieldResidualOrder 27 / subOrder 1） */
+    if (s->field.trick_room_turns > 0u) {
+        memset(&h[n], 0, sizeof(h[n]));
+        h[n].order = 27u; h[n].sub_order = 1u; h[n].kind = 5u; n++;
+    }
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        /* side conditions（onSideResidualOrder 26 / subOrder per condition） */
+        static const uint8_t SIDE_SUB[6] = {5u, 1u, 2u, 10u, 3u, 4u};
+        const SideState* sd = &s->sides[side];
+        if (sd->tailwind_turns > 0u || sd->reflect_turns > 0u || sd->light_screen_turns > 0u ||
+            sd->aurora_veil_turns > 0u || sd->safeguard_turns > 0u || sd->mist_turns > 0u) {
+            /* 各 condition 為獨立 handler；收集序依 Showdown sideConditions
+             * 物件插入序（tailwind/reflect/lightscreen/auroraveil/safeguard/mist） */
+            if (sd->tailwind_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[0]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 0u; n++;
+            }
+            if (sd->reflect_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[1]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 1u; n++;
+            }
+            if (sd->light_screen_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[2]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 2u; n++;
+            }
+            if (sd->aurora_veil_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[3]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 3u; n++;
+            }
+            if (sd->safeguard_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[4]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 4u; n++;
+            }
+            if (sd->mist_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 26u; h[n].sub_order = SIDE_SUB[5]; h[n].kind = 4u;
+                h[n].side = (int8_t)side; h[n].scond = 5u; n++;
+            }
+        }
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0) continue;
+            const MonState* mon = &s->mons[side][ti];
+            /* status handler（onResidual callback；order/subOrder 依 conditions.ts） */
+            if (mon->status & STATUS_PSN) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 9u; h[n].sub_order = 2u; h[n].kind = 0u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            if (mon->status & STATUS_TOX) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 9u; h[n].sub_order = 2u; h[n].kind = 2u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            if (mon->status & STATUS_BRN) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 10u; h[n].sub_order = 2u; h[n].kind = 1u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            /* volatile handlers（duration 存在即收集；守住家族 dur 1、stall dur 2；
+             * 收集序：守住家族 volatile 先、stall 後（onHit 於 volatileStatus 之後）） */
+            if ((mon->volatile_flags & VOL_PROTECT_FAMILY) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = mon->volatile_flags & VOL_PROTECT_FAMILY; n++;
+            }
+            if ((mon->vol.protect_streak >> 4) != 0u) {   /* stall 剩餘回合 > 0 */
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+        }
+    }
+
+    /* speedSort(handlers)：comparePriority + 平局洗牌（PRNG 消耗） */
+    {
+        int sorted = 0;
+        while (sorted + 1 < n) {
+            int next_idx[16];
+            int nidx = 1;
+            next_idx[0] = sorted;
+            for (int i = sorted + 1; i < n; i++) {
+                const int delta = res_compare(&h[next_idx[0]], &h[i]);
+                if (delta < 0) continue;
+                if (delta > 0) { nidx = 1; next_idx[0] = i; }
+                else next_idx[nidx++] = i;
+            }
+            for (int k = 0; k < nidx; k++) {
+                if (next_idx[k] != sorted + k) {
+                    ResHandler tmp = h[sorted + k];
+                    h[sorted + k] = h[next_idx[k]];
+                    h[next_idx[k]] = tmp;
+                }
+            }
+            if (nidx > 1) {
+                /* Fischer-Yates 洗牌（與 pr_shuffle_actions 相同結構） */
+                int start = sorted, end = sorted + nidx;
+                while (start < end - 1) {
+                    uint32_t next_index = pr_random_from(s, (uint32_t)start, (uint32_t)end);
+                    if ((uint32_t)start != next_index) {
+                        ResHandler tmp = h[start];
+                        h[start] = h[next_index];
+                        h[next_index] = tmp;
+                    }
+                    start++;
+                }
+            }
+            sorted += nidx;
+        }
+    }
+
+    for (int i = 0; i < n; i++) {
+        const ResHandler* rh = &h[i];
+        if (rh->kind <= 2u) {
+            /* 狀態 handler：holder 瀕死 → skip（無倒數、無傷害） */
+            MonState* mon = &s->mons[rh->side][rh->slot];
+            if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            switch (rh->kind) {
+            case 0u: residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 8u); break;    /* psn 1/8 */
+            case 1u: residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 16u); break;   /* brn 1/16 */
+            case 2u: {   /* tox：stage++ 後 clamp(maxhp/16,1) × stage */
+                MonState* tm = &s->mons[rh->side][rh->slot];
+                int stage = (int)(tm->status & STATUS_SLEEP_TURNS_MASK);
+                if (stage < 7) stage++;
+                tm->status = (uint8_t)((tm->status & ~STATUS_SLEEP_TURNS_MASK) | (uint8_t)stage);
+                const uint32_t per = (tm->max_hp / 16u) < 1u ? 1u : (tm->max_hp / 16u);
+                residual_direct_damage(s, rh->side, rh->slot, per * (uint32_t)stage);
+                break;
+            }
+            default: break;
+            }
+            continue;
+        }
+        if (rh->kind == 3u) {
+            MonState* mon = &s->mons[rh->side][rh->slot];
+            if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if ((rh->vbit & VOL_PROTECT_FAMILY) != 0u) {
+                /* 守住家族 volatile（duration 1）→ 結束移除 */
+                mon->volatile_flags &= ~rh->vbit;
+            } else {
+                /* stall（duration 2）：回合末 -1；歸 0 → counter 歸零 */
+                uint8_t turns = (uint8_t)(mon->vol.protect_streak >> 4);
+                turns--;
+                if (turns == 0u) {
+                    mon->vol.protect_streak = 0u;
+                } else {
+                    mon->vol.protect_streak =
+                        (uint8_t)((mon->vol.protect_streak & 0x07u) | (turns << 4));
+                }
+            }
+            continue;
+        }
+        if (rh->kind == 4u) {
+            SideState* sd = &s->sides[rh->side];
+            uint8_t* field_ptr = NULL;
+            switch (rh->scond) {
+            case 0u: field_ptr = &sd->tailwind_turns; break;
+            case 1u: field_ptr = &sd->reflect_turns; break;
+            case 2u: field_ptr = &sd->light_screen_turns; break;
+            case 3u: field_ptr = &sd->aurora_veil_turns; break;
+            case 4u: field_ptr = &sd->safeguard_turns; break;
+            case 5u: field_ptr = &sd->mist_turns; break;
+            default: break;
+            }
+            if (field_ptr && *field_ptr > 0u) {
+                (*field_ptr)--;
+            }
+            continue;
+        }
+        if (rh->kind == 5u) {
+            if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
+            continue;
+        }
+    }
+}
 
 static void trace_snapshot(const BattleState* s, const TurnQueue* q, TurnTrace* trace) {
     if (!trace || trace->count >= TURN_SNAPSHOT_MAX) return;
@@ -743,20 +1222,85 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 early_return = 1;
                 break;
             }
-            /* runMove 前段：
-             * 1) 異常狀態 onBeforeMove：par → randomChance(1,8)
-             *    （champions conditions.ts 覆寫 par：1/8；random(8)），
-             *    命中則完全麻痹、招式中止（僅尾段 Update）；slp/frz 屬 M3c。
-             * 2) 命中與傷害管線（M3b）：exec_move_damage()。 */
-            if (mon->status & STATUS_PAR) {
-                if (pr_random(s, 8u) < 1u) break;   /* 完全麻痹（1/8） */
+            /* runMove 前段（battle-actions.ts line 312）：runEvent('BeforeMove')
+             * 先於 PP 扣除。handler 鏈（priority desc：slp/frz 10 → confusion 3 →
+             * par 1；同一持有者多 handler 之平局洗牌於 M3c-1 案例不觸發——
+             * slp/frz/par 互斥，confusion×par 併存不入案例）：
+             *   - slp（champions）：time--；time<=0 → 痊癒且續行；否則 cant 中止
+             *     （sleepUsable 招式 M3c-2）
+             *   - frz（champions）：time--；time<=0 → 痊癖續行（無骰）；否則
+             *     randomChance(1,4) → 命中痊癒續行、未中 cant 中止
+             *   - confusion：time--；time==0 → 移除續行；否則 randomChance(33,100)
+             *     → 命中：getConfusionDamage（random(16) 鏡像）自傷後中止；
+             *     未中續行
+             *   - par（champions 覆寫 1/8）：命中 → cant 中止
+             * 中止 = BeforeMove false → MoveAborted → runMove 早退（尾段照常）。 */
+            {
+                int before_move_abort = 0;
+                const uint8_t st_bits = mon->status & 0xF8u;
+                if (st_bits == 0u && (mon->status & STATUS_SLEEP_TURNS_MASK) != 0u) {
+                    /* slp（無旗標 + 計數>0） */
+                    uint8_t t = (uint8_t)(mon->status & STATUS_SLEEP_TURNS_MASK);
+                    t--;
+                    if (t == 0u) {
+                        mon->status = 0u;   /* cureStatus（續行） */
+                    } else {
+                        mon->status = t;
+                        before_move_abort = 1;   /* cant sleep */
+                    }
+                } else if ((st_bits & STATUS_FRZ) != 0u) {
+                    uint8_t t = (uint8_t)(mon->status & STATUS_SLEEP_TURNS_MASK);
+                    if (t > 0u) t--;
+                    if (t == 0u) {
+                        mon->status = 0u;   /* time<=0 → 痊癒（無骰） */
+                    } else {
+                        mon->status = (uint8_t)(STATUS_FRZ | t);
+                        if (pr_random(s, 4u) < 1u) {
+                            mon->status = 0u;   /* 1/4 解凍（續行） */
+                        } else {
+                            before_move_abort = 1;   /* cant freeze */
+                        }
+                    }
+                }
+                if (!before_move_abort && (mon->volatile_flags & VOL_CONFUSION) != 0u) {
+                    uint8_t t = mon->vol.confusion_turns;
+                    if (t > 0u) t--;
+                    if (t == 0u) {
+                        mon->volatile_flags &= ~VOL_CONFUSION;
+                        mon->vol.confusion_turns = 0u;
+                    } else {
+                        mon->vol.confusion_turns = t;
+                        if (pr_random(s, 100u) < 33u) {
+                            /* 混亂自傷：getConfusionDamage（random(16) 鏡像）+
+                             * this.damage(self) 後中止 */
+                            DamageInput cdin;
+                            build_damage_input(s, mon, act.side, mon, act.side,
+                                               staticdb_get_move(db, act.move_id), 0, db, &cdin);
+                            const uint16_t cdmg =
+                                damage_calc_confusion_roll(&cdin,
+                                                           (uint8_t)(15u - gen5_random(&s->rng.gen5, 16u)));
+                            uint32_t cd = cdmg;
+                            if (cd < 1u) cd = 1u;
+                            if (cd > mon->hp) cd = mon->hp;
+                            mon->hp = (uint16_t)(mon->hp - (uint16_t)cd);
+                            if (mon->hp == 0u) faint_mon(s, act.side, act.team_idx);
+                            before_move_abort = 1;
+                        }
+                    }
+                }
+                if (!before_move_abort && (mon->status & STATUS_PAR) != 0u) {
+                    if (pr_random(s, 8u) < 1u) before_move_abort = 1;   /* 完全麻痹（1/8） */
+                }
+                if (before_move_abort) break;   /* 中止 → 尾段照常 */
             }
             exec_move_damage(s, &act, db, speed_cache);
             break;
         }
         case TA_RESIDUAL:
-            /* case 'residual'：updateSpeed（快取刷新，無 PRNG）；效果 M3c */
+            /* case 'residual'：updateSpeed → fieldEvent('Residual')
+             * （handler 排序/倒數/殘留傷害；詳細見 residual_step） */
             update_speed_cache(s, speed_cache, db);
+            residual_step(s, (const int32_t (*)[2])speed_cache);
             break;
         default:
             break;

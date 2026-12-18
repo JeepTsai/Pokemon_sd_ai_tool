@@ -432,7 +432,7 @@ int main(int argc, char** argv) {
         check(cr != NULL, "咬碎 (258) 存在");
         if (cr) {
             check(cr->secondary_chance == 20, "咬碎附加機率 20%%，實得 %u", cr->secondary_chance);
-            check(cr->secondary_arg == 0x90, "咬碎附加參數 = 降防1階(0x90)，實得 0x%02X", (unsigned)cr->secondary_arg);
+            check(cr->secondary_arg == 0x99, "咬碎附加參數 = 降防1階 M3c 版面(idx1|mag1<<4|marker8|down<<7)(0x99)，實得 0x%02X", (unsigned)cr->secondary_arg);
             check((cr->effect_flags & MOVE_FLAG_BITE) != 0, "咬碎帶 BITE 旗標");
         }
         const MoveEntry* ss = staticdb_get_move(&db, 797);

@@ -6,6 +6,74 @@
 
 ---
 
+## 2026-12-18｜M3c-1 交付：secondary 管線 + 異常施加/免疫 + 能力升降 + 守住家族 + 場地狀態 + 回合末 residual 基礎（64 案例 / 5549 檢查零誤差）
+
+- **摘要**：M3c-1 完成——`turn.c` 擴充：① secondary 管線（傷害招式 per hit per target
+  `random(100)` 必擲 → status/boost 附加；flinch 等未編碼 secondary 僅耗骰）；
+  ② 異常施加 `try_set_status`（champions 語意：已有異常 fail、型別免疫 brn→Fire /
+  par→Electric / psn, tox→Poison+Steel / frz→Ice、Safeguard 阻斷、slp
+  `sample([2,3,3])`→random(3)、frz 固定 3 倒數）＋能力升降 `apply_boost`
+  （getCappedBoost clamp ±6，無變化=fail）；③ 守住家族（protect/spiky/baneful/
+  burning + silk/king's 資料保留）——StallMove 1/3^n streak（bits0..2 n 上限 6 =
+  counter 729、bits4..5 stall 倒數 dur 2）、TryHit 攔截（`MOVE_FLAG_PROTECT` 旗標
+  + variant blockStatus 語意：protect/spiky/baneful 擋變化技、burning/silk/king's
+  不擋）、接觸反制（spiky 1/8 maxhp、baneful psn、burning brn、silk spe−1、
+  king's atk−1、Protective Pads 豁免）；④ side/field 狀態（tailwind 4 /
+  reflect, lightscreen, auroraveil, safeguard, mist 5 / trickroom 5）＋戲法空間
+  priority −7 排序（既有常數表）；⑤ **onBeforeMove 鏈**（BeforeMove 先於 DeductPP；
+  slp/frz 倒數 → 痊癒續行或 cant 中止、confusion time-- + 33% 自傷
+  `damage_calc_confusion_roll` 鏡像 random(16)、par 1/8）——實測確認同回合被施加
+  狀態者之自身行動會立即受影響（M3a 只覆蓋 par）；⑥ 回合末 residual
+  （handler 收集序 field→side→active（status→volatiles）+ comparePriority 排序
+  （order asc/speed desc/subOrder asc）+ 平局 PRNG 洗牌 + duration 倒數歸零移除 +
+  psn 1/8、brn 1/16、tox stage 遞增傷害；tox stage 存 status bits0..2（上限 7，
+  Showdown 15 → M3d 註記））。
+- **資料管線**：`extract_showdown_dex.mjs` 補 `boosts`/`ignoreImmunity` 欄位；
+  `build_static_db.py`：`encode_fixed_damage` → `encode_move_effect`（變化技
+  effect_id 3=trySetStatus、4=boosts(target)、5=self.boosts、6=守住家族（arg=variant
+  0..5）、7=sideCondition（arg=variant 0..5：tailwind0 reflect1 lightscreen2
+  auroraveil3 safeguard4 mist5）、8=pseudoWeather（arg=variant 0=trickroom）、
+  9=volatileStatus confusion；傷害招式 0/1/2/100+N 語意不變）；
+  `secondary_arg` 擴充（能力階級版面 idx bits0..2 / mag bits4..6 / down bit7，
+  secondary 另加 bit3 marker；top-level status/boosts/守住與場地 variant 一併編入；
+  secondary_chance：變化技 top-level status/boosts → 100）；
+  `MOVE_FLAG_STATUS_TYPE_IMMUNE`（bit24：變化技仍受型別免疫——
+  **thunderwave `ignoreImmunity: false`，雷霆波 vs Ground 系 -immune 且無骰**，
+  實測 dist 確認）。staticdb.bin 重建（crc `0x2493A82D`→重建後新值）。
+- **校準**：案例 38 → **64**（+26：sec_flamethrower_burn/none、sec_scald_burn、
+  sec_poisonjab_psn（scanStatus 種子掃描各取觸發/未觸發）、st_thunderwave（+immune/
+  +already 變體）、st_willowisp（+immune 變體）、st_sleeppowder、st_confuseray、
+  st_safeguard_blocks、st_swordsdance（+capped/fail_cap 變體）、st_charm（+capped）、
+  prot_attack_blocked/prot_status_blocked/prot_noncontact/prot_spiky_contact/
+  prot_baneful_contact/prot_burning_contact、st_tailwind_move/st_reflect_move/
+  st_trickroom_move）；比對新增 **`Stt`**（回合末 status/volatiles lo+hi32
+  （區段 C PERM 遮罩不比對）/boosts×7/守住 streak n+stall 倒數）、**`Sld`**
+  （side condition 剩餘回合×6）、**`Fld`**（trickroom）行——全 64 案例輸出
+  （含 M3a/M3b 舊案例之狀態差分回歸）；產生器 sha
+  `9631D4D77B…` 重跑逐位元相同；未映射 volatile 採白名單（stall/choicelock 忽略，
+  其餘 throw）。
+- **實測(dist)釐清之關鍵行為**：① 守住攔截發生於 hitStepTryHitEvent（外層），
+  攔截步驟先於型別免疫/命中骰——被攔截之攻擊零 PRNG 消耗；② `flags.protect`
+  =「可被守住擋下」非「守住技」；③ checkMoveBypassesProtect：帶 protect 旗標之
+  招式（含變化技，kingsshield 系 blockStatus=false 不擋變化技）才被擋；
+  ④ 首用守住無 StallMove 骰（counter 自 onHit addVolatile('stall') 起 3、
+  onRestart ×3 上限 729、duration 2 每回合 residual 遞減）；⑤ Stt 取樣點 =
+  全回合執行完（residual 後、endTurn 無狀態變更）。
+- **驗證**：`mingw32-make test` 0 警告；staticdb **PASS=189**/FAIL=0（咬碎
+  secondary_arg 斷言更新 0x90→0x99：M3c 版面 idx|mag<<4|marker|down<<7）；
+  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 64 案例/5549 檢查 fail=0**
+  （Stt/Sld/Fld 全案例）；sanitize-trap PASS。
+- **未處理（M3c-2 待辦）**：flinch（ironhead secondary 編碼僅耗骰）、spread
+  （EQ=allAdjacent）、重導向（Follow Me/Rage Powder）、absorb 型 TryHit 免疫副作用
+  （Flash Fire/Water Absorb——onTryHit 回 null/NOT_FAIL 攔截路徑）、Endure/替身、
+  damageCallback 傷害系、heal 招式、多重能力階級招式（arg2/arg3 需 schema 擴充）、
+  weather/terrain 招式、tox stage 7 上限（Showdown 15）、fainted 個體 volatile
+  殘留語意（C faint_mon 立即清 vs Showdown 留至換人）、ability Immunity 事件 handler、
+  屬性替換/地面判定 grounded 完整化、early bird/sleepUsable。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3b-1 修復：複驗員 5 項阻斷（fixed_damage 接線/HPe 解析/roll 反轉/多擊中止/反傷基數）＋案例擴至 38/995
 
 - **複驗結果**（付費驗證員，HEAD `ad095b4`）：編譯 0 警告、staticdb 187 PASS、

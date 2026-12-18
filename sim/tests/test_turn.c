@@ -88,6 +88,14 @@ typedef struct {
     /* HPe：回合末場上 HP 期望 */
     long hp_expect[SIDE_COUNT][2];
     int n_hp_expect;
+    /* Stt：回合末個體狀態差分（status/vol_lo/vol_hi/boost×7/streak_n/stall_turns） */
+    long stt_expect[SIDE_COUNT][2][12];
+    int n_stt;
+    /* Sld / Fld */
+    long sld_expect[SIDE_COUNT][6];
+    int n_sld;
+    long fld_expect;
+    int n_fld;
     /* 選擇 */
     JointChoice choice;
     /* 快照 */
@@ -217,6 +225,59 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
             }
         }
     }
+    /* Stt：回合末個體狀態差分（status/volatiles/boosts/守住 streak） */
+    if (c->n_stt > 0) {
+        if (c->n_stt != 4) failf("Stt 行數不符：C=%d expected=4", c->n_stt);
+        for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+            for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
+                const int ti = st.active_slots[s][slot];
+                if (ti < 0) continue;
+                const MonState* m = &st.mons[s][ti];
+                const long* e = c->stt_expect[s][slot];
+                const long got[12] = {
+                    m->status,
+                    (long)(m->volatile_flags & 0xFFFFFFFFu),
+                    (long)((m->volatile_flags >> 32) & 0x00FFFFFFu),  /* 遮罩區段 C（PERM 旗標不比對） */
+                    m->boosts[0], m->boosts[1], m->boosts[2], m->boosts[3],
+                    m->boosts[4], m->boosts[5], m->boosts[6],
+                    (long)(m->vol.protect_streak & 0x07u),
+                    (long)((m->vol.protect_streak >> 4) & 0x03u),
+                };
+                for (int k = 0; k < 12; k++) {
+                    if (got[k] != e[k]) {
+                        failf("Stt s%d slot%d 欄 %d 不符：C=%ld expected=%ld", s, slot, k, got[k], e[k]);
+                    } else {
+                        g_pass++;
+                    }
+                }
+            }
+        }
+    }
+    /* Sld / Fld：回合末 side condition 與 pseudoWeather 剩餘回合 */
+    if (c->n_sld > 0) {
+        if (c->n_sld != 2) failf("Sld 行數不符：C=%d expected=2", c->n_sld);
+        for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+            const SideState* sd = &st.sides[s];
+            const long got[6] = {
+                sd->tailwind_turns, sd->reflect_turns, sd->light_screen_turns,
+                sd->aurora_veil_turns, sd->safeguard_turns, sd->mist_turns,
+            };
+            for (int k = 0; k < 6; k++) {
+                if (got[k] != c->sld_expect[s][k]) {
+                    failf("Sld s%d 欄 %d 不符：C=%ld expected=%ld", s, k, got[k], c->sld_expect[s][k]);
+                } else {
+                    g_pass++;
+                }
+            }
+        }
+    }
+    if (c->n_fld > 0) {
+        if (st.field.trick_room_turns != c->fld_expect) {
+            failf("Fld trickroom 不符：C=%d expected=%ld", st.field.trick_room_turns, c->fld_expect);
+        } else {
+            g_pass++;
+        }
+    }
     if (g_case_fail == 0) {
         int checks = 0;
         for (int k = 0; k < trace.count; k++) checks += trace.snap[k].count + 1;
@@ -289,6 +350,21 @@ int main(int argc, char** argv) {
                 cd.hp_expect[s][slot] = v[2];
                 cd.n_hp_expect++;
             }
+        } else if (strcmp(tag, "Stt") == 0 && n >= 14) {
+            const int s = (int)v[0], slot = (int)v[1];
+            if (s < SIDE_COUNT && slot < 2) {
+                for (int k = 0; k < 12; k++) cd.stt_expect[s][slot][k] = v[2 + k];
+                cd.n_stt++;
+            }
+        } else if (strcmp(tag, "Sld") == 0 && n >= 7) {
+            const int s = (int)v[0];
+            if (s < SIDE_COUNT) {
+                for (int k = 0; k < 6; k++) cd.sld_expect[s][k] = v[1 + k];
+                cd.n_sld++;
+            }
+        } else if (strcmp(tag, "Fld") == 0 && n >= 1) {
+            cd.fld_expect = v[0];
+            cd.n_fld++;
         } else if (strcmp(tag, "L") == 0 && n >= 3) {
             cd.active_slots[v[0]][v[1]] = (int8_t)v[2];
         } else if (strcmp(tag, "X") == 0 && n >= 2) {

@@ -280,10 +280,14 @@ def encode_move_flags(flags):
 
 def encode_move_flags_full(move):
     """encode_move_flags + 附加位元：bit23 = willCrit（必定要害；引擎對
-    willCrit !== undefined 不擲 crit 骰且恆要害）。"""
+    willCrit !== undefined 不擲 crit 骰且恆要害）；
+    bit24 = 變化技仍受型別免疫（thunderwave ignoreImmunity:false —
+    電系招式 vs Ground 之型別免疫照樣 -immune）。"""
     bits = encode_move_flags(move.get("flags"))
     if move.get("willCrit"):
         bits |= (1 << 23)
+    if move.get("category") == "Status" and move.get("ignoreImmunity") is False:
+        bits |= (1 << 24)
     return bits
 
 
@@ -311,7 +315,8 @@ STAT_INDEX = {"atk": 0, "def": 1, "spa": 2, "spd": 3, "spe": 4, "accuracy": 5, "
 
 
 def encode_secondary_chance(move):
-    """取 secondary / secondaries 的最高機率（0 = 無通用附加效果）。"""
+    """取 secondary / secondaries 的最高機率（0 = 無通用附加效果）。
+    變化技之 top-level status（雷霆波等，M3c-1 effect_id 3）→ 機率 100。"""
     sec = move.get("secondary")
     secs = move.get("secondaries")
     chance = 0
@@ -321,6 +326,14 @@ def encode_secondary_chance(move):
         for s in secs:
             if isinstance(s, dict):
                 chance = max(chance, int(s.get("chance", 0) or 0))
+    if (move.get("category") == "Status" and chance == 0):
+        st = move.get("status")
+        if isinstance(st, str) and st.lower() in STATUS_CODE:
+            chance = 100
+        else:
+            boosts = move.get("boosts")
+            if isinstance(boosts, dict) and boosts and encode_boost_arg(boosts):
+                chance = 100
     return min(100, chance)
 
 
@@ -328,7 +341,7 @@ def encode_secondary_arg(move):
     """
     通用附加效果參數（M1 先編碼：bits 0..2 = status code，bits 4..6 = 能力索引，bit7 = 能力下降）。
     0 = 無。M3 若需要多重附加效果再擴充（保留 secondaries 原始資料於 showdown_dex.json）。
-    """
+    變化技之 top-level status（M3c-1 effect_id 3）→ 狀態碼。"""
     arg = 0
     sec = move.get("secondary")
     secs = move.get("secondaries")
@@ -346,11 +359,27 @@ def encode_secondary_arg(move):
         for c in candidates:
             boosts = c.get("boosts")
             if isinstance(boosts, dict) and boosts:
-                stat, delta = next(iter(boosts.items()))
-                idx = STAT_INDEX.get(stat.lower(), 0)
-                down = 1 if delta < 0 else 0
-                arg = (idx << 4) | (down << 7)
-                break
+                idx_down = encode_boost_arg(boosts) if len(boosts) == 1 else 0
+                if idx_down:
+                    arg = idx_down | 0x08  # bit3 = boost 標記（與狀態碼 bits0..2 區分）
+                    break
+    if arg == 0 and move.get("category") == "Status":
+        st = move.get("status")
+        if isinstance(st, str) and st.lower() in STATUS_CODE:
+            arg = STATUS_CODE[st.lower()]
+    if arg == 0 and move.get("category") == "Status":
+        boosts = move.get("boosts")
+        if isinstance(boosts, dict) and boosts:
+            arg = encode_boost_arg(boosts)
+    if arg == 0 and move.get("category") == "Status":
+        # 守住家族 / side / field variant（effect_id 6/7/8 之 arg）
+        name = move.get("name", "").lower().replace(" ", "")
+        if name in PROTECT_VARIANTS:
+            arg = PROTECT_VARIANTS[name]
+        elif move.get("sideCondition") in SIDE_COND_VARIANTS:
+            arg = SIDE_COND_VARIANTS[move.get("sideCondition")]
+        elif move.get("pseudoWeather") in FIELD_COND_VARIANTS:
+            arg = FIELD_COND_VARIANTS[move.get("pseudoWeather")]
     return arg & 0xFF
 
 
@@ -368,20 +397,79 @@ def encode_crit_multihit(move):
     return (crit & 0x07) | crash | ((mh_code & 0x0F) << 4)
 
 
-def encode_fixed_damage(move):
-    """effect_id 編碼（M3b）：0 = 標準威力公式；1 = damage:'level'；2 = OHKO；
+STATUS_MOVE_EFFECT_PROTECT   = 6
+STATUS_MOVE_EFFECT_SIDE      = 7
+STATUS_MOVE_EFFECT_FIELD     = 8
+STATUS_MOVE_EFFECT_CONFUSION = 9
+
+PROTECT_VARIANTS = {"protect": 0, "spikyshield": 1, "banefulbunker": 2,
+                    "burningbulwark": 3, "silktrap": 4, "kingsshield": 5}
+SIDE_COND_VARIANTS = {"tailwind": 0, "reflect": 1, "lightscreen": 2,
+                      "auroraveil": 3, "safeguard": 4, "mist": 5}
+FIELD_COND_VARIANTS = {"trickroom": 0}
+
+
+def encode_boost_arg(boosts):
+    """單一能力階級編碼：idx(bits0..2) | mag(bits4..6) | down(bit7)。
+    多重能力階級招式（Coil/Victory Dance 等）不編碼（回傳 0，案例不得使用）。"""
+    if len(boosts) != 1:
+        return 0
+    stat, delta = next(iter(boosts.items()))
+    idx = STAT_INDEX.get(stat.lower(), 0)
+    mag = abs(int(delta))
+    down = 1 if delta < 0 else 0
+    return (idx & 0x07) | ((mag & 0x07) << 4) | (down << 7)
+
+
+def encode_move_effect(move):
+    """effect_id 編碼（M3b/M3c）：
+    傷害招式：0 = 標準威力公式；1 = damage:'level'；2 = OHKO；
     100..65535 = 固定常數傷害（dragonrage=140、sonicboom=120）。
-    damageCallback 系（superfang/ruination/endeavor/psywave）留 M3c——本函式僅標記
-    hasDamageCallback=True 之資料，不編碼（C 端不得猜測）。"""
-    dmg = move.get("damage")
-    if move.get("ohko"):
-        return 2
-    if dmg == "level":
-        return 1
-    if isinstance(dmg, int) and dmg > 0:
-        return 100 + dmg
-    if move.get("hasDamageCallback"):
-        return 0  # M3c：damageCallback 系待建表，暫不編碼（案例不使用）
+    damageCallback 系（superfang/ruination/endeavor/psywave）留 M3c 後續。
+
+    變化技（category==Status）M3c-1：
+      3 = trySetStatus(target)：arg bits0..2 = 狀態碼（STATUS_CODE）
+      4 = boosts(target)：arg = encode_boost_arg
+      5 = self.boosts：arg = encode_boost_arg
+      6 = 守住家族：arg bits0..2 = variant（PROTECT_VARIANTS）
+      7 = sideCondition：arg = variant（SIDE_COND_VARIANTS）
+      8 = pseudoWeather：arg = variant（FIELD_COND_VARIANTS）
+      9 = volatileStatus 'confusion'：arg 0
+    多重效果招式（守住+接觸反制除外——接觸反制由 variant 涵蓋）不在 M3c-1
+    案例範圍，不得編碼（C 端不得猜測未編碼效果）。"""
+    if move.get("category") != "Status":
+        # --- 傷害招式（M3b 語意不變） ---
+        dmg = move.get("damage")
+        if move.get("ohko"):
+            return 2
+        if dmg == "level":
+            return 1
+        if isinstance(dmg, int) and dmg > 0:
+            return 100 + dmg
+        if move.get("hasDamageCallback"):
+            return 0  # M3c：damageCallback 系待建表，暫不編碼（案例不使用）
+        return 0
+    # --- 變化技（M3c-1）---
+    name = move.get("name", "").lower().replace(" ", "")
+    if move.get("volatileStatus") == "confusion":
+        return STATUS_MOVE_EFFECT_CONFUSION
+    if name in PROTECT_VARIANTS:
+        return STATUS_MOVE_EFFECT_PROTECT
+    sc = move.get("sideCondition")
+    if sc in SIDE_COND_VARIANTS:
+        return STATUS_MOVE_EFFECT_SIDE
+    pw = move.get("pseudoWeather")
+    if pw in FIELD_COND_VARIANTS:
+        return STATUS_MOVE_EFFECT_FIELD
+    st = move.get("status")
+    if isinstance(st, str) and st.lower() in STATUS_CODE:
+        return 3
+    self_boosts = (move.get("self") or {}).get("boosts")
+    if isinstance(self_boosts, dict) and self_boosts and encode_boost_arg(self_boosts):
+        return 5
+    boosts = move.get("boosts")
+    if isinstance(boosts, dict) and boosts and encode_boost_arg(boosts):
+        return 4
     return 0
 
 
@@ -846,7 +934,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
         prio = int(mv.get("priority") or 0)
         tgt = TARGET_ID.get(mv.get("target", "scripted"), len(MOVE_TARGETS) - 1)
         move_payload += struct.pack(
-            MOVE_FMT, mid, bp & 0xFFFF, encode_fixed_damage(mv), mtype, cat, acc, pp, prio, tgt & 0xFF,
+            MOVE_FMT, mid, bp & 0xFFFF, encode_move_effect(mv), mtype, cat, acc, pp, prio, tgt & 0xFF,
             encode_secondary_chance(mv), encode_secondary_arg(mv),
             encode_recoil_drain(mv), encode_crit_multihit(mv),
             encode_move_flags_full(mv), encode_event_mask(mv),

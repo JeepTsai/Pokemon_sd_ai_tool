@@ -34,6 +34,13 @@
  *   P <count>                                 快標：以下 count 行 Q + 1 行 R
  *   Q <order> <priority_x10> <speed> <kind> <side> <slot> <team_idx> <move_id>
  *   R <w0> <w1> <w2> <w3>                     快照當下 PRNG 狀態
+ *   HPe <side> <slot> <hp>                    回合末場上 HP
+ *   Stt <side> <slot> <status> <vol_lo32> <vol_hi32> <boost×7> <streak_n> <stall_turns>
+ *     回合末個體狀態差分（M3c-1）：status 編碼 = C MonState.status 位元
+ *     （brn8 par16 psn32 tox64+stage frz128+count；slp=純計數 bits0..2）
+ *   Sld <side> <tailwind> <reflect> <lightscreen> <aurora> <safeguard> <mist>
+ *     回合末 side condition 剩餘回合（residual 倒數後）
+ *   Fld <trickroom>                           回合末 pseudoWeather 剩餘回合
  *   END
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -463,6 +470,203 @@ addCase('damage_fissure_hit', {
   scanOhkoHit: 1,
 });
 
+/* ================================================================== */
+/* M3c-1：secondary 管線 + 異常施加 + 能力升降 + 守住家族 + 場地狀態      */
+/* 範圍限制（C 端未實作者不入案例）：flinch secondary（ironhead 僅耗骰不入）、 */
+/* damageCallback 傷害、Endure/替身/spread/重導向、tox 場景、ability 型免疫、 */
+/* King's Shield/Silk Trap（champions isNonstandard Past）。                */
+/* ================================================================== */
+
+/* --- secondary：燒傷 10%（隨機骰 random(100)；種子掃描各取觸發/未觸發）--- */
+addCase('sec_flamethrower_burn', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanStatus: [1, 0, 'brn', 1],
+});
+addCase('sec_flamethrower_none', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanStatus: [1, 0, 'brn', 0],
+});
+
+/* --- secondary：scald 燒傷 30%（機率帶差異）+ 灼傷回合末 1/16 residual --- */
+addCase('sec_scald_burn', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['scald'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanStatus: [1, 0, 'brn', 1],
+});
+
+/* --- secondary：毒 30%（回合末 psn 1/8 residual 傷害可見）--- */
+addCase('sec_poisonjab_psn', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['poisonjab'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanStatus: [1, 0, 'psn', 1],
+});
+
+/* --- 異常施加：雷霆波（acc 90 + trySetStatus par）--- */
+addCase('st_thunderwave', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 異常施加：型別免疫（電系免疫 par；trySetStatus 失敗 → -fail、
+ *     hitStep 0 次 Update（hit===1 早退））--- */
+addCase('st_thunderwave_immune', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Rotom', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 異常施加：已有異常（U 注入 par → trySetStatus fail → -fail）--- */
+addCase('st_thunderwave_already', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  status: [[1, 0, 'par']],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 異常施加：鬼火（brn，acc 85）+ Safeguard 無 --- */
+addCase('st_willowisp', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['willowisp'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 異常施加：火系免疫 brn（trySetStatus 失敗 → -fail）--- */
+addCase('st_willowisp_immune', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['willowisp'] }), mon('Chansey')],
+  b: [mon('Charizard', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 異常施加：睡眠粉（slp；champions sample([2,3,3]) → random(3)）--- */
+addCase('st_sleeppowder', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['sleeppowder'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 易變狀態：混亂（random(2,6)；Safeguard 見 safeguard 案例）--- */
+addCase('st_confuseray', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['confuseray'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Safeguard 先行 → 後續 thunderwave 被擋（onSetStatus/onTryAddVolatile）--- */
+addCase('st_safeguard_blocks', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['safeguard'] }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: {}, moves: ['thunderwave'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1 1, move 1` },
+});
+
+/* --- 能力升降：劍舞 self +2（effect 4 target=self；residual 無）--- */
+addCase('st_swordsdance', {
+  a: [mon('Garchomp', { evs: {}, moves: ['swordsdance'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 能力升降：clamp（atk +5 → +2 只能 +1；boostBy 回傳 1 → success）--- */
+addCase('st_swordsdance_capped', {
+  a: [mon('Garchomp', { evs: {}, moves: ['swordsdance'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  boosts: [[0, 0, 0, 5]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 能力升降：成長失敗（atk 已 +6 → boostBy 0 → -fail、無效果）--- */
+addCase('st_boost_fail_cap', {
+  a: [mon('Garchomp', { evs: {}, moves: ['swordsdance'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  boosts: [[0, 0, 0, 6]],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 能力升降：charm（target atk -2）--- */
+addCase('st_charm', {
+  a: [mon('Garchomp', { evs: {}, moves: ['charm'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 能力升降：charm clamp（atk -5 → -2 只能 -1）--- */
+addCase('st_charm_capped', {
+  a: [mon('Garchomp', { evs: {}, moves: ['charm'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  boosts: [[1, 0, 0, -5]],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：攔截攻擊（TryHit 步驟；priority +4 先行；
+ *     首用無 StallMove 骰；residual 清除 volatile + stall 倒數）--- */
+addCase('prot_attack_blocked', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['protect'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：攔截變化技（thunderwave 有 protect 旗標 → 被擋）--- */
+addCase('prot_status_blocked', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['protect'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：非接觸招式無反制（icebeam vs protect → 純攔截）--- */
+addCase('prot_noncontact', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['icebeam'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['protect'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：尖刺防守接觸反制（attacker 扣 baseMaxhp/8 trunc）--- */
+addCase('prot_spiky_contact', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['spikyshield'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：毒峒堡壘接觸反制（attacker trySetStatus psn）--- */
+addCase('prot_baneful_contact', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['banefulbunker'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 守住家族：烈焰堡壘接觸反制（attacker trySetStatus brn）--- */
+addCase('prot_burning_contact', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {}, moves: ['burningbulwark'] }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地狀態：順風（sideCondition duration 4；residual 4→3）--- */
+addCase('st_tailwind_move', {
+  a: [mon('Garchomp', { evs: {}, moves: ['tailwind'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地狀態：反射壁（duration 5；residual 5→4）--- */
+addCase('st_reflect_move', {
+  a: [mon('Garchomp', { evs: {}, moves: ['reflect'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 場地狀態：戲法空間（priority -7 → 最後行動；residual 5→4）--- */
+addCase('st_trickroom_move', {
+  a: [mon('Garchomp', { evs: {}, moves: ['trickroom'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */
@@ -555,7 +759,14 @@ function runCase(c) {
   for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
   for (const [sideN, slot, hp] of c.hp ?? []) lines.push(`H ${sideN} ${slot} ${hp}`);
   for (const [sideN, slot, stat] of c.quark ?? []) lines.push(`V ${sideN} ${slot} ${stat}`);
-  for (const [sideN, slot, status] of c.status ?? []) lines.push(`U ${sideN} ${slot} ${status === 'par' ? 16 : 0}`);
+  /* U 行：異常注入（16=par 8=brn 32=psn 64=tox 128=frz）；slp 需攤平計數骰、
+   * 不支援注入（案例不得使用） */
+  const STATUS_BITS = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
+  for (const [sideN, slot, status] of c.status ?? []) {
+    const bits = STATUS_BITS[status];
+    if (bits === undefined) throw new Error(`U 注入不支援狀態 '${status}'（案例 ${c.name}）`);
+    lines.push(`U ${sideN} ${slot} ${bits}`);
+  }
 
   /* A 行（玩家選擇）：由 choices 字串解析為結構化行動 */
   for (const [sideN, key] of [[0, 'p1'], [1, 'p2']]) {
@@ -595,6 +806,57 @@ function runCase(c) {
       lines.push(`HPe ${sideN} ${slot} ${p ? p.hp : -1}`);
     }
   }
+  /* Stt/Sld/Fld：回合末狀態差分（M3c-1；與 C turn_step 尾段同點取樣） */
+  const VOLBITS = {
+    protect: 1n << 0n, spikyshield: 1n << 1n, banefulbunker: 1n << 2n,
+    burningbulwark: 1n << 3n, silktrap: 1n << 4n, endure: 1n << 5n,
+    confusion: 1n << 24n, protosynthesis: 1n << 43n, quarkdrive: 1n << 44n,
+    flashfire: 1n << 45n, unburden: 1n << 46n, focusenergy: 1n << 47n,
+    charged: 1n << 48n, gastroacid: 1n << 49n, smackdown: 1n << 50n,
+    mustrecharge: 1n << 51n,
+  };
+  /* 不映射 C 狀態之 volatile（本階段 C 未建模，狀態差分不比對） */
+  const VOL_IGNORE = new Set(['stall', 'choicelock']);
+  const STATUS_BIT = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) {
+      const p = battle.sides[sideN].active[slot];
+      if (!p) { lines.push(`Stt ${sideN} ${slot} 0 0 0 0 0 0 0 0 0 0 0 0 0`); continue; }
+      let vol = 0n;
+      for (const key of Object.keys(p.volatiles)) {
+        if (VOL_IGNORE.has(key)) continue;
+        const bit = VOLBITS[key];
+        if (bit !== undefined) vol |= bit;
+        else throw new Error(`案例 ${c.name}：未映射 volatile '${key}'（side ${sideN} slot ${slot}）`);
+      }
+      let statusByte = 0;
+      if (p.status === 'slp') {
+        statusByte = p.statusState.time ?? 0;                       /* slp：計數位元（無旗標） */
+      } else if (p.status === 'frz') {
+        statusByte = STATUS_BIT.frz | (p.statusState.time ?? 0);    /* frz：旗標 + 倒數 */
+      } else if (p.status === 'tox') {
+        statusByte = STATUS_BIT.tox | (p.statusState.stage ?? 0);   /* tox：旗標 + 段數 */
+      } else if (p.status) {
+        statusByte = STATUS_BIT[p.status] ?? 0;
+      }
+      /* 能力階級（C boosts 陣列序 atk/def/spa/spd/spe/acc/eva） */
+      const bs = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'].map((k) => p.boosts[k] ?? 0);
+      /* 守住 streak：stall volatile counter = 3^n */
+      const counter = p.volatiles.stall ? p.volatiles.stall.counter ?? 3 : 0;
+      let n = 0;
+      for (let cc = counter; cc > 1; cc /= 3) n++;
+      const stallTurns = p.volatiles.stall ? p.volatiles.stall.duration ?? 0 : 0;
+      lines.push(`Stt ${sideN} ${slot} ${statusByte} ${vol & 0xFFFFFFFFn} ${vol >> 32n} ${bs.join(' ')} ${n} ${stallTurns}`);
+    }
+  }
+  const SIDE_COND_KEYS = ['tailwind', 'reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist'];
+  for (const sideN of [0, 1]) {
+    const sc = battle.sides[sideN].sideConditions;
+    const vals = SIDE_COND_KEYS.map((k) => sc[k] ? sc[k].duration ?? 0 : 0);
+    lines.push(`Sld ${sideN} ${vals.join(' ')}`);
+  }
+  const tr = battle.field.pseudoWeather.trickroom;
+  lines.push(`Fld ${tr ? tr.duration ?? 0 : 0}`);
   lines.push('END');
   return lines.join('\n');
 }
@@ -654,6 +916,24 @@ function runCase(c) {
       }
     }
     if (!found) throw new Error(`damage 種子掃描失敗：${c.name}`);
+    process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
+  }
+
+  /* M3c-1 pre-pass：secondary 異常觸發/未觸發種子掃描
+   * scanStatus = [side, slot, statusName, wantTrigger] */
+  for (const c of CASES) {
+    if (!c.scanStatus) continue;
+    const [sideN, slot, st, want] = c.scanStatus;
+    let found = false;
+    for (let k = 1; k <= 512 && !found; k++) {
+      const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), mk(k));
+      battle.choose('p1', c.choices.p1);
+      battle.choose('p2', c.choices.p2);
+      const p = battle.sides[sideN].active[slot];
+      const triggered = p.status === st;
+      if (triggered === !!want) { c.seed = mk(k); found = true; }
+    }
+    if (!found) throw new Error(`scanStatus 種子掃描失敗：${c.name}（${st} want=${want}）`);
     process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
   }
 }
