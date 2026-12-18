@@ -50,7 +50,7 @@
   內部過濾器之外銷版，policy 網路直接消費）；M4-c `encode.h/.c` 觀測
   編碼＋SIM_OBS_SCHEMA_VERSION；M4-d Python bindings（ctypes＋numpy
   零拷貝，對接 sim.dll）。既有備註：ASAN 待 Linux/Clang 補跑。
-- **Commit**：本 commit（M4-a）；hash 待回填。
+- **Commit**：`2964fda`（M4-a）。
 
 ---
 
