@@ -6,6 +6,118 @@
 
 ---
 
+## 2026-12-18｜M3c 全量複驗 FAIL → B3（案例空測重寫）/B7（Magic Guard 殘留免疫）修復 ＋ OKF 知識庫 ＋ 機械防線（repo_guard/pre-commit）（137 案例 / 12375 檢查零誤差；突變自查雙證）
+
+- **M3c 全量複驗（c-sim-verifier，依新 OKF 規範先讀 .okf 再驗）判定 FAIL**：
+  - 編譯 0 警告、staticdb 189、damage 409/13056、turn 當時基準 135 案例
+    （12195 檢查）、sanitize-trap、產生器 sha `3BA110A4…` byte-identical
+    全 PASS；
+    B1/B2/B4/B5/B6 獨立抽查（含 Oracle 重跑＋突變實證）全 PASS。
+  - **B3 阻斷（案例空測）**：b3_terrain_levitate_atk/def 之 choices 全選
+    slot 0（場地招）→ Thunderbolt/Dragon Claw 從未使用；突變
+    mon_is_grounded 恆 1 後 135 案例仍全綠＝零回歸覆蓋。
+  - **B7 阻斷（Magic Guard 語意缺口）**：殘留 psn/brn/tox 傷害未檢查
+    Magic Guard（Showdown：Clefable 灼傷回合末 HP 不動）。
+  - 非阻斷：N1 回合末 PRNG 未斷言（M3d W 行處理）、N2 覆蓋缺口
+    （Air Balloon/Sand Rush/Sand Veil/Heat/Damp/Icy Rock 無案例）、
+    N3 temp_trace2.txt 誤入 c06c17b（本次清除）、N4 grounded 完整條件
+    （Gravity/Smack Down 等 M3d）、N7 active_turns/pp/last_move 盲區（M3d Stx）。
+- **修復**：
+  - **B3**：案例重寫為真實路徑——atk：Heliolisk(109) 先放 Electric
+    Terrain → Mismagius(105, Levitate) Thunderbolt 打 Blissey（斷言
+    ungrounded 不吃 1.3x）；def：Mismagius(105) 先放 Misty → Garchomp(102)
+    Dragon Claw 打之（斷言 ungrounded 不被減半）。**突變自查雙證**：
+    mon_is_grounded 恆 1 → atk Blissey C=282/exp=293（+1.3x 加成）、
+    def Mismagius C=89/exp=44（減半）兩案例 FAIL；還原後全綠。
+  - **B7**：turn.c residual_step kind 0/1/2（psn/brn/tox）加
+    `current_ability_id == ABILITY_MAGICGUARD` skip（tox 之 stage++ 依
+    Showdown onResidual 前置照做）。新增 abs_magicguard_brn/tox 案例
+    （Clefable 滿血 170 + Stt tox=65（64|stage1））；突變 mguard=0 →
+    兩案例 FAIL（C=160 vs 170）→ 還原全綠。
+  - 案例數 135 → **137**（B3 重寫不變 + B7 新增 2）；產生器新 sha
+    `8C79D35F1EE5632FD527F8F9E6B8F76FBF60620EFA7F22D3DD73DC133B527694`。
+- **OKF 組織知識庫（.okf/，8 檔）**：index + lessons-calibration/
+  coding-c/process + oracle-notes + map-sim-engine/data-pipeline/
+  docs-authority；AGENTS 修訂為強制（開工前必讀 + B/N 當下回寫）。
+  建立過程本身踩坑 3 次（AGENTS 編輯 U+FFFD、WORKLOG append 吞條目
+  標題、事故字面寫入 WORKLOG）→ 全部即時修復並回寫 lessons-process §7。
+- **機械防線（依用戶指示：此類問題不再消耗人工檢查）**：
+  - `data/scripts/repo_guard.py`：U+FFFD/PUA byte 級掃描（全 repo /
+    --staged）+ WORKLOG 完整性委派；Windows 編碼防呆（git 輸出 UTF-8、
+    stdout reconfigure）。
+  - `.githooks/pre-commit` ＋ `git config core.hooksPath .githooks`：
+    staged 掃描 + check_worklog，**e2e 實證**：真實含 EF BF BD 之檔案
+    commit 被擋（exit 1）；並實戰抓到 .okf/lessons-process.md 人工
+    未發現之損毀字元（pos 350，byte 級修復）。
+  - `.opencode/plugins/okf-guard.ts`（tool execute.after 即時掃描）：
+    plugin 已載入但 hook 未生效（e2e 檔案確含 EF BF BD 仍無攔截）→
+    **待辦 N6**：查明 V2 tool hook 事件形狀；pre-commit 為唯一保證線。
+  - 事實記錄：**write 工具 content 路徑會剝掉 U+FFFD 字面**（bytes
+    直捕 0 個），造壞字元測試檔必須 PowerShell WriteAllBytes；edit
+    工具路徑則曾真實產出（AGENTS 事故）。
+- **M3d 準備（未跑通，本 commit 入庫為骨架）**：002 plans §4 設計
+  （M3d-OPEN-1 關閉：不移植 sodium；Stx 16 欄/W 行格式；Fake Out
+  champions onDisableMove 缺口）＋ data/scripts/gen_multiturn_cases.mjs
+  （13 案例自包含骨架）＋ build_static_db.py docstring 24B→28B 漂移修復。
+- **驗證**：`mingw32-make test` 0 警告；staticdb 189；damage 409/13056；
+  **turn 137 案例/12375 檢查 fail=0**；sanitize-trap PASS；
+  `python data/scripts/repo_guard.py` PASS（55 文字檔淨）；
+  `python data/scripts/check_worklog.py` PASS。
+- **Commit**：修復 commit A = `bc8efc7`（fix sim，本條目 B3/B7/137 案例）；
+  OKF/guard/M3d 骨架 commit B = 本條目所在提交（docs/chore）。
+
+---
+
+## 2026-12-18｜OKF 組織知識庫建立（8 檔）＋ AGENTS 修訂＋ M3d 開工準備（設計/產生器骨架；M3c 全量複驗背景執行中）
+
+
+- **OKF（Organizational Knowledge File）建立**——把歷史重複犯錯收斂為
+  開工前必讀知識庫（`.okf/`，新 session/agent 動手前必讀，AGENTS 已修訂為強制）：
+  - `index.md`：入口（任務→知識檔速查表；Top 8 高頻錯誤——每條對應實際
+    事故：B10 空測、B1/B11 重構刪丟、WORKLOG×2+AGENTS×1 編碼損毀、
+    B4/B7 PRNG 序、champions 覆寫誤讀、並行互踩、比對欄位盲區、docstring 漂移）。
+  - `lessons-calibration.md`（寫案例/產生器：空測防護 §1、種子掃描 §2、
+    注入≠真實路徑 §3、確定性 §4、欄位覆蓋盲區 §5）、
+    `lessons-coding-c.md`（遷移式重構、理論上限陣列、ABI、PRNG 對齊）、
+    `lessons-process.md`（編碼事故×3、並行隔離、commit/日誌紀律）、
+    `oracle-notes.md`（champions 覆寫清單、activeTurns/activeMoveActions
+    生命週期實測、endTurn 序、fakeout 雙語意）。
+  - **功能樹地圖**（防「改錯地方」）：`map-sim-engine.md`（六單元職責/
+    依賴方向/ABI 契約/修改影響矩陣/volatile 位元表）、
+    `map-data-pipeline.md`（生成鏈、**禁止手改清單**、schema 契約、
+    產生器×案例×C 解析器三方契約）、`map-docs-authority.md`
+    （權威矩陣、衝突仲裁「以執行面為準」、未開工區域邊界）。
+- **AGENTS.md 修訂**：新增「組織知識檔 OKF（強制）」節（開工前必讀
+  index+對應知識檔；B/N 報告當下回寫；未回寫視同任務未完成）＋目錄樹補 .okf。
+- **事故與修復**：AGENTS.md 編輯寫入時產生 U+FFFD（「必須（損毀字元）取」；同類編碼
+  事故第三次）→ byte 級 `[char]0xFFFD` Replace 修復（UTF-8 no BOM）；
+  `build_static_db.py` docstring「MoveEntry 24B」漂移 → 修為 28B
+  （schema 2；以 `MOVE_FMT`/`_Static_assert` 為準）。
+- **M3d 開工準備**（等 M3c 全量複驗 PASS 後實作 C 端）：
+  - `002-m3-turn-engine.md` §4 擴充：M3d-OPEN-1 關閉（不移植 sodium/
+    不取代 PCG32——校準全走 Gen5）；多回合案例格式（A×4→P/Q/R→W→
+    HPe/Stx/Sld/Fld；Stx=Stt 12 欄＋active_turns/last_move/maxpp/pp×4）；
+    已確認缺口：**Fake Out champions onDisableMove（activeMoveActions≠0
+    → 禁用）C 端未實作且 VolatileCounters 無此欄位**（單回合恆通過=盲區）、
+    slp 須實招施放、開局 activeTurns=1 校準事實。
+  - `data/scripts/gen_multiturn_cases.mjs` 骨架（13 案例含 seed pre-pass
+    掃描分歧路徑＋產生器端 assert 防空測；**自包含**——不 import
+    gen_turn_cases.mjs，避免污染複驗中之確定性比對）。**尚未跑通/未驗證**。
+- **並行狀態**：c-sim-verifier 背景執行 M3c 全量複驗（B1–B6 修復後獨立
+  複驗：編譯/全套基準/獨立 Oracle 抽查/產生器 sha/吞吐 microbench），
+  結果未回；期間未動 sim/ 與 gen_turn_cases.mjs。
+- **未提交變更**：`.okf/` 全新、AGENTS.md、002 plans §4、
+  gen_multiturn_cases.mjs（新）、build_static_db.py docstring、本條目。
+- **驗證**：本條目為文件/知識庫變更（無 C 程式變更）；build_static_db.py
+  docstring 修正不影響輸出（註解層）。multiturn 產生器待 M3c 複驗後
+  跑通並與 C 端同步交付。
+- **待辦**：① M3c 全量複驗結果回收 →（FAIL 則修復）→ ② M3d-1 實作
+  （產生器跑通→test_turn 多回合模式→C 端缺口修復→零誤差）→
+  ③ c-sim-verifier 複驗 M3d-1 → ④ OKF 回寫新教訓。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-3/4/5 複驗（B1–B6 阻斷）＋ 修復：案例恢復/階段化 TryHit/grounded 全量/天氣場地 PRNG/道具延長/沙暴免疫（135 案例 / 12195 檢查零誤差）
 
 - **複驗員（M3c-3/4/5）判定 FAIL → B1–B6 全數修復**

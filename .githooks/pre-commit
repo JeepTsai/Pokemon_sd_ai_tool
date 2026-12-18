@@ -1,0 +1,5 @@
+#!/bin/sh
+# pre-commit — 機械防線：損毀字元 + WORKLOG 完整性（失敗即擋 commit）
+# 安裝：git config core.hooksPath .githooks （本目錄入版控，一行啟用）
+python data/scripts/repo_guard.py --staged || exit 1
+python data/scripts/check_worklog.py || exit 1

@@ -14,7 +14,21 @@ training/   訓練腳本（BC、NFSP/PSRO、LoRA 微調）— 只在雲端跑
 deploy/     ONNX 匯出、量化、Showdown WebSocket 客戶端、本地推理引擎
 docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
 .opencode/plans/   架構設計文件（Phase 設計、結構體定義、演算法藍圖）
+.okf/       組織知識檔（Organizational Knowledge File）— 歷史犯錯教訓收斂的
+            必讀知識庫；index.md 為入口，任務對應知識檔見其速查表
 ```
+
+## 組織知識檔 OKF（強制）
+
+- **開工前必讀**：任何 session / agent / subagent 在動手寫第一行代碼前，
+  除 WORKLOG 外必須先讀取 `.okf/index.md`，並依其「任務 → 知識檔速查表」
+  讀完對應知識檔（寫校準案例 → lessons-calibration；動 C 引擎 →
+  lessons-coding-c；有背景 agent 在跑 → lessons-process；查 Showdown
+  行為 → oracle-notes）。這些條目全部對應**實際發生過**的 bug，跳讀
+  等於重蹈覆轍。
+- **必須回寫**：每次收到複驗員 B/N 級報告、或自己抓到 bug 時，當下把
+  教訓收斂成條目寫入對應知識檔（只新增、不改寫歷史語意；格式見
+  index.md 維護規則）。修復 commit 未回寫 OKF 者，視同任務未完成。
 
 ## 工作日誌（強制）
 

@@ -1,0 +1,105 @@
+# lessons-process — 流程、並行與檔案衛生知識
+
+> 對象：任何涉及「同時間有別的 agent 在跑」、「日誌/案例檔案寫入」、
+> 「commit 前檢查」的工作。
+
+## §1 檔案編碼與行尾——損毀兩次的教訓
+
+**發生過**：
+- WORKLOG.md 編碼損毀 **兩次**（N1，0080e77 全文重建），被迫寫
+  `data/scripts/check_worklog.py` 掛進 `make test`（check-worklog target）
+  做永久防呆：編碼亂碼/條目遺失/案例數倒退直接讓測試失敗。
+- **AGENTS.md 編輯損毀一次（2026-12-18，同類第三次）**：edit 工具寫入時
+  產生 U+FFFD（「必須讀取」→「必須（損毀字元）取」）。修復方式：**byte 級 .Replace**
+  （PowerShell `[char]0xFFFD` 定位 + UTF8-no-BOM 寫回），**不重寫整檔**——
+  證明「編輯管線本身」會製造損毀，與編輯者無關；寫入中文後應 grep
+  驗證一次。
+- 案例檔行尾被工具改寫（N2/N9）→ `.gitattributes` 固定案例檔 LF +
+  binary 規則 + `* text=auto`。
+
+**規則**：
+1. 寫 WORKLOG / 案例檔一律 UTF-8（無 BOM）、LF 行尾。
+2. Windows PowerShell 輸出中文亂碼時，**不要**用它判讀檔案內容——
+   用 `read` 工具或 `git diff`，不要「看起來亂碼就重寫檔案」。
+3. `make test` 先跑 check-worklog——日誌壞了測試就該紅。
+
+## §2 並行隔離——背景有人在跑，你在改什麼？
+
+**發生過**（2026-12-18）：c-sim-verifier 正在重跑 `gen_turn_cases.mjs`
+做確定性 sha 比對期間，M3d 產生器若 import / 修改它 = 污染比對基準。
+處置：`gen_multiturn_cases.mjs` 採**自包含複製**基礎設施，不碰單回合產生器。
+
+**規則**：
+1. 開背景 subagent 前先宣告它會**讀/寫/重跑**哪些檔案。
+2. 主對話與背景工作**絕不**同時修改同一檔案；共用只讀沒問題，
+   會被「重跑生成/比對」的檔案連內容都不改。
+3. 新建檔案（產生器寫新案例檔）通常安全——但先確認 make test 不會
+   自動把它納入（`sim/tests/cases/turn_cases.txt` 是寫死路徑，新檔不會被
+   舊 target 誤跑）。
+4. 複驗員會跑 `make test`（含 check-worklog）——你更新 WORKLOG 時
+   它可能正在讀：日誌 append 不影響（check_worklog 只做全文語意檢查），
+   但**刪改歷史**會讓它讀到中間態。
+
+## §3 WORKLOG 與 commit 紀律（AGENTS 摘要 + 實務補充）
+
+- 只新增/補充，不刪除歷史；最新在最上方。
+- 完成 ≠ 宣稱完成：WORKLOG 條目（含驗證指令與數字、commit hash）先寫，
+  再 commit；「未更新日誌不得宣稱任務完成」。
+- 「見本次提交」placeholder 允許（commit hash 事後才知道），
+  但 commit 後**必須**回填 hash（先例：c06c17b 條目）。
+- 一個 WORKLOG 條目 = 一個可複製的驗證故事：指令 + 實際數字
+  （案例數/檢查數/fail=0），不是形容詞。
+
+## §4 臨時檔案衛生
+
+**發生過**：`temp_ontryhit.py` 驗證殘留（N-d，a58fd2e 清除）。
+
+**規則**：臨時驗證腳本用 `/tmp` 或 `C:\Users\<user>\AppData\Local\Temp\opencode`
+（環境核准的暫存目錄），**不得**留在 repo 內；用完即刪。
+實驗用 one-off node 腳本用 `node -e "..."` 直接跑，不留檔。
+
+## §7 編輯操作的事故模式（2026-12-18 建立 OKF 時連環踩坑之實錄）
+
+**事故 A——WORKLOG append 吞掉歷史條目標題**：以「條目頂部 `---` 分隔線 +
+舊標題行」為 oldString 插入新條目時，newString 尾部忘了原樣保留舊標題行
+→ 最新條目標題被吞、內容懸空。靠 `grep '^## '` 掃描全部條目數發現。
+**防呆**：append 操作後必跑 `python data/scripts/check_worklog.py` +
+`grep -c '^## '` 確認條目數只增不減；插入點邊界行必須在 newString 原樣出現。
+
+**事故 B——描述事故反而引入事故字元**：在 WORKLOG 條目裡「引用」U+FFFD
+損毀字元的字面字元（「必須■取」）→ check_worklog 的 PUA/FFFD 防呆直接
+FAIL（防呆設計正確！）。**規則：描述編碼事故一律用文字（「損毀字元」、
+「U+FFFD 字面」），永遠不要把該字元本身寫進任何 repo 檔案。**
+
+**定位教訓**：PowerShell 的 `String.IndexOf`/console 顯示層在非 Ordinal /
+舊 codepage 下會給出誤導資訊（IndexOf 回傳 0 但逐字掃描在 1134）。
+**找特定字元一律用 for-loop 逐字 `[int]$c[$j] -eq 0xXXXX` 掃描**，
+不信 IndexOf、不信 console 渲染。
+
+## §6 機械防線已上線（2026-12-18；檢查不再燒 agent token）
+
+- **git pre-commit hook**（`.githooks/pre-commit`；已 `git config core.hooksPath .githooks`）：
+  staged 檔案跑 `data/scripts/repo_guard.py --staged`（U+FFFD/PUA byte 級掃描）
+  ＋ `check_worklog.py`——損毀字元或 WORKLOG 結構破壞直接擋 commit。
+  **e2e 已實證**：真實含 EF BF BD 的檔案被擋（exit 1、歷史潔淨）；
+  並實戰抓到 `.okf/lessons-process.md` pos 350 一個人工沒發現的損毀字元。
+- **repo_guard.py**（全 repo 模式）：全文字檔掃描 + WORKLOG 完整性，可手動跑。
+  Windows 編碼防呆內建：git 輸出 UTF-8 解碼、stdout reconfigure。
+- **okf-guard plugin**（`.opencode/plugins/okf-guard.ts`）：tool execute.after
+  即時掃描構想——已載入但 hook 未生效（write/edit 後無攔截輸出；e2e 檔案
+  確含 EF BF BD 仍無報），**待辦：查明 V2 tool hook 事件形狀**（可能需
+  ctx.tool.hook 回傳 await / 事件欄位名不同）。在查明前，pre-commit 為
+  唯一保證線——**commit 前的工作區損毀由 commit 時擋下**。
+- 注意：**write 工具的 content 傳輸層會剝掉 U+FFFD 字面**——「用 write
+  放壞字元造測試檔」無效（bytes 直捕實證 0 個 EF BF BD）；造壞字元測試
+  檔必須用 PowerShell `[IO.File]::WriteAllBytes`。edit 工具則**曾真的**
+  產出過 U+FFFD（AGENTS.md 事故）——兩工具路徑不同，勿混為一談。
+
+## §5 subagent 交接清單
+
+給背景 agent（複驗員/訓練員）的 prompt 必含：
+1. 「先讀 `docs/WORKLOG.md` 最新條目」+ 本任務的歷史上下文（它們是
+   fresh context，不知道你在做什麼）。
+2. 明確判定標準（PASS/FAIL、B/N 分級）與輸出要求（指令+數字）。
+3. 宣告它可動的範圍（唯讀？可以跑 make？可以寫臨時檔到哪裡）。
+4. 不要叫它 poll 等待；完成自會回報。

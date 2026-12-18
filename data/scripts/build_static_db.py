@@ -19,7 +19,7 @@ build_static_db.py — 由 showdown_dex.json 產生 C 端靜態資料庫（M1）
   uint16_t species_forme_offset[4096] 8192 B  (0xFFFF = 無資料)
   uint8_t  species_forme_count[4096]  4096 B
   SpeciesEntry dex_entries[N]          28 B each
-  MoveEntry    moves[1 + max_move_id]  24 B each (index == move_id)
+  MoveEntry    moves[1 + max_move_id]  28 B each (schema 2: +effect_arg2/arg3; index == move_id)
   AbilityEntry abilities[1 + max_ability_id] 12 B each
   ItemEntry    items[1 + max_item_id]  20 B each
   uint8_t  type_chart_q2[20][20]        400 B (value = multiplier * 4)

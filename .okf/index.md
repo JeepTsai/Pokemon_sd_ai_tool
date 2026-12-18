@@ -1,0 +1,65 @@
+# OKF — 組織知識檔（Organizational Knowledge File）
+
+> **目的**：把「我們重複犯的錯」收斂成「任何人開工前 5 分鐘就能避開的清單」。
+> 這裡的每一條都對應一個**實際發生過**的 bug 或事故（見各條目引用的 B/N 編號與
+> commit），不是理論建議。
+
+## 開工前必讀順序（新 session / agent / subagent 一律遵守）
+
+1. `AGENTS.md` —— 硬性鐵則（違反即 bug）
+2. **本檔 `index.md`** —— 依你的任務類型跳讀對應知識檔
+3. `docs/WORKLOG.md` 最新 1–2 則條目 —— 目前進度與未提交變更
+4. 開始動手前：若你的任務命中下方「任務 → 知識檔」任一列，先讀完該檔再寫第一行代碼
+
+## 任務 → 知識檔速查
+
+| 你要做的事 | 開工前必讀 |
+|---|---|
+| 寫校準案例 / 動案例產生器（`gen_*.mjs`） | `lessons-calibration.md` + `map-data-pipeline.md` |
+| 改 C 引擎（`sim/src/*.c`、`sim/include/*.h`） | `lessons-coding-c.md` + `map-sim-engine.md` |
+| 有別的 agent / 複驗員正在背景跑 | `lessons-process.md` |
+| 查 Showdown 引擎行為 / 對照 Oracle | `oracle-notes.md` |
+| 動 `data/static/`、`data/raw/`、生成鏈 | `map-data-pipeline.md` |
+| 寫/改文件、兩處說法不一致 | `map-docs-authority.md` |
+| 任何任務 | `docs/WORKLOG.md` 最新條目 |
+
+> 用法口訣：**lessons-\* = 別再犯（歷史錯誤）；map-\* = 別改錯（功能樹契約）；
+> oracle-notes = 別猜（實測事實）。**
+
+## 高頻錯誤 Top 8 —— 全部真的發生過
+
+1. **空測案例**：案例「通過」但什麼都沒測到（B10：9/10 案例忘了指定 ability，
+   特性從未觸發；M3c-2 N1：重導向目標指向重導向者本身）。
+   → 產生器必須內建自檢 `assert`；見 lessons-calibration §1。
+2. **重構 = 刪丟行為**：重寫區塊時舊案例/行為沒有遷移進新字串
+   （B1：abs_* 三案例消失；B11：fast-path 跳過 Flash Fire ×1.5）。
+   → 重構前先盤點依賴；見 lessons-coding-c §1。
+3. **檔案編碼 / 行尾損毀**：WORKLOG 亂碼兩次（N1，0080e77 重建）；
+   **AGENTS.md 亦於 2026-12-18 編輯時產生 U+FFFD**（第三次同類事故，
+   byte 級修復）；案例檔行尾被工具改寫（N2/N9）。
+   → `check_worklog.py` 已掛 `make test`；見 lessons-process §1。
+4. **PRNG 消耗序想當然**：事件 gate 與骰序分歧（B4：天氣/場地事件排序；
+   B7：spread 中止漏骰）。任何新事件路徑必須逐行對 dist。
+   → 見 lessons-coding-c §4。
+5. **「我以為 vendor 是這樣跑的」**：champions mod 有大量覆寫
+   （getActionSpeed、par 1/8、fakeout onDisableMove…），看主線 TS 會錯。
+   → 見 oracle-notes §1。
+6. **並行互踩**：複驗員正在重跑產生器做確定性比對時，同時間改那個檔案
+   = 自我污染比對結果（2026-12-18 教訓： multiturn 產生器被迫自包含）。
+   → 見 lessons-process §2。
+7. **單回合測不到的欄位 = 從未對齊**：active_turns / PP / last_move 在 135 個
+   單回合案例中**一次都沒比對過**（格式沒有這些欄位）——「全綠」≠「全對」。
+   → 見 lessons-calibration §5。
+8. **文檔漂移**：build_static_db.py docstring 仍寫 MoveEntry「24B」，實際
+   schema 2 = 28B（MOVE_FMT 為準）——「說明」與「執行面」脫節，下個
+   agent 讀 docstring 會改錯。
+   → 查契約以 `_Static_assert`/`struct.pack` 為準；見 map-data-pipeline §3。
+
+## 維護規則
+
+- **只新增、不改寫歷史**：新教訓 append 到對應知識檔尾端（或插入對應小節，
+  保留原條目語意）。重大錯誤修訂需附修訂註記與日期。
+- 每次收到複驗員 B/N 級報告、或自己抓到 bug 時，**當下**收斂一條進來——
+  「之後再補」等於沒有 OKF。
+- 條目格式：`編號/日期`、一句話教訓、發生過什麼、防呆機制、驗證指令。
+- 本資料夾不得記錄密鑰、token、個資（同 WORKLOG 規則）。

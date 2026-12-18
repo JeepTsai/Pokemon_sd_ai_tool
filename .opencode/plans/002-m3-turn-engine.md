@@ -108,6 +108,50 @@ M3b/M3c/M3d 待開工 ｜ 上游依據：`docs/PLAN.md`、`001-c-sim-architectur
 - `data/scripts/gen_multiturn_cases.mjs`：BattleStream 固定 seed + 指令 log，
   產生多回合黃金狀態序列；`test_turn.c` 多回合模式逐位元比對。
 
+### 4.1 M3d 開工設計（2026-12-18 記錄，M3c 全量複驗通過前僅設計不動工）
+
+- **M3d-OPEN-1 決策（關閉）**：**不移植 sodium、不取代 PCG32**。理由：(a) 校準只需一種
+  確定性 PRNG——Gen5 LCG 已 1:1 對齊（135 案例），全部校準案例走 seed "n,n,n,n"；
+  (b) SodiumRNG 屬 Showdown 線上對局之 seed 來源分佈，模擬器無需重現「線上 seed 生成」；
+  (c) PCG32 保留生產路徑（M4 OpenMP 每執行緒獨立 stream 正適合）；(d) ABI 不動
+  （`SimRng` union 16B 不變）。
+- **產生器**：重用 gen_turn_cases.mjs 之戰場建構（`newBattle` 直建 BattleCtor、
+  format `gen9championsdoublescustomgame@@@!Team Preview`）與注入/序列化函式；
+  多回合 = 對同一 battle **逐回合 `battle.choose()`**，每回合末 dump 黃金狀態。
+  擊倒/強制換人屬 M3d-2（M3d-1 案例以高 HP/低威力避免之）。
+- **多回合案例格式**（`sim/tests/cases/multiturn_cases.txt`；沿用單回合行標籤＋擴充）：
+  `T/S/M/L/X/Y/B/H/U/F` 同單回合（注入僅作用於第 1 回合前）；
+  每回合 = `A`×4（指令）→ `P/Q/R` per-action 快照（保留——分歧點定位）→
+  `W <w0..w3>`（**回合末** PRNG words，回合結束觸發比對）→ `HPe`×4 →
+  `Stx`×4 → `Sld`×2 → `Fld`。
+  `Stx` = Stt 12 欄（status/vol_lo32/vol_hi24/boost×7/streak_n/stall_turns）
+  ＋跨回合新欄 `active_turns`/`last_move_id`/`pp×4`（共 16 值）——
+  此三欄單回合案例從未比對（M3d 主要獵場）。
+- **M3d-1 案例集**（~12 案例×2–4 回合）：mt_protect_streak2/3（1/3、1/9 骰，
+  掃 seed 得成功/失敗兩路徑）、mt_sleep_wake、mt_freeze_thaw（注入 frz+count 跨回合）、
+  mt_fakeout_first_only、mt_flinch_cleared、mt_tailwind_speed_expire（Q 快照速度線）、
+  mt_tox_escalate（stage 跨回合累積）、mt_weather_sandstorm_expire、mt_grassy_heal、
+  mt_confusion_snap_out（33% 自傷/痊癒）、mt_trickroom_expire、mt_protect_then_attack
+  （streak 重置）。
+- **已確認 C 端缺口（實作時補）**：
+  - **Fake Out「僅換入後首回合可用」**：champions mod 以 `onDisableMove` 實現
+    （`activeMoveActions ≠ 0` → `disableMove('fakeout')`；base `onTry` 另判
+    `activeMoveActions > 1` = 同回合重複行動）；`runMove` 進入即 `++`、`switchIn` 歸零、
+    endTurn **不歸零**（每回合末重判）。C 端 `VolatileCounters` **無此欄位**、
+    sim/src 無 fakeout 判定（單回合案例第 1 回合恆通過——空測盲區）。
+    補法：VolatileCounters 尾部擴 `active_move_actions`（1B；值域 0..3 足夠——
+    僅需判 0/1/≥2）＋ endTurn 重判 disabled。**ABI 註記**：結構尾部擴充
+    （VolatileCounters 16→17B、MonState 104→105B、_Static_assert 同步），
+    既有欄位語意/位移不變；bindings 未建（M4）、唯一 ABI 消費者為測試執行檔，
+    屬計畫內擴充（非推翻）。
+  - slp 注入不支援（需攤平計數骰）→ mt_sleep_wake 以實際招式施放
+    （Hypnosis/Sleep Powder——M3c st_sleeppowder 已通過命中+計數骰路徑）。
+  - tox stage 上限 7（M3c 遺留註記）於 mt_tox_escalate 一併驗。
+- **驗收**：`make test` 同時跑 turn_cases.txt（135）與 multiturn_cases.txt
+  （`test_turn` 依案例內 `N <rounds>` 行自動切換多回合路徑）；全案例每回合
+  PRNG words + Stx 16 欄 + HPe/Sld/Fld 逐位元零誤差；sanitize-trap PASS；
+  產生器重跑逐位元相同。
+
 ## 5. 風險與既有債務連結
 
 - WORKLOG M2c 複驗之非阻斷建議（`psywave` 亂數、`endeavor` uint16 回繞、混亂 target）

@@ -1,0 +1,661 @@
+#!/usr/bin/env node
+/**
+ * gen_multiturn_cases.mjs — M3d 同種子多回合校準 Oracle 產生器
+ *
+ * 與 gen_turn_cases.mjs 同源（戰場建構 / 注入 / 序列化基礎設施自包含複製，
+ * 不 import 之——單回合產生器之確定性比對不得被本檔變更污染），差異：
+ *   - 對同一戰場逐回合 battle.choose()，每回合輸出 per-action 快照 + 回合末
+ *     黃金狀態（W = 回合末 PRNG words、HPe/Stx/Sld/Fld）。
+ *   - Stx = Stt 12 欄（status / vol_lo32 / vol_hi24 / boost×7 / streak_n /
+ *     stall_turns）＋跨回合新欄 active_turns / last_move_id / maxpp / pp×4
+ *     （共 17 值——單回合案例從未比對，M3d 主要獵場）。
+ *
+ * 校準本質（.opencode/plans/002 §4）：同 seed + 同指令序列 → 逐回合
+ * HP / 階級 / 計數 / PRNG 串流全同；任何跨回合狀態轉移 bug（守住 streak、
+ * 睡眠/冰凍倒數、Fake Out activeMoveActions、volatile duration、殘留傷害
+ * 累積）都會在第 2 回合起的 W / Stx 爆掉。
+ *
+ * 用法：
+ *   node data/scripts/gen_multiturn_cases.mjs
+ *     （直接覆寫 sim/tests/cases/multiturn_cases.txt；--check 比對不覆寫）
+ *
+ * 輸出格式（空白分隔；單回合行標籤沿用，回合以 A→W 段落切分）：
+ *   T <name>
+ *   S <w0> <w1> <w2> <w3>                    戰場 init 後、R1 選擇前之 PRNG 狀態
+ *   M <side> <team> <species_id> <forme> <ability_id> <item_id>
+ *     <mv1..4> <ev×6> <nature_id> <tera_type> <level>
+ *   L <side> <slot> <team>                   場上配置（開局 lead）
+ *   X <side> <tailwind_turns>                注入：順風（僅作用於 R1 前）
+ *   Y <trick_room_turns>                     注入：戲法空間
+ *   B <side> <slot> <boost_idx> <value>      注入：能力階級
+ *   H <side> <slot> <hp>                     注入：HP
+ *   U <side> <slot> <status_code>            注入：異常（16=par 8=brn 32=psn 64=tox
+ *                                            128+n=frz+倒數；slp 不支援注入）
+ *   F <side> <slot>                          注入：Flash Fire volatile
+ *   ＜回合 n 段落（重複 rounds 次）＞
+ *   A <side> <slot> <kind> <move_slot> <tgt_side> <tgt_slot> <mega> <tera> <switch_team>
+ *     （每回合 4 行：雙方各 2 個場上位置；kind 0=pass 1=move 2=switch）
+ *   P <count> / Q <order> <prio_x10> <speed> <kind> <side> <slot> <team> <move_id>
+ *     / R <w0..w3>                           本回合每個 action 執行前快照（runAction
+ *                                            monkey-patch；分歧點定位用）
+ *   W <w0> <w1> <w2> <w3>                    回合末 PRNG 狀態（回合結束觸發比對）
+ *   HPe <side> <slot> <hp> ×4                回合末場上 HP
+ *   Stx <side> <slot> <status> <vol_lo32> <vol_hi24> <boost×7> <streak_n>
+ *     <stall_turns> <active_turns> <last_move_id> <maxpp×4> <pp×4> ×4
+ *   Sld <side> <tailwind> <reflect> <lightscreen> <aurora> <safeguard> <mist> ×2
+ *   Fld <trickroom> <weather> <weather_turns> <terrain> <terrain_turns>
+ *   END
+ *
+ * M3d-1 範圍限制（產生器端保證）：
+ *   - 不出現擊倒（HP 高 / 威力低；強制換人與擊倒後備援屬 M3d-2）。
+ *   - 場景注入僅作用於 R1 前；R2 起之初始狀態 = R1 末引擎自推進（跨回合校準核心）。
+ *   - 分歧路徑（守住 1/3、解凍 1/4、混亂 33%）以 seed pre-pass 掃描釘選，
+ *     兩分支各出案例（成功/失敗），並附產生器端自檢斷言（B10 空測教訓）。
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+process.chdir(ROOT);
+
+const require = createRequire(import.meta.url);
+const showdownSim = require(path.join(ROOT, 'data', 'vendor', 'pokemon-showdown', 'dist', 'sim', 'index.js'));
+const BattleCtor = showdownSim.Battle;
+
+const REGISTRY = JSON.parse(readFileSync('data/static/registry_lock.json', 'utf8'));
+const DEX = JSON.parse(readFileSync('data/raw/showdown_dex.json', 'utf8'));
+const NATURE_INDEX = Object.fromEntries(DEX.natures.map((n, i) => [n.id, i]));
+
+const SPECIES_OF = {};
+for (const [num, formes] of Object.entries(REGISTRY.species_formes)) {
+  formes.forEach((f, i) => { SPECIES_OF[f] = [parseInt(num, 10), i]; });
+}
+const speciesOf = (name) => {
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hit = SPECIES_OF[key];
+  if (!hit) throw new Error(`species_formes 缺少 ${name}`);
+  return hit;
+};
+
+const idOf = (table, key) => {
+  const id = REGISTRY[`${table}_ids`]?.[key] ?? REGISTRY[`${table}_ids`]?.[key.toLowerCase?.() ?? key];
+  if (id === undefined) throw new Error(`registry 缺少 ${table}:${key}`);
+  return id;
+};
+
+const TYPE_ORDER = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting',
+  'Poison', 'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark',
+  'Steel', 'Fairy'];
+const typeIndexOf = (name) => TYPE_ORDER.indexOf(name);
+
+/* kind 對映（Showdown choice → C TA_* 編碼；同 gen_turn_cases.mjs） */
+const KIND = {
+  beforeTurn: 0, beforeTurnMove: 1, runSwitch: 2, switch: 3,
+  megaEvo: 4, terastallize: 5, move: 6, residual: 7,
+};
+
+/* ------------------------------------------------------------------ */
+/* 戰場建構（同 gen_turn_cases.mjs）                                    */
+/* ------------------------------------------------------------------ */
+
+const makeTeam = (specs) => specs.map((s) => ({
+  name: s.species,
+  species: s.species,
+  level: s.level ?? 50,
+  evs: s.evs ?? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
+  nature: s.nature ?? 'Serious',
+  ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 },
+  moves: s.moves ?? ['splash'],
+  ability: s.ability ?? 'pressure',
+  item: s.item ?? '',
+  gender: s.gender ?? 'N',
+  teraType: s.teraType,
+}));
+
+const newBattle = (specsA, specsB, seed) => new BattleCtor({
+  formatid: 'gen9championsdoublescustomgame@@@!Team Preview',
+  seed: seed ?? [1, 2, 3, 4],
+  p1: { name: 'A', team: makeTeam(specsA) },
+  p2: { name: 'B', team: makeTeam(specsB) },
+});
+
+const specToMonSpec = (s) => s;   /* gen_turn_cases.mjs specToMonSpec 為欄位正規化；
+                                    本檔案例 spec 直接以 makeTeam 相容形式書寫 */
+
+function injectState(battle, inj) {
+  for (const [side, slot, hp] of inj.hp ?? []) {
+    battle.sides[side].active[slot].hp = Math.min(hp, battle.sides[side].active[slot].maxhp);
+  }
+  for (const [side, slot, status] of inj.status ?? []) {
+    const ok = battle.sides[side].active[slot].setStatus(status, null);
+    if (!ok) throw new Error(`setStatus(${status}) 失敗（免疫？）side=${side} slot=${slot}`);
+  }
+  for (const [side, slot, idx, value] of inj.boosts ?? []) {
+    const keys = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
+    battle.sides[side].active[slot].boosts[keys[idx]] = value;
+  }
+  for (const [side, turns] of inj.tailwind ?? []) {
+    const src = battle.dex.moves.get('tailwind');
+    const source = battle.sides[side].active[0];
+    battle.sides[side].addSideCondition('tailwind', source, src);
+    inj.tailwindTurns = turns;   /* 注入指定回合數（預設 5 由招式語意） */
+  }
+  if (inj.trickRoom) {
+    const src = battle.dex.moves.get('trickroom');
+    const source = battle.sides[0].active[0];
+    battle.field.addPseudoWeather('trickroom', source, src);
+    const pw = battle.field.pseudoWeather['trickroom'];
+    inj.trickRoomTurns = pw.turns ?? pw.duration ?? 5;
+  }
+}
+
+/* 快照序列化（同 gen_turn_cases.mjs） */
+function serAction(a) {
+  const kind = KIND[a.choice];
+  if (kind === undefined) throw new Error(`未知 action choice: ${a.choice}`);
+  let side = -1, slot = -1, team = -1, moveId = 0;
+  if (a.pokemon) {
+    side = a.pokemon.side.n;
+    slot = a.pokemon.position;
+    team = a.pokemon.side.pokemon.indexOf(a.pokemon);
+    if (a.choice === 'switch') {
+      team = a.pokemon.side.pokemon.indexOf(a.target);
+    }
+    if (a.moveid) moveId = idOf('moves', a.moveid);
+  }
+  const prio = Math.round((a.priority ?? 0) * 10);
+  return [a.order ?? 200, prio, a.speed ?? 0, kind, side, slot, team, moveId];
+}
+
+/* ------------------------------------------------------------------ */
+/* 多回合核心                                                           */
+/* ------------------------------------------------------------------ */
+
+const VOLBITS = {
+  protect: 1n << 0n, spikyshield: 1n << 1n, banefulbunker: 1n << 2n,
+  burningbulwark: 1n << 3n, silktrap: 1n << 4n, endure: 1n << 5n,
+  flinch: 1n << 6n, followme: 1n << 7n, ragepowder: 1n << 8n,
+  confusion: 1n << 24n, protosynthesis: 1n << 43n, quarkdrive: 1n << 44n,
+  flashfire: 1n << 45n, unburden: 1n << 46n, focusenergy: 1n << 47n,
+  charged: 1n << 48n, gastroacid: 1n << 49n, smackdown: 1n << 50n,
+  mustrecharge: 1n << 51n,
+};
+const VOL_IGNORE = new Set(['stall', 'choicelock']);
+const STATUS_BIT = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
+const SIDE_COND_KEYS = ['tailwind', 'reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist'];
+const WX_ID = { '': 0, sunnyday: 1, raindance: 2, sandstorm: 3, snow: 4 };
+const TER_ID = { '': 0, electricterrain: 1, grassyterrain: 2, psychicterrain: 3, mistyterrain: 4 };
+
+/* 回合末差分行（W / HPe / Stx / Sld / Fld） */
+function dumpRoundEnd(battle, lines, caseName) {
+  lines.push(`W ${battle.prng.rng.seed.join(' ')}`);
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) {
+      const p = battle.sides[sideN].active[slot];
+      lines.push(`HPe ${sideN} ${slot} ${p ? p.hp : -1}`);
+    }
+  }
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) {
+      const p = battle.sides[sideN].active[slot];
+      if (!p) {
+        lines.push(`Stx ${sideN} ${slot} ${'0 '.repeat(16).trim()} -1 -1 -1 -1 -1 -1 -1 -1`);
+        continue;
+      }
+      let vol = 0n;
+      for (const key of Object.keys(p.volatiles)) {
+        if (VOL_IGNORE.has(key)) continue;
+        const bit = VOLBITS[key];
+        if (bit !== undefined) vol |= bit;
+        else throw new Error(`案例 ${caseName}：未映射 volatile '${key}'（side ${sideN} slot ${slot}）`);
+      }
+      let statusByte = 0;
+      if (p.status === 'slp') {
+        statusByte = p.statusState.time ?? 0;
+      } else if (p.status === 'frz') {
+        statusByte = STATUS_BIT.frz | (p.statusState.time ?? 0);
+      } else if (p.status === 'tox') {
+        statusByte = STATUS_BIT.tox | (p.statusState.stage ?? 0);
+      } else if (p.status) {
+        statusByte = STATUS_BIT[p.status] ?? 0;
+      }
+      const bs = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'].map((k) => p.boosts[k] ?? 0);
+      /* 守住 streak：stall volatile counter = 3^n（同 gen_turn_cases.mjs） */
+      const counter = p.volatiles.stall ? p.volatiles.stall.counter ?? 3 : 0;
+      let n = 0;
+      for (let cc = counter; cc > 1; cc /= 3) n++;
+      const stallTurns = p.volatiles.stall ? p.volatiles.stall.duration ?? 0 : 0;
+      const activeTurns = p.activeTurns;
+      const lastMove = p.lastMove ? idOf('moves', p.lastMove.id) : 0;
+      /* PP：4 槽全 dump（未滿 4 招補 0/0） */
+      const slots = [0, 1, 2, 3].map((i) => p.moveSlots[i] ?? null);
+      const maxpp = slots.map((m) => (m ? m.maxpp : 0));
+      const pp = slots.map((m) => (m ? m.pp : 0));
+      lines.push(`Stx ${sideN} ${slot} ${statusByte} ${vol & 0xFFFFFFFFn} ${vol >> 32n} ${bs.join(' ')} ${n} ${stallTurns} ${activeTurns} ${lastMove} ${maxpp.join(' ')} ${pp.join(' ')}`);
+    }
+  }
+  for (const sideN of [0, 1]) {
+    const sc = battle.sides[sideN].sideConditions;
+    const vals = SIDE_COND_KEYS.map((k) => sc[k] ? sc[k].duration ?? 0 : 0);
+    lines.push(`Sld ${sideN} ${vals.join(' ')}`);
+  }
+  const tr = battle.field.pseudoWeather.trickroom;
+  const wx = battle.field.weather || '';
+  const ter = battle.field.terrain || '';
+  lines.push(`Fld ${tr ? tr.duration ?? 0 : 0} ${WX_ID[wx] ?? 0} ${battle.field.weatherState?.duration ?? 0} ${TER_ID[ter] ?? 0} ${battle.field.terrainState?.duration ?? 0}`);
+}
+
+/* A 行（玩家選擇）解析（同 gen_turn_cases.mjs；targetLoc 1=敵左 2=敵右 -1=我左 -2=我右） */
+function choiceLines(choices, sideN, key) {
+  const out = [];
+  for (const [slot, part] of choices[key].split(',').entries()) {
+    const tok = part.trim().split(/\s+/);
+    if (tok[0] === 'move') {
+      const moveSlot = parseInt(tok[1], 10) - 1;
+      const mega = tok.includes('mega') ? 1 : 0;
+      const tera = tok.includes('terastallize') ? 1 : 0;
+      let tgtSide = 255, tgtSlot = 255;
+      if (tok[2] !== undefined && /^[0-9]+$/.test(tok[2])) {
+        const loc = parseInt(tok[2], 10);
+        if (loc === 1) { tgtSide = 1 - sideN; tgtSlot = 0; }
+        else if (loc === 2) { tgtSide = 1 - sideN; tgtSlot = 1; }
+        else if (loc === -1) { tgtSide = sideN; tgtSlot = 0; }
+        else if (loc === -2) { tgtSide = sideN; tgtSlot = 1; }
+      }
+      out.push(`A ${sideN} ${slot} 1 ${moveSlot} ${tgtSide} ${tgtSlot} ${mega} ${tera} 0`);
+    } else if (tok[0] === 'switch') {
+      out.push(`A ${sideN} ${slot} 2 0 255 255 0 0 ${parseInt(tok[1], 10) - 1}`);
+    } else {
+      out.push(`A ${sideN} ${slot} 0 0 255 255 0 0 0`);
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* 案例執行                                                             */
+/* ------------------------------------------------------------------ */
+
+function runCase(c, seed) {
+  const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), seed);
+  const inj = {
+    status: c.status ?? [],
+    boosts: c.boosts ?? [],
+    tailwind: c.tailwind ?? [],
+    trickRoom: !!c.trickRoom,
+    hp: c.hp ?? [],
+    flashfire: c.flashfire ?? [],
+  };
+  if (inj.status.length || inj.boosts.length || inj.tailwind.length ||
+      inj.trickRoom || inj.hp.length || inj.flashfire.length) {
+    injectState(battle, inj);
+  }
+  for (const [side, slot] of inj.flashfire ?? []) {
+    battle.sides[side].active[slot].addVolatile('flashfire', null);
+  }
+  const initWords = battle.prng.rng.seed.slice();
+
+  const rounds = c.rounds;   /* [{p1, p2}, ...] */
+  const roundSnaps = [];    /* 每回合 [{queue, words}, ...] + 末差分行 */
+  const origRunAction = battle.runAction.bind(battle);
+  for (let r = 0; r < rounds.length; r++) {
+    const cps = [];
+    battle.runAction = function (action) {
+      cps.push({
+        queue: battle.queue.list.map(serAction),
+        words: battle.prng.rng.seed.slice(),
+      });
+      return origRunAction(action);
+    };
+    battle.choose('p1', rounds[r].p1);
+    battle.choose('p2', rounds[r].p2);
+    const lines = [];
+    dumpRoundEnd(battle, lines, c.name);
+    roundSnaps.push({ cps, endLines: lines });
+  }
+
+  /* 產生器端自檢（B10 空測教訓）：案例作者斷言 */
+  if (c.assert) c.assert(battle, roundSnaps);
+
+  const lines = [];
+  lines.push(`T ${c.name}`);
+  lines.push(`S ${initWords.join(' ')}`);
+  const specsAll = [...c.a, ...c.b];
+  specsAll.forEach((s, idx) => {
+    const sideN = idx < c.a.length ? 0 : 1;
+    const teamIdx = sideN === 0 ? idx : idx - c.a.length;
+    const [num, forme] = speciesOf(s.species);
+    const mvs = [...(s.moves ?? ['splash'])];
+    while (mvs.length < 4) mvs.push(null);
+    lines.push([
+      'M', sideN, teamIdx,
+      num, forme,
+      idOf('abilities', s.ability ?? 'pressure'),
+      s.item ? idOf('items', s.item) : 0,
+      ...mvs.map((m) => (m ? idOf('moves', m) : 0)),
+      s.evs?.hp ?? 0, s.evs?.atk ?? 0, s.evs?.def ?? 0,
+      s.evs?.spa ?? 0, s.evs?.spd ?? 0, s.evs?.spe ?? 0,
+      NATURE_INDEX[(s.nature ?? 'serious').toLowerCase()],
+      s.teraType ? typeIndexOf(s.teraType) : 255,
+      s.level ?? 50,
+    ].join(' '));
+  });
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) lines.push(`L ${sideN} ${slot} ${slot}`);
+  }
+  for (const [sideN, turns] of c.tailwind ?? []) lines.push(`X ${sideN} ${turns}`);
+  if (c.trickRoom) lines.push(`Y ${inj.trickRoomTurns ?? 5}`);
+  for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
+  for (const [sideN, slot, hp] of c.hp ?? []) lines.push(`H ${sideN} ${slot} ${hp}`);
+  for (const [sideN, slot] of c.flashfire ?? []) lines.push(`F ${sideN} ${slot}`);
+  const STATUS_BITS = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
+  for (const [sideN, slot, status] of c.status ?? []) {
+    const bits = typeof status === 'number' ? status : STATUS_BITS[status];
+    if (bits === undefined) throw new Error(`U 注入不支援狀態 '${status}'（案例 ${c.name}）`);
+    lines.push(`U ${sideN} ${slot} ${bits}`);
+  }
+
+  for (let r = 0; r < rounds.length; r++) {
+    for (const l of choiceLines(rounds[r], 0, 'p1')) lines.push(l);
+    for (const l of choiceLines(rounds[r], 1, 'p2')) lines.push(l);
+    const { cps, endLines } = roundSnaps[r];
+    for (const cp of cps) {
+      lines.push(`P ${cp.queue.length}`);
+      for (const row of cp.queue) lines.push(`Q ${row.join(' ')}`);
+      lines.push(`R ${cp.words.join(' ')}`);
+    }
+    lines.push(...endLines);
+  }
+  lines.push('END');
+  return lines.join('\n');
+}
+
+/* ------------------------------------------------------------------ */
+/* seed pre-pass 掃描：以述詞挑選分歧路徑種子                            */
+/* ------------------------------------------------------------------ */
+
+function scanSeed(spec, predicate, maxK = 512) {
+  for (let k = 1; k <= maxK; k++) {
+    const seed = [k, k, k, k];
+    const battle = newBattle(spec.a.map(specToMonSpec), spec.b.map(specToMonSpec), seed);
+    if (spec.preInject) spec.preInject(battle);
+    let ok = true;
+    try {
+      for (const round of spec.rounds) {
+        battle.choose('p1', round.p1);
+        battle.choose('p2', round.p2);
+      }
+      ok = predicate(battle);
+    } catch { ok = false; }
+    if (ok) return seed;
+  }
+  throw new Error(`scanSeed：512 個種子內未命中（案例 ${spec.name}）`);
+}
+
+/* ------------------------------------------------------------------ */
+/* 案例集（M3d-1）                                                      */
+/* ------------------------------------------------------------------ */
+
+const CASES = [];
+const addCase = (c) => CASES.push(c);
+const mon = (species, opts = {}) => ({ species, ...opts });
+
+/* 共通：4 隻速度互異（洗牌序穩定）、高 HP 低威力避免擊倒 */
+const A_TEAM = () => [
+  mon('Garchomp', { evs: { spe: 32 }, moves: ['splash', 'protect', 'fakeout', 'confuseray'] }),
+  mon('Chansey', { moves: ['splash', 'protect'] }),
+];
+const B_TEAM = () => [
+  mon('Hydreigon', { evs: { spe: 32 }, moves: ['splash', 'protect'] }),
+  mon('Ferrothorn', { moves: ['splash', 'protect', 'sleeppowder', 'sandstorm', 'grassyterrain'] }),
+];
+
+/* --- 1. 守住 streak 第 2 次（成功路徑：骰 1/3 命中） --- */
+{
+  const spec = {
+    name: 'mt_protect_streak2_success',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp protect 首用（必成） */
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R2：第 2 次（1/3 骰） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：觀察 streak 保留 */
+    ],
+  };
+  const seed = scanSeed(spec, (b) => {
+    const g = b.sides[0].active[0];
+    /* R2 後 protect volatile 仍在（成功）且 streak counter=9（3^2） */
+    return !!g.volatiles.protect && g.volatiles.stall && g.volatiles.stall.counter === 9;
+  });
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const g = b.sides[0].active[0];
+    if (!g.volatiles.protect) throw new Error('R2 protect 未成功（空測防護）');
+  } });
+}
+
+/* --- 2. 守住 streak 第 2 次（失敗路徑） --- */
+{
+  const spec = {
+    name: 'mt_protect_streak2_fail',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b) => {
+    const g = b.sides[0].active[0];
+    /* R2 失敗：無 protect volatile、stall volatile 已刪（streak 歸零） */
+    return !g.volatiles.protect && !g.volatiles.stall;
+  });
+  addCase({ ...spec, seed, assert: (b) => {
+    const g = b.sides[0].active[0];
+    if (g.volatiles.protect) throw new Error('R2 protect 竟成功（應失敗）');
+  } });
+}
+
+/* --- 3. 睡眠倒數 → 痊癒行動（Sleep Powder 施放；1-3 回合） --- */
+{
+  const spec = {
+    name: 'mt_sleep_wake',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 3' },   /* R1：Ferrothorn Sleep Powder → Garchomp */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R3：cant sleep；痊癒回合續行 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b) => {
+    /* Ferrothorn 的 Sleep Powder 打 Garchomp（速度慢於 Garchomp → 後手；
+     * 要求：R1 命中且 R4 前（R3 末）已痊癒。掃「睡眠全程 <=2 回合」之種子。 */
+    const logs = b.log;
+    const cantP1a = logs.filter((l) => l.includes('|cant|') && l.includes('p1a')).length;
+    const g = b.sides[0].active[0];
+    return g.status === '' && cantP1a >= 1;
+  }, 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    const g = b.sides[0].active[0];
+    if (g.status !== '') throw new Error('睡眠未痊癒（種子掃描失效）');
+  } });
+}
+
+/* --- 4. 冰凍跨回合倒數與解凍（注入 frz；掃 R3 解凍） --- */
+{
+  const base = {
+    a: A_TEAM(), b: B_TEAM(),
+    status: [[0, 0, 128 + 2]],   /* Garchomp frz time=2 */
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：cant（不解凍） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：cant（掃未解） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：解凍續行（掃中） */
+    ],
+  };
+  const spec = { ...base, name: 'mt_freeze_thaw' };
+  const seed = scanSeed(spec, (b) => {
+    const g = b.sides[0].active[0];
+    return g.status === '';   /* R3 之 1/4 解凍命中 */
+  }, 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    const g = b.sides[0].active[0];
+    if (g.status !== '') throw new Error('冰凍未解（種子掃描失效）');
+  } });
+}
+
+/* --- 5. Fake Out 僅換入後首回合（champions onDisableMove 語意） --- */
+{
+  const spec = {
+    name: 'mt_fakeout_first_only',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      { p1: 'move 3, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp Fake Out（flinch Hydreigon） */
+      { p1: 'move 3, move 1', p2: 'move 1, move 1' },   /* R2：再選 → 已被 disable（cant/fail 路徑） */
+    ],
+  };
+  addCase({ ...spec, seed: [3, 3, 3, 3], assert: (b) => {
+    /* R1 flinch 已生效（log 有 flinch）與 R2 的處理路徑由 dump 對齊；
+     * 此處僅防空測：R1 log 必含 flinch */
+    if (!b.log.some((l) => l.includes('flinch'))) throw new Error('R1 Fake Out 未 flinch（空測防護）');
+  } });
+}
+
+/* --- 6. flinch volatile 不外溢（第 2 回合正常行動） --- */
+{
+  const spec = {
+    name: 'mt_flinch_cleared',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      /* R1：Ferrothorn 慢速 → Hydreigon 先手？改以 Garchomp(快) 對 Hydreigon：
+       * Hydreigon 選 splash、Garchomp Fake Out 打 Hydereigon… 已有案例 5。
+       * 本例：Hydreigon flinch Garchomp？Hydreigon 無 fakeout——用速度反轉不可行。
+       * 改以「Garchomp 先手 Fake Out 打 Hydreigon，Hydreigon 本回合被 flinch 中止、
+       * R2 正常」——與案例 5 差異：觀察點=被 flinch 者之 R2 行動與 Stx flinch=0。 */
+      { p1: 'move 3, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, seed: [5, 5, 5, 5], assert: (b, snaps) => {
+    const h = b.sides[1].active[0];
+    if (h.volatiles.flinch) throw new Error('flinch volatile 外溢至 R2（不應存在）');
+  } });
+}
+
+/* --- 7. 順風跨回合速度線與到期 --- */
+addCase({
+  name: 'mt_tailwind_speed_expire',
+  a: A_TEAM(), b: B_TEAM(),
+  tailwind: [[1, 2]],   /* p2 順風 2 回合（R1、R2 生效；R3 起 0） */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+  ],
+});
+
+/* --- 8. 劇毒跨回合 stage 累積 --- */
+addCase({
+  name: 'mt_tox_escalate',
+  a: A_TEAM(), b: B_TEAM(),
+  status: [[0, 1, 64]],   /* Chansey tox（stage 0 起） */
+  hp: [[0, 1, 600]],      /* 高 HP 防擊倒 */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+  ],
+});
+
+/* --- 9. 沙暴跨回合殘留與倒數 --- */
+addCase({
+  name: 'mt_weather_sandstorm_expire',
+  a: A_TEAM(), b: B_TEAM(),
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 4' },   /* R1：Ferrothorn Sandstorm（duration 5） */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2-R3：殘留傷害（Garchomp/Chansey/Hydreigon 1/16） */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+  ],
+});
+
+/* --- 10. 青草場地跨回合回復 --- */
+addCase({
+  name: 'mt_grassy_heal',
+  a: A_TEAM(), b: B_TEAM(),
+  hp: [[0, 0, 100]],   /* Garchomp 低血（< 1/16 數級但非 0） */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 5' },   /* R1：Grassy Terrain → R1 末首度 heal */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：再度 heal */
+  ],
+});
+
+/* --- 11. 混亂 33% 自傷 / 痊癒（Confuse Ray；掃自傷命中種子） --- */
+{
+  const spec = {
+    name: 'mt_confusion_snap_out',
+    a: A_TEAM(), b: B_TEAM(),
+    rounds: [
+      { p1: 'move 4, move 1', p2: 'move 1, move 1' },   /* R1：Garchomp Confuse Ray → Hydreigon */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Hydreigon 混亂骰（自傷/續行） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3-R4 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b) => {
+    /* 要求：R2 出現至少一次混亂自傷（log |hit...confusion）→ 覆蓋自傷分支 */
+    return b.log.some((l) => l.includes('confusion') && (l.includes('|-hit|') || l.includes('|-damage|p2a')));
+  }, 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (!b.log.some((l) => l.includes('confusion'))) throw new Error('混亂未發生（空測防護）');
+  } });
+}
+
+/* --- 12. 戲法空間跨回合反轉與到期 --- */
+addCase({
+  name: 'mt_trickroom_expire',
+  a: A_TEAM(), b: B_TEAM(),
+  trickRoom: true,   /* 5 回合 */
+  rounds: [
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+  ],
+});
+
+/* --- 13. 守住後攻擊：streak 歸零驗證（R3 再守護應為「首用」無骰） --- */
+addCase({
+  name: 'mt_protect_then_attack',
+  a: A_TEAM(), b: B_TEAM(),
+  rounds: [
+    { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R1：protect 成功 */
+    { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：splash（streak 應歸零） */
+    { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R3：protect——stall counter 語意 dump 對齊 */
+  ],
+});
+
+/* ------------------------------------------------------------------ */
+/* 主流程                                                               */
+/* ------------------------------------------------------------------ */
+
+const ARG_CHECK = process.argv.includes('--check');
+let out = [];
+for (const c of CASES) {
+  if (!c.seed) c.seed = [9, 9, 9, 9];
+  const text = runCase(c, c.seed);
+  out.push(text);
+  process.stderr.write(`[gen] ${c.name} (${c.rounds.length} rounds, seed ${c.seed.join(',')})\n`);
+}
+out.push('');
+const OUT_PATH = 'sim/tests/cases/multiturn_cases.txt';
+const content = out.join('\n');
+if (ARG_CHECK) {
+  const cur = readFileSync(OUT_PATH, 'utf8');
+  if (cur !== content) {
+    process.stderr.write('[gen] CHECK FAIL：multiturn_cases.txt 與重跑輸出不一致\n');
+    process.exit(1);
+  }
+  process.stderr.write('[gen] CHECK PASS\n');
+} else {
+  writeFileSync(OUT_PATH, content);
+  process.stderr.write(`[gen] wrote ${OUT_PATH} (${Buffer.byteLength(content)} bytes)\n`);
+}

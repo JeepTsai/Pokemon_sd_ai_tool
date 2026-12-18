@@ -1,0 +1,101 @@
+# oracle-notes — Showdown Oracle 硬知識（實測確認的事實）
+
+> 對象：任何需要「查 Showdown 引擎行為」的任務。
+> 本檔記錄**實測/逐行確認過**的事實。未標注「未考古」的條目都有 dist 行號
+> 或實驗佐證。新確認的事實 append 到對應小節。
+
+## §1 dist 是唯一真理；champions mod 有大量覆寫
+
+- 校準基準 = `data/vendor/pokemon-showdown/dist/sim`（編譯後 JS）。
+  `sim/*.ts`（源碼）與 dist **可能不一致**（champions mod 重寫）。
+- 已知 champions 覆寫（讀主線會錯的點）：
+  - `getActionSpeed`：Trick Room = **-speed**（取負），非主線 `10000-speed`；
+    無 trunc13。
+  - 完全麻痹 = **1/8**（主線 1/4）。
+  - `hitStepMoveHitLoop`、`getActionSpeed`、`par` 皆為 mod 重寫
+    （WORKLOG M3a 起）。
+  - **Fake Out 雙語意**（moves.js champions mod）：
+    base `onTry`：`activeMoveActions > 1` → fail（同回合第二次行動）；
+    champions `onDisableMove`：`activeMoveActions ≠ 0` → `disableMove`
+    （回合末 endTurn 標記，下回合不可用）→ 「僅換入後首回合可用」。
+  - format：`gen9championsdoublescustomgame@@@!Team Preview`。
+- 查 mod 覆寫：`dist/data/mods/champions/{moves,abilities,items,conditions,
+  scripts}.js`；查不到再回 `dist/data/*.js`（base）。
+
+## §2 回合生命週期計數器（實測 2026-12-18）
+
+| 計數器 | init | 換入(switchIn) | runMove | endTurn | 備註 |
+|---|---|---|---|---|---|
+| `activeTurns` | 0 | **0** | — | **+1**（fainted skip） | **開局 lead：battle ctor 完成後 = 1**（dist sim 3 個寫入點皆非其源，開局 +1 之確切行未考古——校準事實即可） |
+| `activeMoveActions` | 0 | **0** | **+1（進入即加，含中止）** | 不歸零 | endTurn 之 `runEvent('DisableMove')` 每回合重判 |
+| PP | maxpp | — | -1（nopp 早退不扣；雙扣路徑見 turn.c 693-703） | — | maxpp = (pp/5+1)*4 |
+
+## §3 endTurn 順序（battle.ts 1656–1835）
+
+1. `turn++` → dynamax 移除（Gen9 VGC 不觸發）
+2. per-side per-mon：`moveThisTurn=''`、`newlySwitched=false`、
+   `usedItemThisTurn` 等清旗（turn≠1 條件）
+3. 所有 moveSlot `disabled=false` → `runEvent('DisableMove')` →
+   逐 move `singleEvent('DisableMove')`（**fakeout disable 在此**）→
+   `cantusetwice` lastMove 檢查
+4. TrapPokemon / MaybeTrapPokemon 事件
+5. fainted skip → `activeTurns++`
+6. `add('turn', turn)` → makeRequest('move')
+
+C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip）；
+回合末差分取樣點 = `turn_step` 返回後（與 `battle.choose()` 返回同點）。
+
+## §4 行動順序與佇列（battle-queue.ts / battle.ts）
+
+- resolveAction orders：team 1 / start 2 / instaswitch 3 / beforeTurn 4 /
+  beforeTurnMove 5 / revival 6 / runSwitch 101 / switch 103 / mega 104 /
+  dynamax 105 / tera 106 / priorityCharge 107 / shift & move 200 / residual 300
+- comparePriority：order asc → priority desc → speed desc →
+  subOrder asc → effectOrder asc
+- speedSort = Selection Sort；**同鍵組 Fischer-Yates 洗牌消耗 PRNG**
+  （`nextIndex = random(start, end)`）。
+- Gen8+ 每 action 後動態重排：僅當下一個 action 是 move
+  （turn.c tail_resort）。
+- spread 招式（TARGET_ALL_ADJACENT/FOES）：resolveAction 的 getTarget
+  恆擲 1 骰；TARGET_ALL/FOE_SIDE/ALLY_SIDE/ALLY_TEAM **不走**
+  hitStepMoveHitLoop → champions 2× Update 不觸發（B4 gate）。
+
+## §5 狀態與 volatile 語意快查
+
+- slp：statusState.time 計數（每回合 BeforeMove `time--`；<=0 痊癒續行）。
+  **注入不支援**（有骰）。
+- frz：time 倒數 + 每回合 1/4 解凍骰（命中痊癒續行）；注入 128+time 無骰。
+- confusion：time--（歸零痊癒）；33% 自傷（getConfusionDamage =
+  random(16) 鏡像 40-power typeless）；volatile 'confusion' duration 由
+  施放時骰定。
+- 守住家族：首用無骰必成 → `stall.counter *= 3`（n 次成功率 1/3^n，
+  上限 6=729）；失敗 → stall 刪除（streak 歸零）；duration 2；
+  residual 倒數至 0 時 counter 一併歸零。
+- tox：residual `stage++`（上限 7）→ 傷害 = max(maxhp/16,1) × stage。
+- **Magic Guard**（複驗 B7，2026-12-18 實測）：onDamage 攔**所有非直接
+  傷害**——沙暴 ✓、brn/psn 回合末 ✓、tox 回合末（**stage++ 前置照做**、
+  僅傷害被攔，Clefable tox 回合末 HP 不動 + stage=1 實測）。
+  反例：direct damage（招式傷害）不受 Magic Guard 影響。
+- 天氣/場地：duration 倒數於 residual；清除（歸零）→ eachEvent 1 sort
+  無 callback；殘留 callback 對**所有天氣** speedSort（B4）。
+  道具延長：Heat/Damp/Smooth/Icy Rock → 8 回合；Terrain Extender → 8。
+
+## §6 產生器可驅動性（實測）
+
+- `new BattleCtor({formatid, seed:[w0..w3], p1:{team}, p2:{team}})`：
+  ctor 完成即開局（turn=1、lead 已 active）。
+- 逐回合：`battle.choose('p1', 'move 1, move 1')` + `battle.choose('p2', ...)`
+  = 同步跑完一回合；回合末讀 `battle.prng.rng.seed`（4×16-bit 字，
+  = C `gen5_get_words` 鏡像）。
+- 快照：monkey-patch `battle.runAction`（每個 action 執行前取
+  `battle.queue.list` + PRNG words）。
+- 擊倒會觸發強制換人 request → choose 語意改變：
+  **M3d-1 案例避免擊倒**（備援換人屬 M3d-2）。
+
+## §7 工具陷阱（Windows）
+
+- PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀
+  （lessons-process §1）。
+- `node -e` 查 dex：`Dex.mod('gen9champions...')` mod 名不對會炸——
+  直接 `require('.../dist/sim/index.js').Dex`（base）或讀
+  `dist/data/mods/champions/*.js` 原文（getter 物件，用 fs 讀字串比 node require 安全）。

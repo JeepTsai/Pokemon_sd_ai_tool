@@ -1,0 +1,87 @@
+# map-data-pipeline — 資料管線與校準生成樹（data/）
+
+> 對象：動 `data/scripts/`、`data/static/`、`data/raw/` 或案例檔之前。
+> 核心原則：**生成物禁止手改**；上游真理 = vendor dist。
+
+## §1 生成鏈（誰生成誰）
+
+```
+smogon/pokemon-showdown（vendor，唯讀子模組/快照）
+  data/{pokedex,moves,abilities,items,natures,typechart,formats-data}.ts   ← gen9 基準
+  data/mods/champions/*.ts                                                 ← Reg M-D 權威覆寫
+        │
+        ▼  extract_showdown_dex.mjs（Node 內建 stripTypeScriptTypes，不裝 tsc）
+  data/raw/showdown_dex.json                    【生成物 #1：中間正規化層】
+        │
+        ▼  build_static_db.py（--rebuild-lock 僅開發期！）
+  data/static/registry_lock.json               【生成物 #2：**Append-Only ID 鎖**，
+                                                既有 ID 只增不改（跨賽季穩定根基）】
+  data/static/staticdb.bin                     【生成物 #3：C 端二進位表 schema 2】
+  data/static/ruleset_reg_md.bin / ruleset_all_dex.bin / manifest.json
+  data/static/*.csv                            【人類可讀檢視表】
+        │
+        ▼  gen_registry_header.py
+  sim/include/registry_ids.h                    【生成物 #4：C 端以 #include 引用，
+                                                禁止 hard-code 數字 ID】
+```
+
+## §2 禁止手改清單（改了 = 下一輪生成即覆蓋 + ID 鎖斷裂）
+
+| 檔案 | 生成者 | 手改後果 |
+|---|---|---|
+| `data/raw/showdown_dex.json` | extract_showdown_dex.mjs | 覆蓋 |
+| `data/static/registry_lock.json` | build_static_db.py | **ID 鎖斷裂**（歷史 ID 漂移 = 災難）；修資料要改 vendor 提取邏輯 |
+| `data/static/staticdb.bin` + ruleset_*.bin + manifest.json + CSV | build_static_db.py | 覆蓋 + schema 漂移 |
+| `sim/include/registry_ids.h` | gen_registry_header.py | 覆蓋 |
+| `sim/tests/cases/*.txt`（damage/turn/multiturn） | gen_*.mjs 產生器 | 覆蓋 + sha 基準斷裂 |
+
+上游修 data 的正確路徑：**一律從鏈頭修**（vendor 更新 → extract → build →
+header → 重跑校準產生器 → make test）。
+
+## §3 staticdb schema 契約（現 = 2）
+
+- `STATICDB_SCHEMA 2`：MoveEntry 24B → **28B**（M3c-4 加 effect_arg2/arg3）。
+  C 端 `staticdb.h` 與 Python 端 `MOVE_FMT`（build_static_db.py:601
+  `"<HHHBBBBbBBBBBIIBB2x"`）逐欄位鏡像。
+- ⚠️ **已知文檔漂移**：build_static_db.py 頭部 docstring 仍寫「MoveEntry
+  24 B each」——以 `MOVE_FMT` 與 `staticdb.h` 為準，docstring 待修（2026-12-18
+  記）。**教訓：查 schema 以 `_Static_assert` + struct.pack 為準，docstring
+  會漂移。**
+- 新欄位流程：`staticdb.h` + `MOVE_FMT` 同步 → `STATICDB_SCHEMA` 遞增 →
+  重跑 build → `test_staticdb`（189 斷言）過 → 再動使用方（turn.c/effects.c）。
+- hooks 欄位（如 fakeout 的 onTry/onDisableMove）在 extract 時編碼為
+  `hooks: {...}` 數字表——**C 端實作新 hook 語意時先確認 dex.json 已編碼**
+  （先例：fakeout hooks 存在但 turn.c 未實作 → M3d-1 缺口）。
+
+## §4 校準產生器 ×3（同一模式，各自獨立）
+
+| 產生器 | Oracle 對象 | 輸出 | C 解析器 |
+|---|---|---|---|
+| `gen_calibration_cases.mjs` | `actions.getDamage()` + 逐段覆寫 randomizer | damage_cases.txt（16 段全亂數） | test_damage.c |
+| `gen_turn_cases.mjs` | 直建 BattleCtor + monkey-patch runAction | turn_cases.txt（135 案例） | test_turn.c |
+| `gen_multiturn_cases.mjs` | 同上 + 逐回合 choose | multiturn_cases.txt（M3d-1） | test_turn.c 多回合模式（待實作） |
+
+三方契約（**格式 = 產生器 + 案例檔 + C 解析器必須同一次交付**）：
+格式行標籤定義在每個產生器頭註解；改任何一方 → 其他兩方同步 → 案例重生成
+→ sha 記 WORKLOG。
+- multiturn 產生器**自包含**（不 import gen_turn_cases.mjs）——並行複驗期間
+  不得污染單回合產生器（lessons-process §2）。
+- 所有產生器 `--check` 模式重跑比對；case 檔 diff 進 commit 前必看。
+
+## §5 校準種子與 PRNG 對齊
+
+- 全部校準案例走 Gen5 LCG seed `"w0,w1,w2,w3"`（battle init 後 4×16-bit
+  字 = C `gen5_seed`）。
+- `S` 行（單回合）/ `W` 行（多回合回合末）= PRNG 狀態字組——比對失敗 = 
+  串流分歧，位置用 P/Q/R 快照定位。
+- 分歧路徑（1/3、1/4、1/8、33%）→ `scanSeed` pre-pass 兩分支各出案例
+  （lessons-calibration §2）。
+
+## §6 vendor dist 的角色
+
+- `dist/sim` = **校準 Oracle**（唯一真理）；`dist/data/mods/champions/*.js`
+  = champions 覆寫資料。oracle-notes §1 有覆寫清單。
+- vendor **永不手改**；更新 = git pull vendor → 從鏈頭重跑（§2）→ 
+  案例重生成 → 全套測試（輸出 sha 必變，WORKLOG 記新基準）。
+- 查 mod 行為用 `fs.readFileSync` 讀原文（require 會踩 getter/exports 形狀，
+  oracle-notes §7）。

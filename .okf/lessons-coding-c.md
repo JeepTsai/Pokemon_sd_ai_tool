@@ -1,0 +1,81 @@
+# lessons-coding-c — C 引擎實作知識
+
+> 對象：動 `sim/src/*.c` / `sim/include/*.h` 之前。
+> 基準：`data/vendor/pokemon-showdown/dist/sim` 為唯一 Oracle（1:1 轉譯）。
+
+## §1 重構 = 遷移式重寫，不是刪掉重寫
+
+**發生過**：
+- B1（c06c17b 修復）：B10 修復重寫 abs_* 案例區塊時，三個既有案例
+  （abs_sturdy_ohko/abs_goodasgold/abs_wellbakedbody）**未帶入新字串**，
+  案例直接消失，案例數倒退。
+- B11：effects fast-path 優化讓 Flash Fire 的 onModifyAtk 事件被靜默跳過
+  ——「優化」刪掉了行為。
+
+**規則**：
+1. 重寫任何區塊前，先 `grep` 盤點：這段行為被哪些案例/欄位依賴。
+2. 重構後 diff 檢查：案例數不得倒退、每個既有案例名仍在檔案中。
+3. fast-path / early-return 優化必須列舉「它跳過了哪些事件」，逐一確認
+   該路徑真的不可能發生（B11 的教訓：列舉不完整 = 行為消失）。
+
+## §2 邊界：用「理論上限 + 餘裕」計算陣列大小
+
+**發生過**：B1（M3c-1 複驗）：residual handler 陣列 `h[16]`，理論上限 41
+→ 溢位。修成 48 後再次統計（M3c-5 複驗 N4）上限達 51 → 現為 `RES_HANDLER_MAX 64`。
+
+**規則**：固定陣列先數**最壞情況**（每 side×slot 的所有 handler 種類、
+全部並存），再加餘裕；程式內仍保留收集時的 `>= MAX` 邊界保護（雙保險）。
+同類：`TURN_QUEUE_MAX`、`TURN_SNAPSHOT_MAX`、`MAX_QROWS`。
+
+## §3 ABI 紀律
+
+- `state.h` 頭註：「M2/M3 不得推翻 ABI」= 不得改變**既有欄位語意與位移**。
+- 允許的擴充：**結構尾部加欄位** + `_Static_assert` 同步改（先例：
+  VolatileCounters 16→17B 補 active_move_actions，M3d-1）。
+  判準：沒有任何外部 ABI 消費者依賴舊尺寸（bindings/ 尚未建立）。
+- 加欄位前先查 `grep` 現有 packed/bitfield 欄位有沒有空的 bits 可用
+  ——但**可讀性優先**：塞 bits 到無關欄位會被複驗員唸，寧可尾部擴充。
+
+## §4 PRNG：每一顆骰都要在 dist 找到呼叫點
+
+**發生過**：
+- B4：天氣/場地殘留事件以為只有 set 時 1 個 sort——實際 eachEvent('Weather')
+  對**所有天氣**都 speedSort+洗牌，gen≥7 還有第二次 Update sort；
+  清除另有 1 sort。
+- B7：spread 招式的執行期 getTarget 骰在 BeforeMove **之前**（dist
+  battle-actions.ts line 260 vs 312），中止時也要消耗。
+- B12：Flash Fire 的 `move.accuracy=true` 是**共享 mutation**——
+  一個目標成立，後續目標全部跳過命中骰。
+
+**規則**：
+1. 實作註解直接引 dist 行號（`battle-actions.ts line 312`），
+   複驗才能逐行對。
+2. 新增任何事件路徑 → 先在 dist grep 該事件的所有觸發點（含 gate 條件：
+  哪些 target 分類不走 hitStepMoveHitLoop）。
+3. 平局洗牌 = Fischer-Yates 消耗 PRNG 串流——**何時洗、洗幾次、誰不洗**
+  都是校準點，不能「大約」。
+
+## §5 防禦性輸入驗證（公共 API）
+
+**發生過**：B2（M3c-2 複驗）：`turn_step` 的 move_slot/target/switch_team_idx
+未驗證 → 越界存取風險。修：非法 action 視為 JOINT_NONE。
+
+**規則**：跨邊界入口（turn_step、apply_boost、任何吃索引的公共函式）
+一律界檢；索引語意混淆點（switch 的 team_idx 是換入者、其他 action 是
+行動者）加註解。
+
+## §6 註解與可追溯性
+
+- 每個行為區塊註解：對應 dist 函式+行號、複驗員編號（如「複驗員 B4」）、
+  語意差異說明（champions 覆寫 vs 主線）。
+- TODO 記入 WORKLOG「未處理」清單——不留在代碼裡憑空蒸發
+  （先例：N-c selfDrops 未移植 → M3c-5 正式交付）。
+
+## §7 編譯與測試底線（每次動 sim/ 後）
+
+```
+cd sim && mingw32-make test        # 0 警告（-Werror）
+mingw32-make sanitize-trap          # UBSAN trap 模式
+```
+任何修改後交 c-sim-verifier 複驗（AGENTS 規定）；staticdb/damage/turn
+三套案例數與檢查數記錄在 WORKLOG，不得倒退。
