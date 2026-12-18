@@ -46,6 +46,12 @@ docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
 - **必須記錄**：每次完成任務、里程碑、重大修改、設定變更或交接/中斷前，必須更新
   `docs/WORKLOG.md`（最新條目置於最上方，只新增/補充、不刪除歷史），內容包含：
   日期、摘要、變更檔案、驗證結果（指令與數據）、commit hash、待辦與風險。
+  **新條目一律經 `python data/scripts/worklog_prepend.py <entry.md>` 插入**
+  （自帶格式檢查＋插入後 check_worklog 原子回滾）——**禁止以 edit 工具對
+  WORKLOG 做「插入式」修改**：插入式 append 已吞掉歷史條目標題 5 次，
+  根因是構造 edit 時 oldString 邊界行（舊標題）不在輸出注意力內，屬
+  生成機制層錯誤、OKF 知識擋不住（.okf/lessons-process §7/§8）。
+  例外：commit hash 回填等就地單行小修可用 edit。
 - **Commit 前檢查**：提交程式或設定變更前，確認同日誌已反映本次變更；未更新日誌
   不得宣稱任務完成。
 - 日誌不得記錄密鑰、token 或個資。

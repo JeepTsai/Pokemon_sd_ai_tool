@@ -5,6 +5,35 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜WORKLOG 機械化 prepend（吞標題 5 次之根治）＋ 知識層→機械層升級原則（§8）
+
+- **背景**：WORKLOG「插入式 append 吞掉歷史條目標題」同模式事故累計
+  **5 次**——其中 2 次發生在 OKF lessons-process §7 記錄**之後**。
+  證據確立：OKF 知識條目降低「事後發現成本」（check_worklog/grep 習慣
+  來自 §7）但**無法降低發生率**——錯誤在構造 edit 呼叫的生成瞬間
+  （oldString 邊界行是「定位錨點」、不在 newString 的輸出注意力內），
+  屬生成機制層，不是知識層。
+- **交付**：
+  - `data/scripts/worklog_prepend.py`：新條目唯一合法插入路徑——
+    格式檢查（日期條目標題格式、'｜' 分隔、無 FFFD/PUA、含 **Commit**
+    行；容忍 PowerShell BOM——首跑即攔到真實 BOM 坑）＋插入於第一個
+    `---` 後 ＋插入後 check_worklog 原子回滾。
+  - **e2e 雙路驗證**：temp 副本插入 21→22 條目且歷史完整、check 綠；
+    缺 Commit 行之負面條目被拒（exit 1）。本條目即以該腳本插入
+    （首次實戰）。
+  - AGENTS.md「必須記錄」節修訂：新條目一律經 worklog_prepend.py；
+    禁止 edit 工具對 WORKLOG 做插入式修改（例外：hash 回填等就地
+    單行小修）。
+  - `.okf/lessons-process.md` 新增 **§8 知識層→機械層升級原則**：
+    OKF 條目重犯 ≥2 次即證知識層無效，必須升級機械層（換操作模式
+    ＞工具攔截＞知識條目僅作最後防線並標注「勿信自律」）。
+- **驗證**：`python data/scripts/worklog_prepend.py <entry.md> --dry`
+  PASS；正式插入 PASS（check_worklog 全綠）；負面（缺 Commit 行）
+  exit 1 拒寫。
+- **Commit**：本 commit（docs/scripts）。
+
+---
+
 
 ## 2026-12-18｜M3d-1 上半場：multiturn Oracle 產生器跑通（13 案例 × 2–4 回合黃金；Stx 16 欄/W 行）＋ 複驗 N2/N3 修復（tox stage cap 15 ＋ Facade×tox）（單回合 138 案例 / 12465 檢查零誤差）
 
