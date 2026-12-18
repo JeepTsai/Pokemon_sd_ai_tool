@@ -786,6 +786,21 @@ int main(int argc, char** argv) {
         }
     }
     fclose(fp);
+
+    /* battle_replace 單元負測（複驗 N1）：commit 無 pending → -5 不動狀態 */
+    {
+        BattleState st;
+        memset(&st, 0, sizeof(st));
+        st.reserved = 0u;
+        const uint16_t turn_before = st.turn;
+        if (battle_replace_commit(&st) != -5 || st.turn != turn_before) {
+            printf("[FAIL] battle_replace_commit 無 pending 應回 -5 且不動狀態\n");
+            g_fail++;
+        } else {
+            g_pass++;
+        }
+    }
+
     staticdb_free(&db);
 
     printf("turn cases: %s (PASS checks=%d FAIL=%d)\n", g_fail == 0 ? "PASS" : "FAIL", g_pass, g_fail);

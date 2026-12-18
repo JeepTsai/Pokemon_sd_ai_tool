@@ -517,13 +517,16 @@ int battle_replace_apply(BattleState* s, int side, int slot, int team_idx) {
      * （battle-actions:155）；補跑 endTurn 在 commit（++ → 1）。 */
     mon->vol.active_turns = 0u;
     mon->vol.active_move_actions = 0u;
+    s->reserved |= 0x01u;   /* replace_pending（複驗 N1：commit 消耗） */
     return 0;
 }
 
 int battle_replace_commit(BattleState* s) {
     /* 替換 commit 補跑 endTurn（Oracle：turn++、場上含剛換入者 ++）。
      * 開局 lead=1 之謎同構（ctor 期 commit 跑 endTurn）。整批僅一次
-     * （複驗 N1：雙替換不得雙計）。*/
+     * （複驗 N1：雙替換不得雙計）；無 apply 記錄 → -5（不動狀態）。 */
+    if ((s->reserved & 0x01u) == 0u) return -5;
+    s->reserved &= (uint8_t)~0x01u;
     s->turn++;
     for (int sd = 0; sd < SIDE_COUNT; sd++) {
         for (int sl = 0; sl < 2; sl++) {

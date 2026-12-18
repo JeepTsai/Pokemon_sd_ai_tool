@@ -5,6 +5,39 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批三複驗 PASS ＋ 批四：replace_pending（-5 落地＋單元負測）與雙死替換之 Oracle 撤銷實錄（15 案例 / 4797 恆綠）
+
+- **批三複驗（c-sim-verifier）判定 PASS**：
+  - 全基準獨立重現（0 警告、138/12466＋15/4796、sanitize-trap、--check
+    byte-identical、`mt_faint_replace` 綠=apply×N+commit×1 等價證）。
+  - **防護負測表**：-1×4/-2×2/-3/-4×3（含 N2 已在場防護）全數如宣稱；
+    commit 無 apply 為 **N1**——turn.h 宣稱 -5 但實作無條件跑。
+  - 突變：commit 補跑移除 → mt_faint FAIL ✓；已在場防護移除 → 靜默
+    雙佔（證防護有效）；choice 編號回退 → 靜態確認單替換等價。
+- **批四（本 commit）**：
+  - **N1 落地**：`BattleState.reserved` bit0 = `replace_pending`——
+    apply 成功設位、commit 未設位 → **-5 不動狀態**、成功消耗清除；
+    **單元負測入 test_turn**（無 pending commit → -5 且 turn 不動；
+    基準 12466/4797 各 +1）。
+  - **雙死替換案例撤銷（Oracle 事實先於案例）**：dbg_double 實測——
+    雙死 switch request 時序與單死**根本不同**：p1 choice 提交不生效
+    （p2 pending 無 commit）→ p2 提交後僅 p2 的 instaswitch 跑、p1 的
+    switch 延至 R2 choice 之 commit 補跑——「R1 末 between 雙 apply」
+    模型與 Oracle 不符，**撤案例**（保留撤銷註解與編號）；Oracle 觀察
+    記入 oracle-notes §3b，allChoicesDone 雙死時序列 M3d-2 後續批。
+  - **serAction 回合間 action 過濾**：instaswitch 等未知 choice → null
+    +filter（替換 commit 之內部語意不入快照——16 案除錯時發現之隱藏
+    崩點，單死案因 slice 斷引用未爆、雙死則 choice 期即觸）。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 單回合 138/12466＋multiturn 15/4797 fail=0；sanitize-trap 兩檔；
+  `--check` byte-identical（15 案 43,401 bytes 回復）；repo_guard PASS。
+- **M3d-2 剩餘**：Instruct 同回合二次行動；MonState maxpp[]（N4）；
+  **雙死替換時序研究**（allChoicesDone）→ 多替換案例；foeSide
+  Pressure+mustpressure（hazard 路徑）。
+- **Commit**：本 commit（批四）；複驗隨後。
+
+---
+
 ## 2026-12-18｜M3d-2 批二複驗 PASS ＋ 批三加固（複驗 N1/N2/N3/N5 收斂：apply/commit 拆分、同雙佔防護、choice remap 反查、Rp/between 文件化）
 
 - **批二複驗（c-sim-verifier）判定 PASS**：

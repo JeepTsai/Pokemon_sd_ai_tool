@@ -153,7 +153,10 @@ typedef struct {
     uint8_t    phase;             /* BattlePhase */
     uint8_t    game_over;
     int8_t     winner;            /* -1=未分勝負/平手, 0=Side A, 1=Side B */
-    uint8_t    reserved;
+    uint8_t    reserved;           /* bit0: replace_pending（M3d-2 複驗 N1——
+                                      battle_replace_apply 成功時設位、commit
+                                      消耗清除；commit 無 pending → -5 不動狀態）；
+                                      其餘位元保留 */
 } BattleState;
 
 _Static_assert(sizeof(BattleState) <= 2048, "BattleState must stay cache-friendly (<= 2 KB)");

@@ -171,7 +171,8 @@ function injectState(battle, inj) {
  * 與 C 端 BattleState.mons 索引語意一致。） */
 function serAction(a, remap) {
   const kind = KIND[a.choice];
-  if (kind === undefined) throw new Error(`未知 action choice: ${a.choice}`);
+  if (kind === undefined) return null;   /* 回合間 actions（instaswitch 等——
+                                           替換 commit 之內部語意）不入快照 */
   let side = -1, slot = -1, team = -1, moveId = 0;
   if (a.pokemon) {
     side = a.pokemon.side.n;
@@ -365,7 +366,7 @@ function runCase(c, seed) {
     const cps = [];
     battle.runAction = function (action) {
       cps.push({
-        queue: battle.queue.list.map((x) => serAction(x, remap)),
+        queue: battle.queue.list.map((x) => serAction(x, remap)).filter(Boolean),
         words: battle.prng.rng.seed.slice(),
       });
       return origRunAction(action);
@@ -758,6 +759,13 @@ addCase({
     { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R3：nopp cant */
   ],
 });
+
+/* --- 16（保留編號，撤銷）：雙側同回合擊倒→多替換 —— **Oracle 實測撤銷**
+ *     （2026-12-18 dbg_double）：雙死之 switch request 時序與單死根本不同
+ *     ——p1 choice 提交後**不立即生效**（p2 仍 pending → 無 commit），p2
+ *     提交後僅 p2 的 instaswitch 執行、p1 的 switch 延至 R2 choice 之
+ *     commit 補跑（單死=立即生效+endTurn 補跑）。between「R1 末」模型
+ *     不適用；需先研究 Showdown allChoicesDone 雙死時序——M3d-2 後續批。 */
 
 /* --- 15. 擊倒後強制替換（M3d-2；Oracle dbg_faint 實測：回合間 switch
  *     request、PRNG 零耗、換入者下回合正常行動） --- */
