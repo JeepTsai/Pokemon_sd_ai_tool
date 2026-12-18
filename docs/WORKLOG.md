@@ -5,6 +5,38 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M4-c 複驗 re-confirm PASS（全閉環）＋殘留 N-r1..3 順手收斂——M4-c 關帳；B3 引擎級 tox-BRN 碰撞升為首位待辦
+
+- **複驗（c-sim-verifier，對 fix `bb9200f`）針對性複確認 PASS**：
+  - **B1 消證**：其獨立探針（1257 檢查）以現行源碼重跑——
+    STATUS_TOX|8→(TOX,8)、|15→(TOX,15)、frz/slp/brn/par/psn 全對
+    （修前 D 段 59/2 → 62/0）；sub_hp 依新 0/1 契約對照（foe 99→1.0、
+    0→0.0、ally 42→42.0）。
+  - **B2 消證**：突變 f（移除 item 閘）→ 50/52 兩爆；突變 g（bit4↔5
+    對調）→ 51/52 一爆；突變 d（slp 分支）→ 仍爆；還原回綠 52/52。
+  - **全套 clean rebuild**：0 警告——staticdb 189、damage 409 案例/13056 檢查 fail=0、
+    **turn 138 案例/12467 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+    test_api 78 斷言 fail=0、**test_encode 52 斷言 fail=0**；sanitize-trap
+    同組全綠；repo_guard PASS、git status 0 行、三檔 U+FFFD 全淨。
+  - 殘留 N-r1..3（非阻斷）本 commit 順手收斂：encode.h L31 檔註小標
+    revealed_masks→revealed_moves（N1 殘留）；佈局表 fl[23] 加註
+    「ally 精確／非ally 壓縮 0/1——bindings 勿當精確值讀」；test_encode
+    視角交換迴圈排除 15..23（sub_hp 視角非對稱之預防性排除，開局態
+    sub_hp=0 不受影響）。全套重跑恆綠（52/0）。
+- **M4-c 關帳**（交付 `e0d135a` → 複驗 FAIL B1/B2/B3 → 收斂 `bb9200f`
+  → re-confirm PASS → N-r 順手收斂）。
+- **首位待辦＝B3 引擎級修復批次**：ids.h status 計數欄（bits0..3）
+  ×STATUS_BRN（bit3）重疊——tox stage≥8 引擎 BRN 讀點誤觸發
+  （turn.c:1712 回合末 burn 殘餘多扣 1/16、damage.c:325 灼傷減半、
+  effects.c:294 Flare Boost；複驗探針實測 stage 9 扣 120≠108）。
+  紀律：**先補深度 toxic multiturn 校準案例**（Oracle 產生器）→
+  BRN 讀點改謂詞 `(status & STATUS_BRN) && !(status & STATUS_TOX)`
+  →全套綠→複驗。其後 M4-d bindings 收官 M4。
+- **Commit**：本條目含 N-r1..3 收斂（encode.h 註解×2＋test_encode
+  排除範圍）；收斂 commit=`bb9200f`。hash 待回填。
+
+---
+
 ## 2026-12-18｜M4-c 複驗 FAIL（B1/B2/B3）→ 收斂：decode_status 計數狀態先判（tox 8..15 撞 BRN bit3）、CTS item 閘控非零正例＋128 mask 窮舉、替身壓縮/文檔漂移修（test_encode 46→52 斷言）；B3 引擎級 tox-BRN 碰撞另立批次
 
 - **複驗（c-sim-verifier，對 `e0d135a`）判定 FAIL——B1/B2 屬 M4-c、B3 為引擎既有**：

@@ -28,7 +28,7 @@
  *   - 兩模式共通之私有資訊（依 Showdown 語意）：**對手 pp/maxpp 一律 0**
  *     （OTS 亦不顯示對手 PP）。
  *
- * revealed_masks（CTS 資料源）現況：BattleState.revealed_moves 欄位為
+ * revealed_moves（CTS 資料源）現況：BattleState.revealed_moves 欄位為
  * M1 骨架保留、**引擎尚未寫入**（turn.c 無任何寫入點）——CTS 位元目前由
  * 呼叫端/測試自設；引擎事件驅動寫入（出招→招式、觸發→道具/特性、宣告→
  * 太晶）屬後續批次（需對 Showdown 揭露語意逐一錨定）。
@@ -54,7 +54,8 @@
  *   floats[](OBS_FLOAT_DIM=336)：mon 塊（28）：
  *     0 hp_ratio 1 max_hp 2..7 stats[6]（CTS 已見＝種族值）8..14 boosts[7]
  *     （場上能力階級公開；板凳由引擎不變量恆 0）15..18 pp[4]（對手恆 0）
- *     19..22 maxpp[4]（對手恆 0）23 substitute_hp 24 active_turns
+ *     19..22 maxpp[4]（對手恆 0）23 substitute_hp（**ally 精確／
+ *     非ally 壓縮 0/1**——bindings 勿當精確值讀）24 active_turns
  *     25 protect_streak 26 confusion_turns 27 taunt_turns
  */
 #ifndef SIM_ENCODE_H

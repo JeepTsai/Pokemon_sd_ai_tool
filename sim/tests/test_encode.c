@@ -148,9 +148,13 @@ int main(int argc, char** argv) {
     int swap_fl = 1;
     for (int t = 0; t < TEAM_SIZE && swap_fl; t++) {
         for (int f = 0; f < OBS_MON_FLOATS; f++) {
-            if (f >= 15 && f <= 22) continue;   /* pp/maxpp 為視角私有資訊：
-                                                    己方塊精確、對手塊恆 0——
-                                                    交換對稱**不含**私有列 */
+            if (f >= 15 && f <= 23) continue;   /* pp/maxpp 為視角私有資訊、
+                                                    sub_hp 為視角非對稱
+                                                    （ally 精確/foe 0/1）——
+                                                    交換對稱**不含**此列；
+                                                    開局態 sub_hp=0 故本
+                                                    測試不受影響（複驗
+                                                    N-r3 之預防性排除） */
             if (mon_fl(&obs1, 0, t)[f] != mon_fl(&obs, 1, t)[f] ||
                 mon_fl(&obs1, 1, t)[f] != mon_fl(&obs, 0, t)[f]) {
                 swap_fl = 0;
