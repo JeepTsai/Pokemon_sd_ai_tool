@@ -75,6 +75,7 @@ sanitize: $(SAN_BIN) $(SAN_DMG) $(TURN_SAN)
 	$(RUN)$(SAN_BIN)
 	$(RUN)$(SAN_DMG)
 	$(RUN)$(TURN_SAN)
+	$(RUN)$(TURN_SAN) tests/cases/multiturn_cases.txt
 
 $(TURN_SAN): $(LIB_SRCS) tests/test_turn.c $(TURN_HDRS)
 	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) tests/test_turn.c -o $@ $(LDFLAGS_SAN)

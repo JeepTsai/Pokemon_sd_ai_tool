@@ -793,7 +793,8 @@ int main(int argc, char** argv) {
     }
     fclose(fp);
 
-    /* battle_replace 單元負測（複驗 N1）：commit 無 pending → -5 不動狀態 */
+    /* battle_replace 單元負測（複驗 N1）：commit 無 pending → -5 不動狀態；
+     * game over 後 turn_step → -2（複驗 N-c）。 */
     {
         BattleState st;
         memset(&st, 0, sizeof(st));
@@ -801,6 +802,14 @@ int main(int argc, char** argv) {
         const uint16_t turn_before = st.turn;
         if (battle_replace_commit(&st) != -5 || st.turn != turn_before) {
             printf("[FAIL] battle_replace_commit 無 pending 應回 -5 且不動狀態\n");
+            g_fail++;
+        } else {
+            g_pass++;
+        }
+        st.game_over = 1u;
+        st.phase = PHASE_TURN_ACTION;
+        if (turn_step(&st, NULL, &db, NULL) != -2) {
+            printf("[FAIL] game over 後 turn_step 應回 -2\n");
             g_fail++;
         } else {
             g_pass++;

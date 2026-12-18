@@ -5,6 +5,37 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-18｜M3d-2 批五複驗 PASS（全閉環）＋ 收斂項：sanitize 補 multiturn（N-a）與 game over -2 單元負測（N-c）（16 案例 / 5125 檢查；單回合 12467）
+
+- **批五複驗（c-sim-verifier）判定 PASS——M3d-2 全閉環**：
+  - 獨立 Oracle 重跑 #16：**整案例 126 行逐字一致**（且「先不做批次
+    remap」之對照恰現 7 行 team 差異——N1 真兇再證）；between p1
+    choice 全不動（pending）、p2 提交**同批雙 instaswitch + endTurn
+    恰 1 次**、R3 單 token（雙 token 被 Oracle 拒訊息實錄）、全滅
+    `ended=true` 後殘餘 queue 不執行。
+  - **突變 a/b/c/d 全爆**：game over 中止、checkWin 成員界定、批次
+    雙側 remap（回退後 R2 team 欄 1≠2）、新回合 choice 殘留清除。
+  - checkWin 新界定對 138 單回合零影響（突變 b 對照證明）；game over
+    後 turn_step 回 -2（探針實錄：僅 #16 觸發、無 R4 呼叫）。
+  - **OpenMP 平行 rollout 確定性**：1/4/8T checksum 完全一致——
+    場級 bench 1T 約 10 萬場/秒（臨時 harness；N-b 正式 bench 入庫
+    屬 M4）。
+- **本輪收斂（N-a/N-c）**：
+  - `make sanitize`（ASAN 版）補 multiturn 執行（原僅 trap 版有）。
+  - test_turn 單元負測補 **game over → -2**（須設 PHASE_TURN_ACTION
+    ——首版負測忘設 phase 被 -1 先回，即修）；基準推進：
+    單回合 138/**12467**、multiturn 16/**5125**。
+- **驗證**：`make test` 0 警告；staticdb 189、damage 409/13056、
+  turn 12467＋5125 fail=0；sanitize-trap 兩檔 PASS；repo_guard PASS。
+- **M3d-2 至此全閉環**：擊倒四終局（單死/雙死同批/無備援/全滅）＋
+  nopp choice 層＋fakeout request 層＋擊倒回合 endTurn 雙分支＋
+  position swap remap＋apply/commit API＋-5/-2 防呆負測。
+  **批六候選**：Instruct 同回合二次行動；MonState maxpp[]（N4）；
+  foeSide Pressure+mustpressure（hazard 路徑）；N-b 正式 bench（M4）。
+- **Commit**：本 commit（批五收斂）；批六另開。
+
+---
+
 ## 2026-12-18｜M3d-2 批四複驗 FAIL（B1）→ 批五修復：雙死替換事實更正（同批 commit）＋ #16 案例復原 C 全綠 ＋ game over 中止 turnLoop ＋ 單 choice 殘留（16 案例 / 5124 檢查零誤差）
 
 - **批四複驗判定 FAIL（B1：批四之「雙死撤銷」決策錯誤）**：
