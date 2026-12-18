@@ -144,6 +144,10 @@ void turn_speed_sort(TurnQueue* q, BattleState* s);
  * side 僅用於該個體所屬陣營之 side condition（Tailwind）；個體可以已換出場。 */
 int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, const StaticDB* db);
 
+/* isGrounded()（M3c-5 全量）：非飛行系、非 Levitate、非 Air Balloon。
+ * turn.c 之 mon_grounded 委派至此（單一判定點——複驗員 B3）。 */
+int mon_is_grounded(const MonState* mon);
+
 /* 便捷包裝：取 (side, slot) 之現場個體。 */
 int32_t mon_effective_speed(const BattleState* s, int side, int slot, const StaticDB* db);
 

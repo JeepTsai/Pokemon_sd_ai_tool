@@ -220,9 +220,13 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
     /* M3b 範圍外（恒 0）：fallen / is_nfe / is_terapagos_stellar / gem_active */
 }
 
-/* isGrounded() 之 M3b 子集：屬性型判定（鐵球/氣球/擊落等 M3c 補） */
-static int mon_is_grounded(const MonState* mon) {
-    return !(mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING);
+/* isGrounded()（M3c-5 全量）：非飛行系、非 Levitate、非 Air Balloon。
+ * Gravity/Smack Down/Iron Ball 之「強制接地」屬 M3d（案例不用）。 */
+int mon_is_grounded(const MonState* mon) {
+    if (mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING) return 0;
+    if (mon->current_ability_id == ABILITY_LEVITATE) return 0;
+    if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
+    return 1;
 }
 
 void build_damage_input(const BattleState* s,

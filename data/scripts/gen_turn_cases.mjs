@@ -907,6 +907,27 @@ addCase('abs_bulletproof', {
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* --- Sturdy：OHKO 免疫（TryHit 攔截，先於命中骰 → 零骰）--- */
+addCase('abs_sturdy_ohko', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fissure'] }), mon('Chansey')],
+  b: [mon('Donphan', { evs: {}, ability: 'sturdy' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Good as Gold：變化技免疫 --- */
+addCase('abs_goodasgold', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Gholdengo', { evs: {}, ability: 'goodasgold' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Well-Baked Body：火招 → def+2 + 免疫 --- */
+addCase('abs_wellbakedbody', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['flamethrower'] }), mon('Chansey')],
+  b: [mon('Dachsbun', { evs: {}, ability: 'wellbakedbody' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* --- Soundproof：sound 旗標招式免疫（boomburst/snarl/belch? —
  *     用 'snarl'（sound ✓ + Dark 特殊群攻）--- */
 addCase('abs_soundproof', {
@@ -1128,6 +1149,71 @@ addCase('sd_spinout', {
   a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['spinout'] }), mon('Chansey')],
   b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* ================================================================== */
+/* M3c-3/4 複驗員 B2–B6 回歸                                             */
+/* ================================================================== */
+
+/* --- B1 回歸確認（原三案已在 abs_* 區，此處不重複）--- */
+
+/* --- B2：Flash Fire 排在非 FF 目標之後（accuracy=true mutation 需於
+ *     TryHit 階段對全目標生效——順序反轉回歸）--- */
+addCase('b2_ff_spread_reversed', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['heatwave'] }), mon('Chansey')],
+  b: [mon('Ferrothorn', { evs: {} }), mon('Heatran', { evs: {}, ability: 'flashfire' })],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B3：Levitate 於場地（Electric Terrain 上 Thunderbolt 不得加成；
+ *     Misty Terrain 上 Dragon Claw 不得減半）--- */
+addCase('b3_terrain_levitate_atk', {
+  a: [mon('Mismagius', { evs: { spa: 32 }, ability: 'levitate', moves: ['electricterrain', 'thunderbolt'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+addCase('b3_terrain_levitate_def', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['mistyterrain', 'dragonclaw'] }), mon('Chansey')],
+  b: [mon('Mismagius', { evs: {}, ability: 'levitate' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B4：天氣/場地事件 speedSort（4 隻同速 30；WeatherChange/TerrainChange
+ *     與 eachEvent('Weather')/Update 之洗牌耗 PRNG）--- */
+const TIE4 = {
+  a: [mon('Trapinch', { evs: {}, moves: ['sandstorm'] }), mon('Bonsly', { evs: {}, moves: ['splash'] })],
+  b: [mon('Ferroseed', { evs: {}, moves: ['splash'] }), mon('Gossifleur', { evs: {}, moves: ['grassyterrain'] })],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+};
+addCase('b4_weather_tie_prng', TIE4);
+addCase('b4_terrain_tie_prng', {
+  a: [mon('Trapinch', { evs: {}, moves: ['grassyterrain'] }), mon('Bonsly', { evs: {}, moves: ['splash'] })],
+  b: [mon('Ferroseed', { evs: {}, moves: ['splash'] }), mon('Gossifleur', { evs: {}, moves: ['splash'] })],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B5：天氣/場地道具延長（Smooth Rock → 8；Terrain Extender → 8）--- */
+addCase('b5_weather_smoothrock', {
+  a: [mon('Garchomp', { evs: {}, item: 'smoothrock', moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+addCase('b5_terrain_extender', {
+  a: [mon('Tapu Bulu', { evs: {}, item: 'terrainextender', moves: ['grassyterrain'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B6：沙暴殘留免疫（Overcoat 非岩三系、Magic Guard 非直接傷害）--- */
+addCase('b6_sandstorm_overcoat', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Mandibuzz', { evs: {}, ability: 'overcoat' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+addCase('b6_sandstorm_magicguard', {
+  a: [mon('Garchomp', { evs: { spe: 32 }, moves: ['sandstorm'] }), mon('Chansey')],
+  b: [mon('Clefable', { evs: {}, ability: 'magicguard' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
 /* ------------------------------------------------------------------ */

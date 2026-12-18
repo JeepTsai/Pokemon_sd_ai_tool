@@ -209,12 +209,10 @@ static int mon_has_type(const MonState* mon, uint8_t type) {
     }
 }
 
-/* isGrounded()（turn 層；M3c-4）：非飛行系且非 Levitate。
- * Gravity/Smack Down/Iron Ball 接地條件屬 M3c-5（案例不用）。 */
+/* isGrounded()（turn 層；M3c-5）：委派 statcalc 全量判定
+ *（非飛行系、非 Levitate、非 Air Balloon；Gravity 等屬 M3d）。 */
 static int mon_grounded(const MonState* mon) {
-    if (mon_has_type(mon, TYPE_FLYING)) return 0;
-    if (mon->current_ability_id == ABILITY_LEVITATE) return 0;
-    return 1;
+    return mon_is_grounded(mon);
 }
 
 /* pokemon.trySetStatus（champions 語意）：回傳 1=施加成功、0=失敗（無 PRNG 消耗，
@@ -726,18 +724,22 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
-    /* --- hitStepTryHitEvent / hitStepTypeImmunity / hitStepAccuracy ---
-     * 逐目標（目標序 = targets 陣列序；每步過濾 → targets[i]=false）。 */
+    /* --- hitStepTryHitEvent → hitStepTypeImmunity → hitStepTryImmunity →
+     * hitStepAccuracy：四階段逐目標（複驗員 B2：引擎各 step 皆「先跑完全部
+     * 目標再過濾」，非逐目標交錯——Flash Fire 之 move.accuracy=true 共享
+     * mutation 於 TryHit 階段對全目標生效，accuracy 階段才能跳過命中骰）。 */
     int alive[4];
     for (int i = 0; i < n_tgts; i++) alive[i] = 1;
     int acc_true_all = 0;   /* Flash Fire 之 move.accuracy = true（共享 mutation；
                              * 後續目標之命中骰跳過——複驗員 B12） */
+
+    /* --- 階段 1：hitStepTryHitEvent（守住家族 + 特性 onTryHit）--- */
     for (int i = 0; i < n_tgts; i++) {
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
-    /* --- TryHit 事件（守住家族攔截；onTryHitPriority 3）---
-     * 不分敵我（Showdown onTryHit 不檢查來源陣營——N3）；self 目標之
-     * own volatile 於本回合尚未設立（攔截先於 effect dispatch）→ 不自擋。 */
+        /* TryHit 事件（守住家族攔截；onTryHitPriority 3）——
+         * 不分敵我（Showdown onTryHit 不檢查來源陣營——N3）；self 目標之
+         * own volatile 於本回合尚未設立（攔截先於 effect dispatch）→ 不自擋。 */
         const uint64_t prot_bits = target->volatile_flags & VOL_PROTECT_FAMILY;
         if (prot_bits != 0u) {
             uint8_t variant = 0xFFu;
@@ -770,10 +772,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 continue;
             }
         }
-        /* --- TryHit 事件：特性 onTryHit（absorb/immune 型；M3c-3）---
+        /* TryHit 事件：特性 onTryHit（absorb/immune 型；M3c-3）——
          * 條件成立 → 副作用（heal/boost/volatile，無 PRNG）+ 回 null →
          * 目標被過濾（-immune）。target !== source；失敗之 heal/boost 僅
-         * 產生 -immune 訊息、仍擋下。Wonder Guard（需事前 typeMod）屬 M3c-5。
+         * 產生 -immune 訊息、仍擋下。
          *（註：Bulletproof/Sturdy 之 Showdown handler 不檢查 target !== source；
          *  本處統一納入 guard——自我目標之 bullet/OHKO 招不存在。） */
         if (target != attacker && target->hp != 0u) {
@@ -857,35 +859,46 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 continue;
             }
         }
-        /* --- hitStepTypeImmunity --- */
-        {
-            /* Levitate（isGrounded → null → -immune [from] ability）：
-             * Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；
-             * Gravity/Smack Down 等接地條件屬 M3c-4 */
-            if (mv->type == TYPE_GROUND &&
-                target->current_ability_id == ABILITY_LEVITATE &&
-                !mon_has_type(target, TYPE_FLYING)) {
-                alive[i] = 0;
-                continue;
-            }
-            DamageInput din0;
-            build_damage_input(s, attacker, act->side, target, tgts[i].side, mv, 0, db, &din0);
-            /* status 招式預設 ignoreImmunity=true；例外旗標照走型別免疫 */
-            const int immune = (!is_status_move ||
-                                (mv->effect_flags & MOVE_FLAG_STATUS_TYPE_IMMUNE) != 0u) &&
-                               damage_is_immune(&din0);
-            if (immune) {
-                alive[i] = 0;   /* -immune：目標被過濾 */
-                continue;
-            }
-        }
-        /* --- hitStepTryImmunity（Endeavor：onTryImmunity source.hp < target.hp；
-         *      失敗 → -immune 過濾，先於命中骰）--- */
-        if (mv->effect_id == 62u && attacker->hp >= target->hp) {
+    }
+
+    /* --- 階段 2：hitStepTypeImmunity --- */
+    for (int i = 0; i < n_tgts; i++) {
+        if (!alive[i]) continue;
+        MonState* target = tgts[i].mon;
+        /* Levitate（isGrounded → null → -immune [from] ability）：
+         * Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；
+         * Gravity/Smack Down 等接地條件屬 M3d */
+        if (mv->type == TYPE_GROUND &&
+            target->current_ability_id == ABILITY_LEVITATE &&
+            !mon_has_type(target, TYPE_FLYING)) {
             alive[i] = 0;
             continue;
         }
-        /* --- hitStepAccuracy（OHKO 特例；每目標一骰）--- */
+        DamageInput din0;
+        build_damage_input(s, attacker, act->side, target, tgts[i].side, mv, 0, db, &din0);
+        /* status 招式預設 ignoreImmunity=true；例外旗標照走型別免疫 */
+        const int immune = (!is_status_move ||
+                            (mv->effect_flags & MOVE_FLAG_STATUS_TYPE_IMMUNE) != 0u) &&
+                           damage_is_immune(&din0);
+        if (immune) {
+            alive[i] = 0;   /* -immune：目標被過濾 */
+        }
+    }
+
+    /* --- 階段 3：hitStepTryImmunity（Endeavor：onTryImmunity）--- */
+    if (mv->effect_id == 62u) {
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            if (attacker->hp >= tgts[i].mon->hp) {
+                alive[i] = 0;
+            }
+        }
+    }
+
+    /* --- 階段 4：hitStepAccuracy（OHKO 特例；每目標一骰）--- */
+    for (int i = 0; i < n_tgts; i++) {
+        if (!alive[i]) continue;
+        MonState* target = tgts[i].mon;
         int acc_true = 0;
         if (acc_true_all ||
             mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
@@ -944,6 +957,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     const int no_roll = fixed_mode || cb_mode;   /* damageCallback/固定傷害不擲骰 */
     const int will_crit = (mv->effect_flags & MOVE_FLAG_WILLCRIT) != 0u;
     const int spread_hit = (n_tgts > 1);
+    /* tryMoveHit（TARGET_ALL/FOE_SIDE/ALLY_SIDE/ALLY_TEAM）不走
+     * hitStepMoveHitLoop → champions 2× Update 不觸發（複驗員 B4 之
+     * b4_weather_tie_prng 回歸根因）。 */
 
     int total_damage = 0;
     int hits_executed = 0;
@@ -1119,6 +1135,17 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 } else {
                     s->field.weather = w;
                     s->field.weather_turns = 5u;
+                    /* Smooth/Damp/Heat/Icy Rock → duration 8（durationCallback）*/
+                    if ((w == WEATHER_SUNNY && attacker->current_item_id == ITEM_HEATROCK) ||
+                        (w == WEATHER_RAIN && attacker->current_item_id == ITEM_DAMPROCK) ||
+                        (w == WEATHER_SANDSTORM && attacker->current_item_id == ITEM_SMOOTHROCK) ||
+                        (w == WEATHER_SNOW && attacker->current_item_id == ITEM_ICYROCK)) {
+                        s->field.weather_turns = 8u;
+                    }
+                    /* setWeather 成功 → eachEvent('WeatherChange')（平局洗牌耗
+                     * PRNG；無 gen≥7 Update——僅 eachEvent('Weather') 有；
+                     * 複驗員 B4） */
+                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (eid == MOVE_EFFECT_TERRAIN) {
                 /* setTerrain（field.ts 130-157）：同場地 → return false（無
@@ -1128,6 +1155,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 } else {
                     s->field.terrain = mv->secondary_arg;
                     s->field.terrain_turns = 5u;
+                    /* Terrain Extender → duration 8（durationCallback）*/
+                    if (attacker->current_item_id == ITEM_TERRAINEXTENDER) {
+                        s->field.terrain_turns = 8u;
+                    }
+                    /* setTerrain 成功 → eachEvent('TerrainChange')（平局洗牌耗
+                     * PRNG；無 gen≥7 Update——僅 eachEvent('Weather') 有） */
+                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (eid == MOVE_EFFECT_CONFUSION) {
                 /* addVolatile：已存在（無 onRestart → fail）、Safeguard
@@ -1208,8 +1242,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
 
         /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）
-         * → inner eachEvent('Update')；M3b 下每執行之擊必觸發 */
-        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+         * → inner eachEvent('Update')；M3b 下每執行之擊必觸發。
+         * tryMoveHit 路徑（TARGET_ALL 等）無 hitStepMoveHitLoop → 不觸發
+         * （champions 2× Update 之 gate——複驗員 B4 b4_tie 回歸根因）。 */
+        if (!(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
+              mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
+            each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+        }
         if (!attacker->hp) break;   /* 攻擊者自斃（hit++ 語意由 hit_failed=false 涵蓋） */
     }
     /* hit===1 早退（line 1037）：無 resolveFaints/反傷/loop-end Update
@@ -1230,8 +1269,11 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     }
 
     /* 迴圈後 eachEvent('Update')：damage.some(!!val || val === 0)
-     * —— accounting 後 damage[i] ∈ {0, number}，M3b 下有擊必觸發 */
-    if (hits_executed > 0) {
+     * —— accounting 後 damage[i] ∈ {0, number}，M3b 下有擊必觸發。
+     * tryMoveHit 路徑不觸發（同上——champions gate）。 */
+    if (hits_executed > 0 &&
+        !(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
+          mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
     }
     /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-3 */
@@ -1257,9 +1299,10 @@ typedef struct {
     uint8_t  scond;      /* kind 4：side variant；kind 5：0=trickroom 1=weather 2=terrain */
 } ResHandler;
 
-/* 上限計算：field 1 + 2 side×6 side cond = 12 + 4 mon×(status 1 + volatile 6 + stall 1)
- * = 28 → 合計 41；取 48 留餘裕（複驗員 B1：原 16 會溢位）。 */
-#define RES_HANDLER_MAX 48
+/* 上限計算：field 3（weather+trickroom+terrain）+ 2 side×6 side cond = 12
+ * + 4 mon×(status 1 + volatile 6 + stall 1 + terrain-heal 1) = 36 → 合計 51；
+ * 64 留餘裕（複驗員 B1/N4）。 */
+#define RES_HANDLER_MAX 64
 
 static int res_compare(const ResHandler* a, const ResHandler* b) {
     /* comparePriority：order asc（0 → 4294967296）→ priority(0) → speed desc →
@@ -1518,11 +1561,18 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             if (rh->scond == 1u) {
                 if (s->field.weather_turns > 0u) s->field.weather_turns--;
                 if (s->field.weather_turns == 0u) {
+                    /* clearWeather → FieldEnd + eachEvent('WeatherChange')
+                     * （平局洗牌耗 PRNG；複驗員 B4） */
                     s->field.weather = WEATHER_NONE;
-                } else if (s->field.weather == WEATHER_SANDSTORM) {
-                    /* eachEvent('Weather')：handler = 場上個體之 weather onWeather
-                     * （holder=mon），speedSort（平局洗牌耗 PRNG）；非
-                     * Rock/Ground/Steel → damage(baseMaxhp/16) */
+                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                } else {
+                    /* onFieldResidual：eachEvent('Weather')——speedSort(actives)
+                     * （平局洗牌耗 PRNG，所有天氣皆然）→ 逐 active 跑 weather
+                     * handler（sandstorm 對非 Rock/Ground/Steel 及非免疫特性
+                     * damage(baseMaxhp/16)）→ gen≥7 eachEvent('Update') 再排序
+                     * （複驗員 B4）。 */
+                    /* eachEvent('Weather') 之 speedSort：handler = 場上個體
+                     * （holder=mon），Selection Sort + 平局洗牌 */
                     WeatherHandler wh[SIDE_COUNT * 2];
                     int wn = 0;
                     for (int wside = 0; wside < SIDE_COUNT; wside++) {
@@ -1572,12 +1622,27 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                     for (int i = 0; i < wn; i++) {
                         MonState* tm = &s->mons[wh[i].side][wh[i].slot];
                         if (tm->hp == 0u) continue;
-                        if (mon_has_type(tm, TYPE_ROCK) || mon_has_type(tm, TYPE_GROUND) ||
-                            mon_has_type(tm, TYPE_STEEL)) {
-                            continue;   /* runStatusImmunity('sandstorm') → 免疫 */
+                        /* sandstorm：runStatusImmunity('sandstorm')——型別
+                         * （Rock/Ground/Steel）+ 特性 onImmunity（Sand Rush/
+                         * Sand Veil/Overcoat——複驗員 B6）；Magic Guard
+                         * onDamage 非直接傷害免疫 */
+                        if (s->field.weather == WEATHER_SANDSTORM) {
+                            if (mon_has_type(tm, TYPE_ROCK) || mon_has_type(tm, TYPE_GROUND) ||
+                                mon_has_type(tm, TYPE_STEEL)) {
+                                continue;
+                            }
+                            if (tm->current_ability_id == ABILITY_SANDRUSH ||
+                                tm->current_ability_id == ABILITY_SANDVEIL ||
+                                tm->current_ability_id == ABILITY_OVERCOAT ||
+                                tm->current_ability_id == ABILITY_MAGICGUARD) {
+                                continue;
+                            }
+                            residual_direct_damage(s, wh[i].side, wh[i].slot, tm->max_hp / 16u);
                         }
-                        residual_direct_damage(s, wh[i].side, wh[i].slot, tm->max_hp / 16u);
                     }
+                    /* gen≥7：eachEvent('Weather') 後再 eachEvent('Update') 一次
+                     * （第二次平局洗牌耗 PRNG；複驗員 B4） */
+                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (rh->scond == 0u) {
                 if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
@@ -1585,7 +1650,10 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             } else if (rh->scond == 2u) {
                 if (s->field.terrain_turns > 0u) s->field.terrain_turns--;
                 if (s->field.terrain_turns == 0u) {
+                    /* clearTerrain → eachEvent('TerrainChange')（平局洗牌耗
+                     * PRNG；複驗員 B4） */
                     s->field.terrain = TERRAIN_NONE;
+                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
                 }
             }
             continue;

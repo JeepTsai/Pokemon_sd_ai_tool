@@ -6,6 +6,53 @@
 
 ---
 
+## 2026-12-18｜M3c-3/4/5 複驗（B1–B6 阻斷）＋ 修復：案例恢復/階段化 TryHit/grounded 全量/天氣場地 PRNG/道具延長/沙暴免疫（135 案例 / 12195 檢查零誤差）
+
+- **複驗員（M3c-3/4/5）判定 FAIL → B1–B6 全數修復**
+  （官方 116 案例、獨立 Oracle 28/28＋重建 3 案、schema 2 對齊、
+  sanitize-trap、產生器確定全 PASS；吞吐量 microbench：1T 102 萬回合/秒、
+  8T 335 萬回合/秒（8T 3.28x）——正式基準屬 M4）：
+  - **B1 三案例被刪**：B10 重寫 abs_* 區塊時 abs_sturdy_ohko/abs_goodasgold/
+    abs_wellbakedbody 未帶入新字串（Donphan/Gholdengo/Dachsbun）→ 已恢復。
+  - **B2 spread TryHit/accuracy 順序**：引擎各 step「先跑完全部目標再過濾」
+    （hitStepTryHitEvent → typeImmunity → tryImmunity → accuracy 各自獨立
+    迴圈），非逐目標交錯 → 重構為四階段（Flash Fire 之 move.accuracy=true
+    於 TryHit 階段對全目標生效，accuracy 階段才能跳過命中骰——
+    b2_ff_spread_reversed 回歸：FF 目標排第二時 C 不再多擲）。
+  - **B3 grounded 全量**：statcalc `mon_is_grounded` 補 Levitate＋Air Balloon
+    （原僅飛行系）；turn.c `mon_grounded` 委派單一判定點。
+    b3_terrain_levitate_atk/def（Electric/Misty Terrain × Levitate）回歸。
+  - **B4 天氣/場地事件 PRNG**：
+    setWeather/setTerrain 成功 → eachEvent('WeatherChange'/'TerrainChange')
+    1 sort（無 gen≥7 Update——僅 eachEvent('Weather') 有）；
+    殘留 eachEvent('Weather') 對**所有天氣** speedSort（每場地/天氣 handler
+    各自 Selection Sort + 平局洗牌）→ gen≥7 eachEvent('Update') 第二 sort；
+    清除（clearWeather/clearTerrain）→ 1 sort。
+    **tryMoveHit 路徑**（TARGET_ALL/FOE_SIDE/ALLY_SIDE/ALLY_TEAM）不走
+    hitStepMoveHitLoop → champions 2× Update 不觸發（b4_tie 回歸之根因—
+    每擊/迴圈後 Update 加 gate）。
+    b4_weather_tie_prng/b4_terrain_tie_prng（4 隻同速 30）回歸。
+  - **B5 道具延長**：Heat/Damp/Smooth/Icy Rock → 天氣 8 回合、
+    Terrain Extender → 場地 8 回合（durationCallback）。
+    b5_weather_smoothrock/b5_terrain_extender 回歸。
+  - **B6 沙暴免疫**：Sand Rush/Sand Veil/Overcoat（onImmunity sandstorm）
+    + Magic Guard（onDamage 非直接傷害）→ 殘留傷害前檢查。
+    b6_sandstorm_overcoat/b6_sandstorm_magicguard 回歸。
+  - 非阻斷：N1 WORKLOG 編碼損毀（已於 0080e77 重建＋check_worklog.py 掛入
+    make test）；N2 extractor 時間戳（另案）；N3 官方覆蓋缺口（本次 12 新案
+    已補）；N4 RES_HANDLER_MAX 48 → 64（餘裕計算 51 + 畸形狀態邊界）；
+    N5 extractHooks condition 遞迴（另案）。
+- **校準**：案例 123 → **135**（+12：b2_ff_spread_reversed、
+  b3_terrain_levitate_atk/def、b4_weather_tie_prng、b4_terrain_tie_prng、
+  b5_weather_smoothrock、b5_terrain_extender、b6_sandstorm_overcoat、
+  b6_sandstorm_magicguard、abs_sturdy_ohko、abs_goodasgold、
+  abs_wellbakedbody）；產生器確定（sha `3BA110A4…`）。
+- **驗證**：0 警告；staticdb 189（schema 2）；damage 409/13056；
+  **turn 135 案例/12195 檢查 fail=0**；sanitize-trap PASS。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-5 交付：Wonder Guard / Simple / Contrary / selfDrops / 物種固定 HP（123 案例 / 11115 檢查零誤差）
 
 - **摘要**：M3c-5 完成——
