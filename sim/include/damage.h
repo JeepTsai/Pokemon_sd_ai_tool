@@ -129,6 +129,9 @@ typedef struct {
     uint8_t  infiltrates;            /* move.infiltrates（穿透反牆/替身） */
     uint8_t  analytic_active;        /* Analytic：無其他行動者將先行動 → 1.3x */
     uint8_t  sheer_force_boosted;    /* Sheer Force 條件成立（move 有 secondary） */
+    uint8_t  offensive_from_target;  /* Foul Play：overrideOffensivePokemon='target' →
+                                          進攻端階級/能力值改用 defender（ModifyAtk
+                                          事件 hook 仍掛攻方；Unaware 不作用） */
 
     /* 招式旗標覆寫（0 = 使用 staticdb MoveEntry.effect_flags；
      * 供 Punching Glove 移除 contact 等預套用之旗標變更） */
@@ -136,7 +139,19 @@ typedef struct {
 
     /* 本回合作戰夥伴招式已先命中（Fusion Flare/Bolt 互為條件 → onBasePower 2x） */
     uint8_t  companion_used;
+
+    /* 固定傷害招式（Showdown move.damage / ohko / damageCallback；
+     * 免疫檢查後直接回傳，不走威力/STAB/相剋/亂數公式）：
+     *   DMG_FIXED_NONE  = 0       無（一般公式）
+     *   DMG_FIXED_OHKO  = 0xFFFE  OHKO → defender.max_hp
+     *   DMG_FIXED_LEVEL = 0xFFFF  'level'（震地圖痕/暗影偷襲）→ attacker.level
+     *   其他值          = 固定常數（憤怒之牙/低音爆/龍之怒/damageCallback 結果） */
+    uint16_t fixed_damage;
 } DamageMove;
+
+#define DMG_FIXED_NONE  0u
+#define DMG_FIXED_OHKO  0xFFFEu
+#define DMG_FIXED_LEVEL 0xFFFFu
 
 /* ------------------------------------------------------------------ */
 /* 場地之已解析傷害輸入                                                */
@@ -198,6 +213,11 @@ uint16_t damage_calc_roll(const DamageInput* in, uint8_t roll_idx);
 /* 供 test_damage 使用：判斷是否免疫（不輸出傷害明細）。
  * 回傳 1 = 免疫（Showdown getDamage 回傳 false / 0 威力）。 */
 int damage_is_immune(const DamageInput* in);
+
+/* 混亂自傷（getConfusionDamage）：以 attacker 自身 Atk/Def（含階級、無 ModifyAtk
+ * 事件、無 Unaware 自扣）、BP 40、主幹公式後先做 16-bit 截斷再亂數，保底 1。
+ * in->attacker 為施招個體；in->defender 欄位不使用。 */
+uint16_t damage_calc_confusion_roll(const DamageInput* in, uint8_t roll_idx);
 
 #ifdef __cplusplus
 }

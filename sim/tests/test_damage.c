@@ -1,4 +1,4 @@
-﻿/*
+/*
  * test_damage.c — M2a 傷害校準測試
  *
  * 執行（工作目錄 = sim/）：
@@ -90,23 +90,31 @@ static bool fill_mon(const char* cursor, DamageMon* m) {
 }
 
 static void run_case(const char* name, const DamageInput* in,
-                     const long expected[16]) {
+                     const long expected[16], int confusion) {
     uint16_t actual[16];
     bool all_zero = true;
     int r;
     bool ok = true;
 
-    damage_calc_all_rolls(in, actual);
-    /* 介面 B（單 roll）與介面 A（全 16 roll 展開）必須完全一致 */
-    for (r = 0; r < 16; r++) {
-        uint16_t single = damage_calc_roll(in, (uint8_t)r);
-        if (single != actual[r]) {
-            if (ok) {
-                printf("[FAIL] %s roll-API mismatch move_id=%u\n", name, in->move.move_id);
-                ok = false;
+    if (confusion) {
+        for (r = 0; r < 16; r++) {
+            actual[r] = damage_calc_confusion_roll(in, (uint8_t)r);
+        }
+    } else {
+        damage_calc_all_rolls(in, actual);
+        /* 介面 B（單 roll）與介面 A（全 16 roll 展開）必須完全一致 */
+        for (r = 0; r < 16; r++) {
+            uint16_t single = damage_calc_roll(in, (uint8_t)r);
+            if (single != actual[r]) {
+                if (ok) {
+                    printf("[FAIL] %s roll-API mismatch move_id=%u\n", name, in->move.move_id);
+                    ok = false;
+                }
+                printf("       roll %2d: single=%u all_rolls=%u\n", r, single, actual[r]);
+                g_fail++;
+            } else {
+                g_pass++;
             }
-            printf("       roll %2d: single=%u all_rolls=%u\n", r, single, actual[r]);
-            g_fail++;
         }
     }
     for (r = 0; r < 16; r++) {
@@ -171,6 +179,7 @@ int main(int argc, char** argv) {
     DamageInput in;
     int have_case = 0;
     int have_expected = 0;
+    int in_move_confusion = 0;
     long expected[16];
 
     snprintf(db_path, sizeof(db_path), "%s/staticdb.bin", static_dir);
@@ -198,12 +207,13 @@ int main(int argc, char** argv) {
 
         if (strcmp(key, "CASE") == 0) {
             if (have_case && have_expected) {
-                run_case(cur_name, &in, expected);
+                run_case(cur_name, &in, expected, in_move_confusion);
             }
             if (sscanf(p, "CASE %127s", cur_name) != 1) cur_name[0] = '\0';
             memset(&in, 0, sizeof(in));
             in.db = &db;
             have_case = 1;
+            in_move_confusion = 0;
             have_expected = 0;
             cases++;
             continue;
@@ -211,7 +221,7 @@ int main(int argc, char** argv) {
         if (!have_case) continue;
 
         if (strcmp(key, "MOVE") == 0) {
-            if (!expect_ints(p + 4, vals, 21)) {
+            if (!expect_ints(p + 4, vals, 24)) {
                 fprintf(stderr, "[FAIL] MOVE field count: %s\n", cur_name);
                 field_errors++;
                 continue;
@@ -237,6 +247,9 @@ int main(int argc, char** argv) {
             in.move.sheer_force_boosted = (uint8_t)vals[18];
             in.move.effect_flags_override = (uint32_t)vals[19];
             in.move.companion_used = (uint8_t)vals[20];
+            in.move.fixed_damage = (uint16_t)vals[21];
+            in.move.offensive_from_target = (uint8_t)vals[22];
+            in_move_confusion = (uint8_t)vals[23];
         } else if (strcmp(key, "A") == 0) {
             if (!fill_mon(p + 1, &in.attacker)) {
                 fprintf(stderr, "[FAIL] A field count: %s\n", cur_name);
@@ -277,14 +290,14 @@ int main(int argc, char** argv) {
             have_expected = 1;
         } else if (strcmp(key, "END") == 0) {
             if (have_case && have_expected) {
-                run_case(cur_name, &in, expected);
+                run_case(cur_name, &in, expected, in_move_confusion);
             }
             have_case = 0;
             have_expected = 0;
         }
     }
     if (have_case && have_expected) {
-        run_case(cur_name, &in, expected);
+        run_case(cur_name, &in, expected, in_move_confusion);
     }
 
     free(line);

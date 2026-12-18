@@ -220,6 +220,19 @@ function runCase(c) {
     primordialsea: 'Water', sandstorm: 'Rock', snowscape: 'Ice' };
   const TERRAINPULSE_TYPE = { electricterrain: 'Electric', grassyterrain: 'Grass',
     psychicterrain: 'Psychic', mistyterrain: 'Fairy' };
+  /* 固定傷害：move.damage / ohko / damageCallback（免疫檢查後直接回傳） */
+  let fixedDamage = 0;
+  if (moveData.ohko) {
+    fixedDamage = 65534;  // DMG_FIXED_OHKO
+  } else if (moveData.damage === 'level') {
+    fixedDamage = 65535;  // DMG_FIXED_LEVEL
+  } else if (typeof moveData.damage === 'number') {
+    fixedDamage = moveData.damage;
+  } else if (typeof moveData.damageCallback === 'function') {
+    fixedDamage = Math.trunc(moveData.damageCallback.call(battle, atk, def));
+  }
+  const offensiveFromTarget = moveData.overrideOffensivePokemon === 'target' ? 1 : 0;
+  const isConfusion = c.confusion === true;
   /* Tera Blast：太晶化時改為太晶屬性；unboosted atk > spa → 物理 */
   let categoryOverride = 255;
   let bpOverride = 0;
@@ -318,7 +331,9 @@ function runCase(c) {
     }
     /* Stellar 一次性增幅：每段亂數前還原 */
     const sbtSnapshot = atk.stellarBoostedTypes ? atk.stellarBoostedTypes.slice() : null;
-    const dmg = battle.actions.getDamage(atk, def, move);
+    const dmg = isConfusion
+      ? battle.actions.getConfusionDamage(atk, 40)
+      : battle.actions.getDamage(atk, def, move);
     if (sbtSnapshot) atk.stellarBoostedTypes = sbtSnapshot;
     if (dmg === false || dmg === undefined || dmg === null) {
       expected.push(0);
@@ -423,6 +438,9 @@ function runCase(c) {
     sheerForceActive ? 1 : 0,
     flagsOverride,
     companionUsed ? 1 : 0,
+    fixedDamage,
+    offensiveFromTarget,
+    isConfusion ? 1 : 0,
   ];
 
   CASES_OUT.push({ name: c.name, m: mLine, a: aLine, d: dLine, f: fLine, e: expected });
@@ -1549,6 +1567,73 @@ addCase('fix_flowergift_ally_spd_rain', {
   attacker: { species: 'mesprit', evs: { spa: 32 }, nature: 'Modest', moves: ['psychic'] },
   defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
   defenderAlly: { species: 'cherrim', ability: 'flowergift', evs: { spe: 32 }, nature: 'Jolly', moves: ['rest'] },
+});
+
+/* --- M2c：Foul Play / 固定傷害 / 混亂自傷 ----------------------------- */
+addCase('foulplay', {
+  move: 'foulplay',
+  attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'] },
+});
+addCase('foulplay_defender_boosted', {
+  move: 'foulplay',
+  attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
+  defender: { species: 'tyranitar', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], boosts: { atk: 2 } },
+});
+addCase('foulplay_vs_assaultvest', {
+  move: 'foulplay',
+  attacker: { species: 'bidoof', evs: { atk: 0, def: 16 }, moves: ['foulplay'] },
+  defender: { species: 'miltank', evs: { hp: 32, atk: 32, def: 16 }, moves: ['rest'], item: 'assaultvest' },
+});
+addCase('seismictoss', {
+  move: 'seismictoss',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['seismictoss'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('seismictoss_ghost_immune', {
+  move: 'seismictoss',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['seismictoss'] },
+  defender: { species: 'gengar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('nightshade', {
+  move: 'nightshade',
+  attacker: { species: 'gengar', evs: { hp: 32 }, moves: ['nightshade'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('nightshade_normal_immune', {
+  move: 'nightshade',
+  attacker: { species: 'gengar', evs: { hp: 32 }, moves: ['nightshade'] },
+  defender: { species: 'blissey', evs: { hp: 32 }, moves: ['softboiled'] },
+});
+addCase('dragonrage', {
+  move: 'dragonrage',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['dragonrage'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('sonicboom', {
+  move: 'sonicboom',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['sonicboom'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('superfang_half', {
+  move: 'superfang',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['superfang'] },
+  defender: { species: 'tyranitar', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('fissure_ohko', {
+  move: 'fissure',
+  attacker: { species: 'bidoof', evs: { hp: 32 }, moves: ['fissure'] },
+  defender: { species: 'garchomp', evs: { hp: 32 }, moves: ['rest'] },
+});
+addCase('confusion_self', {
+  move: 'splash', confusion: true,
+  attacker: { species: 'ditto', evs: { atk: 32, def: 32 }, moves: ['splash'] },
+  defender: { species: 'ditto', evs: {}, moves: ['splash'] },
+});
+addCase('confusion_self_boosted', {
+  move: 'splash', confusion: true,
+  attacker: { species: 'ditto', evs: { atk: 32, def: 32 }, moves: ['splash'], boosts: { atk: 2, def: -1 } },
+  defender: { species: 'ditto', evs: {}, moves: ['splash'] },
 });
 
 /* --- 組合案例 -------------------------------------------------------- */

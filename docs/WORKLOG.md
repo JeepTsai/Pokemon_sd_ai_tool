@@ -6,7 +6,41 @@
 
 ---
 
-## 2026-12-18｜M2b-7：c-sim-verifier 複驗通過（0 阻斷）＋非阻斷建議收尾（393 案例 6288 檢查零誤差）
+## 2026-12-18｜M2c：Foul Play / 固定傷害 / OHKO / 混亂自傷（406 案例 12960 檢查零誤差）
+
+- **摘要**：補完 M2c 招式級特殊傷害路徑；M2 傷害核心至此完成（能力型免疫與多段命中
+  屬 M3 命中管線——Oracle `getDamage` 本身不處理，加入反而背離 Oracle）。
+- **變更**：
+  - `sim/include/damage.h`：`DamageMove.offensive_from_target`（Foul Play）、
+    `DamageMove.fixed_damage`（`DMG_FIXED_NONE/OHKO/LEVEL` 或常數）、
+    新 API `damage_calc_confusion_roll()`（混亂自傷專用介面）。
+  - `sim/src/damage.c`：
+    - **Foul Play**：進攻端能力值/階級改用 defender（`overrideOffensivePokemon='target'`），
+      ModifyAtk 事件 hook 仍掛原攻方；Unaware 在 stat owner = defender 時不歸零
+      （Showdown onAnyModifyBoost 條件推導）。
+    - **固定傷害**：免疫檢查後直接回傳（`move.ohko` → defender.max_hp、
+      `damage:'level'` → attacker.level、常數/damageCallback 結果），不走威力/STAB/
+      相剋/亂數；全部 16 roll 輸出同一值。
+    - **混亂自傷**：attacker 自身 Atk/Def（含階級、無 Modify 事件）、BP 40、
+      主幹公式後先 tr16 再亂數、保底 1。
+  - `sim/tests/test_damage.c`：MOVE 欄位 21 → 24（fixed_damage / offensive_from_target /
+    confusion 旗標）；混亂案例走 `damage_calc_confusion_roll`。
+  - 產生器：`damageCallback` 以 `(source, target)` 簽名呼叫（Super Fang 的參數命名陷阱：
+    `(pokemon, target)` 實際收 `(source, target)`）；`move.overrideOffensivePokemon ===
+    'target'` 自動設旗標；混亂案例以 `getConfusionDamage(atk, 40)` 取期望值。
+- **新案例（13 個）**：foulplay（含守方 Atk 階級 +2 / Assault Vest——驗證 ModifyDef 事件
+  正確選擇）、seismictoss（正常 / 對 Ghost 免疫）、nightshade（正常 / 對 Normal 免疫）、
+  dragonrage（固定 40）、sonicboom（固定 20）、superfang（damageCallback 半 HP）、
+  fissure（OHKO → max_hp）、confusion_self / confusion_self_boosted。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage **406 cases / 12960 roll-checks / fail=0**（一般案例含介面 A/B 交叉檢查、
+  混亂案例走專用 API）；sanitize-trap PASS。
+- **Commit**：見本次提交。
+- **M2 完成度**：傷害核心＋Hook＋Oracle 校準（406 案例）＋event_mask 回填＋
+  特殊傷害路徑全部交付；剩餘（能力型免疫、多段命中、Pollen Puff/Future Sight）
+  依賴 M3 命中管線，隨 `turn.c` 一起做。
+
+
 
 - **複驗結果**（HEAD `ae13bec`，付費 DeepSeek 驗證員）：
   - 編譯 0 警告、staticdb 187 PASS、damage 388 案例 6208 檢查全 PASS、sanitize-trap PASS。

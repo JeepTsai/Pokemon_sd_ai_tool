@@ -96,6 +96,7 @@ typedef struct {
     int       burn_halve;
     int32_t   final_acc;     /* ModifyDamage + 反牆鏈式倍率（4096 定點） */
     uint8_t   crit;
+    uint16_t  fixed;         /* 固定傷害值（prepare 回 3 時使用） */
 } DamagePre;
 
 static int damage_prepare(const DamageInput* in, DamagePre* p) {
@@ -108,6 +109,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     uint8_t move_category;
     int is_physical, is_special;
     int atk_stat, def_stat;
+    const DamageMon* atk_owner;
     int8_t atk_boost, def_boost;
     int ignore_neg_off, ignore_pos_def, ignore_off, ignore_def;
     int32_t attack, defense;
@@ -156,6 +158,21 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
     /* --- 1. 免疫 --- */
     if (effects_immune(&p->ctx)) return 1;
 
+    /* --- 1b. 固定傷害招式（免疫檢查後直接回傳；不走威力/STAB/相剋/亂數） ---
+     * Showdown：if (move.ohko) return target.maxhp;（gen 9）
+     *           else if (move.damage === 'level') return source.level;
+     *           else if (move.damage) return move.damage;            */
+    if (mv->fixed_damage != DMG_FIXED_NONE) {
+        if (mv->fixed_damage == DMG_FIXED_OHKO) {
+            p->fixed = def->max_hp;
+        } else if (mv->fixed_damage == DMG_FIXED_LEVEL) {
+            p->fixed = atk->level;
+        } else {
+            p->fixed = mv->fixed_damage;
+        }
+        return 3;   /* 固定傷害（呼叫端對全部 16 roll 輸出同一值，不再 tr16） */
+    }
+
     /* --- 2. 基礎威力 --- */
     if (mv->base_power_override != 0) {
         bp = mv->base_power_override;
@@ -198,7 +215,13 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
                    ? mv->override_defensive_stat
                    : (is_physical ? STAT_DEF : STAT_SPD);
 
-    atk_boost = atk->boosts[boost_index(atk_stat)];
+    /* Foul Play（overrideOffensivePokemon='target'）：進攻端能力值/階級改用 defender
+     * （Showdown：attacker = move.overrideOffensivePokemon === 'target' ? target : source）。
+     * ModifyAtk 事件 hook 仍掛原攻方（effects_modify_attack 以 ctx->in->attacker 查表）；
+     * Unaware：stat owner = defender 時 attacker 側 Unaware 只扣 def/spd/evasion、
+     * defender 側 Unaware 為 self → early return，故進攻階級不歸零。 */
+    atk_owner = mv->offensive_from_target ? def : atk;
+    atk_boost = atk_owner->boosts[boost_index(atk_stat)];
     def_boost = def->boosts[boost_index(def_stat)];
 
     ignore_neg_off = mv->ignore_neg_offensive != 0;
@@ -214,9 +237,11 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
 
     /* Unaware（ModifyBoost 事件）：
      *   守方 Unaware → 攻方進攻階級視為 0；
-     *   攻方 Unaware → 守方防守階級視為 0。 */
-    attack = stage_stat(atk, atk_stat, atk_boost,
-                        def->ability_id == ABILITY_UNAWARE);
+     *   攻方 Unaware → 守方防守階級視為 0。
+     * Foul Play：進攻 stat owner = defender（見上）→ 兩方向皆不歸零。 */
+    attack = stage_stat(atk_owner, atk_stat, atk_boost,
+                        mv->offensive_from_target ? 0
+                            : (def->ability_id == ABILITY_UNAWARE));
     defense = stage_stat(def, def_stat, def_boost,
                          atk->ability_id == ABILITY_UNAWARE);
 
@@ -356,6 +381,12 @@ void damage_calc_all_rolls(const DamageInput* in, uint16_t out_damage[16]) {
 
     memset(out_damage, 0, sizeof(uint16_t) * 16);
     rc = damage_prepare(in, &p);
+    if (rc == 3) {
+        for (r = 0; r < 16; r++) {
+            out_damage[r] = p.fixed;
+        }
+        return;
+    }
     if (rc != 0) return;
     for (r = 0; r < 16; r++) {
         out_damage[r] = damage_from_base(&p, r);
@@ -367,8 +398,36 @@ uint16_t damage_calc_roll(const DamageInput* in, uint8_t roll_idx) {
     int rc;
     if (roll_idx > 15) roll_idx = 0;
     rc = damage_prepare(in, &p);
+    if (rc == 3) return p.fixed;
     if (rc != 0) return 0;
     return damage_from_base(&p, roll_idx);
+}
+
+uint16_t damage_calc_confusion_roll(const DamageInput* in, uint8_t roll_idx) {
+    /* Showdown getConfusionDamage：attacker 自身 Atk/Def（含階級，無 Modify 事件、
+     * 無 Unaware 歸零——self hit）、BP 40、主幹後先 tr16 再亂數、保底 1。 */
+    const DamageMon* self = &in->attacker;
+    int32_t attack, defense;
+    uint32_t level_term, base;
+    uint32_t factor;
+    uint64_t dmg;
+    if (roll_idx > 15) roll_idx = 0;
+    factor = (uint32_t)85 + roll_idx;
+    if (in->db == NULL) return 0;
+    attack = stage_stat(self, STAT_ATK, self->boosts[boost_index(STAT_ATK)], 0);
+    defense = stage_stat(self, STAT_DEF, self->boosts[boost_index(STAT_DEF)], 0);
+    level_term = (2u * (uint32_t)self->level) / 5u + 2u;
+    {
+        uint64_t product = (uint64_t)level_term * 40u * (uint64_t)attack;
+        uint32_t b = tr32(product);
+        b = b / (uint32_t)defense;
+        b = b / 50u;
+        base = b + 2u;
+    }
+    dmg = (uint64_t)(base & 0xFFFFu);              /* tr(baseDamage, 16) */
+    dmg = tr32(dmg * factor) / 100u;               /* randomizer */
+    if (dmg == 0) dmg = 1;                         /* Math.max(1, damage) */
+    return (uint16_t)dmg;
 }
 
 int damage_is_immune(const DamageInput* in) {
