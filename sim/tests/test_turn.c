@@ -200,16 +200,20 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
             }
         }
     }
-    /* HPe：回合末 HP（M3b 傷害套用校準） */
+    /* HPe：回合末 HP（M3b 傷害套用校準；每案例必須有 4 行 HPe） */
+    if (c->n_hp_expect != 4) {
+        failf("HPe 行數不符：C=%d expected=4", c->n_hp_expect);
+    }
     for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
         for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
-            if (c->n_hp_expect == 0) break;
             const int ti = st.active_slots[s][slot];
             if (ti < 0) continue;
             const long exp = c->hp_expect[s][slot];
             const long got = st.mons[s][ti].hp;
             if (got != exp) {
                 failf("HPe s%d slot%d 不符：C=%ld expected=%ld", s, slot, got, exp);
+            } else {
+                g_pass++;
             }
         }
     }
@@ -248,7 +252,8 @@ int main(int argc, char** argv) {
         char tag[8];
         if (sscanf(line, "%7s", tag) != 1) continue;
         long v[24];
-        const int n = parse_line(line + 1, v, 24);
+        /* B2 修復：由 tag 結束處開始解析（HPe 為 3 字元 tag，line+1 會吃到 'e'） */
+        const int n = parse_line(line + strlen(tag), v, 24);
         if (strcmp(tag, "T") == 0) {
             /* 新案例：先跑前一個 */
             if (cd.has_seed) {
@@ -360,6 +365,6 @@ int main(int argc, char** argv) {
     fclose(fp);
     staticdb_free(&db);
 
-    printf("turn cases: PASS checks=%d FAIL=%d\n", g_pass, g_fail);
+    printf("turn cases: %s (PASS checks=%d FAIL=%d)\n", g_fail == 0 ? "PASS" : "FAIL", g_pass, g_fail);
     return (g_fail == 0) ? 0 : 1;
 }

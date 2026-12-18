@@ -230,6 +230,15 @@ void build_damage_input(const BattleState* s,
     mon_build_damage_input(s, defender, defender_side, db, &out->defender);
     out->move.move_id = mv->move_id;
     out->move.crit = crit;
+    /* 固定傷害路徑（M3b/B1）：MoveEntry.effect_id 編碼 → DamageMove.fixed_damage
+     * （1=damage:'level'、2=OHKO、100+N=固定常數；damageCallback 系未編碼留 M3c） */
+    if (mv->effect_id == 1u) {
+        out->move.fixed_damage = DMG_FIXED_LEVEL;
+    } else if (mv->effect_id == 2u) {
+        out->move.fixed_damage = DMG_FIXED_OHKO;
+    } else if (mv->effect_id >= 100u) {
+        out->move.fixed_damage = (uint16_t)(mv->effect_id - 100u);
+    }
     out->move.type_override = TYPE_NONE;
     out->move.category_override = 0xFF;
     out->move.override_offensive_stat = DMG_STAT_OVERRIDE_NONE;

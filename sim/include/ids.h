@@ -174,6 +174,7 @@ typedef enum {
 #define MOVE_FLAG_DISTANCE    (1u << 20)
 #define MOVE_FLAG_NOASSIST    (1u << 21)
 #define MOVE_FLAG_FUTUREMOVE  (1u << 22)
+#define MOVE_FLAG_WILLCRIT    (1u << 23)  /* 必定要害（引擎不擲 crit 骰） */
 
 /* 招式 recoil_drain_pct：bit7 = 1 表 recoil，bit7 = 0 表 drain；低 7 bits 為百分比 */
 #define MOVE_RECOIL_FLAG      0x80u

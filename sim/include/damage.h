@@ -13,9 +13,10 @@
  *     見 docs/WORKLOG.md 2026-12-17 條目）。
  *
  * 亂數 roll 約定：
- *   roll_idx 0..15 ↔ Showdown battle.randomizer 的亂數 r = random(16)，
- *   儺點倍率 factor = (100 - r)，即本 API 以「85 + roll_idx / 100」升冪排列：
- *   roll_idx 0 → 85%，roll_idx 15 → 100%（out_damage 為升冪陣列）。
+ *   roll_idx 0..15 ↔ Showdown battle.randomizer 之亂數 r = random(16) 的**鏡像**：
+ *   randomizer 係數 = (100 - r)，本 API 以「85 + roll_idx」升冪排列，
+ *   故 roll_idx = 15 - r（roll_idx 0 → 85%，roll_idx 15 → 100%）；
+ *   呼叫端（M3b move 管線）須以 `roll_idx = 15 - random(16)` 換算後傳入。
  */
 #ifndef SIM_DAMAGE_H
 #define SIM_DAMAGE_H

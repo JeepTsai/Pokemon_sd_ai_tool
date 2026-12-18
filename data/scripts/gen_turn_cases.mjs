@@ -423,10 +423,29 @@ addCase('damage_seismictoss', {
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
-/* --- 特殊固定傷害：暗影球系 nightshade（level 30 → 30 傷害；Ghost 對 Normal 免疫反之）--- */
+/* --- 特殊固定傷害：暗影偷襲 nightshade（damage:'level'；目標非一般系以覆蓋
+ *     level 命中路徑；ghost vs 一般 = 免疫之路徑另由 dragonclaw_immune 覆蓋型態）--- */
 addCase('damage_nightshade', {
   a: [mon('Mismagius', { evs: {}, moves: ['nightshade'] }), mon('Chansey')],
+  b: [mon('Hydreigon', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- B4/B5 回歸：勇鳥猛擊 overkill（H 注入低血目標 → 實際扣血 = 剩餘 HP；
+ *     反傷基數 = applied 而非 raw；目標瀕死 → 後續 action 跳過）---
+ *     Brave Bird recoil 33/100、hasCrashDamage（目標存活命中故無 crash）--- */
+addCase('damage_bravebird_overkill', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['bravebird'] }), mon('Chansey')],
   b: [mon('Blissey', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  hp: [[1, 0, 60]],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- willCrit：水流連擊打 surgingstrikes（武道熊師-連擊流；multihit 2 +
+ *     必定要害 → 不擲 crit 骰、2 擊皆 crit ×1.5）--- */
+addCase('damage_surgingstrikes', {
+  a: [mon('Urshifu-Rapid-Strike', { evs: { atk: 32 }, moves: ['surgingstrikes'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32, def: 32 } }), mon('Ferrothorn')],
   choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
 });
 
@@ -534,6 +553,7 @@ function runCase(c) {
   for (const [sideN, turns] of c.tailwind ?? []) lines.push(`X ${sideN} ${turns}`);
   if (c.trickRoom) lines.push(`Y ${inj.trickRoomTurns ?? 5}`);
   for (const [sideN, slot, idx, value] of c.boosts ?? []) lines.push(`B ${sideN} ${slot} ${idx} ${value}`);
+  for (const [sideN, slot, hp] of c.hp ?? []) lines.push(`H ${sideN} ${slot} ${hp}`);
   for (const [sideN, slot, stat] of c.quark ?? []) lines.push(`V ${sideN} ${slot} ${stat}`);
   for (const [sideN, slot, status] of c.status ?? []) lines.push(`U ${sideN} ${slot} ${status === 'par' ? 16 : 0}`);
 

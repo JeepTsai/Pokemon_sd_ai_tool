@@ -278,6 +278,15 @@ def encode_move_flags(flags):
     return bits
 
 
+def encode_move_flags_full(move):
+    """encode_move_flags + 附加位元：bit23 = willCrit（必定要害；引擎對
+    willCrit !== undefined 不擲 crit 骰且恆要害）。"""
+    bits = encode_move_flags(move.get("flags"))
+    if move.get("willCrit"):
+        bits |= (1 << 23)
+    return bits
+
+
 def normalize_fraction(pair):
     """Showdown drain/recoil [num, den] → 百分比（0..100）。"""
     if not pair:
@@ -836,7 +845,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             MOVE_FMT, mid, bp & 0xFFFF, encode_fixed_damage(mv), mtype, cat, acc, pp, prio, tgt & 0xFF,
             encode_secondary_chance(mv), encode_secondary_arg(mv),
             encode_recoil_drain(mv), encode_crit_multihit(mv),
-            encode_move_flags(mv.get("flags")), encode_event_mask(mv),
+            encode_move_flags_full(mv), encode_event_mask(mv),
         )
 
     num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1

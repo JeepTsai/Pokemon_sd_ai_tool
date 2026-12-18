@@ -423,7 +423,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     const MoveEntry* mv = staticdb_get_move(db, act->move_id);
     if (!mv) return;
 
-    /* --- runMove：PP 檢查與扣除（Pressure extraPP 屬 M3c：案例目標無 pressure）--- */
+    /* --- runMove：PP 檢查與扣除 ---
+     * useMoveInner 之 DeductPP 事件：Pressure（每個持壓力之目標多扣 1，無骰）。
+     * M3b 簡版：僅處理單一目標之 pressure；多重目標/pressure 夾雜 M3c 補。 */
     if (attacker->pp[act->move_slot] == 0u) return;   /* nopp：不進 hitStep */
     attacker->pp[act->move_slot]--;
     attacker->vol.last_move_id = act->move_id;        /* moveUsed */
@@ -437,6 +439,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         if (t_team < 0) return;                       /* notarget */
     }
     MonState* target = &s->mons[t_side][t_team];
+
+    /* Pressure（useMoveInner 之 DeductPP）：目標持壓力 → extraPP 1（無骰；
+     * 僅非自身之指定目標；多重 pressure 目標 M3c 補） */
+    if (t_team != act->team_idx && target->current_ability_id == ABILITY_PRESSURE) {
+        if (attacker->pp[act->move_slot] > 0u) {
+            attacker->pp[act->move_slot]--;
+        }
+    }
 
     /* --- hitStepTypeImmunity（runImmunity；status 招式預設 ignoreImmunity）--- */
     DamageInput din;
@@ -497,39 +507,49 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     }
 
     const int crit_ratio = (int)(mv->crit_multihit & 0x07u);
+    int crit_ratio_c = crit_ratio > 4 ? 4 : crit_ratio;   /* 引擎 clampIntRange(0..4) */
     /* 是否傷害招式：固定傷害（effect_id）或 basePower > 0（動態 BP 招式屬 M3c，
      * getDamage 於 basePower 0 時早退於 crit 塊之前 → status 招式不擲骰） */
     const int fixed_mode = (mv->effect_id == 1u || mv->effect_id == 2u || mv->effect_id >= 100u);
     const int damaging = fixed_mode || mv->base_power > 0u;
+    /* willCrit 招式（必中要害；引擎對 willCrit !== undefined 不擲 crit 骰） */
+    const int will_crit = (mv->effect_flags & MOVE_FLAG_WILLCRIT) != 0u;
 
     int total_damage = 0;
     int hits_executed = 0;
     for (int hit = 1; hit <= target_hits; hit++) {
-        /* 目標已倒 → targets.every(!hp) → break（0 次內層 Update） */
-        if ((target->volatile_flags & MON_PERM_FAINTED) != 0u) break;
+        /* 目標 HP=0 → targets.every(!target.hp) → break（引擎判 hp 而非瀕死旗標，
+         * resolveFaints 於迴圈後才標記；B4 修復） */
+        if (target->hp == 0u) break;
 
         /* getSpreadDamage → getDamage（每擊重擲）：
-         * crit roll（critRatio>0 → random(24)）先於 randomizer（random(16)）；
+         * crit roll（critRatio>0 且非 willCrit → random(24)）先於 randomizer（random(16)）；
          * 固定傷害不擲任何骰；status/0 威力招式早退不擲骰。 */
         uint8_t crit = 0;
         uint8_t roll_idx = 0;
-        if (damaging && !fixed_mode && crit_ratio > 0) {
+        if (damaging && !fixed_mode && will_crit) {
+            crit = 1u;   /* 必定要害、不擲骰 */
+        } else if (damaging && !fixed_mode && crit_ratio_c > 0) {
             /* ModifyCritRatio 事件 stub（聚焦等 M3c）；gen 7+ critMult 表 */
             static const uint16_t CRIT_MULT[5] = {0, 24, 8, 2, 1};
-            crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio]) < 1u) ? 1u : 0u;
+            crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio_c]) < 1u) ? 1u : 0u;
         }
         if (damaging && !fixed_mode) {
-            roll_idx = (uint8_t)gen5_random(&s->rng.gen5, 16u);
+            /* B3：randomizer = tr(base * (100 - r) / 100)，r = random(16)；
+             * damage_calc_roll 之 roll_idx 係數 = 85 + roll_idx → roll_idx = 15 - r */
+            roll_idx = (uint8_t)(15 - gen5_random(&s->rng.gen5, 16u));
         }
         build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
         const int dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
         hits_executed++;
 
-        /* spreadDamage：HP 套用（Endure/替身屬 M3c；dmg>0 clamp ≥1） */
+        /* spreadDamage：HP 套用（Endure/替身屬 M3c；dmg>0 clamp ≥1）；
+         * 實際傷害 = 截到剩餘 HP（spreadDamage 回傳 target.damage() 之值） */
+        int applied = 0;
         if (dmg > 0) {
-            const int applied = (dmg < (int)target->hp) ? dmg : (int)target->hp;
+            applied = (dmg < (int)target->hp) ? dmg : (int)target->hp;
             target->hp = (uint16_t)(target->hp - (uint16_t)applied);
-            total_damage += dmg;
+            total_damage += applied;   /* B5：反傷基數為實際扣血 */
         }
 
         /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）

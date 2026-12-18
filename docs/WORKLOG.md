@@ -6,6 +6,42 @@
 
 ---
 
+## 2026-12-18｜M3b-1 修復：複驗員 5 項阻斷（fixed_damage 接線/HPe 解析/roll 反轉/多擊中止/反傷基數）＋案例擴至 38/995
+
+- **複驗結果**（付費驗證員，HEAD `ad095b4`）：編譯 0 警告、staticdb 187 PASS、
+  damage 409/13056 全 PASS、sanitize-trap PASS、產生器逐位元確定（sha `2CC34CB7…`）、
+  獨立 Oracle 抽查 5 案例 Q/R 快照 **5/5 MATCH**；effect_id 編碼全招核對 0 不一致；
+  staticdb 重建逐位元相同。**判定 FAIL：5 項阻斷**（801 checks 僅快照、HPe 未解析，
+  遮蔽了傷害/HP 校準缺陷）。暫代吞吐量 harness 量測：1T 89 萬回合/秒、8T 272 萬/秒
+  （正式基準屬 M4）。
+- **B1 修復**：`build_damage_input` 補 `effect_id → DamageMove.fixed_damage` 接線
+  （1=DMG_FIXED_LEVEL、2=DMG_FIXED_OHKO、100+N=常數）——此前固定傷害/OHKO 實際輸出 0。
+- **B2 修復**：`test_turn.c` 解析改 `line + strlen(tag)`（HPe 3 字元 tag 被
+  `line+1` 吃掉首字元 → 永不解析）；HPe 計入 checks、每案例必須 4 行；
+  結尾輸出改依 g_fail 印 PASS/FAIL。
+- **B3 修復**：randomizer 鏡像——`roll_idx = 15 - random(16)`
+  （randomizer 係數 = 100-r；此前所有一般傷害值鏡像偏移，dragonclaw 214 vs 221）；
+  `damage.h` roll 約定註解同步更正。
+- **B4 修復**：多擊迴圈中止條件改 `target->hp == 0`（引擎判 hp；MON_PERM_FAINTED
+  於迴圈後 resolveFaints 才標記）——此前擊倒後仍擲後續擊之 crit/傷害骰與 Update。
+- **B5 修復**：反傷基數改用實際扣血 `applied`（spreadDamage 回傳值；超殺時 raw 溢出）。
+- **非阻斷項處理**：
+  1. `MOVE_FLAG_WILLCRIT`（bit23）編入 staticdb（extract 已有 willCrit 欄）；
+     C 端 willCrit 招不擲 crit 骰且恆要害；critRatio clamp 至 4。
+  2. Pressure DeductPP 簡版實作（非自身指定目標持壓力 → extraPP 1，無骰）。
+  3. 新案例：`damage_bravebird_overkill`（H 行低血注入 → applied 截斷 + 反傷基數
+     + 瀕死後續 action 跳過）、`damage_surgingstrikes`（武道熊師-連擊流：
+     multihit 2 × willCrit 恆要害）；`damage_nightshade` 目標改 Hydreigon
+     （覆蓋 level 命中路徑；原 Blissey 實為屬性免疫案例）。
+  4. 產生器補 `H` 行輸出（此前 hp 注入只進 Showdown 進不出案例檔）。
+- **驗證**：0 警告；staticdb PASS=187/FAIL=0（crc `0xD636AEF7`）；damage 409/13056
+  fail=0；**turn 38 案例/995 檢查 fail=0**（HPe 計入）；sanitize-trap PASS。
+- **未處理（M3c/M3d 待辦）**：willCrit 外之 crit 事件（聚焦）、Sheer Cold 冰系特例、
+  battle.ended 提前結束、DamageMon.speed 之 TR 負值 uint16 繞回（handler 排序）、
+  noPPBoosts（掙扎等 1 PP）、spread/EQ=allAdjacent、重導向、absorb 免疫副作用、
+  Endure/替身、grounded 完整判定。
+- **Commit**：見本次提交。
+
 ## 2026-12-18｜M3b 交付：命中與免疫管線（36 案例 / 801 檢查零誤差）
 
 - **摘要**：M3b 完成——`turn.c` move 執行真實管線替換 stub：目標解析（A 行目標欄）、
