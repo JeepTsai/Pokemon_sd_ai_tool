@@ -41,7 +41,7 @@
   `59db18b` → 複驗 PASS → N1/N2 收斂）。**剩 M4-d Python bindings**
   （ctypes＋numpy.frombuffer 零拷貝）收官 M4；既有備註：完整 ASAN
   待 Linux/Clang 補跑。
-- **Commit**：本 commit（B3 關帳＋N1/N2）；hash 待回填。
+- **Commit**：`74093de`（B3 關帳＋N1/N2）。
 
 ---
 
