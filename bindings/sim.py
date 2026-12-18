@@ -195,36 +195,106 @@ class EncodedObservation(ctypes.Structure):
 
 
 def _assert_abis() -> None:
-    """ABI 鎖：與 C 端 _Static_assert 逐一同值（漂移即炸——
-    任何一條失敗 = sim/include/*.h 變更未同步本鏡像）。"""
-    expect = [
+    """ABI 鎖：兩層——
+    (1) sizeof 與 C 端 _Static_assert 同值；
+    (2) **逐欄位 offset 期望表**（複驗 N1：sizeof 對同尺寸欄序對調盲
+        ——M4-d 突變實測 5 類對調存活，offset 表全欄鎖後任一對調必炸）。
+    期望值 = C 端 offsetof（複驗員以真實標頭 probe 逐一實測核對）。
+    任何一條失敗 = sim/include/*.h 變更未同步本鏡像。"""
+    sizes = [
         (MonConfig, 32), (VolatileCounters, 18), (MonState, 112),
         (SideState, 16), (FieldState, 8), (SimRng, 16),
         (BattleState, 1440), (JointAction, 8), (JointChoice, 32),
         (SideActionMask, 8), (RolloutResult, 12), (CrossGameContext, 8),
         (EncodedObservation, ENC_OBS_BYTES),
     ]
-    for cls, size in expect:
+    for cls, size in sizes:
         got = ctypes.sizeof(cls)
         if got != size:
             raise AssertionError(
                 f"ABI 漂移：{cls.__name__} C 端 {size}B vs ctypes {got}B"
                 "——sim/include/*.h 已變更，須同步 bindings/sim.py 鏡像")
+    offsets = {
+        MonConfig: {
+            "species_id": 0, "item_id": 2, "ability_id": 4, "moves": 6,
+            "forme_id": 14, "level": 15, "evs": 16, "ivs": 22,
+            "nature_id": 28, "tera_type": 29, "happiness": 30, "gender": 31,
+        },
+        VolatileCounters: {
+            "substitute_hp": 0, "last_move_id": 2, "active_turns": 4,
+            "protect_streak": 5, "locked_move_slot": 6,
+            "boosted_stat_info": 7, "confusion_turns": 8, "taunt_turns": 9,
+            "encore_info": 10, "disable_info": 11, "perish_yawn": 12,
+            "trap_throat_syrup": 13, "thrash_charge_info": 14,
+            "cud_chew_berry_arg": 15, "active_move_actions": 16,
+            "last_move_target": 17,
+        },
+        MonState: {
+            "cfg": 0, "current_species_id": 32, "current_forme_id": 34,
+            "current_types": 35, "current_ability_id": 38,
+            "current_item_id": 40, "max_hp": 42, "hp": 44, "stats": 46,
+            "boosts": 58, "status": 65, "pp": 66, "maxpp": 70,
+            "stellar_boosted_mask": 76, "volatile_flags": 80, "vol": 88,
+        },
+        SideState: {
+            "tailwind_turns": 0, "reflect_turns": 1, "light_screen_turns": 2,
+            "aurora_veil_turns": 3, "safeguard_turns": 4, "mist_turns": 5,
+            "hazard_flags": 6, "side_turn_flags": 7,
+            "team_mechanic_flags": 8, "selected_order": 9, "reserved": 13,
+        },
+        FieldState: {
+            "weather": 0, "weather_turns": 1, "terrain": 2,
+            "terrain_turns": 3, "trick_room_turns": 4, "gravity_turns": 5,
+            "magic_room_turns": 6, "wonder_room_turns": 7,
+        },
+        BattleState: {
+            "mons": 0, "active_slots": 1344, "sides": 1348, "field": 1380,
+            "turn": 1388, "revealed_moves": 1390, "rng": 1416,
+            "phase": 1432, "game_over": 1433, "winner": 1434,
+            "reserved": 1435,
+        },
+        JointAction: {
+            "kind": 0, "move_slot": 1, "target_side": 2, "target_slot": 3,
+            "mega": 4, "tera": 5, "switch_team_idx": 6, "reserved": 7,
+        },
+        JointChoice: {"act": 0},
+        SideActionMask: {
+            "move_mask": 0, "switch_mask": 2, "mega_mask": 4,
+            "tera_mask": 5, "reserved": 6,
+        },
+        RolloutResult: {
+            "winner": 0, "turns": 2, "choice_retries": 4, "checksum": 8,
+        },
+        CrossGameContext: {"wins": 0, "game_index": 2, "reserved": 3},
+        EncodedObservation: {"ids": 0, "floats": 936},
+    }
+    for cls, fields in offsets.items():
+        for name, off in fields.items():
+            got = getattr(cls, name).offset
+            if got != off:
+                raise AssertionError(
+                    f"ABI offset 漂移：{cls.__name__}.{name}"
+                    f" C 端 {off} vs ctypes {got}"
+                    "——sim/include/*.h 已變更，須同步 bindings/sim.py 鏡像")
 
 
 _assert_abis()
 
-# ---- numpy dtypes（零拷貝視圖；offset 逐一 = C 佈局）----------------------
+# ---- numpy dtypes（零拷貝視圖；offsets 由 ctypes 鏡像導出——與欄序
+# 機械耦合，杜绝手抄常數漂移（複驗 N1））------------------------------------
 ROLLOUT_DTYPE = np.dtype({
     "names": ["winner", "turns", "choice_retries", "checksum"],
     "formats": ["i1", "u2", "u2", "u4"],
-    "offsets": [0, 2, 4, 8],
+    "offsets": [RolloutResult.winner.offset, RolloutResult.turns.offset,
+                RolloutResult.choice_retries.offset,
+                RolloutResult.checksum.offset],
     "itemsize": ctypes.sizeof(RolloutResult),   # 12（含 padding——B1 教訓）
 })
 ENC_DTYPE = np.dtype({
     "names": ["ids", "floats"],
     "formats": [(np.int32, (OBS_ID_DIM,)), (np.float32, (OBS_FLOAT_DIM,))],
-    "offsets": [0, OBS_ID_DIM * 4],
+    "offsets": [EncodedObservation.ids.offset,
+                EncodedObservation.floats.offset],
     "itemsize": ENC_OBS_BYTES,
 })
 
@@ -295,6 +365,8 @@ class Sim:
         L.sim_db.argtypes = []
         L.sim_ruleset_active.argtypes = []
         L.sim_ruleset_active.restype = ctypes.c_int
+        L.sim_db.argtypes = []
+        L.sim_db.restype = ctypes.c_void_p   # 複驗 N4：防 c_int 截斷指標
         L.sim_seed_words.argtypes = [u64, ctypes.POINTER(ctypes.c_uint32)]
         L.sim_reset.argtypes = [
             ctypes.POINTER(MonConfig * TEAM_SIZE),
@@ -343,6 +415,15 @@ class Sim:
     def shutdown(self) -> None:
         self._lib.sim_shutdown()
 
+    def ruleset_active(self) -> bool:
+        return self._lib.sim_ruleset_active() != 0
+
+    def db_handle(self) -> int:
+        """C 端 staticdb handle 之原生位址（api.h：供 bindings 查表；
+        0 = 未 init）。StaticDB 內部為指標結構（跨邊界 ABI 不入平坦
+        契約）——查表以 ctypes.cast 自行定義唯讀視圖。"""
+        return self._lib.sim_db() or 0
+
     def __enter__(self) -> "Sim":
         return self
 
@@ -352,6 +433,8 @@ class Sim:
     # -- step 面 -----------------------------------------------------------
     def reset(self, teams_a, teams_b, leads=(0, 1, 0, 1), seed: int = 0
               ) -> BattleState:
+        if len(leads) != 4:
+            raise ValueError(f"leads 須 4 元素 [a0,a1,b0,b1]，實得 {leads!r}")
         ta = Teams.array(teams_a) if not isinstance(
             teams_a, (MonConfig * TEAM_SIZE)) else teams_a
         tb = Teams.array(teams_b) if not isinstance(
@@ -365,7 +448,9 @@ class Sim:
         return st
 
     def step(self, state: BattleState, choice: JointChoice) -> int:
-        """回傳碼同 turn.h：0 成功；-3 choice 無效（狀態不動、可重送）。"""
+        """回傳碼同 turn.h：0 成功；-3 choice 無效（狀態不動、可重送）。
+        注意（api.h 契約）：C 端對非法 action 欄位**就地清零**（const
+        轉型防禦）——傳入的 choice 於 -3 路徑可能被改寫，重送前應重建。"""
         return self._lib.sim_step(ctypes.byref(state), ctypes.byref(choice),
                                   None)
 
@@ -390,8 +475,14 @@ class Sim:
                       base_seed: int = 0, n_games: int = 256,
                       max_turns: int = 300) -> np.ndarray:
         """同 seed 同對局（與 C 端逐 byte 一致）；回傳 structured
-        ndarray（winner/turns/choice_retries/checksum）——零拷貝共享
-        C 緩衝，寫入會污染後續重用，消費端應視為唯讀。"""
+        ndarray（winner/turns/choice_retries/checksum）——零拷貝**共享
+        本次呼叫之 C 緩衝**（每次呼叫新建緩衝、互不影響；回傳陣列與其
+        base 別名同一記憶體——寫入即改動共享緩衝，消費端應視為唯讀或
+        自行 .copy()）。"""
+        if not isinstance(n_games, int) or n_games <= 0:
+            raise ValueError(f"n_games 須正整數，實得 {n_games!r}")
+        if len(leads) != 4:
+            raise ValueError(f"leads 須 4 元素，實得 {leads!r}")
         ta = Teams.array(teams_a) if not isinstance(
             teams_a, (MonConfig * TEAM_SIZE)) else teams_a
         tb = Teams.array(teams_b) if not isinstance(

@@ -5,6 +5,62 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M4-d 複驗 PASS（B=0）＋N1-N5 收斂：offset 層 ABI 鎖（sizeof 對同尺寸對調盲）、dtype offsets 機械導出、哨兵等價註記——M4 全里程碑收官
+
+- **複驗（c-sim-verifier，對 `1833497`）判定 PASS（B 級 0；N1-N5）**：
+  - e2e 乾淨重現 24/0、指紋 719b49f0 兩環境（含 OMP=1/8 子行程）；
+    **ABI 鏡像 114 鍵以 C 端 offsetof probe 獨立證全等**（MonState
+    volatile_flags=80 … BattleState.phase=1432 … EncodedObservation.
+    floats=936）；零拷貝屬性實證（owndata=False、寫穿 base、
+    strided view strides=(2280,4)）；C 全套 0 警告全綠＋trap 全綠；
+    bench 8T 7.1-9.2 萬場/秒、agg=1794fad4；衛生全淨。
+  - **N1（最重要）**：突變實測「鏡像欄序任一擾動必爆」不成立——
+    5 類**同尺寸**欄序對調存活 24/0（sizeof 鎖盲＋dtype offsets 手抄
+    脫鉤）；Teams 指紋鎖突變 4/4 全爆。
+  - N2：reset 後 last_move_target/locked_move_slot 為 memset 0 而
+    state.h 註 0xFF 哨兵——消費端皆有 last_move_id 閘（不可達）；
+    N3：rollout docstring「污染後續重用」與每呼叫新建緩衝之實作不符；
+    N4：sim_db restype/包裝、step 之 choice 就地清零未註明、入口型別
+    校驗、未用匯入；N5：bench 首輪冷快取噪音（記第二輪為準）。
+- **N1-N5 收斂（本 commit）**：
+  - **N1**：_assert_abis 增**逐欄位 offset 期望表**（13 結構全欄，
+    期望值以覆驗員 C offsetof 實測為準）；dtype offsets 改由 ctypes
+    欄位導出（機械耦合）；e2e 增非對稱欄抽查（受擊後 hp<max_hp、
+    species/types/ability 逐欄）。**offset 表首跑即咬住我自己手抄的
+    期望值錯一排**（current_ability_id 誤 37、真值 38——u16 對齊補 1；
+    ctypes 鏡像本來就對）——手抄常數本身即是突變源之實證；突變 M2
+    （hp↔max_hp 對調）於 temp 副本重驗：import 即 AssertionError
+    （max_hp C 42 vs ctypes 44）——5 類存活突變全數可抓。e2e 24→**26/0**。
+  - **N2**：state.h 註明「初始/清場 memset 0、消費端以 last_move_id
+    閘——0 與 0xFF 同為不可達等價；新增消費端先顯式設哨兵」
+    （比例原則：init-0xFF 會與 switch-out memset(0) 產生不一致，
+    註明等價為覆驗建議之安全項）。
+  - **N3**：docstring 更正為「共享本次呼叫之 C 緩衝、寫入即改動
+    base 別名」；**N4**：sim_db restype=c_void_p＋db_handle()/ruleset_active()
+    包裝、step 註明 choice 就地清零、reset/rollout_batch 入口校驗
+    （leads 4 元素、n_games 正整數）、未用匯入移除；**N5**：bench
+    檔註「首輪含冷快取，比較取第二輪起」。
+- **驗證**：`python bindings/test_bindings.py` → **PASS=26 FAIL=0**
+  （`make test-bindings` 同）；C 全套註解級變更後重跑 0 警告——
+  staticdb 189、damage 409 案例/13056 檢查 fail=0、
+  **turn 139 案例/12557 檢查 fail=0**＋**multiturn 24 案例/7217 檢查 fail=0**、
+  test_api 78 斷言 fail=0、test_encode 52 斷言 fail=0；sanitize-trap
+  全綠；repo_guard PASS。
+- **OKF 回寫**：lessons-coding-c §8 增條 10（鏡像 ABI 鎖須 offset 層；
+  手抄期望值以 C offsetof 實測產出，勿心算——本次自咬為證）。
+- **M4 全里程碑正式收官**（M4-a/-b/-c、B3、M4-d 五批，每批
+  複驗→收斂→re-confirm PASS 全閉環；最終基準：turn 139 案例/12557
+  檢查、multiturn 24/7217、damage 409/13056、staticdb 189、
+  test_api 78、test_encode 52、bindings e2e 26；bench 8T ~9 萬場/秒
+  指紋 1794fad4；rollout 256 場跨語言指紋 719b49f0）。
+  **下一站（PLAN.md Phase 2 前置）**：BC 資料集管線對接 encode/
+  bindings（Oracle replay → 訓練集）；deploy/ ONNX 與 Showdown 客戶端
+  對接（Phase 4 前置）；引擎 revealed_moves 事件驅動寫入（CTS 資料源）；
+  完整 ASAN Linux/Clang 補跑（既有環境缺口）。
+- **Commit**：本 commit（M4-d 關帳＋N1-N5）；hash 待回填。
+
+---
+
 ## 2026-12-19｜M4-d：bindings/ Python 綁定（ctypes＋numpy 零拷貝）——跨語言確定性指紋鎖 0x719B49F0（e2e 24 斷言 fail=0）；M4 全里程碑收官
 
 - **交付（M4 末批；藍圖 §7.1 原則 2「numpy.frombuffer 零拷貝」＋ §8

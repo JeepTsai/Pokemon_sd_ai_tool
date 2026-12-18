@@ -9,6 +9,8 @@
  * 用法：bench_throughput [static_dir] [n_games] [max_turns]
  *   預設 ../data/static、20000 場、回合上限 300。
  * 退出碼：0 = 確定性 PASS；1 = 確定性 FAIL 或 init 失敗。
+ * 量測噪音（M4-d 複驗 N5）：首輪含冷快取/頻率調整，吞吐低於穩態——
+ * 比較基準取第二次起（或重跑多次）；指紋不受噪音影響。
  *
  * 注意：吞吐數字隨機器而異——M4 驗收數字（單機 8 執行緒 ≥ 數千場/秒）
  * 以本檔輸出記錄於 WORKLOG；無 -fopenmp 之建置（sanitize-trap）僅供記憶體

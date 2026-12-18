@@ -152,3 +152,14 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
    規則：改任何「多位共用」之位元欄位值域時，grep 同欄位全部旗標常數
    之讀點逐一審；BRN 家族讀點一律謂詞 `(BRN && !TOX)`（tox_stage8_
    burn_collision 案例錨定，突變 a/b/c 三點全爆）。
+
+**M4-d 複驗補充（N1，2026-12-19）**：
+10. **跨語言 struct 鏡像之 ABI 鎖須到 offset 層**——sizeof 鎖對
+    **同尺寸欄序對調全盲**（M4-d 突變實測 5 類對調存活 24/0）；
+    手抄 numpy dtype offsets 與 ctypes 欄序脫鉤是第二層盲。修：
+    (1) 逐欄位 offset 期望表入 _assert_abis（全欄鎖——任一對調必炸）；
+    (2) dtype offsets 改由 ctypes 欄位導出（機械耦合）。
+    實錄：offset 表首跑即咬住**我自己手抄的期望值錯一排**
+    （current_ability_id 誤 37、真值 38——types 止於 37 奇數位、
+    u16 對齊補 1；ctypes 鏡像本來就對）。教訓：手抄常數本身即是
+    突變源——鎖之期望值須以 C 端 offsetof probe 實測產出，勿心算佈局。

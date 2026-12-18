@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 
 from bindings import Sim, Teams  # noqa: E402
 from bindings.sim import (  # noqa: E402
-    ENC_DTYPE, JOINT_MOVE, OBS_FLOAT_DIM, OBS_ID_DIM, RolloutResult,
+    ENC_DTYPE, JOINT_MOVE, OBS_FLOAT_DIM, OBS_ID_DIM,
 )
 
 PASS = 0
@@ -82,6 +82,14 @@ def main() -> int:
         rc = sim.step(st, mv)
         check(rc == 0 and st.turn == 3 and st.mons[0][0].pp[0] < 12,
               "出招 step → rc 0、turn→3、pp 扣減")
+        # 複驗 N1：非對稱欄抽查（同尺寸欄序對調必爆）——
+        # hp<max_hp（M2 hp↔max_hp 對調即反）、species/types/ability 逐欄
+        check(st.mons[1][0].hp < st.mons[1][0].max_hp,
+              "受擊後 hp<max_hp（非對稱欄抽查）")
+        check(st.mons[0][0].current_species_id == 445
+              and st.mons[0][0].current_types[0] == 14
+              and st.mons[0][0].current_ability_id == 24,
+              "species/types/ability 逐欄抽查")
 
         print("=== 3. rollout：跨語言確定性指紋（C 釘死值） ===")
         arr = sim.rollout_batch(Teams.A, Teams.B, (0, 1, 0, 1),

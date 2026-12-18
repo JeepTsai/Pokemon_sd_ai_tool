@@ -41,7 +41,8 @@ typedef struct {
     uint8_t  active_turns;        /* 在場經過回合數（0=本回剛上場；擊掌奇襲/迎頭一擊判定） */
     uint8_t  protect_streak;      /* bits0..2:連續守住 n（成功率 1/3^n，上限 6=counter 729）；
                                      bits4..5:stall volatile 剩餘回合（2=本回施放守住） */
-    uint8_t  locked_move_slot;    /* 講究道具/一猩一意/逆鱗鎖定招式槽（0..3, 0xFF=未鎖定） */
+    uint8_t  locked_move_slot;    /* 講究道具/一猩一意/逆鱗鎖定招式槽（0..3, 0xFF=未鎖定）；
+                                      現行無消費端；初始 memset 0 之等價見 last_move_target 註 */
     uint8_t  boosted_stat_info;   /* bits0..2:古代活性/夸克充能能力索引；bit3:驅勁能量；bits4..5:寄生種子吸取槽 */
     uint8_t  confusion_turns;     /* 混亂剩餘回合 (0..5) */
     uint8_t  taunt_turns;         /* 挑釁剩餘回合 (0..4) */
@@ -61,7 +62,11 @@ typedef struct {
                                       目標語意自解）。moveUsed 寫入（exec_move_damage
                                       PP 段）、clearVolatile（switch-out memset）清空；
                                       與 last_move_id 同生命週期（Showdown pokemon.js
-                                      moveUsed/clearVolatile 1:1）。 */
+                                      moveUsed/clearVolatile 1:1）。
+                                      初始/清場為 memset 0（非 0xFF）——唯一消費端
+                                      （instruct）以 last_move_id 閘後始讀，0 與 0xFF
+                                      同為不可達等價（M4-d 複驗 N2 註）；新增消費端
+                                      時須先顯式設哨兵（lessons-coding-c §8 條 1）。 */
 } VolatileCounters;
 
 _Static_assert(sizeof(VolatileCounters) == 18, "VolatileCounters must be 18 bytes (17 data + last_move_target absorbed the old align pad byte)");
