@@ -6,6 +6,37 @@
 
 ---
 
+## 2026-12-18｜M3b 交付：命中與免疫管線（36 案例 / 801 檢查零誤差）
+
+- **摘要**：M3b 完成——`turn.c` move 執行真實管線替換 stub：目標解析（A 行目標欄）、
+  PP 檢查/扣除、hitStepTypeImmunity（M2 `damage_is_immune`）、hitStepAccuracy
+  （OHKO 特例：30+level差、低等級免疫）、多擊骰（[2,5] sample(20)）、每擊
+  crit 骰（random(24)/random(8)）+ randomizer（random(16)）+ M2 `damage_calc_roll`
+  套用 HP、反傷（clamp(round(total*pct/100),1)）、瀕死標記（M3b 基礎版，
+  後備替換屬 M3d/M4）、checkWin 基礎版。每擊/迴圈後/尾段之 eachEvent('Update')
+  消耗序列與引擎逐次一致。
+- **資料管線**：`extract_showdown_dex.mjs` 補 `damage`/`hasDamageCallback` 欄位；
+  `build_static_db.py` 新增 `encode_fixed_damage()` → `MoveEntry.effect_id` 編碼
+  （0=標準、1=damage:'level'、2=OHKO、100+N=固定常數；damageCallback 系留 M3c）；
+  staticdb.bin 重建（crc `0xBD460866`）。**critRatio 語意定案**：Dex 正規化預設 1
+  （`move.critRatio || 0` = 1 → 一般招式也擲 random(24)）——extract/build 維持 `?? 1`。
+- **DamageInput 建構**（statcalc.c）：`mon_build_damage_input`（types/base_types/
+  tera_state/status/boosts/stats/speed）+ `build_damage_input`（field：天氣/場地/
+  反牆/grounded 屬性判定）。
+- **案例**（+9）：dragonclaw basic/immune（妖精免疫）、rockblast 多段、stoneedge
+  （高要害 random(8)）、fissure OHKO（瀕死+後續 action 跳過）、seismictoss/nightshade
+  （固定 level）、rockblast miss（掃描種子 k=8）、fissure hit（掃描 k=4）；
+  比對新增 `HPe` 行（回合末場上 HP）。
+- **M3b 已知範圍外**（M3c）：secondary/自增招式效果（劍舞/順風/守住）、spread
+  （EQ=allAdjacent 等）、重導向、Pressure DeductPP、absorb 類免疫副作用、
+  Endure/替身攔截、Grassy Glide/Triage、Recoil crash、Struggle。
+- **驗證**：`mingw32-make test` 0 警告；staticdb PASS=187/FAIL=0；
+  damage 409 案例/13056 檢查 fail=0（無回歸）；**turn 36 案例/801 檢查 fail=0**；
+  sanitize-trap PASS。
+- **Commit**：見本次提交。
+
+
+
 ## 2026-12-18｜M3a-1 修復：複驗員 2 項阻斷（par 1/8、FractionalPriority 覆寫語意）＋案例擴至 27/612
 
 - **複驗結果**（付費驗證員，HEAD `b8e1a68`）：編譯 0 警告（gcc 8.1.0 + NDK clang 17 雙編譯器）、
@@ -106,7 +137,6 @@
     side condition 執行）。
   - battle-init（'start' action）之 C 實作與 PRNG 對齊屬 M4 api.sim_reset / M3d。
 - **Commit**：見本次提交。
-
 
 ## 2026-12-18｜M2c 複驗（驗證員 1 項阻斷發現）＋ M2c-1 修復：Foul Play×Unaware（409 案例 13056 檢查零誤差）
 

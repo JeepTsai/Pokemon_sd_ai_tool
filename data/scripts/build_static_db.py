@@ -359,6 +359,23 @@ def encode_crit_multihit(move):
     return (crit & 0x07) | crash | ((mh_code & 0x0F) << 4)
 
 
+def encode_fixed_damage(move):
+    """effect_id 編碼（M3b）：0 = 標準威力公式；1 = damage:'level'；2 = OHKO；
+    100..65535 = 固定常數傷害（dragonrage=140、sonicboom=120）。
+    damageCallback 系（superfang/ruination/endeavor/psywave）留 M3c——本函式僅標記
+    hasDamageCallback=True 之資料，不編碼（C 端不得猜測）。"""
+    dmg = move.get("damage")
+    if move.get("ohko"):
+        return 2
+    if dmg == "level":
+        return 1
+    if isinstance(dmg, int) and dmg > 0:
+        return 100 + dmg
+    if move.get("hasDamageCallback"):
+        return 0  # M3c：damageCallback 系待建表，暫不編碼（案例不使用）
+    return 0
+
+
 def encode_species_flags(s):
     f = 0
     tags = s.get("tags") or []
@@ -816,7 +833,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
         prio = int(mv.get("priority") or 0)
         tgt = TARGET_ID.get(mv.get("target", "scripted"), len(MOVE_TARGETS) - 1)
         move_payload += struct.pack(
-            MOVE_FMT, mid, bp & 0xFFFF, 0, mtype, cat, acc, pp, prio, tgt & 0xFF,
+            MOVE_FMT, mid, bp & 0xFFFF, encode_fixed_damage(mv), mtype, cat, acc, pp, prio, tgt & 0xFF,
             encode_secondary_chance(mv), encode_secondary_arg(mv),
             encode_recoil_drain(mv), encode_crit_multihit(mv),
             encode_move_flags(mv.get("flags")), encode_event_mask(mv),

@@ -17,6 +17,7 @@
  */
 #include "turn.h"
 #include "registry_ids.h"
+#include "damage.h"
 #include <string.h>
 
 /* ------------------------------------------------------------------------- */
@@ -374,6 +375,190 @@ static void exec_run_switch(BattleState* s, const TurnAction* a, const StaticDB*
 }
 
 /* ------------------------------------------------------------------------- */
+/* 濒死（M3b 基礎版：標記 + 清掃；後備替換屬 M3d/M4 強制換人階段）              */
+/* ------------------------------------------------------------------------- */
+
+static void faint_mon(BattleState* s, int side, int team_idx) {
+    MonState* mon = &s->mons[side][team_idx];
+    if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) return;
+    mon->hp = 0u;
+    mon->volatile_flags |= MON_PERM_FAINTED;
+    mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
+    memset(&mon->vol, 0, sizeof(mon->vol));
+    memset(mon->boosts, 0, sizeof(mon->boosts));
+    /* Faint 事件 / 后備替換：M3c / M3d-M4 */
+}
+
+static void resolve_faints(BattleState* s) {
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            MonState* mon = &s->mons[side][t];
+            if (mon->hp == 0u && (mon->volatile_flags & MON_PERM_FAINTED) == 0u) {
+                faint_mon(s, side, t);
+            }
+        }
+    }
+    /* checkWin（M3b 基礎版：全隊瀕死 → 結束） */
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        int any = 0;
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            if ((s->mons[side][t].volatile_flags & MON_PERM_FAINTED) == 0u) { any = 1; break; }
+        }
+        if (!any) {
+            s->game_over = 1u;
+            s->winner = (int8_t)(1 - side);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* move 執行（M3b：champions gen 9 命中與傷害管線之子集）                       */
+/*   前提（M3b 案例範圍）：無 secondary、無 self-boost、目標非守住/替身、        */
+/*   無重導向/semi-invulnerable、無 ability 型吸收免疫、目標無 Pressure。       */
+/* ------------------------------------------------------------------------- */
+
+static void exec_move_damage(BattleState* s, const TurnAction* act, const StaticDB* db,
+                             int32_t speed_cache[][2]) {
+    MonState* attacker = &s->mons[act->side][act->team_idx];
+    const MoveEntry* mv = staticdb_get_move(db, act->move_id);
+    if (!mv) return;
+
+    /* --- runMove：PP 檢查與扣除（Pressure extraPP 屬 M3c：案例目標無 pressure）--- */
+    if (attacker->pp[act->move_slot] == 0u) return;   /* nopp：不進 hitStep */
+    attacker->pp[act->move_slot]--;
+    attacker->vol.last_move_id = act->move_id;        /* moveUsed */
+
+    /* --- 目標解析（M3b：單一目標或自身）--- */
+    int t_side = act->side, t_slot = act->slot, t_team = act->team_idx;
+    if (act->target_side != 0xFFu && mv->target != TARGET_SELF) {
+        t_side = act->target_side;
+        t_slot = act->target_slot;
+        t_team = s->active_slots[t_side][t_slot];
+        if (t_team < 0) return;                       /* notarget */
+    }
+    MonState* target = &s->mons[t_side][t_team];
+
+    /* --- hitStepTypeImmunity（runImmunity；status 招式預設 ignoreImmunity）--- */
+    DamageInput din;
+    build_damage_input(s, attacker, act->side, target, t_side, mv, 0, db, &din);
+    const int is_status_move = (mv->category == CATEGORY_STATUS);
+    const int immune = !is_status_move && damage_is_immune(&din);
+    if (immune) {
+        /* -immune：目標被過濾 → targets 空 → hitStepMoveHitLoop 不執行（0 次 Update）*/
+        resolve_faints(s);
+        return;
+    }
+
+    /* --- hitStepAccuracy（每目標；OHKO 特例）--- */
+    int acc_true = 0;
+    if (mv->target == TARGET_SELF || (mv->target != TARGET_SELF && mv->accuracy == 0u)) {
+        acc_true = 1;  /* self-target status 或 accuracy:true → 必中、不擲骰 */
+    }
+    if (!acc_true) {
+        int accuracy = (int)mv->accuracy;
+        if (mv->effect_id == 2u) {   /* OHKO：繞過階級修正 */
+            accuracy = 30;
+            /* Sheer Cold 對非冰系 → 20（M3b 案例僅用 Fissure；Ice 判斷 M3c 補全） */
+            if (attacker->cfg.level >= target->cfg.level) {
+                accuracy += (int)attacker->cfg.level - (int)target->cfg.level;
+            } else {
+                resolve_faints(s);
+                return;  /* -immune [ohko] */
+            }
+        } else {
+            /* 階級修正：boost = Acc(攻方) - Eva(守方)；ModifyBoost 事件屬 M3c */
+            int boost = attacker->boosts[5] - target->boosts[6];
+            if (boost > 6) boost = 6;
+            if (boost < -6) boost = -6;
+            if (boost > 0) {
+                accuracy = (int)((uint32_t)accuracy * (3u + (uint32_t)boost) / 3u);
+            } else if (boost < 0) {
+                accuracy = (int)((uint32_t)accuracy * 3u / (3u - (uint32_t)boost));
+            }
+        }
+        /* Accuracy 事件（M3c stub）；randomChance(acc, 100) = random(100) */
+        if (gen5_random(&s->rng.gen5, 100u) >= (uint32_t)accuracy) {
+            resolve_faints(s);
+            return;   /* miss：目標被過濾 → 0 次迴圈 Update */
+        }
+    }
+
+    /* --- hitStepMoveHitLoop --- */
+    /* 多擊骰：MoveEntry.crit_multihit bits4..7（M1 編碼）
+     * 0=1 擊、1..4=固定 2..5、5=固定 ≥6（M3b 案例不用）、6=[2,5] sample(20) */
+    int target_hits = 1;
+    const int mh_code = (mv->crit_multihit >> 4) & 0x0Fu;
+    if (mh_code == 6u) {
+        /* sample：35-35-15-15 out of 100 → random(20) → 2×7/3×7/4×3/5×3 */
+        static const uint8_t MH_TABLE[20] = {2,2,2,2,2,2,2,3,3,3,3,3,3,3,4,4,4,5,5,5};
+        target_hits = MH_TABLE[gen5_random(&s->rng.gen5, 20u)];
+    } else if (mh_code >= 1 && mh_code <= 4) {
+        target_hits = (int)mh_code + 1;
+    }
+
+    const int crit_ratio = (int)(mv->crit_multihit & 0x07u);
+    /* 是否傷害招式：固定傷害（effect_id）或 basePower > 0（動態 BP 招式屬 M3c，
+     * getDamage 於 basePower 0 時早退於 crit 塊之前 → status 招式不擲骰） */
+    const int fixed_mode = (mv->effect_id == 1u || mv->effect_id == 2u || mv->effect_id >= 100u);
+    const int damaging = fixed_mode || mv->base_power > 0u;
+
+    int total_damage = 0;
+    int hits_executed = 0;
+    for (int hit = 1; hit <= target_hits; hit++) {
+        /* 目標已倒 → targets.every(!hp) → break（0 次內層 Update） */
+        if ((target->volatile_flags & MON_PERM_FAINTED) != 0u) break;
+
+        /* getSpreadDamage → getDamage（每擊重擲）：
+         * crit roll（critRatio>0 → random(24)）先於 randomizer（random(16)）；
+         * 固定傷害不擲任何骰；status/0 威力招式早退不擲骰。 */
+        uint8_t crit = 0;
+        uint8_t roll_idx = 0;
+        if (damaging && !fixed_mode && crit_ratio > 0) {
+            /* ModifyCritRatio 事件 stub（聚焦等 M3c）；gen 7+ critMult 表 */
+            static const uint16_t CRIT_MULT[5] = {0, 24, 8, 2, 1};
+            crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio]) < 1u) ? 1u : 0u;
+        }
+        if (damaging && !fixed_mode) {
+            roll_idx = (uint8_t)gen5_random(&s->rng.gen5, 16u);
+        }
+        build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
+        const int dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
+        hits_executed++;
+
+        /* spreadDamage：HP 套用（Endure/替身屬 M3c；dmg>0 clamp ≥1） */
+        if (dmg > 0) {
+            const int applied = (dmg < (int)target->hp) ? dmg : (int)target->hp;
+            target->hp = (uint16_t)(target->hp - (uint16_t)applied);
+            total_damage += dmg;
+        }
+
+        /* 每擊：damage.some(val => val !== false)（undefined 亦非 false）
+         * → inner eachEvent('Update')；M3b 下每執行之擊必觸發 */
+        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+        if (!attacker->hp) break;   /* 攻擊者自斃（自爆類，M3b 案例不用） */
+    }
+    resolve_faints(s);
+
+    /* 反傷（applyRecoilDamage）：clamp(round(totalDamage * pct / 100), 1) */
+    if (total_damage > 0 && (mv->recoil_drain_pct & MOVE_RECOIL_FLAG) != 0u) {
+        const int pct = (int)(mv->recoil_drain_pct & 0x7Fu);
+        int recoil = (total_damage * pct + 50) / 100;
+        if (recoil < 1) recoil = 1;
+        if (recoil > (int)attacker->hp) recoil = (int)attacker->hp;
+        attacker->hp = (uint16_t)(attacker->hp - (uint16_t)recoil);
+        resolve_faints(s);
+    }
+
+    /* 迴圈後 eachEvent('Update')：damage.some(!!val || val === 0)
+     * —— accounting 後 damage[i] ∈ {0, number}，M3b 下有擊必觸發；
+     * （hit===1 全部提前 break 之路徑已於上方 return） */
+    if (hits_executed > 0) {
+        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+    }
+    /* afterMoveSecondaryEvent：M3b 案例無 secondary（M3c） */
+}
+
+/* ------------------------------------------------------------------------- */
 /* 回合執行                                                                    */
 /* ------------------------------------------------------------------------- */
 
@@ -537,20 +722,15 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 early_return = 1;
                 break;
             }
-            /* runMove（M3a 子集，PRNG 消耗序列與 Showdown 一致）：
+            /* runMove 前段：
              * 1) 異常狀態 onBeforeMove：par → randomChance(1,8)
-             *    （champions conditions.ts 覆寫 par：1/8，非主線 1/4；
-             *    random(8)），命中則完全麻痹、招式中止（僅尾段 Update）；
-             *    slp/frz 屬 M3b/M3c。
-             * 2) champions hitStepMoveHitLoop 之 eachEvent('Update') ×2
-             *    （場上個體速度排序，平局洗牌耗 PRNG；單擊招式固定 2 次，
-             *    多段招式屬 M3b）。 */
+             *    （champions conditions.ts 覆寫 par：1/8；random(8)），
+             *    命中則完全麻痹、招式中止（僅尾段 Update）；slp/frz 屬 M3c。
+             * 2) 命中與傷害管線（M3b）：exec_move_damage()。 */
             if (mon->status & STATUS_PAR) {
                 if (pr_random(s, 8u) < 1u) break;   /* 完全麻痹（1/8） */
             }
-            each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
-            each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
-            /* 傷害/命中/PP 消耗/附加效果：M3b/M3c */
+            exec_move_damage(s, &act, db, speed_cache);
             break;
         }
         case TA_RESIDUAL:
@@ -564,7 +744,8 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
         if (early_return) continue;  /* 不跑尾段（runAction 直接 return false） */
 
         /* --- runAction 尾段（Gen 9 路徑）--- */
-        /* phazing / resolveFaints / switchFlag / EmergencyExit：M3a stub */
+        /* phazing / switchFlag / EmergencyExit：M3b stub */
+        resolve_faints(s);   /* resolveFaints 基礎版（後備替換屬 M3d/M4） */
         /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG） */
         each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
         /* gen >= 8 且下一個 action 為 move：動態重排（含 updateSpeed 快取刷新） */

@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include "state.h"
 #include "staticdb.h"
+#include "damage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -156,6 +157,16 @@ void mon_recalc_stats(MonState* mon, const SpeciesEntry* entry);
  * （champions calculatePP：(pp/5+1)*4；noPPBoosts 判斷欄位待 M3b 補——
  * MoveEntry 目前無 noPPBoosts，本函式一律套用 calculatePP 公式）。 */
 void mon_init_from_config(MonState* mon, const StaticDB* db);
+
+/* DamageInput 建構（M3b）：由 BattleState 解析 DamageMon/DamageField，
+ * 供 move 管線呼叫 M2 damage_calc_roll / damage_is_immune。 */
+void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
+                            const StaticDB* db, DamageMon* out);
+void build_damage_input(const BattleState* s,
+                        const MonState* attacker, int attacker_side,
+                        const MonState* defender, int defender_side,
+                        const MoveEntry* mv, uint8_t crit, const StaticDB* db,
+                        DamageInput* out);
 
 /* 回合執行（battle.ts commitChoices + turnLoop）：
  *   - 建構佇列（beforeTurn → 各邊行動 → residual）並 speedSort

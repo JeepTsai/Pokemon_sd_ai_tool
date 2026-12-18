@@ -173,3 +173,76 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
 int32_t mon_effective_speed(const BattleState* s, int side, int slot, const StaticDB* db) {
     return mon_calc_speed(s, &s->mons[side][s->active_slots[side][slot]], side, db);
 }
+
+/* ------------------------------------------------------------------------- */
+/* DamageInput 建構（M3b：供 move 管線呼叫 M2 傷害核心）                        */
+/* ------------------------------------------------------------------------- */
+
+void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
+                            const StaticDB* db, DamageMon* out) {
+    const SpeciesEntry* entry = staticdb_get_species(db, mon->current_species_id, mon->current_forme_id);
+    memset(out, 0, sizeof(*out));
+    out->level = mon->cfg.level;
+    out->types[0] = mon->current_types[0];
+    out->types[1] = mon->current_types[1];
+    /* base_types = 太晶化前原屬性（getTypes(false, true)） */
+    if (entry) {
+        out->base_types[0] = entry->types[0];
+        out->base_types[1] = entry->types[1];
+    } else {
+        out->base_types[0] = mon->current_types[0];
+        out->base_types[1] = mon->current_types[1];
+    }
+    if (mon->volatile_flags & MON_PERM_TERA) {
+        out->tera_state = (mon->cfg.tera_type == TYPE_STELLAR) ? TERA_STATE_STELLAR : TERA_STATE_ACTIVE;
+    } else {
+        out->tera_state = TERA_STATE_NONE;
+    }
+    out->tera_type = mon->cfg.tera_type;
+    out->ability_id = mon->current_ability_id;
+    out->item_id = mon->current_item_id;
+    out->species_id = mon->current_species_id;
+    out->hp = mon->hp;
+    out->max_hp = mon->max_hp;
+    memcpy(out->stats, mon->stats, sizeof(out->stats));
+    memcpy(out->boosts, mon->boosts, sizeof(out->boosts));
+    out->status = mon->status;
+    out->gender = mon->cfg.gender;
+    out->speed = (uint16_t)mon_calc_speed(s, mon, side, db);
+    out->active_turns = mon->vol.active_turns;
+    out->stellar_boosted_mask = mon->stellar_boosted_mask;
+    /* M3b 範圍外（恒 0）：fallen / is_nfe / is_terapagos_stellar / gem_active */
+}
+
+/* isGrounded() 之 M3b 子集：屬性型判定（鐵球/氣球/擊落等 M3c 補） */
+static int mon_is_grounded(const MonState* mon) {
+    return !(mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING);
+}
+
+void build_damage_input(const BattleState* s,
+                        const MonState* attacker, int attacker_side,
+                        const MonState* defender, int defender_side,
+                        const MoveEntry* mv, uint8_t crit, const StaticDB* db,
+                        DamageInput* out) {
+    memset(out, 0, sizeof(*out));
+    out->db = db;
+    mon_build_damage_input(s, attacker, attacker_side, db, &out->attacker);
+    mon_build_damage_input(s, defender, defender_side, db, &out->defender);
+    out->move.move_id = mv->move_id;
+    out->move.crit = crit;
+    out->move.type_override = TYPE_NONE;
+    out->move.category_override = 0xFF;
+    out->move.override_offensive_stat = DMG_STAT_OVERRIDE_NONE;
+    out->move.override_defensive_stat = DMG_STAT_OVERRIDE_NONE;
+    out->field.weather = s->field.weather;
+    out->field.terrain = s->field.terrain;
+    out->field.doubles = 1;
+    out->field.defender_screens = 0;
+    const SideState* def_side = &s->sides[defender_side];
+    if (def_side->reflect_turns > 0u) out->field.defender_screens |= SCREEN_REFLECT;
+    if (def_side->light_screen_turns > 0u) out->field.defender_screens |= SCREEN_LIGHT_SCREEN;
+    if (def_side->aurora_veil_turns > 0u) out->field.defender_screens |= SCREEN_AURORA_VEIL;
+    out->field.attacker_grounded = (uint8_t)mon_is_grounded(attacker);
+    out->field.defender_grounded = (uint8_t)mon_is_grounded(defender);
+    /* M3b 範圍外（恒 0）：ally/ruin 類修正（案例不使用） */
+}

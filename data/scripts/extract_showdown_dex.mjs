@@ -471,6 +471,9 @@ async function main() {
     critRatio: m.critRatio ?? 1,
     willCrit: Boolean(m.willCrit),
     multihit: m.multihit ?? null,
+    /* M3b：固定傷害路徑（getDamage 之 ohko / damage / damageCallback 分支） */
+    damage: m.damage ?? null,
+    hasDamageCallback: typeof m.damageCallback === 'function',
     secondary: jsonable(m.secondary) ?? null,
     secondaries: jsonable(m.secondaries) ?? null,
     self: jsonable(m.self) ?? null,

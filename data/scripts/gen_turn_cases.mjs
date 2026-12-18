@@ -375,6 +375,75 @@ addCase('order_mega_both', {
   choices: { p1: `move 1 mega, move 1`, p2: `move 1 mega, move 1` },
 });
 
+/* ================================================================== */
+/* M3b：命中與傷害管線案例（無 secondary、無 self-boost、目標非守住、      */
+/* 單體目標；EQ=allAdjacent 為 spread，留 M3c）                          */
+/* ================================================================== */
+
+/* --- 物理標準：逆鱗爪 dragonclaw（acc 100 → random(100) 恆消耗；
+ *     critRatio 0 → 無 crit 骰；random(16) 傷害骰）--- */
+addCase('damage_dragonclaw_basic', {
+  a: [mon('Garchomp', { evs: { atk: 32, spe: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32, def: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 免疫：逆鱗爪 vs 妖精系（hitStepTypeImmunity 過濾 → 0 次迴圈 Update、無骰）--- */
+addCase('damage_dragonclaw_immune', {
+  a: [mon('Garchomp', { evs: { atk: 32, spe: 32 }, moves: ['dragonclaw'] }), mon('Chansey')],
+  b: [mon('Clefable', { evs: { def: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 多段：鱗射 rockblast [2,5]（random(20) 骰擊數 + 每擊 random(16)；acc 90）--- */
+addCase('damage_rockblast', {
+  a: [mon('Golem', { evs: { atk: 32 }, moves: ['rockblast'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 高要害：尖石攻擊（critRatio 2 → random(8)；acc 80）--- */
+addCase('damage_stoneedge', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['stoneedge'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32, def: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- OHKO：斷層（低等級目標 → acc 30+level差；命中即瀕死 → 潮汐后續 action 跳過）--- */
+addCase('damage_fissure_ohko', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fissure'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 固定傷害：地震圖痕（damage:'level' → 無骰；目標等級 30 → 30 傷害）--- */
+addCase('damage_seismictoss', {
+  a: [mon('Chansey', { evs: {}, moves: ['seismictoss'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- 特殊固定傷害：暗影球系 nightshade（level 30 → 30 傷害；Ghost 對 Normal 免疫反之）--- */
+addCase('damage_nightshade', {
+  a: [mon('Mismagius', { evs: {}, moves: ['nightshade'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- miss 案例與 OHKO 命中案例：種子由掃描取得（見 pre-pass damageScan）--- */
+addCase('damage_rockblast_miss', {
+  a: [mon('Golem', { evs: { atk: 32 }, moves: ['rockblast'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 } }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanMiss: 1,
+});
+addCase('damage_fissure_hit', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['fissure'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: { hp: 32 }, level: 30 }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+  scanOhkoHit: 1,
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */
@@ -388,6 +457,7 @@ function specToMonSpec(s) {
     ability: s.ability ?? 'pressure',
     item: s.item ?? '',
     teraType: s.teraType,
+    level: s.level ?? 50,
   };
 }
 
@@ -424,12 +494,6 @@ function runCase(c) {
   battle.choose('p1', c.choices.p1);
   battle.choose('p2', c.choices.p2);
 
-  /* 4 個場上個體必須全程存活（M3a 招式為無骰 self/status） */
-  for (const side of battle.sides) {
-    for (const p of side.active) {
-      if (!p || p.hp <= 0) throw new Error(`案例 ${c.name} 出現瀕死（M3a 招式組不應致傷）`);
-    }
-  }
   /* 完全麻痹觸發期望斷言（par 1/8 檢查之案例覆蓋） */
   if (c.expectCant !== undefined) {
     const who = `p${(c.expectCant[0] ?? 0) + 1}`;
@@ -460,6 +524,7 @@ function runCase(c) {
       s.evs?.spa ?? 0, s.evs?.spd ?? 0, s.evs?.spe ?? 0,
       NATURE_INDEX[(s.nature ?? 'serious').toLowerCase()],
       s.teraType ? typeIndexOf(s.teraType) : 255,
+      s.level ?? 50,
     ].join(' '));
   });
   /* 場上配置：lead = team 0/1（本地編號，與 M 行/Q 行一致） */
@@ -480,7 +545,16 @@ function runCase(c) {
         const moveSlot = parseInt(tok[1], 10) - 1;
         const mega = tok.includes('mega') ? 1 : 0;
         const tera = tok.includes('terastallize') ? 1 : 0;
-        lines.push(`A ${sideN} ${slot} 1 ${moveSlot} 255 255 ${mega} ${tera} 0`);
+        /* 目標：targetLoc 1=敵左 2=敵右 -1=我方左 -2=我方右（缺省 = self/全體） */
+        let tgtSide = 255, tgtSlot = 255;
+        if (tok[2] !== undefined && /^[0-9]+$/.test(tok[2])) {
+          const loc = parseInt(tok[2], 10);
+          if (loc === 1) { tgtSide = 1 - sideN; tgtSlot = 0; }
+          else if (loc === 2) { tgtSide = 1 - sideN; tgtSlot = 1; }
+          else if (loc === -1) { tgtSide = sideN; tgtSlot = 0; }
+          else if (loc === -2) { tgtSide = sideN; tgtSlot = 1; }
+        }
+        lines.push(`A ${sideN} ${slot} 1 ${moveSlot} ${tgtSide} ${tgtSlot} ${mega} ${tera} 0`);
       } else if (tok[0] === 'switch') {
         lines.push(`A ${sideN} ${slot} 2 0 255 255 0 0 ${parseInt(tok[1], 10) - 1}`);
       } else {
@@ -493,6 +567,13 @@ function runCase(c) {
     lines.push(`P ${cp.queue.length}`);
     for (const row of cp.queue) lines.push(`Q ${row.join(' ')}`);
     lines.push(`R ${cp.words.join(' ')}`);
+  }
+  /* HPe：回合結束後場上個體 HP（M3b 傷害套用校準） */
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) {
+      const p = battle.sides[sideN].active[slot];
+      lines.push(`HPe ${sideN} ${slot} ${p ? p.hp : -1}`);
+    }
   }
   lines.push('END');
   return lines.join('\n');
@@ -534,6 +615,26 @@ function runCase(c) {
     if (c.name === 'order_par_full_para_ties') c.seed = mk(bands[0]);
     if (c.name === 'order_par_band_ties') c.seed = mk(bands[1]);
     if (c.name === 'order_par_no_para_ties') c.seed = mk(bands[2]);
+  }
+
+  /* M3b pre-pass：miss / OHKO 命中之確定性種子掃描（以回合末狀態判定） */
+  for (const c of CASES) {
+    if (c.scanMiss !== 1 && c.scanOhkoHit !== 1) continue;
+    let found = false;
+    for (let k = 1; k <= 512 && !found; k++) {
+      const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), mk(k));
+      battle.choose('p1', c.choices.p1);
+      battle.choose('p2', c.choices.p2);
+      if (c.scanMiss === 1) {
+        /* rockblast acc 90：miss → 目標 HP 不變 */
+        if (battle.sides[1].active[0].hp === battle.sides[1].active[0].maxhp) { c.seed = mk(k); found = true; }
+      } else {
+        /* fissure：命中 → 目標瀕死 */
+        if (battle.sides[1].active[0].hp === 0) { c.seed = mk(k); found = true; }
+      }
+    }
+    if (!found) throw new Error(`damage 種子掃描失敗：${c.name}`);
+    process.stderr.write(`seed scan: ${c.name} k=${c.seed[0]}\n`);
   }
 }
 

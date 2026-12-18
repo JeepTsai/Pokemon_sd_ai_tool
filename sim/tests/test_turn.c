@@ -85,6 +85,9 @@ typedef struct {
     long hp_inj[8][3]; int n_hp;
     long status_inj[8][3]; int n_status;
     uint8_t quark_inj[SIDE_COUNT][2];
+    /* HPe：回合末場上 HP 期望 */
+    long hp_expect[SIDE_COUNT][2];
+    int n_hp_expect;
     /* 選擇 */
     JointChoice choice;
     /* 快照 */
@@ -197,6 +200,19 @@ static void case_build_and_run(CaseData* c, const StaticDB* db) {
             }
         }
     }
+    /* HPe：回合末 HP（M3b 傷害套用校準） */
+    for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+        for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
+            if (c->n_hp_expect == 0) break;
+            const int ti = st.active_slots[s][slot];
+            if (ti < 0) continue;
+            const long exp = c->hp_expect[s][slot];
+            const long got = st.mons[s][ti].hp;
+            if (got != exp) {
+                failf("HPe s%d slot%d 不符：C=%ld expected=%ld", s, slot, got, exp);
+            }
+        }
+    }
     if (g_case_fail == 0) {
         int checks = 0;
         for (int k = 0; k < trace.count; k++) checks += trace.snap[k].count + 1;
@@ -247,7 +263,7 @@ int main(int argc, char** argv) {
         if (strcmp(tag, "S") == 0 && n >= 4) {
             for (int w = 0; w < 4; w++) cd.seed_words[w] = (uint32_t)v[w];
             cd.has_seed = 1;
-        } else if (strcmp(tag, "M") == 0 && n >= 18) {
+        } else if (strcmp(tag, "M") == 0 && n >= 19) {
             const int s = (int)v[0], t = (int)v[1];
             MonConfig* cfg = &cd.cfg[s][t];
             memset(cfg, 0, sizeof(*cfg));
@@ -259,9 +275,15 @@ int main(int argc, char** argv) {
             for (int e = 0; e < 6; e++) cfg->evs[e] = (uint8_t)v[10 + e];
             cfg->nature_id = (uint8_t)v[16];
             cfg->tera_type = (uint8_t)v[17];
-            cfg->level = 50;
+            cfg->level = (uint8_t)v[18];
             cfg->gender = 0;
             cd.mon_lines[s][t] = 1;
+        } else if (strcmp(tag, "HPe") == 0 && n >= 3) {
+            const int s = (int)v[0], slot = (int)v[1];
+            if (s < SIDE_COUNT && slot < 2) {
+                cd.hp_expect[s][slot] = v[2];
+                cd.n_hp_expect++;
+            }
         } else if (strcmp(tag, "L") == 0 && n >= 3) {
             cd.active_slots[v[0]][v[1]] = (int8_t)v[2];
         } else if (strcmp(tag, "X") == 0 && n >= 2) {
