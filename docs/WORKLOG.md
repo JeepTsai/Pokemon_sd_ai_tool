@@ -55,7 +55,7 @@
   EncodedObservation 2280B/ActionMask 8B 已可直出；DLL 已含 encode）；
   後續批次：引擎 revealed_moves 事件驅動寫入（CTS 資料源）、完整
   ASAN Linux/Clang 補跑（既有備註）。
-- **Commit**：本 commit（M4-c）；hash 待回填。
+- **Commit**：`e0d135a`（M4-c）。
 
 ---
 
