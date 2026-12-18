@@ -420,6 +420,7 @@ async function main() {
       abilities: encodeAbilities(s.abilities),
       heightm: s.heightm ?? null,
       weightkg: s.weightkg ?? null,
+      maxHP: s.maxHP ?? null,   /* Shedinja maxHP=1 等固定 HP 覆寫（M3c-5） */
       genderRatio: encodeGenderRatio(s),
       tags: s.tags ?? [],
       isNonstandard: s.isNonstandard ?? null,

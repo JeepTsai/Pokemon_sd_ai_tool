@@ -2,6 +2,41 @@
 > 閬?嚗??唳??桀?銝嚗?啣?????銝?斗風?脯?> ??session / ??agent ?極????霈?祆???唳??殷?蝣箄??脣漲??漱霈??銝甇乓?> 瘥?閮?嚗??閬??湔?獢?霅??ommit??颲?/ 憸券??
 ---
 
+## 2026-12-18｜M3c-5 交付：Wonder Guard / Simple / Contrary / selfDrops / 物種固定 HP（123 案例 / 11115 檢查零誤差）
+
+- **摘要**：M3c-5 完成——
+  - **Wonder Guard**：TryHit 特性派發新增（非變化技 → runEffectiveness ≤ 0
+    （typeMod 累計：2x +1／0.5x -1／免疫 -2，q2 積運算）→ 擋下；
+    變化技穿透——wg_status_pass 案例）；Shedinja 之**物種固定 HP**
+    （SpeciesEntry.reserved → `hp_fixed`：extract `species.maxHP`（Shedinja=1）
+    → mon_recalc_stats 覆寫 stats[HP]＝maxhp——Showdown setSpecies
+    `species.maxHP` 語意；M3c-3 複驗 B10 之 wg_status_pass HP 76 vs 1 即此缺口）。
+  - **Simple / Contrary**：`apply_boost` 新增 ChangeBoost 語意（目標特性
+    Simple ×2／Contrary ×-1，於 getCappedBoost clamp 前套用；zpower 除外）。
+    案例：sim_simple_charm（charm -2 → Simple ×2 = -4）、
+    sim_contrary_growl（growl -1 → +1）。
+  - **selfDrops**：damaging 招式之 `move.self.boosts`（MOVE_FLAG_SELF_BOOST
+    bit25 + effect_arg2/arg3 編碼；encode_boost_arg_n 傷害招式分支
+    self.boosts 第 n-2 項）；hit 迴圈 phase C2（hit==1 時 random(100)
+    必擲 → attacker 套用——Close Combat def-1/spd-1、Spin Out spe-2；
+    多擊招式之 per-hit selfDrops 屬 M3d）。
+    案例：sd_closecombat、sd_spinout、sim_contrary_leafstorm
+    （Leaf Storm self spa-2 × Contrary = spa+2）。
+  - **實作備註**：selfDrops 之 moveHit 逐目標 loop（多目標 spread 招式之
+    self.drop 屬 rare——未建模，案例不用）；selfDrops 失敗之 didSomething
+    不影響主招式結果（Showdown selfDrops 回傳值被忽略——重讀 dist 確認）。
+- **校準**：案例 116 → **123**（+7：wg_earthquake、wg_status_pass、
+  sim_simple_charm、sim_contrary_growl、sim_contrary_leafstorm、
+  sd_closecombat、sd_spinout）；產生器確定（sha `5C812648…`）。
+- **驗證**：0 警告；staticdb 189（schema 2）；damage 409/13056；
+  **turn 123 案例/11115 檢查 fail=0**；sanitize-trap PASS。
+- **未處理（M3d 待辦）**：同種子多回合校準（守住 streak 第 2/3 次、睡眠/
+  冰凍倒數、Fake Out activeTurns、shiftpowder 等多回合語意、selfDrops 之
+  multihit per-hit、Endure×confusion 自傷邊界）；M3c-3/4 修復後複驗。
+- **Commit**：見本次提交。
+
+---
+
 ## 2026-12-18｜M3c-3 複驗（B10–B12 阻斷）＋ 修復：案例真實化/Flash Fire fast-path/accuracy mutation（116 案例 / 10485 檢查零誤差）
 
 - **複驗員（M3c-3＋B6–B9）判定 FAIL → B10–B12 全數修復**

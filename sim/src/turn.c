@@ -261,12 +261,20 @@ static int try_set_status(BattleState* s, int t_side, MonState* target,
     return 1;
 }
 
-/* battle.boost 單項（getCappedBoost + boostBy）：回傳實際階數變化（0 = 無變化=fail）。
+/* battle.boost 單項（ChangeBoost + getCappedBoost + boostBy）：
+ * 目標特性 Simple（×2）/ Contrary（×-1）於 cap 前套用（M3c-5；zpower 除外）。
+ * 回傳實際階數變化（0 = 無變化=fail）。
  * idx 依 BOOST_STAT_COUNT（0..6 = atk/def/spa/spd/spe/acc/eva）。 */
 static int apply_boost(MonState* mon, int idx, int delta) {
     /* 複驗員 B2：apply_boost 索引保護（arg 解碼出 idx 7 → OOB） */
     if (idx < 0 || idx >= BOOST_STAT_COUNT) return 0;
     if (delta == 0) return 0;
+    /* ChangeBoost 事件：Simple（×2）/ Contrary（×-1） */
+    if (mon->current_ability_id == ABILITY_SIMPLE) {
+        delta *= 2;
+    } else if (mon->current_ability_id == ABILITY_CONTRARY) {
+        delta = -delta;
+    }
     int cur = mon->boosts[idx];
     int capped = cur + delta;
     if (capped > 6) capped = 6;
@@ -830,6 +838,19 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                        tgts[i].side == act->side && !is_status_move) {
                 /* 隊友之非變化技 → 擋下 */
                 blocked = 1;
+            } else if (ab == ABILITY_WONDERGUARD && !is_status_move) {
+                /* onTryHit：runEffectiveness(move) <= 0 → 擋（typeMod 累計：
+                 * 2x +1、0.5x -1、免疫 -2；struggle 豁免未建模——案例不用） */
+                int type_mod = 0;
+                for (int t = 0; t < 2; t++) {
+                    const uint8_t dt = target->current_types[t];
+                    if (dt == TYPE_NONE) continue;
+                    const uint8_t q2 = staticdb_type_multiplier_q2(db, dt, mt);
+                    if (q2 == 0u) type_mod -= 2;
+                    else if (q2 < 4u) type_mod -= 1;
+                    else if (q2 > 4u) type_mod += 1;
+                }
+                if (type_mod <= 0) blocked = 1;
             }
             if (blocked) {
                 alive[i] = 0;
@@ -1135,6 +1156,22 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 }
             }
             if (!eff_ok) eff_fail++;
+        }
+
+        /* --- phase C2：selfDrops（damaging 招式之 moveData.self；step 4；
+         *     M3c-5）--- selfDrops 逐目標 loop 但 moveHit 以 source 為受方 →
+         *     每目標一次（selfDropped 閘門於非多擊時首擊後即 set →
+         *     單擊招式實質一次）；random(100) 必擲（chance undefined 恆成立）。
+         *     Simple/Contrary 由 apply_boost 之 ChangeBoost 處理。 */
+        if (damaging && (mv->effect_flags & MOVE_FLAG_SELF_BOOST) != 0u &&
+            hit == 1) {
+            /* random(100) 必擲（selfDrops：chance undefined → 恆成立） */
+            (void)gen5_random(&s->rng.gen5, 100u);
+            int b_idx = 0, b_delta = 0;
+            boost_arg_decode(mv->effect_arg2, &b_idx, &b_delta);
+            if (b_delta != 0) apply_boost(attacker, b_idx, b_delta);
+            boost_arg_decode(mv->effect_arg3, &b_idx, &b_delta);
+            if (b_delta != 0) apply_boost(attacker, b_idx, b_delta);
         }
 
         /* --- phase D：secondaries（傷害招式；per hit per target；B6：

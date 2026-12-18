@@ -1077,6 +1077,59 @@ addCase('ter_grassy_eq_weaken', {
   choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
 });
 
+/* ================================================================== */
+/* M3c-5：Wonder Guard / Simple / Contrary / selfDrops                   */
+/* ================================================================== */
+
+/* --- Wonder Guard：非絕對弱點之非變化技 → 免疫（typeMod 計算；零骰）--- */
+addCase('wg_earthquake', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['earthquake'] }), mon('Chansey')],
+  b: [mon('Shedinja', { evs: {}, ability: 'wonderguard' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Wonder Guard：變化技穿透（TW vs Shedinja → par 成立）--- */
+addCase('wg_status_pass', {
+  a: [mon('Garchomp', { evs: { spa: 32 }, moves: ['thunderwave'] }), mon('Chansey')],
+  b: [mon('Shedinja', { evs: {}, ability: 'wonderguard' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Simple：目標受階級減半之能力階級加倍（charm -2 → -4；cap -6）--- */
+addCase('sim_simple_charm', {
+  a: [mon('Garchomp', { evs: {}, moves: ['charm'] }), mon('Chansey')],
+  b: [mon('Swoobat', { evs: {}, ability: 'simple' }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Contrary：目標受階級反轉（growl atk -1 → +1）--- */
+addCase('sim_contrary_growl', {
+  a: [mon('Garchomp', { evs: {}, moves: ['growl'] }), mon('Chansey')],
+  b: [mon('Malamar', { evs: {}, ability: 'contrary' }), mon('Ferrothorn')],
+  choices: { p1: `move 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- Contrary × selfDrops：Leaf Storm self spa-2 → Contrary 反轉 spa+2 --- */
+addCase('sim_contrary_leafstorm', {
+  a: [mon('Serperior', { evs: { spa: 32 }, ability: 'contrary', moves: ['leafstorm'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- selfDrops：Close Combat self def-1/spd-1（隨機 100 必擲、arg2/arg3）--- */
+addCase('sd_closecombat', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['closecombat'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
+/* --- selfDrops：Spin Out self spe-2（單一 self 階級）--- */
+addCase('sd_spinout', {
+  a: [mon('Garchomp', { evs: { atk: 32 }, moves: ['spinout'] }), mon('Chansey')],
+  b: [mon('Blissey', { evs: {} }), mon('Ferrothorn')],
+  choices: { p1: `move 1 1, move 1`, p2: `move 1, move 1` },
+});
+
 /* ------------------------------------------------------------------ */
 /* 執行                                                                */
 /* ------------------------------------------------------------------ */

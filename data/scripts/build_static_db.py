@@ -292,8 +292,12 @@ def encode_move_flags_full(move):
     bits = encode_move_flags(move.get("flags"))
     if move.get("willCrit"):
         bits |= (1 << 23)
-    if move.get("category") == "Status" and move.get("ignoreImmunity") is False:
+    if (move.get("category") == "Status" and move.get("ignoreImmunity") is False):
         bits |= (1 << 24)
+    if move.get("category") != "Status":
+        sb = (move.get("self") or {}).get("boosts")
+        if isinstance(sb, dict) and sb and encode_boost_n(sb, 0):
+            bits |= (1 << 25)   # MOVE_FLAG_SELF_BOOST（effect_arg2/arg3 編碼）
     return bits
 
 
@@ -455,7 +459,13 @@ def _boost_source(move):
 
 
 def encode_boost_arg_n(move, n):
-    """MoveEntry.effect_arg2/arg3（schema 2）：第 2/3 項能力階級編碼。"""
+    """MoveEntry.effect_arg2/arg3（schema 2）：
+    傷害招式：self.boosts 第 n-2 項（arg2=第 1 項、arg3=第 2 項；M3c-5）；
+    變化技：boosts 第 n-1 項（arg1=secondary_arg=第 1 項）。"""
+    if move.get("category") != "Status":
+        sb = (move.get("self") or {}).get("boosts")
+        items = list(sb.items()) if isinstance(sb, dict) else []
+        return encode_boost_item(items[n - 2][0], items[n - 2][1]) if len(items) >= n - 1 else 0
     eff, src = _boost_source(move)
     if eff == 0 or src is None:
         return 0
@@ -976,6 +986,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
         t1 = map_type(t[1]) if len(t) > 1 else TYPE_NONE
         weight = float(s.get("weightkg") if s.get("weightkg") is not None else 0.0)
         gender = int(s.get("genderRatio") if s.get("genderRatio") is not None else 127) & 0xFF
+        hp_fixed = int(s.get("maxHP") or 0) & 0xFF   # Shedinja maxHP=1（M3c-5；0=無覆寫）
         flags = encode_species_flags(s)
         dex_payload += struct.pack(
             SPECIES_FMT,
@@ -983,7 +994,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             weight, forme_id, t0, t1,
             int(bs[0]) & 0xFF, int(bs[1]) & 0xFF, int(bs[2]) & 0xFF,
             int(bs[3]) & 0xFF, int(bs[4]) & 0xFF, int(bs[5]) & 0xFF,
-            gender, flags, 0,
+            gender, flags, hp_fixed,
         )
 
     num_moves = (max(moves_by_id.keys()) + 1) if moves_by_id else 1

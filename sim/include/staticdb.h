@@ -52,7 +52,7 @@ typedef struct {
     uint8_t  base_stats[STAT_COUNT]; /* HP/Atk/Def/SpA/SpD/Spe */
     uint8_t  gender_ratio;     /* 0=全雄, 254=全雌, 255=無性別, 其餘=round(M*254) */
     uint8_t  species_flags;    /* SPECIES_FLAG_*（bit0:Restricted, bit1:Mythical, bit2:Paradox, bit3:battle-only） */
-    uint8_t  reserved;
+    uint8_t  hp_fixed;         /* 物種固定 HP 覆寫（Shedinja maxHP=1；0=無） */
 } SpeciesEntry;
 
 _Static_assert(sizeof(SpeciesEntry) == 28, "SpeciesEntry must be 28 bytes");

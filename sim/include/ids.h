@@ -178,6 +178,7 @@ typedef enum {
 #define MOVE_FLAG_FUTUREMOVE  (1u << 22)
 #define MOVE_FLAG_WILLCRIT    (1u << 23)  /* 必定要害（引擎不擲 crit 骰） */
 #define MOVE_FLAG_STATUS_TYPE_IMMUNE (1u << 24)  /* 變化技仍受型別免疫（thunderwave ignoreImmunity:false） */
+#define MOVE_FLAG_SELF_BOOST   (1u << 25)  /* 傷害招式之 move.self.boosts（effect_arg2/arg3 編碼） */
 
 /* 招式 recoil_drain_pct：bit7 = 1 表 recoil，bit7 = 0 表 drain；低 7 bits 為百分比 */
 #define MOVE_RECOIL_FLAG      0x80u

@@ -85,6 +85,12 @@ void mon_recalc_stats(MonState* mon, const SpeciesEntry* entry) {
         }
         mon->stats[st] = (uint16_t)v;
     }
+    /* 物種固定 HP 覆寫（species.maxHP——Shedinja maxHP=1；M3c-5）：
+     * Showdown setSpecies：`if (this.species.maxHP) stats.hp = this.species.maxHP`
+     * → stats.hp 與 maxhp 皆為覆寫值。 */
+    if (entry->hp_fixed != 0u) {
+        mon->stats[STAT_HP] = entry->hp_fixed;
+    }
 }
 
 /* ------------------------------------------------------------------------- */
