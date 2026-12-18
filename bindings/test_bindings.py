@@ -1,7 +1,7 @@
 """test_bindings.py — M4-d 綁定層 e2e 驗證
 
 核心鎖：**跨語言確定性**——經 ctypes 的 256 場 rollout 聚合指紋必須
-等於 C 端 test_api 釘死值 0x719B49F0（同隊/同 leads/同 seed）——FFI
+等於 C 端 test_api 釘死值 0xE1830608（同隊/同 leads/同 seed；M3e 重釘）——FFI
 結構鏡像、PRNG 路徑、批次語意任一錯誤即爆。另以 OMP_NUM_THREADS=1
 子行程重跑同值（執行緒數無關之 OpenMP 確定性）。
 
@@ -96,8 +96,8 @@ def main() -> int:
                                 base_seed=0xC0FFEE42, n_games=256,
                                 max_turns=300)
         fp = fnv1a(arr.tobytes())
-        check(fp == 0x719B49F0,
-              f"256 場聚合指紋 == 0x719B49F0（實得 {fp:08x}）")
+        check(fp == 0xE1830608,
+              f"256 場聚合指紋 == 0xE1830608（實得 {fp:08x}）")
         check(int(arr["choice_retries"].sum()) == 0, "choice_retries 全 0")
         w = arr["winner"]
         check((w == 0).sum() > 0 and (w == 1).sum() > 0,
@@ -168,8 +168,8 @@ def main() -> int:
         [sys.executable, str(Path(__file__)), "--fingerprint"],
         capture_output=True, text=True, env=env, check=True)
     fp1 = int(out.stdout.strip(), 16)
-    check(fp1 == 0x719B49F0,
-          f"1 執行緒子行程指紋 == 0x719B49F0（實得 {fp1:08x}）")
+    check(fp1 == 0xE1830608,
+          f"1 執行緒子行程指紋 == 0xE1830608（實得 {fp1:08x}）")
 
     print(f"\n結果：PASS={PASS} FAIL={FAIL}")
     return 0 if FAIL == 0 else 1

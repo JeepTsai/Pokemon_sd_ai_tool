@@ -200,6 +200,7 @@ const VOLBITS = {
   protect: 1n << 0n, spikyshield: 1n << 1n, banefulbunker: 1n << 2n,
   burningbulwark: 1n << 3n, silktrap: 1n << 4n, endure: 1n << 5n,
   flinch: 1n << 6n, followme: 1n << 7n, ragepowder: 1n << 8n,
+  helpinghand: 1n << 9n,
   confusion: 1n << 24n, protosynthesis: 1n << 43n, quarkdrive: 1n << 44n,
   flashfire: 1n << 45n, unburden: 1n << 46n, focusenergy: 1n << 47n,
   charged: 1n << 48n, gastroacid: 1n << 49n, smackdown: 1n << 50n,
@@ -208,7 +209,7 @@ const VOLBITS = {
 const VOL_IGNORE = new Set(['stall', 'choicelock']);
 const STATUS_BIT = { brn: 8, par: 16, psn: 32, tox: 64, frz: 128 };
 const SIDE_COND_KEYS = ['tailwind', 'reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist'];
-const WX_ID = { '': 0, sunnyday: 1, raindance: 2, sandstorm: 3, snow: 4 };
+const WX_ID = { '': 0, sunnyday: 1, raindance: 2, sandstorm: 3, snow: 4, snowscape: 4, hail: 4 };
 const TER_ID = { '': 0, electricterrain: 1, grassyterrain: 2, psychicterrain: 3, mistyterrain: 4 };
 
 /* 回合末差分行（W / HPe / Stx / Sld / Fld） */
@@ -218,6 +219,13 @@ function dumpRoundEnd(battle, lines, caseName) {
     for (const slot of [0, 1]) {
       const p = battle.sides[sideN].active[slot];
       lines.push(`HPe ${sideN} ${slot} ${p ? p.hp : -1}`);
+    }
+  }
+  /* Itm：道具 ID（M3e：消耗型道具—種子/Focus Sash/樹果—跨回合比對） */
+  for (const sideN of [0, 1]) {
+    for (const slot of [0, 1]) {
+      const p = battle.sides[sideN].active[slot];
+      lines.push(`Itm ${sideN} ${slot} ${p && p.item ? idOf('items', p.item) : 0}`);
     }
   }
   for (const sideN of [0, 1]) {
@@ -356,6 +364,7 @@ const applyInject = (battle, c) => {
 };
 
 function runCase(c, seed) {
+  const preSeed = (seed ?? [1, 2, 3, 4]).slice();
   const battle = newBattle(c.a.map(specToMonSpec), c.b.map(specToMonSpec), seed);
   const inj = applyInject(battle, c);
   const initWords = battle.prng.rng.seed.slice();
@@ -368,8 +377,13 @@ function runCase(c, seed) {
   const remap = [0, 1].map((sd) => [0, 1, 2, 3, 4, 5]);
   const rebuildRemap = (sideN) => {
     remap[sideN] = battle.sides[sideN].pokemon.map((p) => {
-      const key = normName(p.species.name);
-      const orig = origSpecies[sideN].indexOf(key);
+      let key = normName(p.species.name);
+      let orig = origSpecies[sideN].indexOf(key);
+      /* Mega/形態變化：species.name 改變，改以 baseSpecies 回查原設定 */
+      if (orig < 0) {
+        key = normName(p.species.baseSpecies);
+        orig = origSpecies[sideN].indexOf(key);
+      }
       if (orig < 0) throw new Error(`remap 失敗：${p.species.name}`);
       if (origSpecies[sideN].indexOf(key, orig + 1) >= 0) {
         throw new Error(`remap 撞名物種：${p.species.name}（案例 ${c.name}）`);
@@ -419,6 +433,11 @@ function runCase(c, seed) {
     rebuildRemap(0);
     rebuildRemap(1);
     if (between.length) roundSnaps[r].endLines.push(...between.map(([side, slot, team]) => `Rp ${side} ${slot} ${team}`));
+    /* M3e：主動換人（switch action）亦會 swap side.pokemon 位置——每回合
+     * 重建 remap，讓後續回合快照 team 欄對回 M 行原始 team 編號。
+     * （無換人回合 remap 為 identity，既有案例輸出逐字不變。） */
+    rebuildRemap(0);
+    rebuildRemap(1);
   }
 
   /* 產生器端自檢（B10 空測教訓）：案例作者斷言 */
@@ -426,6 +445,9 @@ function runCase(c, seed) {
 
   const lines = [];
   lines.push(`T ${c.name}`);
+  /* M3e：leadInit 案例附 S0（battle ctor 前種子）——C 端以 S0 執行
+   * battle_start 後，須回到 S（Showdown ctor 後種子）。 */
+  if (c.leadInit) lines.push(`S0 ${preSeed.join(' ')}`);
   lines.push(`S ${initWords.join(' ')}`);
   const specsAll = [...c.a, ...c.b];
   specsAll.forEach((s, idx) => {
@@ -1187,6 +1209,554 @@ addCase({
     if (ferro.moveSlots[0].pp !== 19) {
       throw new Error(`spikes pp 應 19（20-1：敵方無 Pressure），實為 ${ferro.moveSlots[0].pp}`);
     }
+  } });
+}
+
+/* ------------------------------------------------------------------ */
+/* M3e：效果層觸發（lead 入場特性 / Mega 特性 / 主動換人特性・場地種子 /     */
+/*      Intimidate TryBoost・Defiant / Life Orb / Focus Sash / Sitrus /    */
+/*      Leftovers / Aurora Veil + Light Clay）                            */
+/* ------------------------------------------------------------------ */
+
+/* --- 25. lead 入場：Intimidate（敵方 atk -1）＋ Drought（晴 5 回合）；
+ *     同速平局（Incineroar/Chansey=80）餵 runSwitch 與 WeatherChange 的
+ *     PRNG 洗牌；S0 → S 驗證 battle_start 全程串流零誤差。 --- */
+{
+  const spec = {
+    name: 'mt_lead_intimidate_drought_tie',
+    leadInit: true,
+    a: [
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+      mon('Torkoal', { ability: 'drought', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { evs: { spe: 32 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { evs: { spe: 10 }, moves: ['splash', 'protect'] }),   /* 80＝Incineroar */
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const gc = b.sides[1].active[0];
+    const ch = b.sides[1].active[1];
+    if (gc.boosts.atk !== -1) throw new Error(`Garchomp atk 應 -1（Intimidate），實為 ${gc.boosts.atk}`);
+    if (ch.boosts.atk !== -1) throw new Error(`Chansey atk 應 -1（Intimidate），實為 ${ch.boosts.atk}`);
+    if (!b.field.isWeather('sunnyday')) throw new Error('Drought 未開晴');
+    if (b.field.weatherState.duration !== 3) {
+      throw new Error(`晴天剩餘回合應 3（5-2），實為 ${b.field.weatherState.duration}`);
+    }
+  } });
+}
+
+/* --- 26. 主動換入 Grassy Surge → TerrainChange → Sneasler 消耗 Grassy Seed
+ *     （def+1、item 清空、Unburden volatile）→ R2 速度 ×2 壓過 Hydreigon
+ *     （140→280 > 150；快照 Q speed/order 驗證）。 --- */
+{
+  const spec = {
+    name: 'mt_switchin_grassy_seed_unburden',
+    a: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Rillaboom', { ability: 'grassysurge', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { spe: 32 }, moves: ['splash', 'protect'] }),   /* 150 */
+      mon('Sneasler', { ability: 'unburden', item: 'grassyseed', moves: ['splash', 'protect'] }), /* 140 → 280 */
+    ],
+    rounds: [
+      { p1: 'switch 3, move 1', p2: 'move 1, move 1' },   /* R1：p1a → Rillaboom（Grassy Surge） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },     /* R2：Sneasler 應先手（Unburden ×2） */
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const sne = b.sides[1].active[1];
+    if (sne.item !== '') throw new Error(`Sneasler 應消耗 Grassy Seed（item=''），實為 '${sne.item}'`);
+    if (sne.boosts.def !== 1) throw new Error(`Sneasler def 應 +1，實為 ${sne.boosts.def}`);
+    if (!sne.volatiles.unburden) throw new Error('Sneasler 應有 unburden volatile');
+    if (b.field.terrain !== 'grassyterrain') throw new Error('場地應為 grassyterrain');
+    if (b.sides[0].active[0].species.name !== 'Rillaboom') throw new Error('Rillaboom 未換入');
+  } });
+}
+
+/* --- 27. 主動換入 Intimidate：Clear Body 擋下、Defiant 受降後 +2（淨 +1）。 --- */
+{
+  const spec = {
+    name: 'mt_switchin_intimidate_defiant_clearbody',
+    a: [
+      mon('Garchomp', { ability: 'clearbody', moves: ['splash', 'protect'] }),
+      mon('Kingambit', { ability: 'defiant', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'switch 3, move 1' },   /* R1：p2a → Incineroar */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const gc = b.sides[0].active[0];
+    const kb = b.sides[0].active[1];
+    if (gc.boosts.atk !== 0) throw new Error(`Clear Body 應擋下 Intimidate，atk=${gc.boosts.atk}`);
+    if (kb.boosts.atk !== 1) throw new Error(`Defiant 應淨 +1（-1+2），atk=${kb.boosts.atk}`);
+  } });
+}
+
+/* --- 28. Mega 特性 onStart：Charizard-Mega-Y Drought 於 Mega 行動觸發。 --- */
+{
+  const spec = {
+    name: 'mt_mega_drought',
+    a: [
+      mon('Charizard', { ability: 'blaze', item: 'charizarditey', moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 mega, move 1', p2: 'move 1, move 1' },   /* R1：Mega → Drought */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const z = b.sides[0].active[0];
+    if (z.species.id !== 'charizardmegay') throw new Error(`應 Mega 成 charizardmegay，實為 ${z.species.id}`);
+    if (!b.field.isWeather('sunnyday')) throw new Error('Mega Drought 未開晴');
+  } });
+}
+
+/* --- 29. Intimidate TryBoost：Guard Dog 反 +1 atk、Clear Amulet 擋降。 --- */
+{
+  const spec = {
+    name: 'mt_switchin_intimidate_guarddog_clearamulet',
+    a: [
+      mon('Garchomp', { ability: 'guarddog', moves: ['splash', 'protect'] }),
+      mon('Chansey', { item: 'clearamulet', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'switch 3, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const gc = b.sides[0].active[0];
+    const ch = b.sides[0].active[1];
+    if (gc.boosts.atk !== 1) throw new Error(`Guard Dog 應 +1 atk，實為 ${gc.boosts.atk}`);
+    if (ch.boosts.atk !== 0) throw new Error(`Clear Amulet 應擋降，atk=${ch.boosts.atk}`);
+  } });
+}
+
+/* --- 30. Life Orb 反傷（10%）與 Magic Guard 免疫；R2 打守住（moveResult
+ *     false）不再反傷。 --- */
+{
+  const spec = {
+    name: 'mt_lifeorb_recoil_magicguard',
+    a: [
+      mon('Garchomp', { item: 'lifeorb', moves: ['dragonclaw', 'protect'] }),
+      mon('Chansey', { ability: 'magicguard', item: 'lifeorb', moves: ['dragonclaw', 'splash'] }),
+    ],
+    b: [
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1 1', p2: 'move 1, move 1' },        /* R1：雙攻命中 → Garchomp 反傷、Chansey Magic Guard 免 */
+      { p1: 'move 1 1, move 1 1', p2: 'move 2, move 1' },        /* R2：Ferrothorn 守住 → 無反傷 */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const gc = b.sides[0].active[0];
+    const ch = b.sides[0].active[1];
+    const hp1 = (r, s, slot) => {
+      const l = snaps[r].endLines.find((x) => x.startsWith(`HPe ${s} ${slot} `));
+      return parseInt(l.split(' ')[3], 10);
+    };
+    const gcR1 = hp1(0, 0, 0), gcR2 = hp1(1, 0, 0);
+    const chR1 = hp1(0, 0, 1);
+    if (!(gcR1 === gc.maxhp - Math.floor(gc.maxhp / 10))) {
+      throw new Error(`Garchomp R1 應反傷 max/10=${Math.floor(gc.maxhp / 10)}（max=${gc.maxhp}, hp R1=${gcR1}）`);
+    }
+    if (gcR2 !== gcR1) throw new Error(`R2 打守住不應反傷（R1=${gcR1}, R2=${gcR2}）`);
+    if (chR1 !== ch.maxhp) throw new Error(`Magic Guard 應免 Life Orb 反傷（hp=${chR1}/${ch.maxhp}）`);
+  } });
+}
+
+/* --- 31. Focus Sash：滿血被一擊必殺 → 1 HP、消耗道具、Unburden 啟動。 --- */
+{
+  const spec = {
+    name: 'mt_focussash_unburden',
+    a: [
+      mon('Garchomp', { evs: { atk: 32 }, moves: ['dragonclaw', 'splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Sneasler', { ability: 'unburden', item: 'focussash', moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    boosts: [[0, 0, 0, 6]],   /* Garchomp atk +6：龙爪一擊必殺 */
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },   /* R1：Sash 保 1 HP + Unburden */
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },     /* R2：splash 觀察 Unburden 速度線 */
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const sne = b.sides[1].active[0];
+    if (sne.hp !== 1) throw new Error(`Focus Sash 應保 1 HP，實為 ${sne.hp}`);
+    if (sne.item !== '') throw new Error(`Focus Sash 應消耗，item='${sne.item}'`);
+    if (!sne.volatiles.unburden) throw new Error('Focus Sash 消耗應觸發 Unburden');
+  } });
+}
+
+/* --- 32. Sitrus Berry（onUpdate 半血以下 → 吃果回 1/4）＋ Leftovers（residual
+ *     回 1/16）。 --- */
+{
+  const spec = {
+    name: 'mt_sitrus_leftovers',
+    a: [
+      mon('Garchomp', { moves: ['dragonclaw', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Ferrothorn', { item: 'sitrusberry', moves: ['splash', 'protect'] }),
+      mon('Chansey', { item: 'leftovers', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[1, 0, 90], [1, 1, 100]],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const ferro = b.sides[1].active[0];
+    const ch = b.sides[1].active[1];
+    if (ferro.item !== '') throw new Error(`Ferrothorn 應已吃 Sitrus，item='${ferro.item}'`);
+    if (ch.item !== 'leftovers') throw new Error(`Chansey 應保留 Leftovers，item='${ch.item}'`);
+    const hp1 = (r, s, slot) => parseInt(snaps[r].endLines.find((x) => x.startsWith(`HPe ${s} ${slot} `)).split(' ')[3], 10);
+    const chR1 = hp1(0, 1, 1);
+    if (chR1 !== 100 + Math.floor(ch.maxhp / 16)) {
+      throw new Error(`Leftovers R1 應回 ${Math.floor(ch.maxhp / 16)}（hp=${chR1}）`);
+    }
+    const ferroR1 = hp1(0, 1, 0);
+    if (!(ferroR1 > 90 && ferroR1 <= ferro.maxhp)) {
+      throw new Error(`Sitrus R1 未回復（hp=${ferroR1}）`);
+    }
+  } });
+}
+
+/* --- 33. Aurora Veil：雪天（Snow Warning）＋Light Clay → 成功且 duration 8；
+ *     R1 末倒數為 7。 --- */
+{
+  const spec = {
+    name: 'mt_auroraveil_snow_lightclay',
+    leadInit: true,
+    a: [
+      mon('Abomasnow', { ability: 'snowwarning', moves: ['splash', 'protect'] }),
+      mon('Ninetales-Alola', { ability: 'pressure', item: 'lightclay', moves: ['auroraveil', 'splash'] }),
+    ],
+    b: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：Ninetales 開極光幕 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const av = b.sides[0].sideConditions.auroraveil;
+    if (!av) throw new Error('Aurora Veil 未成功（雪天+Light Clay）');
+    if (av.duration !== 6) throw new Error(`Aurora Veil 剩餘應 6（8-2），實為 ${av.duration}`);
+    if (!b.field.isWeather('snowscape')) throw new Error('Snow Warning 未開雪');
+  } });
+}
+
+/* --- 34. Aurora Veil 無雪 → Try 失敗（無 side condition、PP 照扣）。 --- */
+{
+  const spec = {
+    name: 'mt_auroraveil_fail_nosnow',
+    a: [
+      mon('Ninetales-Alola', { ability: 'pressure', item: 'lightclay', moves: ['auroraveil', 'splash'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].sideConditions.auroraveil) throw new Error('無雪天 Aurora Veil 不應成功');
+    const nt = b.sides[0].active[0];
+    if (nt.moveSlots[0].pp !== 19) throw new Error(`Aurora Veil PP 應 20-1=19，實為 ${nt.moveSlots[0].pp}`);
+  } });
+}
+
+/* --- 35. Helping Hand：優先度 +5 先行 → 隊友獲得 helpinghand volatile
+ *     （BasePower ×1.5；prio 10 與其他 BP 修正不同序）→ 龙爪傷害提升；
+ *     回合末 duration 1 清除（Stx vol 低 32 位 bit9 = 0）。 --- */
+{
+  const spec = {
+    name: 'mt_helpinghand_boost',
+    a: [
+      mon('Chansey', { moves: ['helpinghand', 'splash', 'protect'] }),
+      mon('Garchomp', { moves: ['dragonclaw', 'splash', 'protect'] }),
+    ],
+    b: [
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 -2, move 1 1', p2: 'move 1, move 1' },
+      { p1: 'move 2, move 2', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    if (!b.log.some((l) => l.includes('Helping Hand'))) {
+      throw new Error('Helping Hand 未發動');
+    }
+    const ferroR1 = parseInt(snaps[0].endLines.find((x) => x.startsWith('HPe 1 0 ')).split(' ')[3], 10);
+    if (!(ferroR1 < 149)) throw new Error(`Ferrothorn 應受 Helping Hand 增傷龙爪（hp=${ferroR1}）`);
+    const stxGc = snaps[0].endLines.find((x) => x.startsWith('Stx 0 1 '));
+    const volLo = BigInt(stxGc.split(' ')[3]);
+    if ((volLo & (1n << 9n)) !== 0n) throw new Error('Helping Hand volatile 應於回合末清除');
+  } });
+}
+
+/* ------------------------------------------------------------------ */
+/* M3e-fix：擊倒替補 SwitchIn 事件（instaswitch→runSwitch）＋ Intimidate   */
+/*          TryBoost 補完（Oblivious/Own Tempo/Scrappy/Hyper Cutter/      */
+/*          Mist/White Herb）                                             */
+/* ------------------------------------------------------------------ */
+
+/* --- 36. 擊倒替補換入 Intimidate → 敵方 atk -1（R1 末 between commit） --- */
+{
+  const spec = {
+    name: 'mt_faint_replace_intimidate',
+    a: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { evs: { spa: 32 }, moves: ['earthquake', 'splash'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 1, 10]],
+    between: { 1: [[0, 1, 2]] },
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：地震擊倒 Chansey */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Incineroar 已換入 */
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[1].species.name !== 'Incineroar') throw new Error('Incineroar 未替補');
+    if (b.sides[1].active[0].boosts.atk !== -1 || b.sides[1].active[1].boosts.atk !== -1) {
+      throw new Error(`擊倒替補 Intimidate 應使敵方 atk -1（${b.sides[1].active[0].boosts.atk},${b.sides[1].active[1].boosts.atk}）`);
+    }
+  } });
+}
+
+/* --- 37. 擊倒替補 Grassy Surge → TerrainChange → 場上 Sneasler 消耗
+ *     Grassy Seed + Unburden；Rillaboom/Hydreigon 同速（118）餵 Update 與
+ *     Weather/Terrain 排序平局 PRNG。 --- */
+{
+  const spec = {
+    name: 'mt_faint_replace_surge_seed',
+    a: [
+      mon('Sneasler', { ability: 'unburden', item: 'grassyseed', moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Rillaboom', { ability: 'grassysurge', evs: { spe: 13 }, moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { moves: ['earthquake', 'splash'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 1, 10]],
+    between: { 1: [[0, 1, 2]] },
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const sne = b.sides[0].active[0];
+    if (sne.item !== '') throw new Error(`Sneasler 應消耗 Grassy Seed，item='${sne.item}'`);
+    if (sne.boosts.def !== 1) throw new Error(`Sneasler def 應 +1，實為 ${sne.boosts.def}`);
+    if (!sne.volatiles.unburden) throw new Error('Sneasler 應有 unburden volatile');
+    if (b.field.terrain !== 'grassyterrain') throw new Error('擊倒替補 Grassy Surge 未開場地');
+  } });
+}
+
+/* --- 38. 擊倒替補 Drought → 晴（Torkoal/Ferrothorn 同速 40 餵排序 PRNG） --- */
+{
+  const spec = {
+    name: 'mt_faint_replace_drought',
+    a: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Torkoal', { ability: 'drought', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { moves: ['earthquake', 'splash'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 1, 10]],
+    between: { 1: [[0, 1, 2]] },
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (!b.field.isWeather('sunnyday')) throw new Error('擊倒替補 Drought 未開晴');
+    if (b.sides[0].active[1].species.name !== 'Torkoal') throw new Error('Torkoal 未替補');
+  } });
+}
+
+/* --- 39. Intimidate TryBoost：Oblivious / Own Tempo 擋降 --- */
+{
+  const spec = {
+    name: 'mt_intimidate_tryboost_oblivious_owntempo',
+    a: [
+      mon('Garchomp', { ability: 'oblivious', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'owntempo', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'switch 3, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[0].boosts.atk !== 0 || b.sides[0].active[1].boosts.atk !== 0) {
+      throw new Error(`Oblivious/Own Tempo 應擋降（${b.sides[0].active[0].boosts.atk},${b.sides[0].active[1].boosts.atk}）`);
+    }
+  } });
+}
+
+/* --- 40. Intimidate TryBoost：Scrappy / Hyper Cutter 擋降 --- */
+{
+  const spec = {
+    name: 'mt_intimidate_tryboost_scrappy_hypercutter',
+    a: [
+      mon('Garchomp', { ability: 'scrappy', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'hypercutter', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'switch 3, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[0].boosts.atk !== 0 || b.sides[0].active[1].boosts.atk !== 0) {
+      throw new Error(`Scrappy/Hyper Cutter 應擋降（${b.sides[0].active[0].boosts.atk},${b.sides[0].active[1].boosts.atk}）`);
+    }
+  } });
+}
+
+/* --- 41. White Herb onAnySwitchIn priority -2：Intimidate 降 atk 後清零
+ *     並消耗道具（Garchomp atk 0、item 0；Chansey 仍 -1）。 --- */
+{
+  const spec = {
+    name: 'mt_intimidate_whiteherb',
+    a: [
+      mon('Garchomp', { item: 'whiteherb', moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'switch 3, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const gc = b.sides[0].active[0];
+    const ch = b.sides[0].active[1];
+    if (gc.boosts.atk !== 0) throw new Error(`White Herb 應清 atk 負向，實為 ${gc.boosts.atk}`);
+    if (gc.item !== '') throw new Error(`White Herb 應消耗，item='${gc.item}'`);
+    if (ch.boosts.atk !== -1) throw new Error(`Chansey 應 -1，實為 ${ch.boosts.atk}`);
+  } });
+}
+
+/* --- 42. Mist（allySide onTryBoost）：阻擋 Intimidate 降 atk --- */
+{
+  const spec = {
+    name: 'mt_intimidate_mist',
+    a: [
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['mist', 'splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },          /* R1：Chansey 開 Mist */
+      { p1: 'move 1, move 2', p2: 'switch 3, move 1' },        /* R2：Incineroar 換入 → Mist 擋 Intimidate */
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[0].boosts.atk !== 0 || b.sides[0].active[1].boosts.atk !== 0) {
+      throw new Error(`Mist 應擋 Intimidate（${b.sides[0].active[0].boosts.atk},${b.sides[0].active[1].boosts.atk}）`);
+    }
+    if (!b.sides[0].sideConditions.mist) throw new Error('Mist side condition 應存在');
+  } });
+}
+
+/* --- 43. White Herb 持有者本身作為 lead switch-in 同批受雙 Intimidate：
+ *     Showdown 只有 onAnySwitchIn priority -2 handler（有 onAnySwitchIn
+ *     時 getCallback 不 fallback onStart）→ 兩次降 atk 後一次清除；
+ *     Rillaboom 105 介於 Arcanine115/Incineroar80 之間（若多建一個
+ *     priority0 onSwitchIn handler 會在中間誤消耗 → 最終 atk -1）。 --- */
+{
+  const spec = {
+    name: 'mt_lead_intimidate_whiteherb_switchin',
+    leadInit: true,
+    a: [
+      mon('Rillaboom', { ability: 'pressure', item: 'whiteherb', moves: ['splash', 'protect'] }),
+      mon('Garchomp', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Arcanine', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const rb = b.sides[0].active[0];
+    const gc = b.sides[0].active[1];
+    if (rb.boosts.atk !== 0) throw new Error(`Rillaboom 應被 White Herb 清零，實為 ${rb.boosts.atk}`);
+    if (rb.item !== '') throw new Error(`White Herb 應消耗，item='${rb.item}'`);
+    if (gc.boosts.atk !== -2) throw new Error(`Garchomp 應受雙 Intimidate -2，實為 ${gc.boosts.atk}`);
   } });
 }
 

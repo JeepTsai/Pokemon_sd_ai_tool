@@ -5,6 +5,39 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M3e：C 模擬器效果／觸發層第一批（入場特性・Mega 特性・場地道具・Intimidate TryBoost・Life Orb/Focus Sash/Sitrus/Leftovers・Helping Hand・Aurora Veil）
+
+- **背景**：Phase 2 replay→sim 5 場 OTS 嚴格 HP 停損，根因之一為 `sim/` 缺入場特性/道具/效果觸發層（非傷害公式）；先補引擎並產出 Showdown oracle 校準案例。
+- **交付（`sim/`＋`data/scripts/`＋案例）**：
+  - `sim/src/turn.c`：
+    - `battle_start()`（`turn.h` 匯出；`api.c reset_core` 呼叫）＝ Showdown `start` action：4 隻 lead `switchIn`（runSwitch 窗口插入 PRNG）→ `runSwitch` 吸收 → `speedSort(allActive)` → `fieldEvent('SwitchIn', switchersIn)` → `eachEvent('Update')` → `endTurn`（turn=1、active_turns=1）。
+    - SwitchIn handler 排序（order/priority/speed−speedOrderIdx/4/subOrder ability7・item8/effectOrder＋平局 PRNG 洗牌）與派發：Drought/Drizzle/Sand Stream/Snow Warning、Grassy/Psychic/Electric/Misty Surge（setWeather/setTerrain：同天氣/同場地 fail 無事件；WeatherChange/TerrainChange `eachEvent` speedSort 平局 PRNG）、Intimidate（TryBoost：Clear Body/White Smoke/Full Metal Body/Inner Focus/Guard Dog/Clear Amulet/Mirror Armor；AfterEachBoost：Defiant/Competitive；Simple/Contrary/boost cap）。
+    - `exec_mega`：Mega 特性 `Start` 事件（Drought/Sand Stream/Snow Warning/Surge；Champions 測試 Charizard-Mega-Y）。
+    - 道具觸發：四種場地種子（onStart/onTerrainChange 消耗、def/spd+1、AfterUseItem→Unburden bit46；statcalc 既有 ×2 速度接上）、Life Orb 反傷（AfterMoveSecondarySelf：maxhp/10 trunc、Magic Guard 免疫、moveResult false 不反傷）、Focus Sash（onDamagePriority -40，滿血必殺保 1 HP＋消耗＋Unburden）、Sitrus Berry（onUpdate per-hit/loop-end Update；hp*2<=max、回 max/4）、Leftovers（residual order5/sub4，回 max/16 trunc）。
+    - Helping Hand（effect_id 18：build_static_db 同步；priority +5、adjacentAlly、onTryHit 需 newlySwitched(active_turns==0) 或 queue.willMove；volatile duration1、BP prio10 chainModify 1.5（onRestart 2.25）、residual 清除；DamageMon flags 0x02/0x04）。
+    - Aurora Veil：無雪天 onTry fail（PP 已扣）；Light Clay 延長 reflect/lightscreen/auroraveil 至 8 回合。
+  - **複驗員第一輪阻斷修復（M3e-fix）**：
+    - Helping Hand targetless（`TARGET_ADJACENT_ALLY` target_side=0xFF）：`turn_step` 取同側另一槽存活隊友、照 `sample([ally])` 消耗 1 顆 `gen5_random(1)`（getActionSpeed 不再重試骰）；`api.c random_choice` 顯式填隊友槽；`test_turn.c` 加「advance 1 顆＋顯式目標」全狀態對照單元測試。
+    - 擊倒替補事件：`battle_replace_commit(s, db)` 新簽章——依舊 active 速度 speedSort instaswitch（同速 PRNG shuffle）→ 逐 instaswitch 以 insertChoice 窗口插入 runSwitch（新個體速度）→ 非最後一個跳過 Update、最後一個跑 Update → runSwitch 批次 fieldEvent SwitchIn（Intimidate/Drought/Surge/種子/White Herb）→ Update → endTurn；`battle_replace_apply` 以新個體 last_move_target 暫存舊 team 索引供排序後復原。
+    - Intimidate TryBoost 補 Oblivious/Own Tempo/Scrappy/Hyper Cutter/Mist（排序：TR 時 Mist 先、非 TR Mirror Armor 先反彈）；SwitchIn handler 補 White Herb onAnySwitchIn priority -2（**只有**此 handler；effect 定義 onAnySwitchIn 時 getCallback 不 fallback 自身 onSwitchIn→onStart），負向 boost 歸零＋消耗＋Unburden；handler 陣列擴至 16、fainted 仍納排序再執行跳過；補 Sturdy onDamage -30（Endure 後 Sash 前）。
+    - eachEvent 排序 `collect_sort_actives(include_fainted)`：Update/WeatherChange/TerrainChange/BeforeTurn 與 residual eachEvent('Weather') 排除 `MON_PERM_FAINTED`，僅 runSwitch/SwitchIn 用 include_fainted=1；residual guard 改 `n+12>96`；Sitrus/Leftovers heal 補 `battle.heal` 最小 1 HP 邊界。
+  - 校準：`gen_multiturn_cases.mjs` 新增案例 25–43（lead Intimidate/Drought 同速交錯 PRNG、Mega Drought、主動換入 Grassy Surge→Grassy Seed+Unburden 速度、Intimidate Clear Body/Defiant/Guard Dog/Clear Amulet/Oblivious/Own Tempo/Scrappy/Hyper Cutter/Mist/White Herb、lead 雙 Intimidate＋White Herb 持有者自身換入、Life Orb/Magic Guard/protect、Focus Sash+Unburden、Sitrus+Leftovers、Aurora Veil 雪+Light Clay/無雪 fail、Helping Hand 增傷、擊倒替補 Intimidate/Surge+Seed/Drought）；新增 `S0`（lead 事件前種子→C battle_start 後須回到 S）、`Itm`（回合末道具 ID）行；換人回合後重建 team remap（Mega 以 baseSpecies 回查）；修正 `WX_ID` 加 snowscape/hail→4。
+  - `test_turn.c` 同步解析 S0/Itm＋targetless Helping Hand 單元；`build_static_db.py` effect_id 18 + 重生成 `staticdb.bin`/`manifest.json`。
+  - 校準指紋重釘：`test_api`/`bindings/test_bindings.py`/`Makefile` 256 場 rollout 聚合指紋 `0x719B49F0 → 0xE1830608`（rollout 中 Gyarados 換入/擊倒替補 Intimidate 觸發＋替補流程修正；策略未變）。
+  - 文件：`.okf/oracle-notes.md` §8 M3e 事實；`.okf/map-sim-engine.md`；`data/README.md`。
+- **驗證**：
+  - `node data/scripts/gen_multiturn_cases.mjs --check` → PASS（43 案例）。
+  - `mingw32-make test` → 全綠：test_staticdb PASS=189；damage 409/13056 PASS；turn checks=12558 PASS（T 行 139）；multiturn 43 案 / checks=11736 PASS；test_api PASS=78；test_encode PASS=52。
+  - `mingw32-make sanitize-trap` → 全綠（同上案例數）。
+  - `mingw32-make test-bindings` → 26 PASS、指紋 0xE1830608（含 OMP_NUM_THREADS=1 子行程同值）。
+  - replay_to_sim 100 場（5 OTS）：嚴格 `--hp-tolerance 0` 仍 5 場前 1–2 回合 hp mismatch 停損（turns 7/36；EV 全 0 近似主導）；`--hp-tolerance 100` → ok=1/5、stopped=4、turns 22/36（剩餘為 Commander/EV 等未建模機制不同步）。
+  - `python data/scripts/repo_guard.py` / `check_worklog.py`：PASS（commit 前再跑）。
+  - c-sim-verifier 第一輪：編譯/測試/sanitize-trap/ABI/bindings/bench 全 PASS，提出 3 阻斷（Helping Hand targetless、擊倒替補未跑 SwitchIn、TryBoost 不完整）＋非阻斷；第二輪：第一輪阻斷 1/2 關閉、TryBoost 通過，但指出 White Herb 多建自身 onSwitchIn handler（新阻斷）；已移除該 handler、補案例 43（lead 雙 Intimidate＋White Herb 自身換入）、修正 Mist/Mirror Armor 排序、residual Weather 排序排除 fainted、補 Sturdy -30。**第三輪複驗 PASS、無阻斷**：`-B test` 零警告全綠（staticdb 189 / damage 409+13056 / turn 12558 / multiturn 43 案 11736 / api 78 / encode 52）、`sanitize-trap` 全綠（Windows MinGW 無 ASAN runtime，完整 ASAN 待 Linux/Clang）、gen `--check` PASS、ABI `BattleState=1440`、bindings 26 PASS 指紋 `0xE1830608`（含 OMP=1）、bench 20k 場 8T 83,682 場/s（1T 19,120、agg_fnv d5d20ed5、retries 0）。
+- **待辦 / 風險**：Commander、Weather Ball/Terrain Pulse 動態屬性/威力、Air Balloon 破、Throat Spray/Weakness Policy/其他樹果、Protosynthesis/Quark Drive 自動天氣/場地觸發、Natural Cure/Regenerator 等 SwitchOut 事件尚未建模；weather suppression (Cloud Nine/Air Lock)、Red Orb/Blue Orb 例外、Klutz/Embargo/Magic Room/Unnerve、Sand Force 沙暴免疫、White Herb 其餘 callback（onAnyAfterMega/onAnyAfterMove/onResidual）、Mirror Armor 反彈未再過來源 TryBoost、Sheer Force 副效果/增傷（Life Orb 反傷抑制）、Ripen + Sitrus、targetless HH 無隊友邊界顯式阻斷未處理；EV 未知問題仍在，重播需保留近似標記。
+- **Commit**：待提交。
+
+---
+
 ## 2026-12-19｜Phase 2：Replay → C 模擬器重播（replay_to_sim.py）＋OTS 實測 100 場（5 OTS）分歧停損
 
 - **交付（`data/scripts/replay_to_sim.py`；Phase 2 BC 資料管線第三步）**：

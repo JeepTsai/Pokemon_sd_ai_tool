@@ -434,6 +434,7 @@ STATUS_MOVE_EFFECT_SIDE      = 7
 STATUS_MOVE_EFFECT_FIELD     = 8
 STATUS_MOVE_EFFECT_CONFUSION = 9
 STATUS_MOVE_EFFECT_INSTRUCT  = 16   # M3d-2 批六二：instruct.onHit（佇列插入重複 action）
+STATUS_MOVE_EFFECT_HELPING_HAND = 18   # M3e：Helping Hand（volatile helpinghand）
 STATUS_MOVE_EFFECT_HAZARD    = 17   # M3d-2 批六三：foeSide hazard（addSideCondition；
                                     # arg bits0..2 = HAZARD_VARIANTS 種類）
 
@@ -546,6 +547,8 @@ def encode_move_effect(move):
         ter_code = TERRAIN_ID.get(ter.lower())
         if ter_code is not None:
             return 15   # arg = TerrainID
+    if name == "helpinghand":
+        return STATUS_MOVE_EFFECT_HELPING_HAND
     if move.get("volatileStatus") == "confusion":
         return STATUS_MOVE_EFFECT_CONFUSION
     if name in PROTECT_VARIANTS:

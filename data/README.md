@@ -66,9 +66,35 @@ reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 
 回傳 `status="no_showteam"` 略過。
 
 已知近似：能力點數全 0、PRNG seed 由 replay_id 衍生、模擬器未支援機制
-（Helping Hand 增傷、Grassy Seed、Commander 等）→ 實測 100 場（5 OTS）
-在嚴格 `--hp-tolerance 0` 下 5 場皆於前 1–2 回合 hp mismatch 停損；
-`--hp-tolerance 100` 下可重播 23/36 回合但仍因替換/機制不同步停止。
+（Commander、Weather Ball 動態屬性/威力等）→ 實測 100 場（5 OTS）
+在嚴格 `--hp-tolerance 0` 下 5 場皆於前 1–2 回合 hp mismatch 停損
+（M3e 補齊 Intimidate/天氣與場地特性/Mega 特性/Grassy Seed+Unburden/
+Helping Hand/Life Orb/Focus Sash/Sitrus/Leftovers/Aurora Veil 後仍以
+EV 全 0 近似主導）；`--hp-tolerance 100` 下 1/5 ok、stopped=4、
+turns_simulated=22/36，剩餘停點為替換/機制不同步。
+
+## 效果層校準案例（`scripts/gen_multiturn_cases.mjs`，M3e）
+
+M3d 多回合產生器現同時覆蓋效果層觸發（案例 25–43）：新增 `S0` 行
+（lead 事件前種子）與 `Itm` 行（每回合場上道具 ID）——含 `S0` 的案例
+由 C `battle_start` 以 S0 執行開局入場事件後，必須回到 `S`（Showdown
+ctor 後種子）並符合全部 W/HPe/Stx/Itm/Fld 比對。主動換人回合後
+generator 會重建 team remap（Showdown `switchIn` 會 swap
+`side.pokemon` 位置），Mega 形態以 `baseSpecies` 回查原 team 編號。
+校準範圍：lead/換入 Intimidate（TryBoost：Clear Body/Guard Dog/Clear
+Amulet/Defiant/Oblivious/Own Tempo/Scrappy/Hyper Cutter/Mist/White
+Herb）、Drought/Drizzle/Sand Stream/Snow Warning、四種 Surge 場地、
+Mega Drought、Grassy Seed+Unburden、Life Orb 反傷/Magic Guard、Focus
+Sash、Sitrus Berry、Leftovers、Aurora Veil（雪天+Light Clay/無雪
+失敗）、Helping Hand（含 targetless 單元測試）、擊倒替補
+Intimidate/Surge+Seed/Drought（instaswitch→runSwitch 事件流程）、
+lead 同批雙 Intimidate＋White Herb 持有者自身換入（onAnySwitchIn 單一
+handler 驗證）。
+
+```
+node data/scripts/gen_multiturn_cases.mjs          # 覆寫 multiturn_cases.txt
+node data/scripts/gen_multiturn_cases.mjs --check  # 確定性比對
+```
 
 ```
 python data/scripts/test_replay_to_sim.py        # 離線單元測試（合成 OTS fixture）

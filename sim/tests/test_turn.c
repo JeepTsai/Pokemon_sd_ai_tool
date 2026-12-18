@@ -60,6 +60,8 @@ typedef struct {
     int n_sld;
     long haz_expect[SIDE_COUNT];   /* M3d-2 批六三：hazard_flags（Haz 行） */
     int n_haz;
+    long itm_expect[SIDE_COUNT][2];   /* M3e：道具 ID（Itm 行） */
+    int n_itm;
     long fld_expect[5];
     int n_fld;
     int no_op;   /* 期望 turn_step 回 -3（choice 無效：fakeout disable 路徑） */
@@ -138,6 +140,8 @@ typedef struct {
     int n_snaps;
     int has_seed;
     uint32_t seed_words[4];
+    int has_s0;                     /* M3e：S0 行＝lead 事件前種子（battle_start） */
+    uint32_t seed0_words[4];
     /* 多回合（M3d-1）：A/P/Q/R 累積於上方單回合欄位，遇 W 行封裝進 mt[] */
     int is_mt;
     MTRound mt[MT_MAX_ROUNDS];
@@ -361,8 +365,23 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
             }
         }
         for (int k = 0; k < 2; k++) st.active_slots[s][k] = c->active_slots[s][k];
-        st.sides[s].tailwind_turns = c->tailwind_turns[s];
     }
+    st.winner = -1;
+    if (c->has_s0) {
+        /* M3e：lead 入場事件校準——以事件前種子執行 battle_start，之後比對
+         * PRNG 是否等於 S 行（Showdown ctor 後種子）與注入後狀態。 */
+        gen5_seed(&st.rng.gen5, c->seed0_words[0], c->seed0_words[1],
+                  c->seed0_words[2], c->seed0_words[3]);
+        battle_start(&st, db);
+    } else {
+        st.turn = 1;
+        st.phase = PHASE_TURN_ACTION;
+        st.game_over = 0;
+        st.winner = -1;
+        gen5_seed(&st.rng.gen5, c->seed_words[0], c->seed_words[1],
+                  c->seed_words[2], c->seed_words[3]);
+    }
+    for (int s = 0; s < SIDE_COUNT; s++) st.sides[s].tailwind_turns = c->tailwind_turns[s];
     st.field.trick_room_turns = c->trick_room_turns;
     for (int i = 0; i < c->n_boost; i++) {
         const int s = (int)c->boost_inj[i][0], slot = (int)c->boost_inj[i][1];
@@ -400,11 +419,18 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
             }
         }
     }
-    st.turn = 1;
-    st.phase = PHASE_TURN_ACTION;
-    st.game_over = 0;
-    st.winner = -1;
-    gen5_seed(&st.rng.gen5, c->seed_words[0], c->seed_words[1], c->seed_words[2], c->seed_words[3]);
+    if (c->has_s0) {
+        uint32_t wv0[4];
+        gen5_get_words(&st.rng.gen5, wv0);
+        for (int w = 0; w < 4; w++) {
+            if (wv0[w] != c->seed_words[w]) {
+                failf("開局事件後 PRNG w%d 不符：C=%u expected=%u",
+                      w, wv0[w], c->seed_words[w]);
+                return;
+            }
+        }
+        g_pass++;
+    }
 
     const int n_rounds = c->mt_n + 1;
     for (int r = 0; r < n_rounds; r++) {
@@ -509,6 +535,21 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                 }
             }
         }
+        /* Itm：道具 ID（M3e；產生器每回合恆雙行×2 槽＝4 行） */
+        if (mr->n_itm != 4) {
+            failf("回合 %d Itm 行數 %d（恆 4 行）", r + 1, mr->n_itm);
+        }
+        for (int s = 0; s < SIDE_COUNT && g_case_fail == 0; s++) {
+            for (int slot = 0; slot < 2 && g_case_fail == 0; slot++) {
+                const int ti = st.active_slots[s][slot];
+                if (ti < 0) continue;
+                const long got = (long)st.mons[s][ti].current_item_id;
+                if (got != mr->itm_expect[s][slot]) {
+                    failf("回合 %d Itm s%d slot%d 不符：C=%ld expected=%ld",
+                          r + 1, s, slot, got, mr->itm_expect[s][slot]);
+                } else g_pass++;
+            }
+        }
         /* Sld / Fld */
         if (mr->n_sld > 0) {
             if (mr->n_sld != 2) failf("回合 %d Sld 行數 %d", r + 1, mr->n_sld);
@@ -563,7 +604,7 @@ static void mt_run_case(CaseData* c, const StaticDB* db) {
                 }
             }
             if (g_case_fail == 0) {
-                const int rc3 = battle_replace_commit(&st);
+                const int rc3 = battle_replace_commit(&st, db);
                 if (rc3 != 0) {
                     failf("回合 %d 後替換 commit 失敗：rc=%d", r + 1, rc3);
                 }
@@ -619,6 +660,9 @@ int main(int argc, char** argv) {
         if (strcmp(tag, "S") == 0 && n >= 4) {
             for (int w = 0; w < 4; w++) cd.seed_words[w] = (uint32_t)v[w];
             cd.has_seed = 1;
+        } else if (strcmp(tag, "S0") == 0 && n >= 4) {
+            for (int w = 0; w < 4; w++) cd.seed0_words[w] = (uint32_t)v[w];
+            cd.has_s0 = 1;
         } else if (strcmp(tag, "M") == 0 && n >= 19) {
             const int s = (int)v[0], t = (int)v[1];
             MonConfig* cfg = &cd.cfg[s][t];
@@ -669,6 +713,13 @@ int main(int argc, char** argv) {
             if (cd.is_mt && s >= 0 && s < SIDE_COUNT) {
                 cd.mt[cd.mt_n].haz_expect[s] = v[1];
                 cd.mt[cd.mt_n].n_haz++;
+            }
+        } else if (strcmp(tag, "Itm") == 0 && n >= 3) {
+            /* M3e：道具 ID（多回合專用；W 後歸屬當前回合） */
+            const int s = (int)v[0], slot = (int)v[1];
+            if (cd.is_mt && s >= 0 && s < SIDE_COUNT && slot >= 0 && slot < 2) {
+                cd.mt[cd.mt_n].itm_expect[s][slot] = v[2];
+                cd.mt[cd.mt_n].n_itm++;
             }
         } else if (strcmp(tag, "Fld") == 0 && n >= 1) {
             if (cd.is_mt) {
@@ -821,7 +872,7 @@ int main(int argc, char** argv) {
         memset(&st, 0, sizeof(st));
         st.reserved = 0u;
         const uint16_t turn_before = st.turn;
-        if (battle_replace_commit(&st) != -5 || st.turn != turn_before) {
+        if (battle_replace_commit(&st, &db) != -5 || st.turn != turn_before) {
             printf("[FAIL] battle_replace_commit 無 pending 應回 -5 且不動狀態\n");
             g_fail++;
         } else {
@@ -831,6 +882,71 @@ int main(int argc, char** argv) {
         st.phase = PHASE_TURN_ACTION;
         if (turn_step(&st, NULL, &db, NULL) != -2) {
             printf("[FAIL] game over 後 turn_step 應回 -2\n");
+            g_fail++;
+        } else {
+            g_pass++;
+        }
+    }
+
+    /* M3e-fix 單元：Helping Hand target_side=0xFF（adjacentAlly）——
+     * resolveAction getRandomTarget：取同側另一槽存活隊友並消耗 1 顆
+     * random(1)（sample 長度 1 仍推進 PRNG）；getActionSpeed 不再擲骰。
+     * 對照組：種子先 advance 1 顆 + 顯式隊友目標 → 執行後全狀態逐位元同。 */
+    {
+        BattleState st1, st2;
+        MonConfig ca[TEAM_SIZE], cb[TEAM_SIZE];
+        memset(ca, 0, sizeof(ca));
+        memset(cb, 0, sizeof(cb));
+        /* P1a Chansey：Helping Hand / Splash；P1b Garchomp：Splash */
+        ca[0].species_id = 113u; ca[0].ability_id = 46u; ca[0].item_id = 0u;
+        ca[0].moves[0] = 286u; ca[0].moves[1] = 150u;
+        ca[0].level = 50u; ca[0].nature_id = 23u; ca[0].tera_type = 255u;
+        ca[1].species_id = 445u; ca[1].ability_id = 46u; ca[1].item_id = 0u;
+        ca[1].moves[0] = 150u;
+        ca[1].level = 50u; ca[1].nature_id = 23u; ca[1].tera_type = 255u;
+        cb[0].species_id = 113u; cb[0].ability_id = 46u; cb[0].item_id = 0u;
+        cb[0].moves[0] = 150u;
+        cb[0].level = 50u; cb[0].nature_id = 23u; cb[0].tera_type = 255u;
+        cb[1].species_id = 598u; cb[1].ability_id = 46u; cb[1].item_id = 0u;
+        cb[1].moves[0] = 150u;
+        cb[1].level = 50u; cb[1].nature_id = 23u; cb[1].tera_type = 255u;
+        for (int pass = 0; pass < 2; pass++) {
+            BattleState* st = (pass == 0) ? &st1 : &st2;
+            memset(st, 0, sizeof(*st));
+            for (int t = 0; t < 4; t++) {
+                st->mons[0][t].cfg = ca[t];
+                st->mons[1][t].cfg = cb[t];
+                mon_init_from_config(&st->mons[0][t], &db);
+                mon_init_from_config(&st->mons[1][t], &db);
+            }
+            st->active_slots[0][0] = 0; st->active_slots[0][1] = 1;
+            st->active_slots[1][0] = 0; st->active_slots[1][1] = 1;
+            st->turn = 1;
+            st->phase = PHASE_TURN_ACTION;
+            st->winner = -1;
+            gen5_seed(&st->rng.gen5, 9u, 9u, 9u, 9u);
+            if (pass == 1) (void)gen5_random(&st->rng.gen5, 1u);
+        }
+        JointChoice ch;
+        memset(&ch, 0, sizeof(ch));
+        for (int s = 0; s < SIDE_COUNT; s++)
+            for (int k = 0; k < 2; k++) ch.act[s][k].target_side = 0xFFu;
+        ch.act[0][0].kind = JOINT_MOVE;   /* Helping Hand（target_side 0xFF） */
+        ch.act[0][0].move_slot = 0u;
+        ch.act[0][1].kind = JOINT_MOVE;
+        ch.act[0][1].move_slot = 0u;      /* Splash */
+        ch.act[1][0].kind = JOINT_MOVE;
+        ch.act[1][0].move_slot = 0u;
+        ch.act[1][1].kind = JOINT_MOVE;
+        ch.act[1][1].move_slot = 0u;
+        JointChoice ch_exp = ch;
+        ch_exp.act[0][0].target_side = 0u;
+        ch_exp.act[0][0].target_slot = 1u;
+        const int rc1 = turn_step(&st1, &ch, &db, NULL);
+        const int rc2 = turn_step(&st2, &ch_exp, &db, NULL);
+        if (rc1 != 0 || rc2 != 0 || memcmp(&st1, &st2, sizeof(st1)) != 0) {
+            printf("[FAIL] Helping Hand targetless(0xFF) 與 1-advance+顯式目標不一致（rc=%d,%d）\n",
+                   rc1, rc2);
             g_fail++;
         } else {
             g_pass++;

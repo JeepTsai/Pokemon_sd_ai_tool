@@ -233,6 +233,99 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - 擊倒會觸發強制換人 request → choose 語意改變：
   **M3d-1 案例避免擊倒**（備援換人屬 M3d-2）。
 
+## §8 M3e 效果／觸發層（2026-12-19 逐行＋案例 25–35 校準）
+
+- **開局流程**：`new BattleCtor` 建構即跑 `start` action（無 Team Preview
+  時）：4 隻 lead 依次 `switchIn`（side0 slot0/1 → side1 slot0/1）各
+  `queue.insertChoice({choice:'runSwitch'})`（同速窗口 PRNG），接著
+  `runSwitch` 吸收佇列頭部 runSwitch → `speedSort(allActive)`（同速
+  PRNG shuffle，`speedOrder` 記錄 fieldPos 序）→ `fieldEvent('SwitchIn',
+  switchersIn)` → `runAction` 尾段 `eachEvent('Update')` → `endTurn`
+  （turn=1、activeTurns=1）。建構前 PRNG seed = 傳入 seed（可用 `S0`
+  行校準；ctor 後種子 = `S` 行）。
+- **SwitchIn handler 排序**：`resolvePriority(callbackName 'onSwitchIn')`：
+  order asc（無→2^32 最後）→ priority desc（seeds `onSwitchInPriority -1`、
+  Booster Energy -2）→ speed desc 其中 **speed = pokemon.speed -
+  speedOrder.indexOf(fieldPos)/4**（整數速度下不同個體不產生 exact tie）
+  → subOrder asc（Ability 7 / Item 8）→ effectOrder asc。`getCallback`
+  把無 `onSwitchIn` 的 Ability/Item 映射到 `onStart`；`onAnySwitchIn`
+  （Commander）對所有 active 收集、不受 targets 限制。
+- **`switchIn` swap 位置**：`battle-actions.js` switchIn 會 swap
+  `side.pokemon[oldActive.position]` 與 `[pokemon.position]`（主動換人亦
+  然）→ 快照 team 欄需 remap；Mega/形態以 `species.baseSpecies` 回查。
+- **field.setWeather / setTerrain**：同天氣（ability）或同場地 → return
+  false（無 event、無 PRNG）；成功 → `eachEvent('WeatherChange' /
+  'TerrainChange')`：`speedSort(actives, (a,b)=>b.speed-a.speed)` 平局
+  shuffle 耗 PRNG，再對每個 active（排序後）跑自身 onWeatherChange /
+  onTerrainChange（種子 item 於此 `useItem`）。四種 Surge 特性 onStart
+  用 `setTerrain`；Drought/Drizzle/Sand Stream/Snow Warning 用
+  `setWeather`（gen>5 同天氣直接 fail）。Snow Warning 的 field.weather
+  id 是 `'snowscape'`（非 `'snow'`）。
+- **道具消耗 `useItem` 順序**：UseItem 事件 → `boost(item.boosts, this,
+  source, item)`（此時 item 仍在）→ singleEvent Use → `item=''` → 
+  AfterUseItem（Unburden onAfterUseItem 加 volatile；statcalc 已在
+  volatile+item==0 時 ×2）→ 四種場地種子：Grassy/Electric def+1、
+  Psychic/Misty spd+1。`onUpdate`（Sitrus）在 `hitStepMoveHitLoop` 每擊
+  Update 與 loop-end Update 皆可能觸發（hp <= maxhp/2 為 float 比較，
+  等價 hp*2 <= maxhp；heal baseMaxhp/4 trunc）。
+- **Life Orb**：`onAfterMoveSecondarySelf` 於 useMoveInner 成功（moveResult
+  truthy = hitStep 後仍有目標；全 protect/immune/miss 為 false 不反傷）
+  → damage(baseMaxhp/10, source, source, item)，走 Damage 事件
+  （Magic Guard 擋非 Move 效果）；Sheer Force 的
+  `suppressingSecondaries` 會跳過整個 AfterMoveSecondarySelf。
+- **Focus Sash**：onDamagePriority -40，條件 hp===maxhp && damage>=hp &&
+  effect.effectType==='Move' → useItem 成功回 hp-1；Endure（-10）優先於
+  Sash，故 Endure 觸發時 Sash 不消耗。
+- **Leftovers**：onResidualOrder 5 / onResidualSubOrder 4；heal
+  baseMaxhp/16 trunc（d<=0 false）；grassy terrain heal order5/sub2。
+- **Helping Hand**：優先度 +5、target adjacentAlly；`onTryHit(target)`：
+  `!target.newlySwitched && !queue.willMove(target)` → fail（C 以
+  active_turns==0 表 newlySwitched）；成功 addVolatile('helpinghand',
+  source)：duration 1、onStart multiplier=1.5、onRestart *=1.5；
+  onBasePowerPriority **10** chainModify(multiplier)；residual
+  duration 1 清除（無 onResidualOrder → 排序最後）。
+- **Aurora Veil**：`onTry` 需 field.isWeather(['hail','snowscape']) 否則
+  fail（PP 已扣）；Light Clay 延長 reflect/lightscreen/auroraveil 至 8
+  回合（tailwind/safeguard/mist 不受影響）。
+- **M3e-fix（複驗員第一輪阻斷修復，2026-12-19）**：
+  - **Helping Hand targetless（0xFF）**：Showdown `getRandomTarget('adjacentAlly')`
+    取 `adjacentAllies()`（doubles=另一槽存活隊友）→ `sample` 即使 n=1
+    也消耗 1 顆 `random(1)`；取得合法 targetLoc 後 `getActionSpeed → getTarget`
+    不再擲骰。C turn_step 單獨處理 TARGET_ADJACENT_ALLY、API random_choice
+    顯式填隊友目標；test_turn 以「advance 1 顆＋顯式目標」對照驗證全狀態相同。
+  - **擊倒替補（requestState switch）**：`side.chooseSwitch` 產生
+    `instaswitch` actions；`commitChoices` 依**舊** active `getActionSpeed`
+    `queue.sort()`（同速 PRNG shuffle）→ 逐 `instaswitch`：`switchIn`
+    將 `runSwitch` 經 insertChoice 窗口插入（新個體速度排序/同速 PRNG）→
+    非最後一個 instaswitch 跳過 gen>=5 `eachEvent('Update')`（nextAction
+    仍為 instaswitch）→ 最後一個跑 Update → `runSwitch` 批次
+    `fieldEvent('SwitchIn')`（Intimidate/Drought/Surge/種子/White Herb 等）
+    → Update → `endTurn`（turn++、activeTurns++）。C `battle_replace_commit`
+    已按此序列執行（`battle_replace_apply` 以新個體 last_move_target 暫存
+    舊 team idx 供 commit 排序後復原）。
+  - **Intimidate TryBoost 補完**：擋降還含 Oblivious/Own Tempo/Scrappy
+    （僅 Intimidate atk）、Hyper Cutter（任意負 atk）、Mist（allySide
+    condition，source && target!==source）。TryBoost 排序 priority desc
+    → holder speed desc（Mist side handler speed=0 vs 能力 pokemon.speed）
+    → subOrder：非 TR 時 Mirror Armor 先於 Mist 反彈；TR（速度負）時
+    Mist 先擋。White Herb **只有** `onAnySwitchInPriority -2`
+    （getCallback：effect 已定義 onAnySwitchIn 時不 fallback onSwitchIn→
+    onStart）：任一負向 boost → 全數歸零、useItem 消耗
+    （AfterUseItem→Unburden）。
+  - **Sturdy**：onDamagePriority -30（Endure -10 之後、Focus Sash -40
+    之前），滿血受 Move 致命傷回 hp-1、不消耗道具。
+  - **各類 eachEvent 排序**：除 runSwitch/fieldEvent SwitchIn 用
+    getAllActive(true) 外，Update/WeatherChange/TerrainChange/BeforeTurn
+    與 residual 之 eachEvent('Weather') 皆排除 fainted。
+  - **eachEvent 排序**：`getAllActive()` 預設排除 `fainted`；只有
+    `runSwitch`（speedSort/speedOrder/fieldEvent SwitchIn）用
+    `getAllActive(true)`（含 fainted；handler 執行時才 skip）。C
+    `collect_sort_actives(include_fainted)` 已分離。
+  - **battle.heal 邊界**：`if (damage && damage <= 1) damage = 1` →
+    Sitrus/Leftovers 在極小 max_hp 仍至少回 1 HP。
+  - **rollout 指紋**：M3e 重釘 `0x719B49F0 → 0xE1830608`（rollout 中
+    Gyarados 換入/擊倒替補 Intimidate 觸發＋替補事件流程修正）。
+
 ## §7 工具陷阱（Windows）
 
 - PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀

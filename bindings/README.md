@@ -17,7 +17,7 @@ ctypes/cffi 封裝 `sim/` 編譯出的 `.dll` / `.so`。
   B1 教訓）直接共享 C 緩衝；單欄位索引為 strided view 非 copy。
 - **跨語言確定性鎖**：`Teams.A/B` 與 `sim/tests/api_teams.h` 逐 byte
   相同——經 ctypes 之 256 場 rollout（seed 0xC0FFEE42）聚合指紋必等於
-  C 端 test_api 釘死值 `0x719B49F0`（`make test-bindings` 驗證，
+  C 端 test_api 釘死值 `0xE1830608`（M3e 重釘；`make test-bindings` 驗證，
   含 OMP_NUM_THREADS=1 子行程）。
 
 ## 用法

@@ -13,7 +13,7 @@
 | `src/statcalc.c` | 能力值實算、`mon_is_grounded`、速度 | CL stat points 制（非 EV/IV 公式）；`mon_calc_speed` = champions 覆寫（TR 取負） |
 | `src/damage.c` | 傷害公式（getDamage/modifyModify 1:1） | **純函式**：不得改動任何輸入狀態；4096 定點；roll_idx = 15 - random(16) 鏡像 |
 | `src/effects.c` | 傷害相關 hook（特性/道具/場地倍率） | 依 staticdb `event_mask` 快速跳過；**fast-path 修改 = B11 事故區** |
-| `src/turn.c` | 回合引擎（佇列/排序/執行/residual） | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區） |
+| `src/turn.c` | 回合引擎（佇列/排序/執行/residual）＋M3e 入場事件/道具觸發 | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區）；`battle_start()` = Showdown `start` 開局（lead SwitchIn/特性/場地/Update/endTurn），`sim_reset` 已呼叫 |
 
 ## §2 依賴方向（改動傳播）
 
@@ -49,8 +49,9 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 | `staticdb.h`/`build_static_db.py` 結構 | 重跑 build → `test_staticdb` → 全套 | staticdb 189 斷言 + damage 409 案例 |
 | `damage.c` 公式 | `test_damage`（409/13056）→ `test_turn` | damage 409 + turn 全部含傷害案例 |
 | `effects.c` hook | `test_damage` + `test_turn` | 對應 hook 的 abs_*/wx_*/ter_* 案例 |
-| `turn.c` 佇列/排序 | `test_turn`（135/12195） | **全部**（順序 = PRNG 消耗序） |
+| `turn.c` 佇列/排序 | `test_turn`（turn checks=12558） | **全部**（順序 = PRNG 消耗序） |
 | `turn.c` residual | `test_turn` | Stt/Sld/Fld 差分全部 + b4/b5/b6 群 |
+| `turn.c` 入場/道具觸發（M3e） | `test_turn` multiturn（43 案 / 11736 checks）＋ `test_api`（rollout 指紋 E1830608） | 案例 25–43；`S0`/`Itm` 行＋generator remap；擊倒替補 commit 走完整 instaswitch/runSwitch 流程 |
 | `state.h` 欄位 | 全套 + sanitize-trap | 全部；需同步：產生器 dump 欄位、test 解析器 |
 | 案例格式行 | 產生器 + C 解析器**同一次交付** | 對應案例檔全部重生成 |
 

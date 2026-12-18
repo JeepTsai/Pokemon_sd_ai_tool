@@ -234,6 +234,8 @@ typedef enum {
 #define MOVE_EFFECT_INSTRUCT    16   /* instruct.onHit：lastMove 之佇列插入（order=3 unshift） */
 #define MOVE_EFFECT_HAZARD      17   /* foeSide hazard：addSideCondition（arg = 種類）；
                                         層數語意＝SideState.hazard_flags（M3d-2 批六三） */
+#define MOVE_EFFECT_HELPINGHAND 18   /* Helping Hand：adjacentAlly volatile helpinghand
+                                        （duration 1、BasePower ×1.5；M3e） */
 
 /* SideState.hazard_flags 位元（M3d-2 批六三；與 gen 產生器 Haz 行同編碼）：
  *   bit0      隱形岩（布爾；重複施加 fail——無 onSideRestart）

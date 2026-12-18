@@ -12,7 +12,7 @@
 #                         手動執行：bench_throughput [static_dir] [n_games] [max_turns]）
 #   make test-bindings   M4-d Python 綁定 e2e（需 numpy＝requirements.txt；
 #                         先建 sim.dll 再跑 bindings/test_bindings.py——
-#                         跨語言指紋鎖 0x719B49F0）
+#                         跨語言指紋鎖 0xE1830608）
 #   make clean           清除建置產物
 #
 # 傷害校準案例由 data/scripts/gen_calibration_cases.mjs 產生：
@@ -117,7 +117,7 @@ dll: $(DLL_FILE)
 bench: $(BENCH_BIN)
 
 # M4-d：Python 綁定 e2e（DLL＋numpy；跨語言指紋鎖——經 ctypes 之 256 場
-# rollout 聚合指紋必等於 C 端 test_api 釘死值 0x719B49F0）
+# rollout 聚合指紋必等於 C 端 test_api 釘死值 0xE1830608）
 test-bindings: $(DLL_FILE)
 	python ../bindings/test_bindings.py
 

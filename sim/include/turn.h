@@ -166,8 +166,9 @@ int32_t mon_effective_speed(const BattleState* s, int side, int slot, const Stat
  * 返回 0 成功；-1/-2 = 參數界外；-3 = 現任個體未 faint；-4 = 換入者不可用
  * （已 faint / hp 0）；-5（commit）= 無 apply 記錄。*/
 int battle_replace_apply(BattleState* s, int side, int slot, int team_idx);
-int battle_replace_commit(BattleState* s);
-int battle_replace(BattleState* s, int side, int slot, int team_idx);
+int battle_replace_commit(BattleState* s, const StaticDB* db);
+int battle_replace(BattleState* s, int side, int slot, int team_idx,
+                   const StaticDB* db);
 
 /* champions statModify：由 MonConfig + SpeciesEntry 重算 MonState 實算能力值
  * （HP = base + 點數 + 75、其他 = base + 點數 + 20、性格 16-bit 截斷 ×110/90）。
@@ -189,6 +190,13 @@ void build_damage_input(const BattleState* s,
                         const MonState* defender, int defender_side,
                         const MoveEntry* mv, uint8_t crit, const StaticDB* db,
                         DamageInput* out);
+
+/* battle.start() 開局：由 rng 當前狀態執行四隻 lead 之 switchIn → runSwitch
+ * （speedSort(allActive)＋fieldEvent('SwitchIn')：Intimidate / 天氣 / 場地特性、
+ * 場地種子等）→ eachEvent('Update') → endTurn（turn=1、lead active_turns=1）。
+ * 呼叫前 active_slots 須填入指定 lead（team_idx）、mons 已 mon_init、rng 已
+ * gen5_seed；回傳後 phase=PHASE_TURN_ACTION。 */
+int battle_start(BattleState* s, const StaticDB* db);
 
 /* 回合執行（battle.ts commitChoices + turnLoop）：
  *   - 建構佇列（beforeTurn → 各邊行動 → residual）並 speedSort

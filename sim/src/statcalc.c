@@ -267,5 +267,11 @@ void build_damage_input(const BattleState* s,
     if ((attacker->volatile_flags & VOL_FLASH_FIRE) != 0u) {
         out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_FLASHFIRE;
     }
+    if ((attacker->volatile_flags & VOL_HELPING_HAND) != 0u) {
+        out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_HELPINGHAND;
+    }
+    if ((attacker->volatile_flags & VOL_HELPING_HAND_2) != 0u) {
+        out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_HELPINGHAND2;
+    }
     /* M3c 範圍外（恒 0）：ally/ruin 類修正（案例不使用） */
 }

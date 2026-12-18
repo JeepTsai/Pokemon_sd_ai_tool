@@ -176,7 +176,7 @@ static void drive_replace_first(BattleState* st, int use_api) {
     }
     if (applied) {
         if (use_api) sim_replace_commit(st);
-        else battle_replace_commit(st);
+        else battle_replace_commit(st, sim_db());
     }
 }
 
@@ -535,7 +535,11 @@ int main(int argc, char** argv) {
 
     /* 遮罩重構不變性：random_choice 改為消費遮罩（M4-b），候選枚舉序
      * 不變 → 同 seed 同對局。256 場聚合指紋釘死；日後意圖變更策略時
-     * 重釘並記 WORKLOG（同案例檔 sha 基準慣例）。 */
+     * 重釘並記 WORKLOG（同案例檔 sha 基準慣例）。
+     * M3e 重釘：0x719B49F0 → 0xE1830608——rollout 中 Gyarados 換入/
+     * 擊倒替補 Intimidate 觸發（API_TEAM_A 板凳）＋ switch-in 事件層與
+     * 擊倒替補 instaswitch/runSwitch 流程修正；策略未變（同 seed 同
+     * choice 序列，僅引擎新機制改變狀態）。 */
     uint32_t agg256 = 0x811C9DC5u;
     {
         const uint8_t* p = (const uint8_t*)r1;
@@ -545,8 +549,8 @@ int main(int argc, char** argv) {
         }
     }
     printf("  [FINGERPRINT] rollout 256 場聚合指紋 = %08x\n", agg256);
-    check(agg256 == 0x719B49F0u,
-          "rollout 256 場聚合指紋釘死（M4-b 重構不變；實得 %08x）", agg256);
+    check(agg256 == 0xE1830608u,
+          "rollout 256 場聚合指紋釘死（M3e 重釘；實得 %08x）", agg256);
 
     rc = sim_legal_actions(&st, 2, &ma);
     check(rc == SIM_ERR_ARGS, "side 界外 → -6，實得 %d", rc);

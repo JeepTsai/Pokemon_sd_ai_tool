@@ -43,6 +43,8 @@ extern "C" {
 
 /* DamageMon.battle_volatile_flags（MonState.volatile_flags 之子集） */
 #define DMON_VOL_FLAG_FLASHFIRE  0x01u   /* Flash Fire volatile：火招 1.5x */
+#define DMON_VOL_FLAG_HELPINGHAND  0x02u /* Helping Hand volatile：BasePower ×1.5（prio 10） */
+#define DMON_VOL_FLAG_HELPINGHAND2 0x04u /* Helping Hand onRestart：multiplier ×1.5 → ×2.25 */
 
 /* 防守側反牆（SideState 反射壁/光牆/極光幕）位元 */
 #define SCREEN_REFLECT      (1u << 0)

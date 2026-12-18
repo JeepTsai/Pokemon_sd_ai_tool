@@ -5,9 +5,9 @@
  *   1. staticdb / ruleset 全域 handle 生命週期（唯一持有可變全域之翻譯單元；
  *      init 後唯讀共享，OpenMP 各執行緒安全平行讀取）。
  *   2. sim_reset：開局構建（test_turn.c case_build_and_run 構建法之正式化——
- *      cfg 複製 + mon_init_from_config + active_slots + turn/phase/gen5_seed；
- *      開局 lead active_turns=1 由 mon_init_from_config 提供，Showdown battle
- *      ctor 實測口徑，M3d-1）。入口全面驗證（lessons-coding-c §5）：
+ *      cfg 複製 + mon_init_from_config + active_slots + gen5_seed →
+ *      battle_start（lead SwitchIn 事件/特性/場地道具/Update/endTurn）；
+ *      Showdown battle ctor 實測口徑，M3d-1/M3e）。入口全面驗證（lessons-coding-c §5）：
  *      species 不在 staticdb 之成員直接拒絕（mon_init 對未知 species 靜默
  *      return，stats/hp 全零——放行即隱炸彈）。
  *   3. sim_step / sim_replace_*：turn.h 引擎直通 façade。
@@ -168,10 +168,11 @@ static int reset_core(const MonConfig team_a[TEAM_SIZE],
     out->active_slots[0][1] = (int8_t)leads[1];
     out->active_slots[1][0] = (int8_t)leads[2];
     out->active_slots[1][1] = (int8_t)leads[3];
-    out->turn = 1;
-    out->phase = PHASE_TURN_ACTION;
     out->winner = -1;
     gen5_seed(&out->rng.gen5, words[0], words[1], words[2], words[3]);
+    /* 開局 lead 入場事件（Showdown battle.start → switchIn×4 → runSwitch
+     * SwitchIn 特性/道具、WeatherChange/TerrainChange、Update、endTurn） */
+    battle_start(out, &g_db);
     return SIM_OK;
 }
 
@@ -212,7 +213,7 @@ int sim_replace_apply(BattleState* s, int side, int slot, int team_idx) {
 int sim_replace_commit(BattleState* s) {
     if (!g_inited) return SIM_ERR_NOT_INIT;
     if (s == NULL) return SIM_ERR_ARGS;
-    return battle_replace_commit(s);
+    return battle_replace_commit(s, &g_db);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -349,6 +350,15 @@ static void random_choice(const BattleState* s, PCG32_Rng* pr,
                         ja->target_side = (uint8_t)(1 - side);
                         ja->target_slot = foes[pcg32_bounded(pr, (uint32_t)nf)];
                     }
+                } else if (mv->target == TARGET_ADJACENT_ALLY) {
+                    /* adjacentAlly（Helping Hand 等）：Showdown 選招端必須
+                     * 顯式指定隊友槽（同側另一槽存活者）；不消耗策略骰。 */
+                    const int other = 1 - slot;
+                    const int8_t ati = s->active_slots[side][other];
+                    if (ati >= 0 && s->mons[side][ati].hp > 0) {
+                        ja->target_side = (uint8_t)side;
+                        ja->target_slot = (uint8_t)other;
+                    }
                 }
             } else {
                 ja->kind = (uint8_t)JOINT_SWITCH;
@@ -385,7 +395,7 @@ static int drive_replaces(BattleState* st, PCG32_Rng* pr) {
             if (rc == 0) applied = 1;   /* 防禦：失敗（-3/-4）不計 apply */
         }
     }
-    if (applied) battle_replace_commit(st);
+    if (applied) battle_replace_commit(st, &g_db);
     return applied;
 }
 

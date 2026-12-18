@@ -289,6 +289,140 @@ static void boost_arg_decode(uint8_t arg, int* idx, int* delta) {
     if (BOOST_ARG_DOWN(arg)) *delta = -*delta;
 }
 
+/* ------------------------------------------------------------------------- */
+/* 效果層觸發（M3e：入場特性/道具、更新事件、輔助道具）                         */
+/* ------------------------------------------------------------------------- */
+
+static int mon_ability_ignored(const MonState* mon) {
+    return (mon->volatile_flags & VOL_GASTRO_ACID) != 0u;
+}
+
+/* 道具消耗（pokemon.useItem；本批：場地種子、Focus Sash）。
+ * Showdown 順序：UseItem 事件 → boost(item.boosts, this, source, item) →
+ * singleEvent('Use') → lastItem/item='' → clearEffectState →
+ * runEvent('AfterUseItem')（Unburden 於此加入 volatile）。 */
+static int mon_use_item(BattleState* s, MonState* mon, uint16_t item_id) {
+    (void)s;
+    if (mon == NULL) return 0;
+    if (mon->current_item_id == 0u || mon->current_item_id != item_id) return 0;
+    if (mon->hp == 0u) return 0;
+    const uint16_t item = mon->current_item_id;
+    switch (item) {
+    case ITEM_GRASSYSEED:
+    case ITEM_ELECTRICSEED:
+        apply_boost(mon, 1, 1);   /* def +1 */
+        break;
+    case ITEM_PSYCHICSEED:
+    case ITEM_MISTYSEED:
+        apply_boost(mon, 3, 1);   /* spd +1 */
+        break;
+    default:
+        break;
+    }
+    mon->current_item_id = 0u;
+    /* AfterUseItem：Unburden onAfterUseItem（pokemon === effectState.target） */
+    if (mon->current_ability_id == ABILITY_UNBURDEN &&
+        !mon_ability_ignored(mon)) {
+        mon->volatile_flags |= VOL_UNBURDEN;
+    }
+    return 1;
+}
+
+/* 樹果進食（eatItem；本批：Sitrus Berry onUpdate）。 */
+static int mon_eat_sitrus(BattleState* s, MonState* mon) {
+    (void)s;
+    if (mon == NULL || mon->hp == 0u) return 0;
+    if (mon->current_item_id != ITEM_SITRUSBERRY) return 0;
+    uint32_t amt = (uint32_t)mon->max_hp / 4u;
+    if (amt < 1u) amt = 1u;   /* battle.heal：0 < damage <= 1 → 1 */
+    if (mon->hp < mon->max_hp) {
+        uint32_t healed = (uint32_t)mon->max_hp - (uint32_t)mon->hp;
+        if (healed > amt) healed = amt;
+        mon->hp = (uint16_t)(mon->hp + (uint16_t)healed);
+    }
+    mon->current_item_id = 0u;
+    mon->volatile_flags |= MON_PERM_ATE_BERRY;
+    if (mon->current_ability_id == ABILITY_UNBURDEN &&
+        !mon_ability_ignored(mon)) {
+        mon->volatile_flags |= VOL_UNBURDEN;
+    }
+    return 1;
+}
+
+/* Intimidate 之 boost({atk:-1}, target, source, Intimidate, isSecondary=true)。
+ * 1:1 對齊 Battle.boost：ChangeBoost(Simple/Contrary) → getCappedBoost →
+ * TryBoost（Guard Dog prio2 / Clear Amulet prio1 / Clear Body・White Smoke・
+ * Full Metal Body・Inner Focus・Mirror Armor prio0）→ boostBy → AfterEachBoost
+ * （Defiant / Competitive：source 為敵方且實際下降）。 */
+static int intimidate_boost_atk(BattleState* s, MonState* target, int target_side,
+                                MonState* source, int source_side) {
+    if (target->hp == 0u) return 0;
+    const uint16_t ab = target->current_ability_id;
+    const int ab_ign = mon_ability_ignored(target);
+    int delta = -1;
+    if (!ab_ign) {
+        if (ab == ABILITY_SIMPLE) delta *= 2;
+        else if (ab == ABILITY_CONTRARY) delta = -delta;
+    }
+    const int cur = target->boosts[0];
+    int capped = cur + delta;
+    if (capped > 6) capped = 6;
+    if (capped < -6) capped = -6;
+    const int eff = capped - cur;
+    if (eff == 0) return 0;   /* getCappedBoost 濾除 0 → 後續事件不跑 */
+    /* TryBoost（priority desc） */
+    if (eff < 0) {
+        if (!ab_ign && ab == ABILITY_GUARDDOG) {
+            /* delete boost.atk; this.boost({atk:1}, target, target, null, false, true) */
+            apply_boost(target, 0, 1);
+            return 0;
+        }
+        if (!ab_ign &&
+            (ab == ABILITY_INNERFOCUS || ab == ABILITY_OBLIVIOUS ||
+             ab == ABILITY_OWNTEMPO || ab == ABILITY_SCRAPPY)) {
+            return 0;
+        }
+        if (target->current_item_id == ITEM_CLEARAMULET &&
+            source != target) {
+            return 0;
+        }
+        /* TryBoost 排序：priority desc → holder speed desc → subOrder。
+         * Mist 為 side-condition handler（speed=0）；能力 handler speed=
+         * pokemon.speed（Trick Room 下為負）。TR 時 Mist 先於能力；非 TR
+         * 時能力（含 Mirror Armor 反彈）先於 Mist。Guard Dog prio2 /
+         * Clear Amulet prio1 已先處理。 */
+        const int mist_blocks = (s->sides[target_side].mist_turns > 0u &&
+                                 source != NULL && target != source);
+        const int is_tr = (s->field.trick_room_turns > 0u);
+        if (is_tr && mist_blocks) return 0;
+        if (!ab_ign && source != NULL && source != target &&
+            (ab == ABILITY_CLEARBODY || ab == ABILITY_WHITESMOKE ||
+             ab == ABILITY_FULLMETALBODY || ab == ABILITY_HYPERCUTTER)) {
+            return 0;
+        }
+        if (!ab_ign && source != target && ab == ABILITY_MIRRORARMOR) {
+            if (source != NULL && source->hp != 0u) {
+                /* boost(negativeBoost, source, target, null, true)：
+                 * 以降級效果反射；source 之 ChangeBoost 仍會套 Simple/Contrary。 */
+                apply_boost(source, 0, delta);
+            }
+            return 0;
+        }
+        if (mist_blocks) return 0;
+    }
+    target->boosts[0] = (int8_t)capped;
+    /* AfterEachBoost：runEvent('AfterEachBoost', target, source, effect,
+     * {atk: eff})。Defiant / Competitive 僅敵方施加且 statsLowered */
+    if (eff < 0 && source != NULL && source_side != target_side && !ab_ign) {
+        if (ab == ABILITY_DEFIANT) {
+            apply_boost(target, 0, 2);
+        } else if (ab == ABILITY_COMPETITIVE) {
+            apply_boost(target, 2, 2);
+        }
+    }
+    return eff;
+}
+
 void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesEntry* entry = staticdb_get_species(db, mon->cfg.species_id, mon->cfg.forme_id);
     if (!entry) return;
     mon->current_species_id = mon->cfg.species_id;
@@ -324,52 +458,425 @@ void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesE
 /* 執行（battle-actions.ts 基礎版）                                            */
 /* ------------------------------------------------------------------------- */
 
-/* battle.ts eachEvent（BeforeTurn / Update）：先以（快取）速度排序場上個體
- * （b.speed - a.speed；平局 PRNG 洗牌——即使無 handler 也消耗串流），
- * 再逐個體跑 handler（M3a 無 handler）。
- * speed_cache：battle.ts pokemon.speed 快取之 turn_step 局部複本
- * （commitChoices / re-sort 塊 / residual 之 updateSpeed 時刷新）。 */
-static void each_event_actives_sort(BattleState* s,
-                                    const int32_t speed_cache[SIDE_COUNT][2]) {
-    TurnAction actives[SIDE_COUNT * 2];
+typedef struct {
+    int8_t  side;
+    int8_t  slot;
+    int32_t speed;
+} ActiveRef;
+
+/* battle.ts speedSort(actives, (a,b)=>b.speed-a.speed)：Selection Sort +
+ * 同速平局 PRNG Fischer-Yates 洗牌。回傳排序後場上個體清單（含 PRNG 消耗）。
+ * include_fainted：Showdown getAllActive(includeFainted) 語意——eachEvent
+ * (Update/WeatherChange/TerrainChange/BeforeTurn) 用 false（排除已 faint）；
+ * runSwitch/speedOrder 用 true。 */
+static int collect_sort_actives(BattleState* s,
+                                const int32_t (*speed_cache)[2],
+                                int include_fainted,
+                                ActiveRef out[SIDE_COUNT * 2]) {
     int n = 0;
     for (int side = 0; side < SIDE_COUNT; side++) {
         for (int slot = 0; slot < 2; slot++) {
-            if (s->active_slots[side][slot] < 0) continue;
-            memset(&actives[n], 0, sizeof(actives[n]));
-            actives[n].speed = speed_cache[side][slot];
-            actives[n].side = (int8_t)side;
-            actives[n].slot = (int8_t)slot;
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0) continue;
+            if (!include_fainted &&
+                (s->mons[side][ti].volatile_flags & MON_PERM_FAINTED) != 0u) {
+                continue;
+            }
+            out[n].speed = speed_cache[side][slot];
+            out[n].side = (int8_t)side;
+            out[n].slot = (int8_t)slot;
             n++;
         }
     }
-    /* speedSort(actives, (a,b) => b.speed - a.speed)：Selection Sort + 洗牌 */
     int sorted = 0;
     while (sorted + 1 < n) {
         int next_idx[SIDE_COUNT * 2];
         int nidx = 1;
         next_idx[0] = sorted;
         for (int i = sorted + 1; i < n; i++) {
-            const int32_t wa = actives[next_idx[0]].speed;
-            const int32_t wb = actives[i].speed;
-            const int delta = (wb > wa) - (wb < wa);   /* 有號比較（Trick Room 下為負值） */
+            const int32_t wa = out[next_idx[0]].speed;
+            const int32_t wb = out[i].speed;
+            const int delta = (wb > wa) - (wb < wa);
             if (delta < 0) continue;
             if (delta > 0) { nidx = 1; next_idx[0] = i; }
             else next_idx[nidx++] = i;
         }
         for (int k = 0; k < nidx; k++) {
             if (next_idx[k] != sorted + k) {
-                TurnAction tmp = actives[sorted + k];
-                actives[sorted + k] = actives[next_idx[k]];
-                actives[next_idx[k]] = tmp;
+                ActiveRef tmp = out[sorted + k];
+                out[sorted + k] = out[next_idx[k]];
+                out[next_idx[k]] = tmp;
             }
         }
         if (nidx > 1) {
-            pr_shuffle_actions(s, actives, sorted, sorted + nidx);
+            int start = sorted, end = sorted + nidx;
+            while (start < end - 1) {
+                uint32_t nx = pr_random_from(s, (uint32_t)start, (uint32_t)end);
+                if ((uint32_t)start != nx) {
+                    ActiveRef tmp = out[start];
+                    out[start] = out[nx];
+                    out[nx] = tmp;
+                }
+                start++;
+            }
         }
         sorted += nidx;
     }
-    /* handler 派發：M3a 無 BeforeTurn / Update handler（M3c 補） */
+    return n;
+}
+
+/* battle.ts eachEvent（BeforeTurn / Update / WeatherChange / TerrainChange）：
+ * 先以（快取）速度排序場上個體（平局 PRNG 洗牌——即使無 handler 也消耗
+ * 串流），再逐個體跑 handler。
+ * speed_cache：battle.ts pokemon.speed 快取之 turn_step 局部複本。 */
+static void each_event_actives_sort(BattleState* s,
+                                    const int32_t speed_cache[SIDE_COUNT][2]) {
+    ActiveRef order[SIDE_COUNT * 2];
+    (void)collect_sort_actives(s, speed_cache, 0, order);
+}
+
+/* eachEvent('Update')：排序後逐個體跑 onUpdate handler（本批：Sitrus Berry
+ * onUpdate：hp <= maxhp/2 → eatItem → heal 1/4）。 */
+static void run_update_event(BattleState* s,
+                             const int32_t (*speed_cache)[2]) {
+    ActiveRef order[SIDE_COUNT * 2];
+    const int n = collect_sort_actives(s, speed_cache, 0, order);
+    for (int i = 0; i < n; i++) {
+        const int8_t ti = s->active_slots[order[i].side][order[i].slot];
+        if (ti < 0) continue;
+        MonState* mon = &s->mons[order[i].side][ti];
+        if (mon->hp == 0u) continue;
+        /* onUpdate（pokemon 自身 handlers）：item（subOrder 8）——
+         * 本批 Sitrus Berry。 */
+        if (mon->current_item_id == ITEM_SITRUSBERRY &&
+            (uint32_t)mon->hp * 2u <= (uint32_t)mon->max_hp) {
+            mon_eat_sitrus(s, mon);
+        }
+    }
+}
+
+/* eachEvent('TerrainChange', sourceEffect)：排序後逐個體跑 onTerrainChange
+ * handler（本批：四種場地種子 item.onTerrainChange → useItem）。 */
+static void run_terrain_change_event(BattleState* s,
+                                     const int32_t (*speed_cache)[2]) {
+    ActiveRef order[SIDE_COUNT * 2];
+    const int n = collect_sort_actives(s, speed_cache, 0, order);
+    for (int i = 0; i < n; i++) {
+        const int8_t ti = s->active_slots[order[i].side][order[i].slot];
+        if (ti < 0) continue;
+        MonState* mon = &s->mons[order[i].side][ti];
+        if (mon->hp == 0u) continue;
+        uint16_t it = mon->current_item_id;
+        int match = 0;
+        if (s->field.terrain == TERRAIN_GRASSY && it == ITEM_GRASSYSEED) match = 1;
+        else if (s->field.terrain == TERRAIN_ELECTRIC && it == ITEM_ELECTRICSEED) match = 1;
+        else if (s->field.terrain == TERRAIN_PSYCHIC && it == ITEM_PSYCHICSEED) match = 1;
+        else if (s->field.terrain == TERRAIN_MISTY && it == ITEM_MISTYSEED) match = 1;
+        if (match) mon_use_item(s, mon, it);
+    }
+}
+
+/* eachEvent('WeatherChange', sourceEffect)：本批無 onWeatherChange 狀態
+ * handler，仍需 speedSort + 平局洗牌 PRNG 消耗。 */
+static void run_weather_change_event(BattleState* s,
+                                     const int32_t (*speed_cache)[2]) {
+    ActiveRef order[SIDE_COUNT * 2];
+    (void)collect_sort_actives(s, speed_cache, 0, order);
+}
+
+/* field.setWeather（abilities：Drought / Drizzle / Sand Stream / Snow Warning）。
+ * 回傳 1=成功、0=fail（同天氣 ability gen>5 直接 return false、無事件無骰）。
+ * 注意：ability 的 durationCallback 亦看 source item（搖滾岩石類 → 8 回合）。 */
+static int set_weather_ability(BattleState* s, uint8_t w, MonState* source,
+                               const int32_t (*speed_cache)[2]) {
+    if (s->field.weather == w) return 0;
+    s->field.weather = w;
+    s->field.weather_turns = 5u;
+    if (source != NULL) {
+        const uint16_t it = source->current_item_id;
+        if ((w == WEATHER_SUNNY && it == ITEM_HEATROCK) ||
+            (w == WEATHER_RAIN && it == ITEM_DAMPROCK) ||
+            (w == WEATHER_SANDSTORM && it == ITEM_SMOOTHROCK) ||
+            (w == WEATHER_SNOW && it == ITEM_ICYROCK)) {
+            s->field.weather_turns = 8u;
+        }
+    }
+    run_weather_change_event(s, speed_cache);
+    return 1;
+}
+
+/* field.setTerrain（Surge abilities）。同場地 → return false（無事件無骰）。 */
+static int set_terrain_ability(BattleState* s, uint8_t t, MonState* source,
+                               const int32_t (*speed_cache)[2]) {
+    if (s->field.terrain == t) return 0;
+    s->field.terrain = t;
+    s->field.terrain_turns = 5u;
+    if (source != NULL && source->current_item_id == ITEM_TERRAINEXTENDER) {
+        s->field.terrain_turns = 8u;
+    }
+    run_terrain_change_event(s, speed_cache);
+    return 1;
+}
+
+/* battle.ts singleEvent('Start', ability, ..., pokemon) 的本批實作
+ * （SwitchIn 之 onStart 與 Mega 後 setAbility 之 Start 共用）。 */
+static void ability_start_event(BattleState* s, MonState* mon, int side,
+                                const int32_t (*speed_cache)[2]) {
+    if (mon == NULL || mon->hp == 0u || mon_ability_ignored(mon)) return;
+    const uint16_t ab = mon->current_ability_id;
+    switch (ab) {
+    case ABILITY_INTIMIDATE: {
+        /* pokemon.adjacentFoes()（doubles = side.foes() = 敵 active 槽序，
+         * 只含 hp>0 者）；substitute → immune 無 boost */
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[1 - side][slot];
+            if (ti < 0) continue;
+            MonState* target = &s->mons[1 - side][ti];
+            if (target->hp == 0u) continue;
+            if ((target->volatile_flags & VOL_SUBSTITUTE) != 0u) continue;
+            (void)intimidate_boost_atk(s, target, 1 - side, mon, side);
+        }
+        break;
+    }
+    case ABILITY_DROUGHT:
+        (void)set_weather_ability(s, WEATHER_SUNNY, mon, speed_cache);
+        break;
+    case ABILITY_DRIZZLE:
+        (void)set_weather_ability(s, WEATHER_RAIN, mon, speed_cache);
+        break;
+    case ABILITY_SANDSTREAM:
+        (void)set_weather_ability(s, WEATHER_SANDSTORM, mon, speed_cache);
+        break;
+    case ABILITY_SNOWWARNING:
+        (void)set_weather_ability(s, WEATHER_SNOW, mon, speed_cache);
+        break;
+    case ABILITY_GRASSYSURGE:
+        (void)set_terrain_ability(s, TERRAIN_GRASSY, mon, speed_cache);
+        break;
+    case ABILITY_PSYCHICSURGE:
+        (void)set_terrain_ability(s, TERRAIN_PSYCHIC, mon, speed_cache);
+        break;
+    case ABILITY_ELECTRICSURGE:
+        (void)set_terrain_ability(s, TERRAIN_ELECTRIC, mon, speed_cache);
+        break;
+    case ABILITY_MISTYSURGE:
+        (void)set_terrain_ability(s, TERRAIN_MISTY, mon, speed_cache);
+        break;
+    default:
+        break;
+    }
+}
+
+/* fieldEvent('SwitchIn', switchersIn) handler 排序與派發（本批：
+ * ability onStart（onSwitchIn 映射）＋ item onStart（場地種子）。
+ * 依 resolvePriority：order asc（未定義→2^32 最後）、priority desc、
+ * speed desc（speed = pokemon.speed - speedOrder.indexOf(fieldPos)/4）、
+ * subOrder asc（Ability=7 / Item=8）、effectOrder asc；平手 PRNG 洗牌。 */
+typedef struct {
+    int8_t   side;
+    int8_t   slot;
+    int8_t   team;
+    uint8_t  is_item;       /* 0=ability Start, 1=item Start */
+    int32_t  priority;
+    int32_t  order;
+    int32_t  sub_order;
+    int32_t  speed4;        /* speed * 4（- speedOrder idx，避免小數） */
+    int32_t  effect_order;
+    uint16_t id;            /* ability/item id（執行時快照） */
+} SwitchInHandler;
+
+static int sw_compare(const SwitchInHandler* a, const SwitchInHandler* b) {
+    const uint32_t ao = a->order ? (uint32_t)a->order : 0xFFFFFFFFu;
+    const uint32_t bo = b->order ? (uint32_t)b->order : 0xFFFFFFFFu;
+    if (ao != bo) return (ao < bo) ? -1 : 1;
+    if (a->priority != b->priority) return (a->priority > b->priority) ? -1 : 1;
+    if (a->speed4 != b->speed4) return (a->speed4 > b->speed4) ? -1 : 1;
+    if (a->sub_order != b->sub_order) return (a->sub_order < b->sub_order) ? -1 : 1;
+    if (a->effect_order != b->effect_order) return (a->effect_order < b->effect_order) ? -1 : 1;
+    return 0;
+}
+
+static void run_switch_in_events(BattleState* s,
+                                 const int8_t tgt_side[4], const int8_t tgt_slot[4],
+                                 const int8_t tgt_team[4], int n_tgts,
+                                 const int32_t (*speed_cache)[2]) {
+    if (n_tgts <= 0) return;
+    /* runSwitch：speedSort(allActive(true))（含 fainted；平局 PRNG）→ speedOrder */
+    ActiveRef sorted[SIDE_COUNT * 2];
+    const int n_act = collect_sort_actives(s, speed_cache, 1, sorted);
+    int speed_order_idx[SIDE_COUNT][2];
+    for (int side = 0; side < SIDE_COUNT; side++)
+        for (int slot = 0; slot < 2; slot++) speed_order_idx[side][slot] = 0;
+    for (int i = 0; i < n_act; i++) {
+        speed_order_idx[sorted[i].side][sorted[i].slot] = i;
+    }
+    /* fieldEvent('SwitchIn', switchersIn) 收集序：逐 side/slot 先收
+     * onAnySwitchIn（White Herb：priority -2/subOrder Item 8），若為
+     * target 再收自身 onSwitchIn（getCallback 映射 ability/item onStart；
+     * 收集序 status/volatile/ability/item）。fainted 仍建 handler，執行
+     * 時才跳過（對齊 fieldEvent 排序/PRNG）。 */
+    SwitchInHandler h[16];
+    int nh = 0;
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0) continue;
+            const int team = (int)ti;
+            MonState* mon = &s->mons[side][team];
+            const int32_t sp4 = speed_cache[side][slot] * 4 -
+                                speed_order_idx[side][slot];
+            /* onAnySwitchIn：White Herb（onAnySwitchInPriority -2） */
+            if (mon->current_item_id == ITEM_WHITEHERB && nh < 16) {
+                SwitchInHandler* hh = &h[nh++];
+                memset(hh, 0, sizeof(*hh));
+                hh->side = (int8_t)side;
+                hh->slot = (int8_t)slot;
+                hh->team = (int8_t)team;
+                hh->is_item = 2;        /* onAnySwitchIn item */
+                hh->priority = -2;
+                hh->order = 0;
+                hh->sub_order = 8;
+                hh->speed4 = sp4;
+                hh->effect_order = 0;
+                hh->id = ITEM_WHITEHERB;
+            }
+            /* targets.includes(active)？ */
+            int is_tgt = 0;
+            for (int t = 0; t < n_tgts; t++) {
+                if (tgt_side[t] == side && tgt_slot[t] == slot &&
+                    tgt_team[t] == team) { is_tgt = 1; break; }
+            }
+            if (!is_tgt) continue;
+            /* ability onSwitchIn（onStart）：收集序 ability 先於 item */
+            const uint16_t ab = mon->current_ability_id;
+            int ab_entry = 0;
+            switch (ab) {
+            case ABILITY_INTIMIDATE:
+            case ABILITY_DROUGHT:
+            case ABILITY_DRIZZLE:
+            case ABILITY_SANDSTREAM:
+            case ABILITY_SNOWWARNING:
+            case ABILITY_GRASSYSURGE:
+            case ABILITY_PSYCHICSURGE:
+            case ABILITY_ELECTRICSURGE:
+            case ABILITY_MISTYSURGE:
+                ab_entry = 1;
+                break;
+            default:
+                break;
+            }
+            if (ab_entry && nh < 16) {
+                SwitchInHandler* hh = &h[nh++];
+                memset(hh, 0, sizeof(*hh));
+                hh->side = (int8_t)side;
+                hh->slot = (int8_t)slot;
+                hh->team = (int8_t)team;
+                hh->is_item = 0;
+                hh->priority = 0;       /* onSwitchInPriority 未定義 */
+                hh->order = 0;
+                hh->sub_order = 7;      /* Ability */
+                hh->speed4 = sp4;
+                hh->effect_order = 0;
+                hh->id = ab;
+            }
+            const uint16_t it = mon->current_item_id;
+            int it_entry = 0;
+            int32_t it_prio = 0;
+            int32_t it_sub = 8;
+            if (it == ITEM_GRASSYSEED || it == ITEM_ELECTRICSEED ||
+                it == ITEM_PSYCHICSEED || it == ITEM_MISTYSEED) {
+                it_entry = 1;
+                it_prio = -1;           /* onSwitchInPriority: -1 */
+                it_sub = 8;
+            }
+            /* 注意：White Herb 定義了 onAnySwitchIn，getCallback 不再把
+             * onSwitchIn fallback 到 onStart → 只收上方 onAnySwitchIn
+             * priority -2 handler，不另建自身 onSwitchIn handler。 */
+            if (it_entry && nh < 16) {
+                SwitchInHandler* hh = &h[nh++];
+                memset(hh, 0, sizeof(*hh));
+                hh->side = (int8_t)side;
+                hh->slot = (int8_t)slot;
+                hh->team = (int8_t)team;
+                hh->is_item = 1;
+                hh->priority = it_prio;
+                hh->order = 0;
+                hh->sub_order = it_sub;
+                hh->speed4 = sp4;
+                hh->effect_order = 0;
+                hh->id = it;
+            }
+        }
+    }
+    /* speedSort(handlers)：Selection Sort + 平局 PRNG 洗牌 */
+    int sortedh = 0;
+    while (sortedh + 1 < nh) {
+        int next_idx[16];
+        int nidx = 1;
+        next_idx[0] = sortedh;
+        for (int i = sortedh + 1; i < nh; i++) {
+            const int delta = sw_compare(&h[next_idx[0]], &h[i]);
+            if (delta < 0) continue;
+            if (delta > 0) { nidx = 1; next_idx[0] = i; }
+            else next_idx[nidx++] = i;
+        }
+        for (int k = 0; k < nidx; k++) {
+            if (next_idx[k] != sortedh + k) {
+                SwitchInHandler tmp = h[sortedh + k];
+                h[sortedh + k] = h[next_idx[k]];
+                h[next_idx[k]] = tmp;
+            }
+        }
+        if (nidx > 1) {
+            int start = sortedh, end = sortedh + nidx;
+            while (start < end - 1) {
+                uint32_t nx = pr_random_from(s, (uint32_t)start, (uint32_t)end);
+                if ((uint32_t)start != nx) {
+                    SwitchInHandler tmp = h[start];
+                    h[start] = h[nx];
+                    h[nx] = tmp;
+                }
+                start++;
+            }
+        }
+        sortedh += nidx;
+    }
+    for (int i = 0; i < nh; i++) {
+        const int side = h[i].side;
+        const int team = h[i].team;
+        MonState* mon = &s->mons[side][team];
+        if (mon->hp == 0u) continue;
+        if (!h[i].is_item) {
+            if (mon->current_ability_id == h[i].id) {
+                ability_start_event(s, mon, side, speed_cache);
+            }
+        } else {
+            if (mon->current_item_id == h[i].id) {
+                const uint16_t it = mon->current_item_id;
+                if (it == ITEM_WHITEHERB) {
+                    /* White Herb onStart/onAnySwitchIn：任一負向 boost →
+                     * 全數歸零、useItem 消耗（並觸發 AfterUseItem/Unburden） */
+                    int any_neg = 0;
+                    for (int b = 0; b < BOOST_STAT_COUNT; b++) {
+                        if (mon->boosts[b] < 0) any_neg = 1;
+                    }
+                    if (any_neg) {
+                        for (int b = 0; b < BOOST_STAT_COUNT; b++) {
+                            if (mon->boosts[b] < 0) mon->boosts[b] = 0;
+                        }
+                        (void)mon_use_item(s, mon, ITEM_WHITEHERB);
+                    }
+                } else {
+                    int match = 0;
+                    if (s->field.terrain == TERRAIN_GRASSY && it == ITEM_GRASSYSEED) match = 1;
+                    else if (s->field.terrain == TERRAIN_ELECTRIC && it == ITEM_ELECTRICSEED) match = 1;
+                    else if (s->field.terrain == TERRAIN_PSYCHIC && it == ITEM_PSYCHICSEED) match = 1;
+                    else if (s->field.terrain == TERRAIN_MISTY && it == ITEM_MISTYSEED) match = 1;
+                    if (match) mon_use_item(s, mon, it);
+                }
+            }
+        }
+    }
 }
 
 static void update_speed_cache(BattleState* s, int32_t speed_cache[SIDE_COUNT][2],
@@ -383,7 +890,8 @@ static void update_speed_cache(BattleState* s, int32_t speed_cache[SIDE_COUNT][2
     }
 }
 
-static void exec_mega(BattleState* s, const TurnAction* a, const StaticDB* db) {
+static void exec_mega(BattleState* s, const TurnAction* a, const StaticDB* db,
+                      int32_t speed_cache[SIDE_COUNT][2]) {
     /* battle-actions.ts runMegaEvo。 */
     MonState* mon = &s->mons[a->side][a->team_idx];
     const ItemEntry* it = staticdb_get_item(db, mon->current_item_id);
@@ -401,6 +909,12 @@ static void exec_mega(BattleState* s, const TurnAction* a, const StaticDB* db) {
     mon_recalc_stats(mon, mega);
     mon->volatile_flags |= MON_PERM_MEGA;
     s->sides[a->side].team_mechanic_flags |= 2u;
+    /* Showdown formeChange → setAbility(newAbility, ..., isFromFormeChange=true)：
+     * singleEvent('Start', newAbility, ..., mon)（gen>3）——Mega 特性
+     * （Drought / Sand Stream / Snow Warning / Surge 等）於此觸發。
+     * setSpecies 將 pokemon.speed 暫設 storedStats.spe（原始速度）→ 更新快取。 */
+    speed_cache[a->side][a->slot] = (int32_t)mon->stats[STAT_SPE];
+    ability_start_event(s, mon, a->side, (const int32_t (*)[2])speed_cache);
     for (int i = 0; i < TEAM_SIZE; i++) {
         (void)db; /* 隊伍其餘成員 canMegaEvo = false：由 side 旗標統一管理 */
     }
@@ -429,9 +943,9 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
     MonState* old_mon = (old_ti >= 0) ? &s->mons[side][old_ti] : NULL;
     if (old_mon && old_mon->hp > 0u) {
         /* runPursuitActivation（非 drag 路徑）：BeforeSwitchOut（M3a stub）→
-         * gen>=5 eachEvent('Update')（場上個體依快取速度排序，平局洗牌耗 PRNG；
-         * 此時新個體尚未入場——排序用舊配置）。 */
-        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+         * gen>=5 eachEvent('Update')（場上個體依快取速度排序，平局洗牌耗 PRNG，
+         * 並跑 onUpdate handlers；此時新個體尚未入場——排序用舊配置）。 */
+        run_update_event(s, (const int32_t (*)[2])speed_cache);
         /* SwitchOut 事件 / End ability+item：M3a 無 handler（stub） */
         /* clearVolatile：boosts 歸零、區段 A+B 旗標清除、計數器清零。 */
         old_mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
@@ -468,16 +982,88 @@ static void exec_switch(BattleState* s, const TurnAction* a, const StaticDB* db,
 static void exec_run_switch(BattleState* s, const TurnAction* a, const StaticDB* db,
                             TurnQueue* q, const int32_t speed_cache[SIDE_COUNT][2]) {
     /* battle-actions.ts runSwitch：
-     * 1) 批次吸收佇列頭部連續 runSwitch actions；
-     * 2) speedSort(allActive)（Pokemon 比較 = 速度 desc；平局洗牌耗 PRNG，
-     *    使用 pokemon.speed 快取）；
-     * 3) fieldEvent('SwitchIn')（入場事件：M3a stub，M3c 補）。 */
-    (void)a;
+     * 1) 批次吸收佇列頭部連續 runSwitch actions（含當前 action）；
+     * 2) speedSort(allActive)（Pokemon 比較 = 速度 desc；平局洗牌耗 PRNG）；
+     * 3) fieldEvent('SwitchIn', switchersIn)（入場特性/道具 handler 排序＋派發）。 */
     (void)db;
+    int8_t ts[4], to[4], tt[4];
+    int nt = 0;
+    if (a != NULL && a->kind == TA_RUN_SWITCH && nt < 4) {
+        ts[nt] = a->side;
+        to[nt] = a->slot;
+        tt[nt] = a->team_idx;
+        nt++;
+    }
     while (q->count > 0 && q->list[0].kind == TA_RUN_SWITCH) {
+        if (nt < 4) {
+            ts[nt] = q->list[0].side;
+            to[nt] = q->list[0].slot;
+            tt[nt] = q->list[0].team_idx;
+            nt++;
+        }
         queue_shift(q);
     }
-    each_event_actives_sort(s, speed_cache);
+    run_switch_in_events(s, ts, to, tt, nt, speed_cache);
+}
+
+static int resolve_faints(BattleState* s);
+
+/* battle.start() 之開局入場事件（'start' action → 四隻 lead switchIn →
+ * runSwitch 批次：speedSort(allActive)＋fieldEvent('SwitchIn') → runAction
+ * 尾段 eachEvent('Update') → endTurn 補跑 turn/active_turns）。
+ * 呼叫前：mons 已 mon_init、active_slots 放好指定 lead、rng 已種子；
+ * 回傳時 turn=1、phase=PHASE_TURN_ACTION、lead active_turns=1。 */
+int battle_start(BattleState* s, const StaticDB* db) {
+    int8_t want[SIDE_COUNT][2];
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            want[side][slot] = s->active_slots[side][slot];
+            s->active_slots[side][slot] = -1;
+        }
+    }
+    s->turn = 0;
+    s->phase = PHASE_TURN_ACTION;
+    s->game_over = 0;
+    s->winner = -1;
+    TurnQueue q;
+    q.count = 0;
+    int32_t speed_cache[SIDE_COUNT][2];
+    memset(speed_cache, 0, sizeof(speed_cache));
+    /* switchIn 順序（start action）：side 0..1、slot 0..1 */
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            if (want[side][slot] >= 0) {
+                switch_in(s, side, slot, want[side][slot], db, &q, speed_cache);
+            }
+        }
+    }
+    if (q.count > 0) {
+        TurnAction act = q.list[0];
+        queue_shift(&q);
+        if (act.kind == TA_RUN_SWITCH) {
+            exec_run_switch(s, &act, db, &q, speed_cache);
+            resolve_faints(s);
+            if (!s->game_over) {
+                /* runAction('runSwitch') 尾段：gen>=5 eachEvent('Update') */
+                run_update_event(s, (const int32_t (*)[2])speed_cache);
+            }
+        }
+    }
+    if (!s->game_over) {
+        /* endTurn：turn++、場上活體 active_turns++ */
+        s->turn++;
+        for (int side = 0; side < SIDE_COUNT; side++) {
+            for (int slot = 0; slot < 2; slot++) {
+                const int8_t ti = s->active_slots[side][slot];
+                if (ti < 0) continue;
+                MonState* mon = &s->mons[side][ti];
+                if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+                mon->vol.active_turns++;
+            }
+        }
+    }
+    s->phase = PHASE_TURN_ACTION;
+    return 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -515,21 +1101,105 @@ int battle_replace_apply(BattleState* s, int side, int slot, int team_idx) {
     if (team_idx == s->active_slots[side][0] || team_idx == s->active_slots[side][1]) {
         return -4;   /* 換入者已在場（N2 同雙佔防護） */
     }
+    /* 暫存舊 active 索引於新個體 last_move_target（bench/換下時已清零；
+     * commit 收集 instaswitch 排序（舊個體速度）後立即復原 0）。 */
+    mon->vol.last_move_target = (cur >= 0 && cur < TEAM_SIZE) ? (uint8_t)cur : 0u;
     s->active_slots[side][slot] = (int8_t)team_idx;
     /* 換入語意（Oracle dbg_seq2/dbg_sw 實測）：switchIn 設 active_turns=0
      * （battle-actions:155）；補跑 endTurn 在 commit（++ → 1）。 */
     mon->vol.active_turns = 0u;
     mon->vol.active_move_actions = 0u;
-    s->reserved |= 0x01u;   /* replace_pending（複驗 N1：commit 消耗） */
+    /* bit0 pending；bits1..4 已替換槽位 mask（side*2+slot） */
+    s->reserved |= (uint8_t)(0x01u | (uint8_t)(1u << (1 + side * 2 + slot)));
     return 0;
 }
 
-int battle_replace_commit(BattleState* s) {
-    /* 替換 commit 補跑 endTurn（Oracle：turn++、場上含剛換入者 ++）。
-     * 開局 lead=1 之謎同構（ctor 期 commit 跑 endTurn）。整批僅一次
-     * （複驗 N1：雙替換不得雙計）；無 apply 記錄 → -5（不動狀態）。 */
+int battle_replace_commit(BattleState* s, const StaticDB* db) {
+    /* Showdown 擊倒替補（requestState='switch' → side.chooseSwitch 產生
+     * instaswitch actions）：commitChoices 依舊 active 速度 speedSort
+     * （同速 PRNG shuffle）；每個 instaswitch 執行 switchIn（排入 runSwitch
+     * action，經 insertChoice 窗口排序——新個體速度）→ 非最後一個
+     * instaswitch 跳過 Update（nextAction?.choice === 'instaswitch'）→ 最後
+     * 一個跑 eachEvent('Update') → runSwitch 批次執行 SwitchIn 特性/道具事件
+     * → eachEvent('Update') → endTurn（turn++、activeTurns++）。 */
     if ((s->reserved & 0x01u) == 0u) return -5;
-    s->reserved &= (uint8_t)~0x01u;
+    const uint8_t rep_mask = (uint8_t)((s->reserved >> 1) & 0x0Fu);
+    s->reserved &= (uint8_t)~(uint8_t)(0x01u | (0x0Fu << 1));
+
+    TurnQueue inst;
+    inst.count = 0;
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            if ((rep_mask & (uint8_t)(1u << (side * 2 + slot))) == 0u) continue;
+            const int new_team = s->active_slots[side][slot];
+            if (new_team < 0) continue;
+            MonState* nm = &s->mons[side][new_team];
+            const int old_team = (int)nm->vol.last_move_target;
+            nm->vol.last_move_target = 0u;   /* 復原暫存 */
+            TurnAction ia;
+            memset(&ia, 0, sizeof(ia));
+            ia.kind = TA_SWITCH;
+            ia.order = TA_ORDER_INSTASWITCH;
+            ia.priority_x10 = 0;
+            ia.speed = (old_team >= 0 && old_team < TEAM_SIZE)
+                ? mon_calc_speed(s, &s->mons[side][old_team], side, db) : 0;
+            ia.side = (int8_t)side;
+            ia.slot = (int8_t)slot;
+            ia.team_idx = (int8_t)old_team;
+            ia.move_slot = (uint8_t)new_team;
+            queue_push(&inst, &ia);
+        }
+    }
+    if (inst.count == 0) return -5;
+    /* commitChoices queue.sort()：instaswitch order 3，依 action.speed（舊
+     * 個體 getActionSpeed）desc；同速平局 PRNG shuffle。 */
+    turn_speed_sort(&inst, s);
+
+    int32_t speed_cache[SIDE_COUNT][2];
+    memset(speed_cache, 0, sizeof(speed_cache));
+    update_speed_cache(s, speed_cache, db);
+
+    TurnQueue q;
+    q.count = 0;
+    for (int i = 0; i < inst.count; i++) {
+        const int side = inst.list[i].side;
+        const int slot = inst.list[i].slot;
+        const int new_team = s->active_slots[side][slot];
+        if (new_team < 0) continue;
+        MonState* nm = &s->mons[side][new_team];
+        nm->vol.active_turns = 0u;
+        nm->vol.active_move_actions = 0u;
+        /* switchIn → queue.insertChoice({choice:'runSwitch', pokemon})：
+         * insertChoice 先 updateSpeed（新個體），再窗口插入。 */
+        TurnAction rs;
+        memset(&rs, 0, sizeof(rs));
+        rs.kind = TA_RUN_SWITCH;
+        rs.order = TA_ORDER_RUN_SWITCH;
+        rs.priority_x10 = 0;
+        rs.speed = mon_effective_speed(s, side, slot, db);
+        rs.side = (int8_t)side;
+        rs.slot = (int8_t)slot;
+        rs.team_idx = (int8_t)new_team;
+        queue_insert_window(s, &q, &rs);
+        speed_cache[side][slot] = rs.speed;
+        /* runAction 尾段：nextAction 仍為 instaswitch 時跳過 gen>=5 Update */
+        if (i + 1 < inst.count) continue;
+        (void)resolve_faints(s);
+        if (s->game_over) return 0;
+        run_update_event(s, (const int32_t (*)[2])speed_cache);
+    }
+    /* runSwitch 批次（吸收佇列頭部連續 runSwitch） */
+    if (q.count > 0) {
+        TurnAction ra = q.list[0];
+        queue_shift(&q);
+        if (ra.kind == TA_RUN_SWITCH) {
+            exec_run_switch(s, &ra, db, &q, speed_cache);
+            (void)resolve_faints(s);
+            if (s->game_over) return 0;
+            run_update_event(s, (const int32_t (*)[2])speed_cache);
+        }
+    }
+    /* endTurn：turn++、場上活體 active_turns++（含剛換入者 → 1） */
     s->turn++;
     for (int sd = 0; sd < SIDE_COUNT; sd++) {
         for (int sl = 0; sl < 2; sl++) {
@@ -543,10 +1213,11 @@ int battle_replace_commit(BattleState* s) {
     return 0;
 }
 
-int battle_replace(BattleState* s, int side, int slot, int team_idx) {
+int battle_replace(BattleState* s, int side, int slot, int team_idx,
+                   const StaticDB* db) {
     const int rc = battle_replace_apply(s, side, slot, team_idx);
     if (rc != 0) return rc;
-    return battle_replace_commit(s);
+    return battle_replace_commit(s, db);
 }
 
 static int resolve_faints(BattleState* s) {
@@ -1181,7 +1852,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             dmg_i[i] = dmg;
         }
 
-        /* --- phase B：spreadDamage（HP 套用；Endure：damage>=hp → hp-1）--- */
+        /* --- phase B：spreadDamage（HP 套用；Endure：damage>=hp → hp-1；
+         * Focus Sash onDamagePriority -40：滿血且 damage>=hp → useItem + hp-1）--- */
         for (int i = 0; i < n_tgts; i++) {
             if (!alive[i]) continue;
             const int dmg = dmg_i[i];
@@ -1190,6 +1862,20 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             if (dmg > 0) {
                 if ((target->volatile_flags & VOL_ENDURE) != 0u && dmg >= (int)target->hp) {
                     /* Endure condition onDamage（priority -10）：回傳 hp-1 */
+                    applied = (int)target->hp - 1;
+                    if (applied < 0) applied = 0;
+                } else if (target->hp == target->max_hp && dmg >= (int)target->hp &&
+                           target->current_ability_id == ABILITY_STURDY &&
+                           !mon_ability_ignored(target)) {
+                    /* Sturdy onDamage（priority -30；滿血且 effect=Move）：
+                     * return target.hp - 1（不消耗道具） */
+                    applied = (int)target->hp - 1;
+                    if (applied < 0) applied = 0;
+                } else if (target->hp == target->max_hp && dmg >= (int)target->hp &&
+                           target->current_item_id == ITEM_FOCUSSASH &&
+                           mon_use_item(s, target, ITEM_FOCUSSASH)) {
+                    /* Focus Sash onDamage（priority -40；effect=Move）：
+                     * useItem 成功 → return target.hp - 1 */
                     applied = (int)target->hp - 1;
                     if (applied < 0) applied = 0;
                 } else {
@@ -1276,10 +1962,21 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 default: break;
                 }
                 if (slot_ptr != NULL) {
-                    if (*slot_ptr > 0u) {
+                    const uint8_t side_var = mv->secondary_arg & 0x07u;
+                    if (side_var == 3u && s->field.weather != WEATHER_SNOW) {
+                        /* Aurora Veil onTry：field.isWeather(['hail','snowscape'])
+                         * — 無雪 → Try 失敗（PP 已扣、無效果） */
+                        eff_ok = 0;
+                    } else if (*slot_ptr > 0u) {
                         eff_ok = 0;   /* addSideCondition 已存在且無 onSideRestart → fail */
                     } else {
-                        *slot_ptr = (uint8_t)((mv->secondary_arg & 0x07u) == 0u ? 4u : 5u);
+                        uint8_t dur = (side_var == 0u) ? 4u : 5u;
+                        /* Light Clay：reflect / lightscreen / auroraveil duration 8 */
+                        if ((side_var == 1u || side_var == 2u || side_var == 3u) &&
+                            attacker->current_item_id == ITEM_LIGHTCLAY) {
+                            dur = 8u;
+                        }
+                        *slot_ptr = dur;
                     }
                 }
             } else if (eid == MOVE_EFFECT_FIELD) {
@@ -1311,7 +2008,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     /* setWeather 成功 → eachEvent('WeatherChange')（平局洗牌耗
                      * PRNG；無 gen≥7 Update——僅 eachEvent('Weather') 有；
                      * 複驗員 B4） */
-                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                    run_weather_change_event(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (eid == MOVE_EFFECT_TERRAIN) {
                 /* setTerrain（field.ts 130-157）：同場地 → return false（無
@@ -1326,8 +2023,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                         s->field.terrain_turns = 8u;
                     }
                     /* setTerrain 成功 → eachEvent('TerrainChange')（平局洗牌耗
-                     * PRNG；無 gen≥7 Update——僅 eachEvent('Weather') 有） */
-                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                     * PRNG；並跑 onTerrainChange：場地種子消耗） */
+                    run_terrain_change_event(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (eid == MOVE_EFFECT_CONFUSION) {
                 /* addVolatile：已存在（無 onRestart → fail）、Safeguard
@@ -1487,6 +2184,34 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     break;
                 }
                 }
+            } else if (eid == MOVE_EFFECT_HELPINGHAND) {
+                /* Helping Hand move.onTryHit(target)：
+                 *   if (!target.newlySwitched && !this.queue.willMove(target))
+                 *     return false;
+                 * 成功 → addVolatile('helpinghand', source)：duration 1、
+                 *   onStart multiplier=1.5；onRestart *=1.5。C 以 bit9/bit10
+                 *   表示首次 / 已重啟（×2.25）。 */
+                const int t_slot = tgts[i].slot;
+                int will_move = 0;
+                if (q != NULL) {
+                    for (int qi = 0; qi < q->count; qi++) {
+                        if (q->list[qi].kind == TA_MOVE &&
+                            q->list[qi].side == t_side &&
+                            q->list[qi].team_idx == tgts[i].team) {
+                            will_move = 1;
+                            break;
+                        }
+                    }
+                }
+                (void)t_slot;
+                if (target == attacker || target->hp == 0u ||
+                    !(target->vol.active_turns == 0u || will_move)) {
+                    eff_ok = 0;
+                } else if ((target->volatile_flags & VOL_HELPING_HAND) != 0u) {
+                    target->volatile_flags |= VOL_HELPING_HAND_2;
+                } else {
+                    target->volatile_flags |= VOL_HELPING_HAND;
+                }
             }
             if (!eff_ok) eff_fail++;
         }
@@ -1546,7 +2271,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
          * （champions 2× Update 之 gate——複驗員 B4 b4_tie 回歸根因）。 */
         if (!(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
               mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
-            each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+            run_update_event(s, (const int32_t (*)[2])speed_cache);
         }
         if (!attacker->hp) break;   /* 攻擊者自斃（hit++ 語意由 hit_failed=false 涵蓋） */
     }
@@ -1573,7 +2298,24 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     if (hits_executed > 0 &&
         !(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
           mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
-        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+        run_update_event(s, (const int32_t (*)[2])speed_cache);
+    }
+    /* AfterMoveSecondarySelf（useMoveInner 成功路徑）：Life Orb 反傷
+     * onAfterMoveSecondarySelf(source, target, move)——source && source!==target &&
+     * move.category !== Status && !source.forceSwitchFlag → this.damage(
+     * source.baseMaxhp/10, source, source, item lifeorb)。damage 走 Damage 事件
+     * （Magic Guard onDamage 非 Move 效果 → false 免疫）。 */
+    if (any_alive && mv->category != CATEGORY_STATUS &&
+        !(n_tgts == 1 && tgts[0].mon == attacker) &&
+        attacker->current_item_id == ITEM_LIFEORB &&
+        attacker->hp != 0u &&
+        !(attacker->current_ability_id == ABILITY_MAGICGUARD &&
+          !mon_ability_ignored(attacker))) {
+        uint32_t lo = (uint32_t)attacker->max_hp / 10u;
+        if (lo < 1u) lo = 1u;
+        if (lo > attacker->hp) lo = attacker->hp;
+        attacker->hp = (uint16_t)(attacker->hp - (uint16_t)lo);
+        resolve_faints(s);
     }
     /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-3 */
 }
@@ -1591,7 +2333,7 @@ typedef struct {
     uint32_t order;      /* onResidualOrder（0 = 未定義 → 比較視為 2^32） */
     int32_t  speed;      /* 持有者速度（side/field handler = 0） */
     uint8_t  sub_order;
-    uint8_t  kind;       /* 0=psn 1=brn 2=tox 3=mon volatile 4=side 5=field 6=terrain heal */
+    uint8_t  kind;       /* 0=psn 1=brn 2=tox 3=mon volatile 4=side 5=field 6=terrain heal 7=leftovers */
     int8_t   side;
     int8_t   slot;
     uint64_t vbit;       /* kind 3：volatile 位元 */
@@ -1601,7 +2343,7 @@ typedef struct {
 /* 上限計算：field 3（weather+trickroom+terrain）+ 2 side×6 side cond = 12
  * + 4 mon×(status 1 + volatile 6 + stall 1 + terrain-heal 1) = 36 → 合計 51；
  * 64 留餘裕（複驗員 B1/N4）。 */
-#define RES_HANDLER_MAX 64
+#define RES_HANDLER_MAX 96
 
 static int res_compare(const ResHandler* a, const ResHandler* b) {
     /* comparePriority：order asc（0 → 4294967296）→ priority(0) → speed desc →
@@ -1693,7 +2435,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
-            if (n >= RES_HANDLER_MAX - 8) continue;   /* 邊界保護（B1） */
+            if (n + 12 > RES_HANDLER_MAX) continue;   /* 邊界保護（B1；單 slot 最多 12 handler） */
             const MonState* mon = &s->mons[side][ti];
             /* status handler（onResidual callback；order/subOrder 依 conditions.ts；
              * effectType 'Status' 無 effectTypeOrder 預設 → subOrder 0（N4）） */
@@ -1741,9 +2483,29 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                     h[n].vbit = VD_BITS[vb]; n++;
                 }
             }
+            /* Helping Hand volatile（duration 1；無 onResidualOrder → 排序最後
+             * order 0xFFFFFFFF；Condition subOrder 2；同保護家族槽位） */
+            if ((mon->volatile_flags & (VOL_HELPING_HAND | VOL_HELPING_HAND_2)) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = mon->volatile_flags &
+                            (VOL_HELPING_HAND | VOL_HELPING_HAND_2);
+                n++;
+            }
             if ((mon->vol.protect_streak >> 4) != 0u) {   /* stall 剩餘回合 > 0 */
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            /* item onResidual（本批：Leftovers；onResidualOrder 5 /
+             * onResidualSubOrder 4、Item subOrder 8） */
+            if (mon->current_item_id == ITEM_LEFTOVERS &&
+                (mon->volatile_flags & MON_PERM_FAINTED) == 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 5u; h[n].sub_order = 4u; h[n].kind = 7u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
@@ -1877,7 +2639,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                     /* clearWeather → FieldEnd + eachEvent('WeatherChange')
                      * （平局洗牌耗 PRNG；複驗員 B4） */
                     s->field.weather = WEATHER_NONE;
-                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                    run_weather_change_event(s, (const int32_t (*)[2])speed_cache);
                 } else {
                     /* onFieldResidual：eachEvent('Weather')——speedSort(actives)
                      * （平局洗牌耗 PRNG，所有天氣皆然）→ 逐 active 跑 weather
@@ -1892,6 +2654,8 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                         for (int wslot = 0; wslot < 2; wslot++) {
                             const int8_t ti = s->active_slots[wside][wslot];
                             if (ti < 0) continue;
+                            /* eachEvent('Weather') 用 getAllActive() 排除 fainted */
+                            if ((s->mons[wside][ti].volatile_flags & MON_PERM_FAINTED) != 0u) continue;
                             wh[wn].side = (int8_t)wside;
                             wh[wn].slot = (int8_t)ti;
                             wh[wn].speed = speed_cache[wside][wslot];
@@ -1954,8 +2718,8 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                         }
                     }
                     /* gen≥7：eachEvent('Weather') 後再 eachEvent('Update') 一次
-                     * （第二次平局洗牌耗 PRNG；複驗員 B4） */
-                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                     * （第二次平局洗牌耗 PRNG＋onUpdate；複驗員 B4） */
+                    run_update_event(s, (const int32_t (*)[2])speed_cache);
                 }
             } else if (rh->scond == 0u) {
                 if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
@@ -1966,7 +2730,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                     /* clearTerrain → eachEvent('TerrainChange')（平局洗牌耗
                      * PRNG；複驗員 B4） */
                     s->field.terrain = TERRAIN_NONE;
-                    each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+                    run_terrain_change_event(s, (const int32_t (*)[2])speed_cache);
                 }
             }
             continue;
@@ -1979,6 +2743,20 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             if (tm->hp >= tm->max_hp) continue;
             uint32_t amt = tm->max_hp / 16u;
             if (amt < 1u) amt = 1u;
+            uint32_t healed = tm->max_hp - tm->hp;
+            if (healed > amt) healed = amt;
+            tm->hp = (uint16_t)(tm->hp + (uint16_t)healed);
+            continue;
+        }
+        if (rh->kind == 7u) {
+            /* Leftovers item.onResidual：this.heal(baseMaxhp / 16)——
+             * heal(): trunc、d<=0 false、滿血 false、clamp maxhp。無骰。 */
+            MonState* tm = &s->mons[rh->side][rh->slot];
+            if ((tm->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if (tm->hp == 0u || tm->hp >= tm->max_hp) continue;
+            if (tm->current_item_id != ITEM_LEFTOVERS) continue;
+            uint32_t amt = tm->max_hp / 16u;
+            if (amt < 1u) amt = 1u;   /* battle.heal：0 < damage <= 1 → 1 */
             uint32_t healed = tm->max_hp - tm->hp;
             if (healed > amt) healed = amt;
             tm->hp = (uint16_t)(tm->hp + (uint16_t)healed);
@@ -2151,7 +2929,23 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                  * （targetLoc pick）。fainted 敵方不列入；全滅 → 無骰。 */
                 const int spread_tgt =
                     (mv->target == TARGET_ALL_ADJACENT || mv->target == TARGET_ALL_ADJACENT_FOES);
-                if (spread_tgt || (a.target_side == 0xFFu &&
+                if (a.target_side == 0xFFu && mv->target == TARGET_ADJACENT_ALLY) {
+                    /* resolveAction getRandomTarget('adjacentAlly')：
+                     * adjacentAllies()（doubles = 另一槽存活隊友）→ sample
+                     * （長度 n 之 sample **恆消耗** 1 顆 random(n)，即使 n=1）；
+                     * 取得合法 targetLoc 後 getActionSpeed 之 getTarget 不再擲骰。 */
+                    const int other = 1 - slot;
+                    const int8_t ati = s->active_slots[side][other];
+                    const int n_adj = (ati >= 0 &&
+                        s->mons[side][ati].hp > 0u &&
+                        (s->mons[side][ati].volatile_flags & MON_PERM_FAINTED) == 0u)
+                        ? 1 : 0;
+                    if (n_adj > 0) {
+                        (void)gen5_random(&s->rng.gen5, (uint32_t)n_adj);
+                        a.target_side = (uint8_t)side;
+                        a.target_slot = (uint8_t)other;
+                    }
+                } else if (spread_tgt || (a.target_side == 0xFFu &&
                     mv->target != TARGET_SELF && mv->target != TARGET_ALL &&
                     mv->target != TARGET_ALLY_SIDE && mv->target != TARGET_ALLY_TEAM &&
                     mv->target != TARGET_ADJACENT_ALLY_OR_SELF)) {
@@ -2229,7 +3023,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
             break;
         case TA_MEGA:
-            exec_mega(s, &act, db);
+            exec_mega(s, &act, db, speed_cache);
             break;
         case TA_TERA:
             exec_tera(s, &act);
@@ -2395,8 +3189,9 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
              * （mt_faint_double_replace R3 黃金：僅 2 快照）。 */
             return 0;
         }
-        /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG） */
-        each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+        /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG＋
+         * onUpdate handlers：Sitrus Berry 等） */
+        run_update_event(s, (const int32_t (*)[2])speed_cache);
         /* gen >= 8 且下一個 action 為 move：動態重排（含 updateSpeed 快取刷新） */
         tail_resort(s, &q, db, speed_cache);
     }

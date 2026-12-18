@@ -208,6 +208,8 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
         mask |= item_evt_mask(ctx->in, atk);
         if (ctx->in->field.terrain == TERRAIN_NONE &&
             !atk->gem_active &&
+            (atk->battle_volatile_flags &
+             (DMON_VOL_FLAG_HELPINGHAND | DMON_VOL_FLAG_HELPINGHAND2)) == 0u &&
             !(mask & EVT_ON_BASE_POWER)) {
             return bp;
         }
@@ -312,6 +314,17 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     /* --- priority 14：屬性寶石 volatile（gem）→ [5325,4096] --- */
     if (atk->gem_active) {
         acc = effect_chain(acc, 5325, 4096);
+    }
+
+    /* --- priority 10：Helping Hand volatile condition onBasePower ---
+     * onStart multiplier=1.5；onRestart multiplier*=1.5 → 2.25
+     * （chainModify(this.effectState.multiplier)）。 */
+    if (atk->battle_volatile_flags & DMON_VOL_FLAG_HELPINGHAND) {
+        if (atk->battle_volatile_flags & DMON_VOL_FLAG_HELPINGHAND2) {
+            acc = effect_chain(acc, 9216, 4096);
+        } else {
+            acc = effect_chain(acc, 6144, 4096);
+        }
     }
 
     /* --- priority 7：Punk Rock（sound）→ [5325,4096] --- */
