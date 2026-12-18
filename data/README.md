@@ -52,3 +52,27 @@ python data/scripts/parse_replay.py data/raw/replays/*.gz --dump-id <id>
 Showdown battle.ts 刻意把 evs/ivs 設為 null（見 .okf/oracle-notes），
 replay 不含 Champions 能力點數分配與精確能力值——replay→C 模擬狀態
 重建需處理此不確定性。
+
+## Replay → C 模擬器重播（`scripts/replay_to_sim.py`）
+
+把 parser 產出的結構化紀錄餵入 C 模擬器（`bindings.Sim`）逐回合重播：
+showteam → `MonConfig`（OTS 能力點數 null 時用 `assume_evs` 全 0，
+可調）、leads → `sim.reset(..., seed=crc32(replay_id))`、每回合 actions
+→ `JointChoice`（move/switch/mega/tera；招式目標依 `data/static/moves.csv`
+的 target 類別顯式填 target_side/slot，其餘由 C 引擎自解）、擊倒替換 →
+`replace_apply` + `replace_commit`。每回合後以 replay log 的 HP 百分比
+（Champions floor 語意）交叉驗證模擬 active HP，不一致即停止該場並記
+reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 showteam）
+回傳 `status="no_showteam"` 略過。
+
+已知近似：能力點數全 0、PRNG seed 由 replay_id 衍生、模擬器未支援機制
+（Helping Hand 增傷、Grassy Seed、Commander 等）→ 實測 100 場（5 OTS）
+在嚴格 `--hp-tolerance 0` 下 5 場皆於前 1–2 回合 hp mismatch 停損；
+`--hp-tolerance 100` 下可重播 23/36 回合但仍因替換/機制不同步停止。
+
+```
+python data/scripts/test_replay_to_sim.py        # 離線單元測試（合成 OTS fixture）
+python data/scripts/replay_to_sim.py data/raw/replays/*.gz
+python data/scripts/replay_to_sim.py data/raw/replays/*.gz --hp-tolerance 5
+python data/scripts/replay_to_sim.py data/raw/replays/*.gz --dump-id <id>
+```

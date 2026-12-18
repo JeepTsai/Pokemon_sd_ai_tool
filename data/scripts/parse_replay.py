@@ -191,6 +191,7 @@ def parse_log(log: str) -> dict:
     started = False
     saw_upkeep = False
     saw_move = False
+    pending_move_act = None
     cur_events = out["pre_turn_events"]
 
     def ensure_turn(n: int):
@@ -259,6 +260,7 @@ def parse_log(log: str) -> dict:
                 cur_events = ent["events"]
                 saw_upkeep = False
                 saw_move = False
+                pending_move_act = None
             continue
         if cmd == "upkeep":
             saw_upkeep = True
@@ -344,6 +346,19 @@ def parse_log(log: str) -> dict:
                 act["target_side"] = target["side"]
                 act["target_pos"] = target["pos"]
             ent["actions"].append(act)
+            pending_move_act = act if target is None else None
+        elif cmd == "-anim":
+            # 蓄力招首回合 `|move|...|Solar Beam||[still]` 無 target；
+            # 目標記於隨後 `|-anim|actor|move|target`。
+            if (pending_move_act is not None and len(args) >= 3
+                    and args[0] == pending_move_act.get("actor")
+                    and args[1] == pending_move_act.get("move")):
+                tgt = parse_ident(args[2])
+                if tgt:
+                    pending_move_act["target"] = args[2]
+                    pending_move_act["target_side"] = tgt["side"]
+                    pending_move_act["target_pos"] = tgt["pos"]
+                pending_move_act = None
         elif cmd == "-mega":
             ident = parse_ident(args[0]) if args else None
             if ident:

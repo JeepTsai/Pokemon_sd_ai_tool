@@ -46,6 +46,27 @@
   move 200）；`upkeep` 後或已有 move 後的 switch = 擊倒強制替換；
   `|turn|1` 前的 switch = leads。`|showteam|` 行因 packed team 自身含
   `|`，解析須只切前 3 個分隔符。
+- **Champions HP 百分比 = floor（2026-12-19 源碼 `sim/pokemon.ts getHealth`）**：
+  `Math.floor(100 * hp / maxhp)`、最小 1（`hp > 0`），20% 起加 `y`、
+  50% 起加 `g` 後綴（`|44/100` 非 44.x）；與 gen7+ ceil 不同。重播
+  交叉驗證 HP 百分比須用 floor。
+- **Mega 形態換下再上場不退化**：log 的 `|switch|` details 會是 Mega 名
+  （`Raichu-Mega-Y`、`Garchomp-Mega-Z`、`Tyranitar-Mega`），但
+  `species_id` 不變——以 showteam 隊伍回查索引時須用 `species_id` fallback。
+- **蓄力招（Solar Beam 等）log 格式**：首回合 `|move|actor|Solar Beam||[still]`
+  無 target，目標記於隨後 `|-anim|actor|Solar Beam|target`；parser 已把
+  `-anim` 補回該 action 的 target（2026-12-19）。
+- **C 引擎無 PHASE_FORCE_SWITCH**：`state.phase` 除 game_over 外恆為 1；
+  擊倒待替換的判定 = 場上 active 帶 `MON_PERM_FAINTED`（volatile_flags
+  bit 63）且 `state.turn` 凍結；之後逐隻 `sim.replace_apply` +
+  `sim.replace_commit`（turn++）。`replace_apply` 未 faint 回 `-3`、
+  已在場/不可用回 `-4`；`replace_commit` 無 pending 回 `-5`。
+- **OTS showteam 能力點數未公開的後果（2026-12-19 實測 5 場 OTS）**：
+  以全 0 點（`assume_evs`）重建時，HP% 與 replay 幾乎每回合都有偏差
+  （例如 sim=34 vs log=38、sim=100 vs log=90、sim=55 vs log=5），
+  且模擬器部分機制未完整（Helping Hand 增傷、Grassy Seed、Commander 等）
+  亦造成分歧——重播必須以 log HP% 交叉驗證即時停損，不可讓漂移狀態
+  繼續產生訓練標籤。
 
 ## §2 回合生命週期計數器（實測 2026-12-18）
 

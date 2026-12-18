@@ -5,6 +5,61 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜Phase 2：Replay → C 模擬器重播（replay_to_sim.py）＋OTS 實測 100 場（5 OTS）分歧停損
+
+- **交付（`data/scripts/replay_to_sim.py`；Phase 2 BC 資料管線第三步）**：
+  - `StaticTables` 讀 `data/static/{species,moves,abilities,items}.csv`
+    與 `raw/showdown_dex.json` natures；`mon_config_from_set` 把 showteam
+    set 轉 `MonConfig`（OTS evs/ivs=null → `assume_evs` 預設全 0；tera
+    由 `-terastallize` 回填 cfg.tera_type；gender/level 對映）。
+  - `simulate_replay`：`sim.reset(leads, seed=crc32(replay_id))` →
+    逐回合 `build_choice`（move/switch/mega/tera；招式 target 依
+    `moves.csv` target 類別，normal/any/adjacentFoe/randomNormal/
+    adjacentAlly/adjacentAllyOrSelf 顯式填 target_side/slot，其餘由 C
+    引擎自解）→ `sim.step`；擊倒替換以 active 帶 `MON_PERM_FAINTED`
+    （volatile_flags bit 63）且 turn 凍結判定 → `replace_apply` 逐隻 +
+    `replace_commit`。showteam 物種以 species_id 回查 team index
+    （Mega 形態 species_id 不變，如 Raichu-Mega-Y/Garchomp-Mega-Z）。
+  - **HP 百分比交叉驗證（hp_tolerance，預設 0 嚴格）**：每回合後比對
+    模擬 active 的 floor(100*hp/max_hp) 與 replay log 最後 HP 百分比
+    （Champions getHealth floor 語意），不一致即停（reason=
+    `turn N: hp mismatch side=.. slot=.. sim=.. log=..`），攔截 EV 未知
+    或引擎機制缺口造成的靜默漂移。CLI：`--hp-tolerance`、`--max-turns`、
+    `--dump-id`、`--assume-evs`。
+  - `parse_replay.py` 補強：蓄力招 `|move|...|Solar Beam||[still]` 無
+    target，改由隨後 `|-anim|actor|move|target` 回填該 action 目標
+    （+15 行）。
+- **驗證**：
+  - `python data/scripts/test_replay_to_sim.py` → **Ran 9 tests OK**
+    （合成 OTS fixture：完整重播＋擊倒替換 active slot/turn、winner
+    outcome mismatch、HP mismatch 嚴格停/大容差過、CTS 無 showteam
+    略過、MonConfig evs/tera/gender、Mega species_id 回查、
+    adjacentAlly 目標映射、summarize .jsonl.gz、`-anim` 補目標）。
+  - `python data/scripts/test_parse_replay.py` → **Ran 8 tests OK**。
+  - 真實首輪 100 場（5 OTS）：
+    `python -u data/scripts/replay_to_sim.py data/raw/replays/replays-gen9championsvgc2026regmd-00000.jsonl.gz`
+    → games=100、no_showteam=95、ots=5、ok=0、stopped=5、
+    turns_simulated=7/36、reasons={hp mismatch: 5}（嚴格模式即時停損）。
+    `--hp-tolerance 100` → turns_simulated=23/36，仍因
+    「log replacement for non-fainted slot」×2、「log has replacement
+    but sim has no fainted active slot」×1、「sim needs replacement but
+    log has none」×2 停止。根因＝OTS 能力點數全 0 近似＋引擎機制缺口
+    （Helping Hand 增傷、Grassy Seed、Commander、Snowscape 等）＋
+    PRNG 未知，屬預期近似；重播結果一律需帶近似程度標記，不可當精確
+    還原。
+  - 文件：`data/README.md` 新增 replay_to_sim 章節；`.okf/oracle-notes.md`
+    §1 補 Champions floor HP%、Mega 換下不退化、蓄力招 `-anim` 格式、
+    C 引擎無 PHASE_FORCE_SWITCH、OTS 能力點數全 0 實測偏差。
+  - `repo_guard.py` PASS；未動 `sim/`（無需 c-sim-verifier）。
+- **待辦 / 風險**：CTS（bo1）無 showteam，需改抓 bo3 OTS
+  （`gen9championsvgc2026regmdbo3`）或設計 CTS 重建；EV 未知問題需
+  推論/搜尋或放寬標記；模擬器缺口（Helping Hand 等）待排入 sim 校準；
+  下一步＝encode 訓練集 builder 與 `training/bc/` 雲端腳本（含 checkpoint，
+  送出前須過 code-reviewer）。
+- **Commit**：本 commit（Phase 2 replay_to_sim）。
+
+---
+
 ## 2026-12-19｜Phase 2 前置：replay parser（parse_replay.py）＋首輪真實抓取 100 場解析統計
 
 - **爬蟲首輪實跑（bo1 = CTS 賽制，已更正先前口誤）**：
