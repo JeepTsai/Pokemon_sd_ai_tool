@@ -145,6 +145,13 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
   放壞字元造測試檔」無效（bytes 直捕實證 0 個 EF BF BD）；造壞字元測試
   檔必須用 PowerShell `[IO.File]::WriteAllBytes`。edit 工具則**曾真的**
   產出過 U+FFFD（AGENTS.md 事故）——兩工具路徑不同，勿混為一談。
+- **2026-12-18 M4-c 實戰攔截（第四次同類事故）**：write 工具產出之
+  WORKLOG 條目內文含一個損毀字元——worklog_prepend 之 U+FFFD 防呆
+  當場拒寫、原子回滾（首次由前置腳本而非 pre-commit 攔下）。兩點
+  教訓：(1) 寫入工具鏈**持續**會產損毀，任何中文寫入後皆以防呆腳本
+  為準，勿信肉眼；(2) **「日誌插入」與「git commit」不得以分號串接
+  同一行**——插入失敗時 commit 照跑，產生「無日誌之 commit」（本次
+  靠 `commit --amend` 收斂）；日誌類操作先單獨跑過再 commit。
 
 ## §5 subagent 交接清單
 
