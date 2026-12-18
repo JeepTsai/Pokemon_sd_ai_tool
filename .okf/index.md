@@ -11,17 +11,20 @@
 3. `docs/WORKLOG.md` 最新 1–2 則條目 —— 目前進度與未提交變更
 4. 開始動手前：若你的任務命中下方「任務 → 知識檔」任一列，先讀完該檔再寫第一行代碼
 
-## 任務 → 知識檔速查
+## 任務 → 知識檔速查（按需路由；禁止全讀）
 
-| 你要做的事 | 開工前必讀 |
+> **路由紀律**：只讀你本次任務對應的 1–2 個檔；不確定歸類才回來查本表。
+> 每檔行數標注供你預估上下文成本。**全讀 .okf = 把模組化浪費掉**。
+
+| 你要做的事 | 只讀這些（行數） |
 |---|---|
-| 寫校準案例 / 動案例產生器（`gen_*.mjs`） | `lessons-calibration.md` + `map-data-pipeline.md` |
-| 改 C 引擎（`sim/src/*.c`、`sim/include/*.h`） | `lessons-coding-c.md` + `map-sim-engine.md` |
-| 有別的 agent / 複驗員正在背景跑 | `lessons-process.md` |
-| 查 Showdown 引擎行為 / 對照 Oracle | `oracle-notes.md` |
-| 動 `data/static/`、`data/raw/`、生成鏈 | `map-data-pipeline.md` |
-| 寫/改文件、兩處說法不一致 | `map-docs-authority.md` |
-| 任何任務 | `docs/WORKLOG.md` 最新條目 |
+| 動 C 引擎（`sim/src/*.c`、`include/*.h`） | `lessons-coding-c.md`（~70）＋ `map-sim-engine.md`（~75） |
+| 寫校準案例 / 動案例產生器 | `lessons-calibration.md`（~70）（格式契約另查 `map-data-pipeline.md` §4） |
+| 動 `data/static/`、`data/raw/`、生成鏈 | `map-data-pipeline.md`（~95） |
+| 查 Showdown 引擎行為 / 對照 Oracle | `oracle-notes.md`（~100） |
+| 有背景 agent 正在跑 / 交接 subagent | `lessons-process.md`（~90） |
+| 寫文件、兩處說法不一致 | `map-docs-authority.md`（~70） |
+| 任何任務的進度確認 | `docs/WORKLOG.md` 最新 1–2 則 |
 
 > 用法口訣：**lessons-\* = 別再犯（歷史錯誤）；map-\* = 別改錯（功能樹契約）；
 > oracle-notes = 別猜（實測事實）。**

@@ -18,17 +18,25 @@ docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
             必讀知識庫；index.md 為入口，任務對應知識檔見其速查表
 ```
 
-## 組織知識檔 OKF（強制）
+## 組織知識檔 OKF（強制；按需路由，禁止全讀）
 
-- **開工前必讀**：任何 session / agent / subagent 在動手寫第一行代碼前，
-  除 WORKLOG 外必須先讀取 `.okf/index.md`，並依其「任務 → 知識檔速查表」
-  讀完對應知識檔（寫校準案例 → lessons-calibration；動 C 引擎 →
-  lessons-coding-c；有背景 agent 在跑 → lessons-process；查 Showdown
-  行為 → oracle-notes）。這些條目全部對應**實際發生過**的 bug，跳讀
-  等於重蹈覆轍。
+- **開工前按任務路由**：任何 session / agent / subagent 動手前，依下表
+  **只讀本次任務對應的知識檔（通常 1–2 個）**；`.okf/index.md` 僅在不確定
+  歸類時查一次路由表。**禁止無差別全讀 .okf**——那等於把模組化浪費掉。
+  | 任務 | 只讀這些 |
+  |---|---|
+  | 動 `sim/` C 引擎 | `lessons-coding-c.md` ＋ `map-sim-engine.md` |
+  | 寫校準案例／動產生器 | `lessons-calibration.md`（＋ `map-data-pipeline.md` §4） |
+  | 動 `data/` 生成鏈 | `map-data-pipeline.md` |
+  | 查 Showdown 行為 | `oracle-notes.md` |
+  | 有背景 agent 在跑／交接 subagent | `lessons-process.md` |
+  | 寫文件／說法衝突仲裁 | `map-docs-authority.md` |
+- **subagent prompt 紀律**：給背景 agent 的 prompt 必須**精確指名**其任務
+  所需檔案（如「讀 lessons-calibration.md §1/§2」），不得寫「先讀 .okf
+  全部」。多指定無關檔案 = 燒 prompt 額度。
 - **必須回寫**：每次收到複驗員 B/N 級報告、或自己抓到 bug 時，當下把
-  教訓收斂成條目寫入對應知識檔（只新增、不改寫歷史語意；格式見
-  index.md 維護規則）。修復 commit 未回寫 OKF 者，視同任務未完成。
+  教訓收斂成條目寫入對應知識檔（只新增、不改寫歷史語意）。修復 commit
+  未回寫 OKF 者，視同任務未完成。
 
 ## 工作日誌（強制）
 

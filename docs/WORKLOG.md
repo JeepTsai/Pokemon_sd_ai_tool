@@ -41,6 +41,10 @@
   docs-authority；AGENTS 修訂為強制（開工前必讀 + B/N 當下回寫）。
   建立過程本身踩坑 3 次（AGENTS 編輯 U+FFFD、WORKLOG append 吞條目
   標題、事故字面寫入 WORKLOG）→ 全部即時修復並回寫 lessons-process §7。
+  **（補充，用戶指示）**：OKF 改為**按需路由**——AGENTS 內建「任務 →
+  只讀 1–2 檔」映射表；subagent prompt 必須精確指名所需檔案與小節，
+  **禁止全讀 .okf**（模組化的價值在按需讀取，全讀=浪費 prompt 額度）；
+  index.md 速查表標注各檔行數供成本預估。
 - **機械防線（依用戶指示：此類問題不再消耗人工檢查）**：
   - `data/scripts/repo_guard.py`：U+FFFD/PUA byte 級掃描（全 repo /
     --staged）+ WORKLOG 完整性委派；Windows 編碼防呆（git 輸出 UTF-8、
