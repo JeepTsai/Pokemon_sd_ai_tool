@@ -91,15 +91,17 @@ Intimidate/Surge+Seed/Drought（instaswitch→runSwitch 事件流程）、
 lead 同批雙 Intimidate＋White Herb 持有者自身換入（onAnySwitchIn 單一
 handler 驗證）。
 
-M3e batch 2 追加 32 案（`mt_b2_*`，共 75 案 / 17951 checks）覆蓋：Ripen
+M3e batch 2 追加 41 案（`mt_b2_*`，共 84 案 / 19448 checks）覆蓋：Ripen
 Sitrus/Oran、Lum（AfterSetStatus/Update）、Rawst/Pecha/Persim/Aspear/Leppa、
 Occa 抗性果消耗+Unburden、Weakness Policy、Rough Skin+Rocky Helmet/Iron
-Barbs、Protective Pads/Punching Glove、Static/Poison Touch、Stamina/Weak
-Armor、Berserk、Moxie、Mold Breaker（Levitate）、Sheer Force+Life Orb、
-Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/No Guard、Scope Lens、
-Focus Band、King's Rock、Regenerator/Natural Cure、Trace/Download、
-Protosynthesis/Quark Drive 天氣場地加減、Swift Swim、Eviolite、Air Balloon、
-Intimidate→Adrenaline Orb+Rattled。產生器：
+Barbs、Protective Pads/Punching Glove、Static/Poison Touch（Pads/fainted
+source）、Effect Spore+Safety Goggles、Stamina/Weak Armor、Berserk、Moxie、
+Mold Breaker（Levitate）、Sheer Force+Life Orb、Wide Lens/Bright Powder/
+Zoom Lens/Compound Eyes/Hustle/No Guard、Scope Lens、Focus Band、King's
+Rock、Shield Dust/Covert Cloak、Inner Focus/Steadfast、Regenerator/Natural
+Cure、Trace/Download、Protosynthesis/Quark Drive 天氣場地加減、Booster
+Energy（無天氣 lead／晴天延遲消耗+fromBooster 保留）、Swift Swim、Eviolite、
+Air Balloon、Intimidate→Adrenaline Orb+Rattled、多目標 DamagingHit order。產生器：
 - `choiceLines` 之 switch 選擇以該回合開始時 remap 轉回 M 行原始 team 編號
   （多回合雙換人來回必需；C team_idx 固定原始編號）。
 - 新增 `scanSeedPair`：同 seed 跑受測/對照兩份規格，證明命中率修正確實改變

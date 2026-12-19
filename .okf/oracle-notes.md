@@ -417,6 +417,47 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   - **rollout 指紋**：M3e batch 2 重釘 `0xE1830608 → 0xF3774C52`（rollout
     隊伍 Garchomp 為 Rough Skin：接觸招反傷改變 HP/PRNG 流）。
 
+### §8c batch 2 複驗修正（2026-12-19，84 案 19448 checks）
+
+- **Booster Energy**（champions 為 Past 但 id 524 存在）：`onSwitchInPriority -2`
+  （Item subOrder 8；同 -2 時 ability Proto/Quark 7 先跑）→ onStart sets
+  started=true → onUpdate：`hasAbility('protosynthesis') && !isWeather('sunnyday')`
+  或 `hasAbility('quarkdrive') && !isTerrain('electricterrain')` → `useItem()` +
+  `addVolatile('protosynthesis'/'quarkdrive')`（effect=Booster Energy →
+  condition fromBooster=true → 之後天氣/場地變化不 removeVolatile；C 以
+  `boosted_stat_info` bit3 表 fromBooster）。晴天/電場中不消耗，待 Update 於
+  天氣/場地消失後才消耗。`onTakeItem` 對 Paradox 物種（species_flags bit2）
+  回 false（拍落/戲法不可移除；待拍落實作時接）。
+- **DamagingHit array target 排序**：`findEventHandlers` 對 array 逐目標收集
+  並把 source 的 `onSourceDamagingHit` 併入該目標 curHandlers（同 index），
+  `runEvent` 以 compareLeftToRightOrder 排序 → **全體 order1**（Rough Skin/
+  Iron Barbs/Aftermath，index asc）→ **全體 order2**（Rocky Helmet）→ 逐目標
+  預設 order（ability→item→該目標之 source Poison Touch）。C 已改三段式。
+- **Poison Touch**：`checkMoveMakesContact(move, target, source)` 的
+  attacker 參數傳 defender → **目標**持 Protective Pads 才擋；攻擊者持 Pads
+  不擋；Punching Glove/Long Reach 已由 move.flags.contact 移除模擬；handler
+  不檢查 source.hp（攻擊者被反傷打死仍擲 random(10)，trySetStatus 對 hp0
+  source? target=defender 可中毒）。
+- **Effect Spore**：`source.runStatusImmunity('powder')` 含草系/Overcoat/
+  **Safety Goggles** → 護目鏡攻擊者不擲 random(100) 且不中狀態。
+- **`pokemon.faint()`**：只設 faintQueued；`fainted` 布林與 clearVolatile 要等
+  `resolveFaints` → DamagingHit 反傷打倒攻擊者後，同擊後續 handler 與其後
+  Update 排序仍包含該個體（C `mon_apply_damage_event` 不再即時 faint_mon）。
+- **ModifyAccuracy 平手**：Wide Lens/Zoom Lens（source item）與 Bright Powder
+  （target item）皆 priority -2 且等速時 speedSort 平手 PRNG Fischer-Yates
+  消耗 randomFrom(0,2)（順序影響 chain 取整）；Hustle `onSourceModifyAccuracy
+  Priority -1` 物理招 `[3277,4096]`。
+- **ModifySecondaries**：Shield Dust（可破特性，Mold Breaker 可抑制）/Covert
+  Cloak 濾除非 self secondary → 原 secondary 與 King's Rock 追加 flinch 皆不
+  擲 random(100)。Inner Focus `onTryAddVolatile flinch` 擋 flinch；Steadfast 於
+  flinch 導致 cant 的 onBeforeMove（runEvent Flinch）boost spe+1。
+- **Adrenaline Orb at -6**：Intimidate 的 getCappedBoost 產生 `{atk:0}`，TryBoost
+  各 handler 不刪 0 key，AfterBoost 見 boost.atk===0 → Orb 不發動（C eff==0
+  分支改 key_present=1,val=0）。
+- **狀態免疫**：Purifying Salt 全狀態；Water Veil/Thermal Exchange brn；
+  Limber par；Immunity psn/tox；Insomnia/Vital Spirit slp；Magma Armor frz；
+  Sweet Veil 同側（含自身）slp（onAllySetStatus）。onUpdate 對應治癒。
+
 ## §7 工具陷阱（Windows）
 
 - PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀

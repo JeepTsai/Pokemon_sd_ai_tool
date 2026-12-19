@@ -197,7 +197,10 @@ static int mon_has_type(const MonState* mon, uint8_t type) {
     return mon->current_types[0] == type || mon->current_types[1] == type;
 }
 
+static int mon_ability_ignored(const MonState* mon);
+static int mon_ability_active(const MonState* mon, uint16_t ab);
 static int mon_eat_berry(BattleState* s, MonState* mon, uint16_t item_id);
+static int booster_energy_try_use(BattleState* s, MonState* mon);
 static int mon_change_boost(BattleState* s, MonState* target, int t_side,
                             MonState* source, int s_side, int idx, int raw_delta);
 static void ability_start_event(BattleState* s, const StaticDB* db, MonState* mon,
@@ -234,6 +237,29 @@ static int try_set_status(BattleState* s, int t_side, MonState* target,
     /* trySetStatus: setStatus(this.status || status) — 已有任何異常（含 slp 計數）
      * → 施加現有異常 → status === status.id → fail。 */
     if (target->status != 0u) return 0;
+    /* SetStatus 事件之特性免疫（runEvent SetStatus 回 false 阻斷；無骰）：
+     * Purifying Salt 全狀態；Water Veil/Thermal Exchange 擋 brn；Limber 擋 par；
+     * Immunity 擋 psn/tox；Insomnia/Vital Spirit 擋 slp；Magma Armor 擋 frz；
+     * Sweet Veil（同側任一活體，含自身）擋 slp。 */
+    if (!mon_ability_ignored(target)) {
+        const uint16_t tab = target->current_ability_id;
+        int blocked = 0;
+        if (tab == ABILITY_PURIFYINGSALT) blocked = 1;
+        else if (code == 1u && (tab == ABILITY_WATERVEIL || tab == ABILITY_THERMALEXCHANGE)) blocked = 1;
+        else if (code == 2u && tab == ABILITY_LIMBER) blocked = 1;
+        else if ((code == 3u || code == 4u) && tab == ABILITY_IMMUNITY) blocked = 1;
+        else if (code == 5u && (tab == ABILITY_INSOMNIA || tab == ABILITY_VITALSPIRIT)) blocked = 1;
+        else if (code == 6u && tab == ABILITY_MAGMAARMOR) blocked = 1;
+        if (blocked) return 0;
+    }
+    if (code == 5u) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ati = s->active_slots[t_side][slot];
+            if (ati < 0) continue;
+            const MonState* am = &s->mons[t_side][ati];
+            if (am->hp != 0u && mon_ability_active(am, ABILITY_SWEETVEIL)) return 0;
+        }
+    }
     /* 場地守護（terrain condition 之 onSetStatus；受方 grounded）：
      * misty terrain → 一律阻斷；electric terrain → slp 阻斷。無骰。 */
     if (mon_grounded(target)) {
@@ -542,20 +568,10 @@ static int intimidate_boost_atk(BattleState* s, MonState* target, int target_sid
     if (capped < -6) capped = -6;
     const int eff = capped - cur;
     if (eff == 0) {
-        /* getCappedBoost 轉為 {atk:0}；TryBoost 仍執行（可刪 key）；AfterBoost
-         * 於 boostBy 後照跑（boost.atk===0 → Adrenaline Orb 不發動） */
-        int key_present = 1;
-        if (!ab_ign && (ab == ABILITY_GUARDDOG || ab == ABILITY_INNERFOCUS ||
-                        ab == ABILITY_OBLIVIOUS || ab == ABILITY_OWNTEMPO ||
-                        ab == ABILITY_SCRAPPY || ab == ABILITY_CLEARBODY ||
-                        ab == ABILITY_WHITESMOKE || ab == ABILITY_FULLMETALBODY ||
-                        ab == ABILITY_HYPERCUTTER || ab == ABILITY_MIRRORARMOR)) {
-            key_present = 0;
-        }
-        if (target->current_item_id == ITEM_CLEARAMULET && source != target) key_present = 0;
-        if (s->sides[target_side].mist_turns > 0u && source != NULL && target != source) key_present = 0;
-        intimidate_after_boost(s, target, target_side, source, source_side,
-                               key_present, 0);
+        /* getCappedBoost 轉為 {atk:0}；TryBoost 各 handler 僅刪 <0 或 truthy
+         * → key 保留 0；AfterBoost 見 boost.atk===0 → Adrenaline Orb/Rattled
+         * 皆不發動（複驗員 batch2 N1）。 */
+        intimidate_after_boost(s, target, target_side, source, source_side, 1, 0);
         return 0;
     }
     /* TryBoost（priority desc） */
@@ -597,9 +613,12 @@ static int intimidate_boost_atk(BattleState* s, MonState* target, int target_sid
         }
         if (!ab_ign && source != target && ab == ABILITY_MIRRORARMOR) {
             if (source != NULL && source->hp != 0u) {
-                /* boost(negativeBoost, source, target, null, true)：
-                 * 以降級效果反射；source 之 ChangeBoost 仍會套 Simple/Contrary。 */
-                apply_boost(source, 0, delta);
+                /* boost(negativeBoost, source, target, null, true)：走完整
+                 * TryBoost（Clear Amulet/Clear Body/Mist/Hyper Cutter 可擋反彈；
+                 * Mirror Armor effect.name 防再反彈，由 mon_change_boost 無 source 之
+                 * 反彈限制近似） */
+                (void)mon_change_boost(s, source, source_side, target, target_side,
+                                       0, delta);
             }
             intimidate_after_boost(s, target, target_side, source, source_side, 0, 0);
             return 0;
@@ -748,10 +767,20 @@ static void run_update_event(BattleState* s,
         if (mon->hp == 0u) continue;
         /* onUpdate（pokemon 自身 handlers）：ability（subOrder 7）→ item（8）。
          * 本批：Thermal Exchange 治癒灼傷；樹果（Sitrus/Oran/狀態果/Persim/Leppa）。 */
-        if (mon_ability_active(mon, ABILITY_THERMALEXCHANGE) &&
-            (mon->status & STATUS_BRN) != 0u &&
-            (mon->status & STATUS_TOX) == 0u) {
-            mon->status = 0u;
+        if (mon->status != 0u && !mon_ability_ignored(mon)) {
+            const uint16_t a = mon->current_ability_id;
+            int cure = 0;
+            if (a == ABILITY_IMMUNITY &&
+                (mon->status & (STATUS_PSN | STATUS_TOX)) != 0u) cure = 1;
+            else if ((a == ABILITY_THERMALEXCHANGE || a == ABILITY_WATERVEIL) &&
+                     (mon->status & STATUS_BRN) != 0u &&
+                     (mon->status & STATUS_TOX) == 0u) cure = 1;
+            else if (a == ABILITY_LIMBER && (mon->status & STATUS_PAR) != 0u) cure = 1;
+            else if ((a == ABILITY_INSOMNIA || a == ABILITY_VITALSPIRIT) &&
+                     (mon->status & 0xF8u) == 0u &&
+                     (mon->status & STATUS_SLEEP_TURNS_MASK) != 0u) cure = 1;
+            else if (a == ABILITY_MAGMAARMOR && (mon->status & STATUS_FRZ) != 0u) cure = 1;
+            if (cure) mon->status = 0u;
         }
         const uint16_t it = mon->current_item_id;
         if (it == ITEM_NONE) continue;
@@ -803,6 +832,10 @@ static void run_update_event(BattleState* s,
             if (any_zero) (void)mon_eat_berry(s, mon, it);
             break;
         }
+        case ITEM_BOOSTERENERGY:
+            /* onUpdate：無晴天/電氣場地時消耗並 addVolatile(fromBooster) */
+            (void)booster_energy_try_use(s, mon);
+            break;
         default:
             break;
         }
@@ -864,6 +897,39 @@ static void mon_update_proto_quark(BattleState* s, MonState* mon) {
             mon->vol.boosted_stat_info &= 0x08u;
         }
     }
+}
+
+/* Booster Energy addVolatile('protosynthesis'/'quarkdrive')（effect=Booster
+ * Energy → condition fromBooster=true，vol.boosted_stat_info bit3=0x08）。 */
+static void mon_add_proto_quark_from_booster(MonState* mon) {
+    if (mon == NULL || mon->hp == 0u || mon_ability_ignored(mon)) return;
+    uint64_t bit = 0u;
+    if (mon->current_ability_id == ABILITY_PROTOSYNTHESIS) bit = VOL_PROTOSYNTHESIS;
+    else if (mon->current_ability_id == ABILITY_QUARKDRIVE) bit = VOL_QUARK_DRIVE;
+    else return;
+    mon->volatile_flags |= bit;
+    mon->vol.boosted_stat_info = (uint8_t)(0x08u | (uint8_t)mon_best_stat_index(mon));
+}
+
+/* Booster Energy onStart/onUpdate：hasAbility('protosynthesis') && !isWeather
+ * ('sunnyday')（或 quarkdrive && !isTerrain('electricterrain')）→ useItem() +
+ * addVolatile(fromBooster)。有晴天/電氣場地時不消耗，待 Update 或天氣結束後
+ * 再嘗試。 */
+static int booster_energy_try_use(BattleState* s, MonState* mon) {
+    if (mon == NULL || mon->hp == 0u) return 0;
+    if (mon->current_item_id != ITEM_BOOSTERENERGY) return 0;
+    int use = 0;
+    if (mon_ability_active(mon, ABILITY_PROTOSYNTHESIS) &&
+        s->field.weather != WEATHER_SUNNY) {
+        use = 1;
+    } else if (mon_ability_active(mon, ABILITY_QUARKDRIVE) &&
+               s->field.terrain != TERRAIN_ELECTRIC) {
+        use = 1;
+    }
+    if (!use) return 0;
+    if (!mon_use_item(s, mon, ITEM_BOOSTERENERGY)) return 0;
+    mon_add_proto_quark_from_booster(mon);
+    return 1;
 }
 
 /* eachEvent('TerrainChange', sourceEffect)：排序後逐個體跑 onTerrainChange
@@ -960,7 +1026,9 @@ static void ability_start_event_ex(BattleState* s, const StaticDB* db, MonState*
     case ABILITY_TRACE: {
         /* onStart：adjacentFoes（活體）中 !flags.notrace 且 ability != noability；
          * 無候選 → 不擲骰；否則 sample（恆消耗 random(n)）→ setAbility（能力
-         * cantsuppress 則失敗）→ singleEvent Start(new ability)。 */
+         * cantsuppress 則失敗）→ singleEvent Start(new ability)。
+         * Ability Shield：onStart 直接 seek=false（不 sample）。 */
+        if (mon->current_item_id == ITEM_ABILITYSHIELD) break;
         int cand[2];
         int nc = 0;
         for (int slot = 0; slot < 2; slot++) {
@@ -1177,6 +1245,10 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
                 it_entry = 1;
                 it_prio = -1;           /* onSwitchInPriority: -1 */
                 it_sub = 8;
+            } else if (it == ITEM_BOOSTERENERGY) {
+                it_entry = 1;
+                it_prio = -2;           /* onSwitchInPriority: -2 */
+                it_sub = 8;
             }
             /* 注意：White Herb 定義了 onAnySwitchIn，getCallback 不再把
              * onSwitchIn fallback 到 onStart → 只收上方 onAnySwitchIn
@@ -1255,6 +1327,8 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
                         }
                         (void)mon_use_item(s, mon, ITEM_WHITEHERB);
                     }
+                } else if (it == ITEM_BOOSTERENERGY) {
+                    (void)booster_energy_try_use(s, mon);
                 } else {
                     int match = 0;
                     if (s->field.terrain == TERRAIN_GRASSY && it == ITEM_GRASSYSEED) match = 1;
@@ -1696,22 +1770,33 @@ static int mon_ability_blocked_by_mold(const StaticDB* db, const MonState* attac
     return (e != NULL && (e->effect_flags & ABILITY_FLAG_BREAKABLE)) ? 1 : 0;
 }
 
-/* battle.checkMoveMakesContact（Punching Glove onModifyMove 已刪 punch 招 contact）；
- * Protective Pads 使 contact 判定為 false（但 Punching Glove 已治療場合仍為 false）。 */
+/* battle.checkMoveMakesContact（Punching Glove onModifyMove 已刪 punch 招 contact；
+ * Long Reach onModifyMove 亦刪 contact；Protective Pads 使 contact 判定為 false）。 */
 static int move_makes_contact(const MonState* attacker, const MoveEntry* mv) {
     if ((mv->effect_flags & MOVE_FLAG_CONTACT) == 0u) return 0;
     if (attacker->current_item_id == ITEM_PROTECTIVEPADS) return 0;
     if (attacker->current_item_id == ITEM_PUNCHINGGLOVE &&
         (mv->effect_flags & MOVE_FLAG_PUNCH) != 0u) return 0;
+    if (mon_ability_active(attacker, ABILITY_LONGREACH)) return 0;
     return 1;
+}
+
+/* addVolatile('flinch') 之 TryAddVolatile：Inner Focus（可破特性；被 Mold
+ * Breaker 抑制時失效）回 null 擋下。 */
+static void mon_try_add_flinch(const StaticDB* db, const MonState* attacker,
+                               MonState* target) {
+    if (target == NULL || target->hp == 0u) return;
+    if (mon_ability_active(target, ABILITY_INNERFOCUS) &&
+        !mon_ability_blocked_by_mold(db, attacker, target)) {
+        return;
+    }
+    target->volatile_flags |= VOL_FLINCH;
 }
 
 /* 招式屬性相剋位移（damage.c calc_type_mod 之輕量複本；Weakness Policy 條件用） */
 static int move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonState* def) {
     int mod = 0;
-    if (def->volatile_flags & MON_PERM_TERA) {
-        if (def->cfg.tera_type == TYPE_STELLAR && mtype == TYPE_STELLAR) return 1;
-    }
+    if ((def->volatile_flags & MON_PERM_TERA) && mtype == TYPE_STELLAR) return 1;
     for (int i = 0; i < 2; i++) {
         uint8_t dt = def->current_types[i];
         if (dt == TYPE_NONE || dt >= 18u) continue;
@@ -1755,7 +1840,9 @@ static int mon_change_boost(BattleState* s, MonState* target, int t_side,
             if (tab == ABILITY_CLEARBODY || tab == ABILITY_WHITESMOKE ||
                 tab == ABILITY_FULLMETALBODY) return 0;
             if (tab == ABILITY_MIRRORARMOR) {
-                if (source->hp != 0u) {
+                /* 反彈再進入時 effect=Mirror Armor（禁止二次反彈） */
+                if (source->hp != 0u &&
+                    source->current_ability_id != ABILITY_MIRRORARMOR) {
                     (void)mon_change_boost(s, source, s_side, target, t_side, idx, eff);
                 }
                 return 0;
@@ -1797,7 +1884,9 @@ static int mon_apply_damage_event(BattleState* s, int side, int team_idx,
         }
     }
     mon->hp = (uint16_t)(mon->hp - (uint16_t)dmg);
-    if (mon->hp == 0u) faint_mon(s, side, team_idx);
+    /* 不立即 faint_mon：Showdown pokemon.faint() 只排 faintQueue，fainted 布林
+     * 與 clearVolatile 延至 resolveFaints（同擊後續 handler/Update 排序仍含此個體）。
+     * 複驗員 batch2 N10。 */
     return dmg;
 }
 
@@ -1821,6 +1910,43 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
     const int contact = move_makes_contact(attacker, mv);
     const int move_is_physical = (mv->category == CATEGORY_PHYSICAL);
     const uint8_t mtype = mv->type;
+    /* compareLeftToRightOrder：order asc → priority desc → index asc（array target
+     * 之 handler.index = 目標在 damagedTargets 之次序）。故先跑「全部目標」之
+     * order1（Rough Skin/Iron Barbs/Aftermath），再跑全部目標之 order2
+     * （Rocky Helmet），最後才逐目標預設 order（ability → item → source
+     * Poison Touch；同 index 收集序）。複驗員 batch2 B2。 */
+    for (int pass = 1; pass <= 2; pass++) {
+        for (int i = 0; i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            MonState* target = tgts[i].mon;
+            const uint16_t tab = target->current_ability_id;
+            const int tab_active = !mon_ability_ignored(target) &&
+                                   !mon_ability_blocked_by_mold(db, attacker, target) &&
+                                   (tab != ABILITY_NONE);
+            if (pass == 1) {
+                if (contact && tab_active) {
+                    if ((tab == ABILITY_ROUGHSKIN || tab == ABILITY_IRONBARBS) &&
+                        attacker->hp != 0u) {
+                        uint32_t amt = (uint32_t)attacker->max_hp / 8u;
+                        if (amt < 1u) amt = 1u;
+                        (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
+                    } else if (tab == ABILITY_AFTERMATH && target->hp == 0u &&
+                               attacker->hp != 0u) {
+                        uint32_t amt = (uint32_t)attacker->max_hp / 4u;
+                        if (amt < 1u) amt = 1u;
+                        (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
+                    }
+                }
+            } else {
+                if (contact && target->current_item_id == ITEM_ROCKYHELMET &&
+                    attacker->hp != 0u) {
+                    uint32_t amt = (uint32_t)attacker->max_hp / 6u;
+                    if (amt < 1u) amt = 1u;
+                    (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
+                }
+            }
+        }
+    }
     for (int i = 0; i < n_tgts; i++) {
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
@@ -1829,27 +1955,6 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
         const int tab_active = !mon_ability_ignored(target) &&
                                !mon_ability_blocked_by_mold(db, attacker, target) &&
                                !(target->current_ability_id == ABILITY_NONE);
-        /* --- order 1：Rough Skin / Iron Barbs / Aftermath --- */
-        if (contact && tab_active) {
-            if ((tab == ABILITY_ROUGHSKIN || tab == ABILITY_IRONBARBS) &&
-                attacker->hp != 0u) {
-                uint32_t amt = (uint32_t)attacker->max_hp / 8u;
-                if (amt < 1u) amt = 1u;
-                (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
-            } else if (tab == ABILITY_AFTERMATH && target->hp == 0u &&
-                       attacker->hp != 0u) {
-                uint32_t amt = (uint32_t)attacker->max_hp / 4u;
-                if (amt < 1u) amt = 1u;
-                (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
-            }
-        }
-        /* --- order 2：Rocky Helmet --- */
-        if (contact && target->current_item_id == ITEM_ROCKYHELMET &&
-            attacker->hp != 0u) {
-            uint32_t amt = (uint32_t)attacker->max_hp / 6u;
-            if (amt < 1u) amt = 1u;
-            (void)mon_apply_damage_event(s, act->side, act->team_idx, amt, 0);
-        }
         /* --- default ability（order 無定義） --- */
         if (tab_active) {
             switch (tab) {
@@ -1901,8 +2006,10 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
             case ABILITY_EFFECTSPORE:
                 if (contact &&
                     !mon_has_type(attacker, TYPE_GRASS) &&
-                    !mon_ability_active(attacker, ABILITY_OVERCOAT)) {
-                    /* source.runStatusImmunity('powder')：草系/Overcoat 免疫 */
+                    !mon_ability_active(attacker, ABILITY_OVERCOAT) &&
+                    attacker->current_item_id != ITEM_SAFETYGOGGLES) {
+                    /* source.runStatusImmunity('powder')：草系/Overcoat/Safety
+                     * Goggles 免疫（Safety Goggles onImmunity powder；複驗員 B4） */
                     const uint32_t r = gen5_random(&s->rng.gen5, 100u);
                     if (r < 11u) {
                         (void)try_set_status(s, act->side, attacker, 5u, t_side); /* slp */
@@ -1914,7 +2021,8 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                 }
                 break;
             case ABILITY_MUMMY:
-                if (contact && attacker->hp != 0u) {
+                if (contact && attacker->hp != 0u &&
+                    attacker->current_item_id != ITEM_ABILITYSHIELD) {
                     const AbilityEntry* sab = staticdb_get_ability(db, attacker->current_ability_id);
                     if (attacker->current_ability_id != ABILITY_MUMMY &&
                         !(sab && (sab->effect_flags & ABILITY_FLAG_CANTSUPPRESS))) {
@@ -1929,10 +2037,15 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                 }
                 break;
             case ABILITY_WANDERINGSPIRIT:
-                if (contact && attacker->hp != 0u && target->hp != 0u) {
-                    /* battle.skillSwap(source=attacker, target)：
-                     * 失敗條件 failskillswap flags；singleEvent End 兩者 → 交換 →
-                     * singleEvent Start（target 得原 attacker 特性，反之亦然）。 */
+                if (contact &&
+                    (attacker->volatile_flags & MON_PERM_FAINTED) == 0u &&
+                    (target->volatile_flags & MON_PERM_FAINTED) == 0u &&
+                    attacker->current_item_id != ITEM_ABILITYSHIELD &&
+                    target->current_item_id != ITEM_ABILITYSHIELD) {
+                    /* battle.skillSwap(source=attacker, target)：Showdown 檢查
+                     * fainted 布林（resolveFaints 前仍 false → 即使 hp=0 亦可換）、
+                     * failskillswap flags、Ability Shield（runEvent SetAbility null）；
+                     * singleEvent End 兩者 → 交換 → Start（target 得原 attacker，反之）。 */
                     const uint16_t atk_ab = attacker->current_ability_id;
                     const uint16_t tgt_ab = target->current_ability_id;
                     const AbilityEntry* aab = staticdb_get_ability(db, atk_ab);
@@ -1995,8 +2108,19 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
             target->current_item_id = 0u;
             mon_after_use_item(s, target);
         }
-        /* --- source onSourceDamagingHit：Poison Touch --- */
-        if (contact && attacker->hp != 0u &&
+        /* --- source onSourceDamagingHit：Poison Touch（每目標一次；handler.index=i
+         * 與該目標同組，排在該目標 ability/item 之後）。Showdown 原始碼
+         * checkMoveMakesContact(move, target, source) 的 attacker 參數實為
+         * **defender** → Protective Pads 看目標；Punching Glove/Long Reach 已由
+         * move.flags.contact 模擬；無 source.hp 檢查（攻擊者被反傷打死仍擲骰）。
+         * 複驗員 batch2 B3。 --- */
+        const int pt_contact =
+            ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u) &&
+            !(attacker->current_item_id == ITEM_PUNCHINGGLOVE &&
+              (mv->effect_flags & MOVE_FLAG_PUNCH) != 0u) &&
+            !(target->current_item_id == ITEM_PROTECTIVEPADS) &&
+            !mon_ability_active(attacker, ABILITY_LONGREACH);
+        if (pt_contact &&
             mon_ability_active(attacker, ABILITY_POISONTOUCH) &&
             !mon_ability_active(target, ABILITY_SHIELDDUST) &&
             target->current_item_id != ITEM_COVERTCLOAK) {
@@ -2488,41 +2612,58 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                  * effect_final 一次套用）：Compound Eyes(-1) → Wide Lens /
                  * Bright Powder / Zoom Lens(-2)。 */
                 int32_t accmod = 4096;
+                /* priority -1：source ability（Compound Eyes / Hustle 物理招） */
                 if (mon_ability_active(attacker, ABILITY_COMPOUNDEYES)) {
                     accmod = effect_chain(accmod, 5325, 4096);
                 }
+                if (mon_ability_active(attacker, ABILITY_HUSTLE) &&
+                    mv->category == CATEGORY_PHYSICAL) {
+                    accmod = effect_chain(accmod, 3277, 4096);
+                }
+                /* priority -2：source item vs target item；同速依 speedSort 平手
+                 * PRNG shuffle（複驗員 batch2 N4）。 */
                 {
-                    const int32_t src_speed = speed_cache[act->side][act->slot];
-                    const int32_t tgt_speed = speed_cache[tgts[i].side][tgts[i].slot];
-                    const int src_first = (src_speed >= tgt_speed);
-                    for (int pass = 0; pass < 2; pass++) {
-                        const int who = (pass == 0) ? (src_first ? 0 : 1)
-                                                    : (src_first ? 1 : 0);
-                        if (who == 0) {
-                            if (attacker->current_item_id == ITEM_WIDELENS) {
-                                accmod = effect_chain(accmod, 4505, 4096);
-                            }
-                            if (attacker->current_item_id == ITEM_ZOOMLENS) {
-                                int will_move = 0;
-                                if (q != NULL) {
-                                    for (int qi = 0; qi < q->count; qi++) {
-                                        if (q->list[qi].kind == TA_MOVE &&
-                                            q->list[qi].side == tgts[i].side &&
-                                            q->list[qi].team_idx == tgts[i].team) {
-                                            will_move = 1;
-                                            break;
-                                        }
-                                    }
+                    int32_t src_mod = 0;
+                    if (attacker->current_item_id == ITEM_WIDELENS) {
+                        src_mod = 4505;
+                    } else if (attacker->current_item_id == ITEM_ZOOMLENS) {
+                        int will_move = 0;
+                        if (q != NULL) {
+                            for (int qi = 0; qi < q->count; qi++) {
+                                if (q->list[qi].kind == TA_MOVE &&
+                                    q->list[qi].side == tgts[i].side &&
+                                    q->list[qi].team_idx == tgts[i].team) {
+                                    will_move = 1;
+                                    break;
                                 }
-                                if (!will_move) {
-                                    accmod = effect_chain(accmod, 4915, 4096);
-                                }
-                            }
-                        } else {
-                            if (target->current_item_id == ITEM_BRIGHTPOWDER) {
-                                accmod = effect_chain(accmod, 3686, 4096);
                             }
                         }
+                        if (!will_move) src_mod = 4915;
+                    }
+                    const int32_t tgt_mod =
+                        (target->current_item_id == ITEM_BRIGHTPOWDER) ? 3686 : 0;
+                    if (src_mod != 0 && tgt_mod != 0) {
+                        const int32_t src_speed = speed_cache[act->side][act->slot];
+                        const int32_t tgt_speed = speed_cache[tgts[i].side][tgts[i].slot];
+                        int src_first = (src_speed > tgt_speed) ? 1 :
+                                        (src_speed < tgt_speed) ? 0 : 1;
+                        if (src_speed == tgt_speed) {
+                            /* speedSort 平手：Selection Sort 平手組 Fischer-Yates
+                             * （2 筆 → 1 顆 randomFrom(0,2)） */
+                            const uint32_t nx = pr_random_from(s, 0u, 2u);
+                            src_first = (nx == 0u) ? 1 : 0;
+                        }
+                        if (src_first) {
+                            accmod = effect_chain(accmod, src_mod, 4096);
+                            accmod = effect_chain(accmod, tgt_mod, 4096);
+                        } else {
+                            accmod = effect_chain(accmod, tgt_mod, 4096);
+                            accmod = effect_chain(accmod, src_mod, 4096);
+                        }
+                    } else if (src_mod != 0) {
+                        accmod = effect_chain(accmod, src_mod, 4096);
+                    } else if (tgt_mod != 0) {
+                        accmod = effect_chain(accmod, tgt_mod, 4096);
                     }
                 }
                 accuracy = (int)effect_final((uint32_t)accuracy, accmod);
@@ -3091,6 +3232,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             if (!alive[i]) continue;
             MonState* target = tgts[i].mon;
             const int t_side = tgts[i].side;
+            /* ModifySecondaries：Shield Dust（可破特性，Mold Breaker 可抑制）/
+             * Covert Cloak → 濾掉全部非 self secondary（原 secondary 與 King's
+             * Rock 追加 flinch 皆不擲骰）。 */
+            const int sec_blocked =
+                (mon_ability_active(target, ABILITY_SHIELDDUST) &&
+                 !mon_ability_blocked_by_mold(db, attacker, target)) ||
+                target->current_item_id == ITEM_COVERTCLOAK;
+            if (sec_blocked) continue;
             if (damaging && !sf_suppress && mv->secondary_chance > 0u) {
                 const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
                 if ((int)roll < (int)mv->secondary_chance) {
@@ -3098,10 +3247,14 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     if ((arg & BOOST_ARG_MARKER) != 0u) {
                         int b_idx = 0, b_delta = 0;
                         boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
-                        if (target->hp != 0u) apply_boost(target, b_idx, b_delta);
+                        if (target->hp != 0u) {
+                            (void)mon_change_boost(s, target, t_side, attacker,
+                                                   act->side, b_idx, b_delta);
+                        }
                     } else if ((arg & 0x07u) == 7u) {
-                        /* SECONDARY_FLINCH：addVolatile('flinch')（duration 1，無骰） */
-                        if (target->hp != 0u) target->volatile_flags |= VOL_FLINCH;
+                        /* SECONDARY_FLINCH：addVolatile('flinch')（duration 1，無骰；
+                         * Inner Focus onTryAddVolatile 擋下） */
+                        mon_try_add_flinch(db, attacker, target);
                     } else if ((arg & 0x07u) != 0u) {
                         try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
                     }
@@ -3112,8 +3265,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 attacker->current_item_id == ITEM_KINGSROCK &&
                 (mv->spare[0] & MOVE_SPARE_HAS_FLINCH) == 0u) {
                 const uint32_t kroll = gen5_random(&s->rng.gen5, 100u);
-                if (kroll < 10u && target->hp != 0u) {
-                    target->volatile_flags |= VOL_FLINCH;
+                if (kroll < 10u) {
+                    mon_try_add_flinch(db, attacker, target);
                 }
             }
         }
@@ -3186,8 +3339,62 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         !(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
           mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
         const int is_multi = (mh_code != 0);
+        /* runEvent('AfterMoveSecondary', targets, ...) handlers = 各目標
+         * onAfterMoveSecondary（Berserk）；runEvent 對非 left-right 事件走
+         * speedSort（速度 desc → 平手 PRNG shuffle）。複驗員 batch2 N3。 */
+        int ord[4];
+        int nord = 0;
+        int32_t hspeed[4];
         for (int i = 0; i < n_tgts; i++) {
             if (!alive[i]) continue;
+            if (tgts[i].mon->current_ability_id != ABILITY_BERSERK) continue;
+            ord[nord] = i;
+            hspeed[nord] = speed_cache[tgts[i].side][tgts[i].slot];
+            nord++;
+        }
+        {
+            int sorted = 0;
+            while (sorted + 1 < nord) {
+                int next_idx[4];
+                int nidx = 1;
+                next_idx[0] = sorted;
+                for (int k = sorted + 1; k < nord; k++) {
+                    const int delta = (hspeed[next_idx[0]] > hspeed[k]) ? -1 :
+                                      (hspeed[next_idx[0]] < hspeed[k]) ? 1 : 0;
+                    if (delta < 0) continue;
+                    if (delta > 0) { nidx = 1; next_idx[0] = k; }
+                    else next_idx[nidx++] = k;
+                }
+                for (int k = 0; k < nidx; k++) {
+                    if (next_idx[k] != sorted + k) {
+                        const int ti = ord[sorted + k];
+                        ord[sorted + k] = ord[next_idx[k]];
+                        ord[next_idx[k]] = ti;
+                        const int32_t ts = hspeed[sorted + k];
+                        hspeed[sorted + k] = hspeed[next_idx[k]];
+                        hspeed[next_idx[k]] = ts;
+                    }
+                }
+                if (nidx > 1) {
+                    int st = sorted, en = sorted + nidx;
+                    while (st < en - 1) {
+                        const uint32_t nx = pr_random_from(s, (uint32_t)st, (uint32_t)en);
+                        if ((uint32_t)st != nx) {
+                            const int ti = ord[st];
+                            ord[st] = ord[nx];
+                            ord[nx] = ti;
+                            const int32_t ts = hspeed[st];
+                            hspeed[st] = hspeed[nx];
+                            hspeed[nx] = ts;
+                        }
+                        st++;
+                    }
+                }
+                sorted += nidx;
+            }
+        }
+        for (int k = 0; k < nord; k++) {
+            const int i = ord[k];
             MonState* target = tgts[i].mon;
             const int dmg = is_multi ? dmg_total_i[i] : last_dmg_i[i];
             if (target->hp != 0u && attacker != target && dmg != 0 &&
@@ -4053,8 +4260,12 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 }
                 if (!before_move_abort && (mon->volatile_flags & VOL_FLINCH) != 0u) {
                     /* flinch condition onBeforeMove（priority 8）：cant 中止；
-                     * volatile 留待 residual 清除（duration 1） */
+                     * volatile 留待 residual 清除（duration 1）；onBeforeMove 內
+                     * runEvent('Flinch', pokemon) → Steadfast boost spe+1。 */
                     before_move_abort = 1;
+                    if (mon_ability_active(mon, ABILITY_STEADFAST)) {
+                        (void)mon_change_boost(s, mon, act.side, NULL, act.side, 4, 1);
+                    }
                 }
                 if (!before_move_abort && (mon->volatile_flags & VOL_CONFUSION) != 0u) {
                     uint8_t t = mon->vol.confusion_turns;

@@ -2647,6 +2647,251 @@ function scanSeedPair(specA, specB, predA, predB, maxK = 2048) {
 }
 
 /* ------------------------------------------------------------------ */
+/* M3e batch 2 複驗員 B1-B4／N 修正回歸案例                              */
+/* ------------------------------------------------------------------ */
+
+/* --- b2_booster_energy_lead：無晴天，Paradox + Booster Energy 於開局
+ *     switch-in（priority -2 Item）即消耗並啟動 Protosynthesis(fromBooster)。 --- */
+{
+  const spec = {
+    name: 'mt_b2_booster_energy_lead',
+    leadInit: true,
+    a: [
+      mon('Flutter Mane', { ability: 'protosynthesis', item: 'boosterenergy', evs: { spa: 32 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const itm = snaps[0].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm.split(' ')[3] !== '0') throw new Error('Booster Energy 應於開局消耗');
+    const stx = snaps[0].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    const vhi = BigInt(stx.split(' ')[5]);
+    if ((vhi & (1n << 11n)) === 0n) throw new Error('Booster Energy 應啟動 Protosynthesis');
+  } });
+}
+
+/* --- b2_booster_sun_deferred：晴天 lead 不消耗 Booster（由能力啟動 volatile）；
+ *     R2 Rain Dance → 能力移除 volatile → Update 消耗 Booster 並以 fromBooster
+ *     重新啟動；R3 Sunny Day → R4 Rain Dance 後 fromBooster volatile 保留。 --- */
+{
+  const spec = {
+    name: 'mt_b2_booster_sun_deferred',
+    leadInit: true,
+    a: [
+      mon('Raging Bolt', { ability: 'protosynthesis', item: 'boosterenergy', evs: { spa: 32 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Torkoal', { ability: 'drought', moves: ['raindance', 'sunnyday', 'splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 3, move 1' },   /* R1：晴天（Drought） */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R2：Rain Dance → 延遲消耗 */
+      { p1: 'move 1, move 1', p2: 'move 2, move 1' },   /* R3：Sunny Day */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R4：Rain Dance；fromBooster 不應移除 */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const itm1 = snaps[0].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm1.split(' ')[3] === '0') throw new Error('晴天時 Booster Energy 不應消耗');
+    const stx1 = snaps[0].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    if ((BigInt(stx1.split(' ')[5]) & (1n << 11n)) === 0n) throw new Error('R1 晴天應由能力啟動 Protosynthesis');
+    const itm2 = snaps[1].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm2.split(' ')[3] !== '0') throw new Error('R2 雨天 Update 應消耗 Booster Energy');
+    const stx4 = snaps[3].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    if ((BigInt(stx4.split(' ')[5]) & (1n << 11n)) === 0n) {
+      throw new Error('fromBooster 之 Protosynthesis 不應被雨天移除');
+    }
+  } });
+}
+
+/* --- b2_damaginghit_multitarget_order：Breaking Swipe（接觸全敵）打 B0 Static
+ *     （預設 order）與 B1 Rough Skin+Rocky Helmet（order1/order2）；Focus Band
+ *     於 order1/order2 的兩次 Damage 事件各擲 random(10)（Showdown 先全體 order1/
+ *     order2 再跑預設 order；掃描 Rocky Helmet 觸發保命 hp=1 種子）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_damaginghit_multitarget_order',
+    a: [
+      mon('Chansey', { ability: 'naturalcure', item: 'focusband', moves: ['breakingswipe', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'static', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'roughskin', item: 'rockyhelmet', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 100]],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  /* 新序：Rough 的 FocusBand roll1 → Rocky 的 FocusBand roll2 → Static roll3；
+   * 舊序 Static roll1 → FB roll2 → FB roll3。掃 Static 觸發（par）種子。 */
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[0].active[0].status === 'par', 2048);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const hp = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hp !== 6) throw new Error(`Rough Skin+Rocky Helmet 應扣至 hp=6（${hp}）`);
+    if (b.sides[0].active[0].status !== 'par') throw new Error('Static 應麻痺攻擊者（order 參數）');
+  } });
+}
+
+/* --- b2_poisontouch_pads：攻擊者持 Protective Pads 仍可觸發自身 Poison Touch
+ *     （Showdown checkMoveMakesContact 的 attacker 參數是 defender → 看目標）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_poisontouch_pads',
+    a: [
+      mon('Chansey', { ability: 'poisontouch', item: 'protectivepads', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].status === 'psn', 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'psn') throw new Error('攻擊者 Pads 不應停用 Poison Touch');
+  } });
+}
+
+/* --- b2_poisontouch_fainted_source：攻擊者被 Rough Skin 反傷擊倒（hp=0 尚未
+ *     resolveFaints）仍擲 Poison Touch 骰並使目標中毒。 --- */
+{
+  const spec = {
+    name: 'mt_b2_poisontouch_fainted_source',
+    a: [
+      mon('Chansey', { ability: 'poisontouch', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'roughskin', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 5]],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].status === 'psn', 2048);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    if (b.sides[1].active[0].status !== 'psn') throw new Error('攻擊者倒下後 Poison Touch 仍應中毒');
+    const hp = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hp !== 0) throw new Error('攻擊者應被 Rough Skin 反傷擊倒');
+  } });
+}
+
+/* --- b2_effectspore_goggles：Safety Goggles 使 Effect Spore 不擲 random(100)
+ *     且不施加狀態（配對掃描：同 seed 無護目鏡會中狀態）。 --- */
+{
+  const mk = (item) => ({
+    name: item ? 'mt_b2_effectspore_goggles' : 'tmp_control',
+    a: [
+      mon('Chansey', { ability: 'naturalcure', item, moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'effectspore', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  });
+  const spec = mk('safetygoggles');
+  const ctrl = mk('');
+  const seed = scanSeedPair(spec, ctrl,
+    (b) => b.sides[0].active[0].status === '',
+    (b) => b.sides[0].active[0].status !== '', 4096);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[0].active[0].status !== '') throw new Error('Safety Goggles 應免疫 Effect Spore');
+  } });
+}
+
+/* --- b2_secondary_block：Covert Cloak / Shield Dust 濾除 King's Rock flinch
+ *     次要效果（不擲 random(100)）；兩回合確認無 flinch 且 W 對齊 Showdown。 --- */
+{
+  const spec = {
+    name: 'mt_b2_secondary_block',
+    a: [
+      mon('Chansey', { ability: 'pressure', item: 'kingsrock', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'pressure', item: 'kingsrock', moves: ['tackle', 'splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', item: 'covertcloak', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'shielddust', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1 2', p2: 'move 1, move 1' },
+      { p1: 'move 1 1, move 1 2', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.log.some((l) => l.includes('flinch'))) {
+      throw new Error('Covert Cloak / Shield Dust 應阻斷 King\'s Rock flinch');
+    }
+  } });
+}
+
+/* --- b2_innerfocus_fakeout：Inner Focus 擋 Fake Out flinch → 目標仍可行動
+ *     （Swords Dance atk+2）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_innerfocus_fakeout',
+    a: [
+      mon('Chansey', { ability: 'pressure', moves: ['fakeout', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'innerfocus', moves: ['swordsdance', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[1].active[0].boosts.atk !== 2) {
+      throw new Error(`Inner Focus 應擋 Fake Out flinch（atk=${b.sides[1].active[0].boosts.atk}）`);
+    }
+  } });
+}
+
+/* --- b2_steadfast_flinch：被 flinch 中止時 Steadfast → spe+1。 --- */
+{
+  const spec = {
+    name: 'mt_b2_steadfast_flinch',
+    a: [
+      mon('Chansey', { ability: 'pressure', moves: ['fakeout', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'steadfast', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const stx = snaps[0].endLines.find((l) => l.startsWith('Stx 1 0 '));
+    /* Stx [6]atk [7]def [8]spa [9]spd [10]spe */
+    if (parseInt(stx.split(' ')[10], 10) !== 1) throw new Error('Steadfast 應 spe+1');
+  } });
+}
+
+/* ------------------------------------------------------------------ */
 /* 主流程                                                               */
 /* ------------------------------------------------------------------ */
 

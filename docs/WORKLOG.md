@@ -5,6 +5,27 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M3e batch 2 複驗修正：Booster Energy・DamagingHit 多目標 order・Poison Touch・Effect Spore Safety Goggles・Shield Dust/Covert Cloak・狀態免疫
+
+- **背景**：c-sim-verifier 複核 `73ec4c9` 指出 4 阻斷（B1 Booster Energy 未實作、B2 DamagingHit 多目標 order1/order2 未跨目標分組、B3 Poison Touch Protective Pads 方向與 fainted 守衛、B4 Effect Spore 缺 Safety Goggles）與多項非阻斷；本提交修復並補案例。
+- **修復（`sim/src/turn.c`）**：
+  - **B1 Booster Energy**：switch-in Item handler priority -2/sub8（ability 7 先於 item）；onStart/Update：Paradox 之 Protosynthesis/Quark Drive 在無晴天/電氣場地時 `useItem` + addVolatile(fromBooster=true，`boosted_stat_info` bit3)；天氣/場地消失後由 Update 延遲消耗；fromBooster volatile 不被天氣/場地變化移除。
+  - **B2 DamagingHit 排序**：改三段式——全體目標 order1（Rough Skin/Iron Barbs/Aftermath）→ 全體 order2（Rocky Helmet）→ 逐目標 default（ability→item→source Poison Touch，index asc）；`run_damaging_hit_handlers` 保留 compareLeftToRightOrder 語意。
+  - **B3 Poison Touch**：contact 判定改「move.flags.contact（Punching Glove/Long Reach 已刪）且 defender 非 Protective Pads」；移除 `attacker->hp != 0` 守衛（攻擊者被反傷打死仍擲 random(10)）。
+  - **B4 Effect Spore**：powder 免疫補 `attacker item != Safety Goggles`（不擲 random(100)）。
+  - **非阻斷採納**：`mon_apply_damage_event` 反傷不再即時 `faint_mon`（hp=0 排隊，resolve_faints 才標記/clearVolatile，對齊 Showdown faintQueue）；Adrenaline Orb eff==0 分支 key_present=1,val=0；Mirror Armor 反彈走 `mon_change_boost`（可被 Clear Amulet/Clear Body 擋、防二次反彈）；Trace 持 Ability Shield 不 seek、Mummy/Wandering Spirit 擋 Ability Shield、Wandering Spirit 改用 fainted 旗標而非 hp；phase D 次級能力變化改走 `mon_change_boost`；Shield Dust/Covert Cloak 濾除 secondary 與 King's Rock（不擲骰）；Inner Focus 擋 flinch；Steadfast 於 flinch 中止時 spe+1；Hustle 物理招 ModifyAccuracy([3277,4096])；ModifyAccuracy 同速平手補 speedSort shuffle；`move_type_mod_vs` Stellar 太晶改對齊 damage.c；狀態免疫特性（Purifying Salt/Water Veil/Thermal Exchange/Limber/Immunity/Insomnia/Vital Spirit/Magma Armor/Sweet Veil）進 `try_set_status` 與 onUpdate；Long Reach 刪 contact；Berserk AfterMoveSecondary 依 speedSort＋平手 shuffle 排序；Safety Goggles 於 powder TryHit（Effect Spore 路徑已覆蓋；powder 招式 TryHit 待後續）。
+  - **Berserk 多目標排序**：AfterMoveSecondary handler 依持有者速度 desc＋平手 PRNG shuffle。
+- **校準**：`gen_multiturn_cases.mjs` 追加 9 案（`mt_b2_booster_energy_lead`、`mt_b2_booster_sun_deferred`、`mt_b2_damaginghit_multitarget_order`、`mt_b2_poisontouch_pads`、`mt_b2_poisontouch_fainted_source`、`mt_b2_effectspore_goggles`（配對掃描）、`mt_b2_secondary_block`、`mt_b2_innerfocus_fakeout`、`mt_b2_steadfast_flinch`）；multiturn 總 84 案 / 19448 checks。指紋不變 `0xF3774C52`。
+- **文件**：`.okf/oracle-notes.md` §8c；`.okf/map-sim-engine.md`；`data/README.md`。
+- **驗證**：
+  - `node data/scripts/gen_multiturn_cases.mjs --check` → PASS（84 案）。
+  - `mingw32-make -B test` → staticdb 189 / damage 409+13056 / turn checks=12558 / multiturn 84 案 checks=19448 / api 78（F3774C52） / encode 52 全 PASS。
+  - `mingw32-make -B sanitize-trap`、`mingw32-make test-bindings` → 待本提交後重跑（前次全綠）。
+  - c-sim-verifier 複驗：待追蹤確認。
+- **Commit**：待提交（commit 後回填）。
+
+---
+
 ## 2026-12-19｜M3e batch 2：高頻道具／特性效果層（樹果・抗性果・Weakness Policy・接觸反傷/特性・命中/要害道具・Mold Breaker・Trace/Download・Protosynthesis/Quark Drive・Sheer Force 等）
 
 - **背景**：Phase 2 BC 資料集前，先把 VGC 高頻道具/特性效果層接齊並用 Showdown oracle 校準（沿用 `gen_multiturn_cases.mjs` 多回合格式）。
