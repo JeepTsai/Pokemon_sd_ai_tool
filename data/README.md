@@ -91,7 +91,7 @@ Intimidate/Surge+Seed/Drought（instaswitch→runSwitch 事件流程）、
 lead 同批雙 Intimidate＋White Herb 持有者自身換入（onAnySwitchIn 單一
 handler 驗證）。
 
-M3e batch 2 追加 41 案（`mt_b2_*`，共 84 案 / 19448 checks）覆蓋：Ripen
+M3e batch 2 追加 42 案（`mt_b2_*`，共 85 案 / 19678 checks）覆蓋：Ripen
 Sitrus/Oran、Lum（AfterSetStatus/Update）、Rawst/Pecha/Persim/Aspear/Leppa、
 Occa 抗性果消耗+Unburden、Weakness Policy、Rough Skin+Rocky Helmet/Iron
 Barbs、Protective Pads/Punching Glove、Static/Poison Touch（Pads/fainted
@@ -101,7 +101,8 @@ Zoom Lens/Compound Eyes/Hustle/No Guard、Scope Lens、Focus Band、King's
 Rock、Shield Dust/Covert Cloak、Inner Focus/Steadfast、Regenerator/Natural
 Cure、Trace/Download、Protosynthesis/Quark Drive 天氣場地加減、Booster
 Energy（無天氣 lead／晴天延遲消耗+fromBooster 保留）、Swift Swim、Eviolite、
-Air Balloon、Intimidate→Adrenaline Orb+Rattled、多目標 DamagingHit order。產生器：
+Air Balloon、Intimidate→Adrenaline Orb+Rattled、多目標 DamagingHit order、
+secondary.self（Trailblaze/Flame Charge）對 Covert Cloak/Shield Dust 仍升速。產生器：
 - `choiceLines` 之 switch 選擇以該回合開始時 remap 轉回 M 行原始 team 編號
   （多回合雙換人來回必需；C team_idx 固定原始編號）。
 - 新增 `scanSeedPair`：同 seed 跑受測/對照兩份規格，證明命中率修正確實改變
@@ -110,7 +111,9 @@ Air Balloon、Intimidate→Adrenaline Orb+Rattled、多目標 DamagingHit order�
   NFE（champions natDexTier LC/NFE 推導，Eviolite 條件）；`AbilityEntry.
   effect_flags` bit3/4 = notrace/failskillswap；`MoveEntry.spare[0]` =
   `MOVE_SPARE_HAS_SECONDARY / HAS_FLINCH / SHEER_FORCE_BOOST`（`MOVE_FMT`
-  改 `<HHHBBBBbBBBBBIIBBBB`，spare 明確寫入）。
+  改 `<HHHBBBBbBBBBBIIBBBB`，spare 明確寫入）；`spare[0]` bit 0x08 =
+  `MOVE_SPARE_SECONDARY_SELF`、`spare[1]` = secondary.self boosts 編碼
+  （0xFF=五主能力全+1，其餘 boost_arg）。
 
 ```
 node data/scripts/gen_multiturn_cases.mjs          # 覆寫 multiturn_cases.txt

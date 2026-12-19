@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M3e batch 2 第二輪複驗修正：secondary.self 編碼與 ModifySecondaries 區分（B5）＋指紋二次重釘
+
+- **背景**：c-sim-verifier 第二輪複驗確認前次 B1–B4 全關閉，但指出 B5：`sec_blocked` 未區分 self secondary（Covert Cloak/Shield Dust 只濾非 self），且 C 的 `secondary.self.boosts`（Flame Charge/Rapid Spin/Trailblaze/Torch Song/Ancient Power 等）完全未編碼/未套用。
+- **修復**：
+  - `sim/include/staticdb.h` / `data/scripts/build_static_db.py`：`MoveEntry.spare[0]` 新 bit 0x08 `MOVE_SPARE_SECONDARY_SELF`、`spare[1]` = secondary.self boosts 編碼（0xFF=atk/def/spa/spd/spe 全 +1；其餘 boost_arg）；重生成 `staticdb.bin`/`manifest.json`（schema 2 佈局不變）。
+  - `sim/src/turn.c` phase D：`sec_blocked && !has_sec_self` 才跳過；有 self secondary 時仍逐目標擲 random(100)，命中且未被遮時套 target effect，並以 `mon_change_boost(attacker, attacker)` 套 self boosts（五項或單項）；King's Rock flinch 仍依 `!sec_blocked`。另 `mon_change_boost` 補 Hyper Cutter（atk 下降）與 Big Pecks（def 下降）TryBoost；ModifyAccuracy 同速 shuffle 初始序修正（nx==0 target 先、nx==1 source 先，對齊 Showdown handler 收集序）。
+  - 校準：新增 `mt_b2_secondary_self_cloak`（Trailblaze 對 Covert Cloak、Flame Charge 對 Shield Dust 仍各 spe+1 且兩回合驗 PRNG）；multiturn 總 85 案 / 19678 checks。
+  - **指紋二次重釘** `0xF3774C52 → 0x6B9D425E`（rollout Glimmora Ancient Power 之 secondary.self 五項自升接上，改變後續 HP/PRNG 流）：`sim/tests/test_api.c`、`bindings/test_bindings.py`、`bindings/README.md`。
+  - 文件：`.okf/oracle-notes.md` §8c（B5 事實）、`.okf/map-sim-engine.md`、`data/README.md`。
+- **驗證**：
+  - `node data/scripts/gen_multiturn_cases.mjs --check` → PASS（85 案）。
+  - `mingw32-make -B test` → staticdb 189 / damage 409+13056 / turn checks=12558 / multiturn 85 案 checks=19678 / api 78（6B9D425E） / encode 52 全 PASS。
+  - `mingw32-make -B sanitize-trap`、`mingw32-make test-bindings`：待本提交後重跑確認。
+  - c-sim-verifier：B1–B4 已於 5ad0842 確認關閉；B5 修正待第三輪快速確認。
+- **Commit**：待提交（commit 後回填）。
+
+---
+
 ## 2026-12-19｜M3e batch 2 複驗修正：Booster Energy・DamagingHit 多目標 order・Poison Touch・Effect Spore Safety Goggles・Shield Dust/Covert Cloak・狀態免疫
 
 - **背景**：c-sim-verifier 複核 `73ec4c9` 指出 4 阻斷（B1 Booster Energy 未實作、B2 DamagingHit 多目標 order1/order2 未跨目標分組、B3 Poison Touch Protective Pads 方向與 fainted 守衛、B4 Effect Spore 缺 Safety Goggles）與多項非阻斷；本提交修復並補案例。

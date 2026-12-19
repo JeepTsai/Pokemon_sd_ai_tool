@@ -158,6 +158,7 @@ SHEER_FORCE_BOOST_MOVES = {"orderup", "electroshot"}
 MOVE_SPARE_HAS_SECONDARY = 0x01
 MOVE_SPARE_HAS_FLINCH = 0x02
 MOVE_SPARE_SHEER_FORCE_BOOST = 0x04
+MOVE_SPARE_SECONDARY_SELF = 0x08
 
 # RulesetMask.ruleset_flags 位元
 RULESET_ALLOW_TERA = 1 << 0
@@ -645,7 +646,30 @@ def encode_secondary_meta(move):
     mid = (move.get("id") or "").lower()
     if mid in SHEER_FORCE_BOOST_MOVES:
         meta |= MOVE_SPARE_SHEER_FORCE_BOOST
+    if encode_secondary_self(move):
+        meta |= MOVE_SPARE_SECONDARY_SELF
     return meta
+
+
+def encode_secondary_self(move):
+    """secondary.self.boosts → spare[1]（0=無；0xFF=五主能力全+1；其餘 boost_arg）。"""
+    if move.get("category") == "Status":
+        return 0
+    sec = move.get("secondary")
+    secs = move.get("secondaries")
+    cands = ([sec] if isinstance(sec, dict) else []) + (secs if isinstance(secs, list) else [])
+    for c in cands:
+        if not isinstance(c, dict):
+            continue
+        sb = (c.get("self") or {}).get("boosts")
+        if not isinstance(sb, dict) or not sb:
+            continue
+        keys = set(sb.keys())
+        if keys == {"atk", "def", "spa", "spd", "spe"} and all(int(sb[k]) == 1 for k in keys):
+            return 0xFF
+        first = next(iter(sb.items()))
+        return encode_boost_item(first[0], first[1])
+    return 0
 
 
 def encode_item_flags(it):
@@ -1089,7 +1113,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             encode_recoil_drain(mv), encode_crit_multihit(mv),
             encode_move_flags_full(mv), encode_event_mask(mv),
             encode_boost_arg_n(mv, 2), encode_boost_arg_n(mv, 3),
-            encode_secondary_meta(mv), 0,
+            encode_secondary_meta(mv), encode_secondary_self(mv),
         )
 
     num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1

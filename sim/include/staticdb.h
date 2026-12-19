@@ -87,6 +87,10 @@ typedef struct {
 #define MOVE_SPARE_HAS_SECONDARY      0x01u  /* 有任何 secondary/secondaries（含未編碼者） */
 #define MOVE_SPARE_HAS_FLINCH         0x02u  /* 原招式已含 flinch secondary（King's Rock 不重複加） */
 #define MOVE_SPARE_SHEER_FORCE_BOOST  0x04u  /* hasSheerForceBoost（Sheer Force 不刪 secondaries、仍加成） */
+#define MOVE_SPARE_SECONDARY_SELF     0x08u  /* secondary.self.boosts 存在（編碼於 spare[1]） */
+/* MoveEntry.spare[1]：MOVE_SPARE_SECONDARY_SELF 時之 self boosts 編碼——
+ * 0xFF = atk/def/spa/spd/spe 全 +1（Ancient Power/Ominous Wind/Silver Wind）；
+ * 其餘為 boost_arg（idx bits0..2 / mag bits4..6 / down bit7）。 */
 
 _Static_assert(sizeof(MoveEntry) == 28, "MoveEntry must be 28 bytes");
 

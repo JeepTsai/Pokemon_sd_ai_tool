@@ -2891,6 +2891,33 @@ function scanSeedPair(specA, specB, predA, predB, maxK = 2048) {
   } });
 }
 
+/* --- b2_secondary_self_cloak：Trailblaze/Flame Charge 的 secondary.self
+ *     （spe+1）不被 Covert Cloak / Shield Dust 濾除（仍擲 random(100) 並加
+ *     self boost；ModifySecondaries 只濾非 self）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_secondary_self_cloak',
+    a: [
+      mon('Sneasler', { ability: 'pressure', moves: ['trailblaze', 'splash'] }),
+      mon('Weavile', { ability: 'pressure', moves: ['flamecharge', 'splash'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', item: 'covertcloak', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'shielddust', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1 2', p2: 'move 1, move 1' },
+      { p1: 'move 1 1, move 1 2', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const s0 = b.sides[0].active[0];
+    const s1 = b.sides[0].active[1];
+    if (s0.boosts.spe !== 2) throw new Error(`Trailblaze 自升速應 +2（${s0.boosts.spe}）`);
+    if (s1.boosts.spe !== 2) throw new Error(`Flame Charge 自升速應 +2（${s1.boosts.spe}）`);
+  } });
+}
+
 /* ------------------------------------------------------------------ */
 /* 主流程                                                               */
 /* ------------------------------------------------------------------ */

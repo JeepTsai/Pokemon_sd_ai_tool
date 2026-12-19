@@ -1839,6 +1839,8 @@ static int mon_change_boost(BattleState* s, MonState* target, int t_side,
             const uint16_t tab = target->current_ability_id;
             if (tab == ABILITY_CLEARBODY || tab == ABILITY_WHITESMOKE ||
                 tab == ABILITY_FULLMETALBODY) return 0;
+            if (tab == ABILITY_HYPERCUTTER && idx == 0) return 0;
+            if (tab == ABILITY_BIGPECKS && idx == 1) return 0;
             if (tab == ABILITY_MIRRORARMOR) {
                 /* 反彈再進入時 effect=Mirror Armor（禁止二次反彈） */
                 if (source->hp != 0u &&
@@ -2651,7 +2653,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                             /* speedSort 平手：Selection Sort 平手組 Fischer-Yates
                              * （2 筆 → 1 顆 randomFrom(0,2)） */
                             const uint32_t nx = pr_random_from(s, 0u, 2u);
-                            src_first = (nx == 0u) ? 1 : 0;
+                            src_first = (nx != 0u) ? 1 : 0;
                         }
                         if (src_first) {
                             accmod = effect_chain(accmod, src_mod, 4096);
@@ -3233,35 +3235,57 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             MonState* target = tgts[i].mon;
             const int t_side = tgts[i].side;
             /* ModifySecondaries：Shield Dust（可破特性，Mold Breaker 可抑制）/
-             * Covert Cloak → 濾掉全部非 self secondary（原 secondary 與 King's
-             * Rock 追加 flinch 皆不擲骰）。 */
+             * Covert Cloak 濾掉**非 self** secondary；self secondary（Flame
+             * Charge/Rapid Spin/Trailblaze 等）保留 → 仍擲 random(100) 並套用
+             * self boosts；King's Rock 追加 flinch 屬非 self，一律被濾。 */
             const int sec_blocked =
                 (mon_ability_active(target, ABILITY_SHIELDDUST) &&
                  !mon_ability_blocked_by_mold(db, attacker, target)) ||
                 target->current_item_id == ITEM_COVERTCLOAK;
-            if (sec_blocked) continue;
+            const int has_sec_self =
+                (mv->spare[0] & MOVE_SPARE_SECONDARY_SELF) != 0u;
+            if (sec_blocked && !(damaging && !sf_suppress && has_sec_self)) continue;
             if (damaging && !sf_suppress && mv->secondary_chance > 0u) {
                 const uint32_t roll = gen5_random(&s->rng.gen5, 100u);
                 if ((int)roll < (int)mv->secondary_chance) {
                     const uint8_t arg = mv->secondary_arg;
-                    if ((arg & BOOST_ARG_MARKER) != 0u) {
-                        int b_idx = 0, b_delta = 0;
-                        boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
-                        if (target->hp != 0u) {
-                            (void)mon_change_boost(s, target, t_side, attacker,
-                                                   act->side, b_idx, b_delta);
+                    if (!sec_blocked) {
+                        if ((arg & BOOST_ARG_MARKER) != 0u) {
+                            int b_idx = 0, b_delta = 0;
+                            boost_arg_decode((uint8_t)(arg & ~BOOST_ARG_MARKER), &b_idx, &b_delta);
+                            if (target->hp != 0u) {
+                                (void)mon_change_boost(s, target, t_side, attacker,
+                                                       act->side, b_idx, b_delta);
+                            }
+                        } else if ((arg & 0x07u) == 7u) {
+                            /* SECONDARY_FLINCH：addVolatile('flinch')（duration 1，無骰；
+                             * Inner Focus onTryAddVolatile 擋下） */
+                            mon_try_add_flinch(db, attacker, target);
+                        } else if ((arg & 0x07u) != 0u) {
+                            try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
                         }
-                    } else if ((arg & 0x07u) == 7u) {
-                        /* SECONDARY_FLINCH：addVolatile('flinch')（duration 1，無骰；
-                         * Inner Focus onTryAddVolatile 擋下） */
-                        mon_try_add_flinch(db, attacker, target);
-                    } else if ((arg & 0x07u) != 0u) {
-                        try_set_status(s, t_side, target, (uint8_t)(arg & 0x07u), act->side);
+                    }
+                    if (has_sec_self) {
+                        const uint8_t sb = mv->spare[1];
+                        if (sb == 0xFFu) {
+                            for (int bi = 0; bi < 5; bi++) {
+                                (void)mon_change_boost(s, attacker, act->side, attacker,
+                                                       act->side, bi, 1);
+                            }
+                        } else {
+                            int b_idx = (int)(sb & 0x07u);
+                            int b_delta = (int)((sb >> 4) & 0x07u);
+                            if ((sb & 0x80u) != 0u) b_delta = -b_delta;
+                            if (b_delta != 0) {
+                                (void)mon_change_boost(s, attacker, act->side, attacker,
+                                                       act->side, b_idx, b_delta);
+                            }
+                        }
                     }
                     /* arg == 0：unencodable secondary —— 僅消耗骰 */
                 }
             }
-            if (damaging && !sf_suppress &&
+            if (damaging && !sf_suppress && !sec_blocked &&
                 attacker->current_item_id == ITEM_KINGSROCK &&
                 (mv->spare[0] & MOVE_SPARE_HAS_FLINCH) == 0u) {
                 const uint32_t kroll = gen5_random(&s->rng.gen5, 100u);

@@ -457,6 +457,15 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - **狀態免疫**：Purifying Salt 全狀態；Water Veil/Thermal Exchange brn；
   Limber par；Immunity psn/tox；Insomnia/Vital Spirit slp；Magma Armor frz；
   Sweet Veil 同側（含自身）slp（onAllySetStatus）。onUpdate 對應治癒。
+- **secondary.self（複驗 B5）**：ModifySecondaries（Covert Cloak/Shield Dust）
+  只濾非 self secondary；self secondary（Flame Charge/Rapid Spin/Trailblaze/
+  Torch Song/Ancient Power 等）保留 → 仍逐目標擲 random(100)，命中套用
+  self boosts（moveHit(source, source, move, secondary.self, isSecondary=true,
+  isSelf=true)；source=target self，Clear Amulet 豁免；Simple/Contrary 生效）。
+  C 以 `MoveEntry.spare[0]` bit 0x08 = `MOVE_SPARE_SECONDARY_SELF` +
+  `spare[1]` 編碼（0xFF = 五主能力全+1，其餘 boost_arg）。
+  ModifyAccuracy 同速平手初始序為 [target Bright Powder, source Wide Lens]：
+  shuffle nx==0 不交換（target 先）、nx==1 交換（source 先）。
 
 ## §7 工具陷阱（Windows）
 
