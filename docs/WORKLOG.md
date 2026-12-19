@@ -5,7 +5,7 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
-## 2026-12-19｜M3e batch 2 第二輪複驗修正：secondary.self 編碼與 ModifySecondaries 區分（B5）＋指紋二次重釘
+## 2026-12-19｜M3e batch 2 第二輪複驗修正：secondary.self 編碼與 ModifySecondaries 區分（B5）＋指紋二次重釘；Commit：a3230f5
 
 - **背景**：c-sim-verifier 第二輪複驗確認前次 B1–B4 全關閉，但指出 B5：`sec_blocked` 未區分 self secondary（Covert Cloak/Shield Dust 只濾非 self），且 C 的 `secondary.self.boosts`（Flame Charge/Rapid Spin/Trailblaze/Torch Song/Ancient Power 等）完全未編碼/未套用。
 - **修復**：
