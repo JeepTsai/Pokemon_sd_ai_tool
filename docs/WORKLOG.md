@@ -5,6 +5,30 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-19｜M3e batch 2：高頻道具／特性效果層（樹果・抗性果・Weakness Policy・接觸反傷/特性・命中/要害道具・Mold Breaker・Trace/Download・Protosynthesis/Quark Drive・Sheer Force 等）
+
+- **背景**：Phase 2 BC 資料集前，先把 VGC 高頻道具/特性效果層接齊並用 Showdown oracle 校準（沿用 `gen_multiturn_cases.mjs` 多回合格式）。
+- **交付（`sim/`＋`data/scripts/`＋案例）**：
+  - `sim/include/staticdb.h` / `ids.h` / `build_static_db.py`：schema 2 佈局內補語意（ABI 尺寸不變）——`SpeciesEntry.species_flags` bit4 = NFE（`natDexTier_champions ∈ {LC,NFE}`，Eviolite 條件）；`AbilityEntry.effect_flags` bits3/4 = `notrace`/`failskillswap`；`MoveEntry.spare[0]` = `MOVE_SPARE_HAS_SECONDARY`/`HAS_FLINCH`/`SHEER_FORCE_BOOST`（`MOVE_FMT` 改 `<HHHBBBBbBBBBBIIBBBB`）；`SIDE_TURN_WIDEGUARD/QUICKGUARD` 預留。重生成 `data/static/staticdb.bin`、`manifest.json`。
+  - `sim/src/statcalc.c`：`is_nfe`/`boosted_stat`/proto-quark-focusenergy 易變旗標、Gastro Acid 抑制；Mold Breaker 系零化守方可破特性（`DamageInput`）；`isGrounded` 用有效特性（Mold Breaker 突破 Levitate）；天氣/場地速度特性 Chlorophyll/Swift Swim/Sand Rush/Slush Rush/Surge Surfer ×2。
+  - `sim/src/effects.c`：Protosynthesis/Quark Drive 攻/防 ×1.3（`DMON_VOL_FLAG_PROTOSYNTHESIS/QUARKDRIVE`、atk/spa prio5、def/spd prio6）；`effects_resist_berry_applies()` 公開抗性果發動判定（供 turn.c 消耗）。
+  - `sim/src/turn.c`：
+    - 道具：通用 `mon_use_item`（種子/Weakness Policy/Adrenaline Orb/White Herb/Focus Sash/Unburden AfterUseItem）與 `mon_eat_berry`（Sitrus/Oran/Lum/Chesto/Pecha/Rawst/Aspear/Persim/Leppa/抗性果；Ripen ×2 heal/Leppa +20）；Update 事件逐道具 onUpdate；`try_set_status` AfterSetStatus Lum 即食；抗性果於 phase B 消耗（getDamage 後）；Focus Band 10% 保命（random(10) 恆擲先於條件）；Air Balloon 破裂；Weakness Policy 超倍消耗 atk/spa+2；King's Rock 追加 10% flinch；Sheer Force 刪 secondaries/self、1.3x、抑制 Life Orb/AfterMoveSecondary；Life Orb 測試。
+    - 特性：Rough Skin/Iron Barbs/Aftermath/Mummy/Wandering Spirit/Gooey/Toxic Debris/Seed Sower/Stamina/Weak Armor/Justified/Water Compaction/Thermal Exchange/Rattled/Static/Flame Body/Poison Point/Effect Spore/Poison Touch（`run_damaging_hit_handlers`：`compareLeftToRightOrder` order1→order2→ability→item→source；含 Punching Glove/Protective Pads 接觸判定）；Berserk 跨半血 spa+1；Moxie AfterFaint；Regenerator/Natural Cure SwitchOut；Trace（notrace 過濾＋sample 恆擲＋遞迴 Start）；Download（def/spd 總和）；Protosynthesis/Quark Drive 天氣/場地切換 volatile 加減；Speed Boost residual order28/sub2；Thermal Exchange onUpdate；Sand Force 沙暴免疫；Skill Link 固定 5 擊。
+    - 命中/要害：ModifyAccuracy（Compound Eyes prio-1；Wide Lens/Bright Powder/Zoom Lens prio-2 依速度序 chainModify）；No Guard Accuracy=true 不擲命中骰；ModifyCritRatio（Super Luck/Scope Lens/Leek/Focus Energy）clamp 4。
+    - Intimidate AfterBoost：Rattled（ability 先）→ Adrenaline Orb（spe!=6 且 boost.atk!==0；Clear Body 等刪 key 亦觸發，Showdown 實測一致）。
+  - 校準：`gen_multiturn_cases.mjs` 新增 `mt_b2_*` 32 案（總 75 案 / 17951 checks）：樹果/抗性果/Weakness Policy/接觸反傷與 pads/glove/Static/Poison Touch/Stamina+Weak Armor/Berserk/Moxie/Mold Breaker/Sheer Force+Life Orb/Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/No Guard/Scope Lens/Focus Band/King's Rock/Regenerator+Natural Cure/Trace+Download/Protosynthesis+Quark Drive/Swift Swim/Eviolite/Air Balloon/Adrenaline Orb+Rattled。新增 `scanSeedPair`、`choiceLines` 以回合開始 remap 轉換 switch team 編號（雙換人來回）。
+  - 指紋重釘 `0xE1830608 → 0xF3774C52`（rollout 隊伍 Garchomp Rough Skin 接觸反傷改變 HP/PRNG 流；策略未變）：`sim/tests/test_api.c`、`bindings/test_bindings.py`、`bindings/README.md`。
+  - 文件：`.okf/oracle-notes.md` §8b；`.okf/map-sim-engine.md` §4；`data/README.md`。
+- **驗證**：
+  - `node data/scripts/gen_multiturn_cases.mjs --check` → PASS（75 案）。
+  - `mingw32-make test` → 全綠：staticdb 189 / damage 409+13056 / turn checks=12558 / multiturn 75 案 checks=17951 / api 78（指紋 F3774C52） / encode 52。
+  - `mingw32-make sanitize-trap` → 全綠；`mingw32-make test-bindings` → 26 PASS（含 OMP=1 子行程 F3774C52）。
+  - c-sim-verifier 複驗：待跑（下一行補結果）。
+- **Commit**：待提交（commit 後回填）。
+
+---
+
 ## 2026-12-19｜M3e：C 模擬器效果／觸發層第一批（入場特性・Mega 特性・場地道具・Intimidate TryBoost・Life Orb/Focus Sash/Sitrus/Leftovers・Helping Hand・Aurora Veil）
 
 - **背景**：Phase 2 replay→sim 5 場 OTS 嚴格 HP 停損，根因之一為 `sim/` 缺入場特性/道具/效果觸發層（非傷害公式）；先補引擎並產出 Showdown oracle 校準案例。

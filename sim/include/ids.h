@@ -250,6 +250,10 @@ typedef enum {
 #define HAZARD_TOXICSPIKES_LAYERS(f) ((uint8_t)(((f) & HAZARD_TOXICSPIKES_MASK) >> 3))
 #define HAZARD_TOXICSPIKES_SET(n)   ((uint8_t)((n) << 3))
 #define HAZARD_STICKYWEB            0x20u
+
+/* SideState.side_turn_flags 位元（單回合陣營狀態；回合末由 residual 清除） */
+#define SIDE_TURN_WIDEGUARD         0x01u
+#define SIDE_TURN_QUICKGUARD        0x02u
 /* SECONDARY 狀態碼 7 = flinch（secondary_arg bits0..2） */
 
 /* 能力階級 arg 編碼（secondary_arg 與狀態技 boost 同版面） */
@@ -262,6 +266,8 @@ typedef enum {
 #define ABILITY_FLAG_BREAKABLE    (1u << 0)  /* 可被破格無視 */
 #define ABILITY_FLAG_CANTSUPPRESS (1u << 1)  /* 不可被胃液消除 */
 #define ABILITY_FLAG_NOENTRAIN    (1u << 2)  /* 不可交換 */
+#define ABILITY_FLAG_NOTRACE      (1u << 3)  /* Trace 不可拷貝（flags.notrace） */
+#define ABILITY_FLAG_FAILSKILLSWAP (1u << 4) /* 特性互換失敗（flags.failskillswap） */
 
 /* 道具 effect_flags */
 #define ITEM_FLAG_BERRY     (1u << 0)
@@ -275,6 +281,7 @@ typedef enum {
 #define SPECIES_FLAG_MYTHICAL             (1u << 1)
 #define SPECIES_FLAG_PARADOX              (1u << 2)
 #define SPECIES_FLAG_BATTLE_ONLY          (1u << 3)
+#define SPECIES_FLAG_NFE                  (1u << 4)  /* 未進化型態（Eviolite 條件；Showdown species.nfe） */
 
 /* RulesetMask.ruleset_flags */
 #define RULESET_ALLOW_TERA     (1u << 0)

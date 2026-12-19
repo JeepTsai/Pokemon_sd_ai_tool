@@ -536,7 +536,10 @@ int main(int argc, char** argv) {
     /* 遮罩重構不變性：random_choice 改為消費遮罩（M4-b），候選枚舉序
      * 不變 → 同 seed 同對局。256 場聚合指紋釘死；日後意圖變更策略時
      * 重釘並記 WORKLOG（同案例檔 sha 基準慣例）。
-     * M3e 重釘：0x719B49F0 → 0xE1830608——rollout 中 Gyarados 換入/
+     * M3e batch 2 重釘：0xE1830608 → 0xF3774C52——rollout 中 Garchomp
+     * （Rough Skin）接觸招式反傷、Weakness Policy/抗性果/特性觸發等新效果層
+     * 改變 PRNG 與 HP 流；策略未變。
+     * 舊 M3e 重釘：0x719B49F0 → 0xE1830608——rollout 中 Gyarados 換入/
      * 擊倒替補 Intimidate 觸發（API_TEAM_A 板凳）＋ switch-in 事件層與
      * 擊倒替補 instaswitch/runSwitch 流程修正；策略未變（同 seed 同
      * choice 序列，僅引擎新機制改變狀態）。 */
@@ -549,8 +552,8 @@ int main(int argc, char** argv) {
         }
     }
     printf("  [FINGERPRINT] rollout 256 場聚合指紋 = %08x\n", agg256);
-    check(agg256 == 0xE1830608u,
-          "rollout 256 場聚合指紋釘死（M3e 重釘；實得 %08x）", agg256);
+    check(agg256 == 0xF3774C52u,
+          "rollout 256 場聚合指紋釘死（M3e batch 2 重釘；實得 %08x）", agg256);
 
     rc = sim_legal_actions(&st, 2, &ma);
     check(rc == SIM_ERR_ARGS, "side 界外 → -6，實得 %d", rc);

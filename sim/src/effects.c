@@ -417,6 +417,8 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
     if (!(evt & (EVT_ON_MODIFY_ATK | EVT_ON_MODIFY_SPA)) &&
         ctx->in->field.ruin_atk_speed == 0 && ctx->in->field.ruin_spa_speed == 0 &&
         ctx->in->field.attacker_ally_ability_id != ABILITY_FLOWERGIFT &&
+        (atk->battle_volatile_flags &
+         (DMON_VOL_FLAG_PROTOSYNTHESIS | DMON_VOL_FLAG_QUARKDRIVE)) == 0u &&
         !(atk->ability_id == ABILITY_FLASHFIRE &&
           (atk->battle_volatile_flags & DMON_VOL_FLAG_FLASHFIRE) != 0u)) {
         return atk_in;
@@ -487,6 +489,16 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
             (ctx->in->field.weather == WEATHER_SUNNY ||
              ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
             acc = effect_chain(acc, 5461, 4096);
+        }
+        /* Protosynthesis / Quark Drive condition（onModifyAtk/SpAPriority 5；
+         * 需持有者未 ignoringAbility → DamageMon.ability_id 已被 Gastro 歸零時視為忽略） */
+        if (atk->ability_id != 0u &&
+            (atk->battle_volatile_flags &
+             (DMON_VOL_FLAG_PROTOSYNTHESIS | DMON_VOL_FLAG_QUARKDRIVE)) != 0u) {
+            if ((!is_special && atk->boosted_stat == STAT_ATK) ||
+                (is_special && atk->boosted_stat == STAT_SPA)) {
+                acc = effect_chain(acc, 5325, 4096);
+            }
         }
         if (is_special) {
             if (atk->ability_id == ABILITY_SOLARPOWER &&
@@ -563,7 +575,9 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
         ctx->in->field.weather != WEATHER_SNOW &&
         ctx->in->field.weather != WEATHER_SANDSTORM &&
         ctx->in->field.ruin_def_speed == 0 && ctx->in->field.ruin_spd_speed == 0 &&
-        ctx->in->field.defender_ally_ability_id != ABILITY_FLOWERGIFT) {
+        ctx->in->field.defender_ally_ability_id != ABILITY_FLOWERGIFT &&
+        (def->battle_volatile_flags &
+         (DMON_VOL_FLAG_PROTOSYNTHESIS | DMON_VOL_FLAG_QUARKDRIVE)) == 0u) {
         return def_in;
     }
 
@@ -589,6 +603,15 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
         if (def->ability_id == ABILITY_GRASSPELT &&
             ctx->in->field.terrain == TERRAIN_GRASSY) {
             acc = effect_chain(acc, 3, 2);
+        }
+    }
+    /* Protosynthesis / Quark Drive condition（onModifyDef/SpDPriority 6；×1.3） */
+    if (def->ability_id != 0u &&
+        (def->battle_volatile_flags &
+         (DMON_VOL_FLAG_PROTOSYNTHESIS | DMON_VOL_FLAG_QUARKDRIVE)) != 0u) {
+        if ((!is_special && def->boosted_stat == STAT_DEF) ||
+            (is_special && def->boosted_stat == STAT_SPD)) {
+            acc = effect_chain(acc, 5325, 4096);
         }
     }
 
@@ -876,6 +899,37 @@ int effects_crit_blocked(const EffectCtx* ctx) {
     const DamageMon* def = defender_mon(ctx);
     return def->ability_id == ABILITY_BATTLEARMOR ||
            def->ability_id == ABILITY_SHELLARMOR;
+}
+
+int effects_resist_berry_applies(const DamageInput* in) {
+    const MoveEntry* entry;
+    uint8_t move_type;
+    int32_t type_mod = 0;
+    if (in == NULL || in->db == NULL) return 0;
+    entry = staticdb_get_move(in->db, in->move.move_id);
+    if (in->move.type_override != TYPE_NONE) {
+        move_type = in->move.type_override;
+    } else if (entry != NULL) {
+        move_type = entry->type;
+    } else {
+        return 0;
+    }
+    if (in->defender.item_id == 0u) return 0;
+    if (in->defender.tera_state != TERA_STATE_NONE && move_type == TYPE_STELLAR) {
+        type_mod = 1;
+    } else {
+        for (int i = 0; i < 2; i++) {
+            uint8_t dt = in->defender.types[i];
+            uint8_t q2;
+            if (dt == TYPE_NONE || dt >= 18) continue;
+            q2 = staticdb_type_multiplier_q2(in->db, dt, move_type);
+            if (q2 == TYPE_CHART_RESIST) type_mod -= 1;
+            else if (q2 == TYPE_CHART_WEAK) type_mod += 1;
+        }
+    }
+    if (type_mod > 6) type_mod = 6;
+    if (type_mod < -6) type_mod = -6;
+    return resist_berry_match(&in->defender, move_type, type_mod);
 }
 
 int effects_immune(const EffectCtx* ctx) {

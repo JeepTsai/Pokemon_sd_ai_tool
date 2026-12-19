@@ -52,6 +52,7 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 | `turn.c` 佇列/排序 | `test_turn`（turn checks=12558） | **全部**（順序 = PRNG 消耗序） |
 | `turn.c` residual | `test_turn` | Stt/Sld/Fld 差分全部 + b4/b5/b6 群 |
 | `turn.c` 入場/道具觸發（M3e） | `test_turn` multiturn（43 案 / 11736 checks）＋ `test_api`（rollout 指紋 E1830608） | 案例 25–43；`S0`/`Itm` 行＋generator remap；擊倒替補 commit 走完整 instaswitch/runSwitch 流程 |
+| `turn.c` 效果層 batch 2（M3e-b2） | `test_turn` multiturn（75 案 / 17951 checks）＋ `test_api`（rollout 指紋 F3774C52）＋ `test-bindings` | 案例 `mt_b2_*`（32 案）：樹果/抗性果/Weakness Policy/Adrenaline Orb/Rocky Helmet/Rough Skin/Iron Barbs/Focus Band/King's Rock/Scope Lens/Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/No Guard/Eviolite/Air Balloon/Sheer Force+Life Orb；Static/Poison Touch/Stamina/Weak Armor/Berserk/Moxie/Mold Breaker/Regenerator/Natural Cure/Trace/Download/Protosynthesis/Quark Drive/Swift Swim；`SpeciesEntry.species_flags` bit4 NFE、`AbilityEntry.effect_flags` bits3/4 notrace/failskillswap、`MoveEntry.spare[0]` MOVE_SPARE_*（build 格式 `<...IIBBBB` 明確寫 spare） |
 | `state.h` 欄位 | 全套 + sanitize-trap | 全部；需同步：產生器 dump 欄位、test 解析器 |
 | 案例格式行 | 產生器 + C 解析器**同一次交付** | 對應案例檔全部重生成 |
 

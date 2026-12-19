@@ -91,6 +91,25 @@ Intimidate/Surge+Seed/Drought（instaswitch→runSwitch 事件流程）、
 lead 同批雙 Intimidate＋White Herb 持有者自身換入（onAnySwitchIn 單一
 handler 驗證）。
 
+M3e batch 2 追加 32 案（`mt_b2_*`，共 75 案 / 17951 checks）覆蓋：Ripen
+Sitrus/Oran、Lum（AfterSetStatus/Update）、Rawst/Pecha/Persim/Aspear/Leppa、
+Occa 抗性果消耗+Unburden、Weakness Policy、Rough Skin+Rocky Helmet/Iron
+Barbs、Protective Pads/Punching Glove、Static/Poison Touch、Stamina/Weak
+Armor、Berserk、Moxie、Mold Breaker（Levitate）、Sheer Force+Life Orb、
+Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/No Guard、Scope Lens、
+Focus Band、King's Rock、Regenerator/Natural Cure、Trace/Download、
+Protosynthesis/Quark Drive 天氣場地加減、Swift Swim、Eviolite、Air Balloon、
+Intimidate→Adrenaline Orb+Rattled。產生器：
+- `choiceLines` 之 switch 選擇以該回合開始時 remap 轉回 M 行原始 team 編號
+  （多回合雙換人來回必需；C team_idx 固定原始編號）。
+- 新增 `scanSeedPair`：同 seed 跑受測/對照兩份規格，證明命中率修正確實改變
+  命中結果（Wide Lens/Bright Powder/Zoom Lens/Compound Eyes）。
+- staticdb 欄位語意擴充（schema 仍 2）：`SpeciesEntry.species_flags` bit4 =
+  NFE（champions natDexTier LC/NFE 推導，Eviolite 條件）；`AbilityEntry.
+  effect_flags` bit3/4 = notrace/failskillswap；`MoveEntry.spare[0]` =
+  `MOVE_SPARE_HAS_SECONDARY / HAS_FLINCH / SHEER_FORCE_BOOST`（`MOVE_FMT`
+  改 `<HHHBBBBbBBBBBIIBBBB`，spare 明確寫入）。
+
 ```
 node data/scripts/gen_multiturn_cases.mjs          # 覆寫 multiturn_cases.txt
 node data/scripts/gen_multiturn_cases.mjs --check  # 確定性比對

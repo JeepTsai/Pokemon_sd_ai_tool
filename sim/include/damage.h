@@ -45,6 +45,10 @@ extern "C" {
 #define DMON_VOL_FLAG_FLASHFIRE  0x01u   /* Flash Fire volatile：火招 1.5x */
 #define DMON_VOL_FLAG_HELPINGHAND  0x02u /* Helping Hand volatile：BasePower ×1.5（prio 10） */
 #define DMON_VOL_FLAG_HELPINGHAND2 0x04u /* Helping Hand onRestart：multiplier ×1.5 → ×2.25 */
+#define DMON_VOL_FLAG_PROTOSYNTHESIS 0x08u /* Protosynthesis volatile（晴天/Booster） */
+#define DMON_VOL_FLAG_QUARKDRIVE     0x10u /* Quark Drive volatile（電場/Booster） */
+#define DMON_VOL_FLAG_FOCUSENERGY    0x20u /* Focus Energy volatile：critRatio +2 */
+#define DMON_VOL_FLAG_UNBURDEN       0x40u /* Unburden volatile（僅速度端使用；傷害端佔位） */
 
 /* 防守側反牆（SideState 反射壁/光牆/極光幕）位元 */
 #define SCREEN_REFLECT      (1u << 0)
@@ -106,7 +110,9 @@ typedef struct {
      * Flash Fire（火招 1.5x）等。build_damage_input 由 MonState 填入。 */
     uint8_t  battle_volatile_flags;
 
-    uint8_t  reserved;
+    /* Protosynthesis / Quark Drive 最高能力索引（StatIndex：STAT_ATK=1..STAT_SPE=5；
+     * 0 = 無）。build_damage_input 由 MonState.vol.boosted_stat_info bits0..2 填入。 */
+    uint8_t  boosted_stat;
 } DamageMon;
 
 /* ------------------------------------------------------------------ */
@@ -125,6 +131,7 @@ typedef struct {
 
     /* 本擊 runtime 旗標（由 turn.c / 校準 Oracle 設定） */
     uint8_t  crit;                   /* moveHit.crit（willCrit 或擲骰後的結果） */
+    uint8_t  raw_crit;               /* 原始要害判定（未受 Battle Armor 等取消；Anger Point 用） */
     uint8_t  spread_hit;             /* move.spreadHit：雙打分散命中 → 0.75x */
     uint8_t  parental_bond_hit;      /* Parental Bond 第 2 擊 → 0.25x */
     uint8_t  stellar_boosted;        /* move.stellarBoosted（本擊已消耗星晶增幅） */

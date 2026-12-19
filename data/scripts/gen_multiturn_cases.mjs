@@ -291,7 +291,7 @@ function dumpRoundEnd(battle, lines, caseName) {
 }
 
 /* A 行（玩家選擇）解析（同 gen_turn_cases.mjs；targetLoc 1=敵左 2=敵右 -1=我左 -2=我右） */
-function choiceLines(choices, sideN, key) {
+function choiceLines(choices, sideN, key, sideRemap) {
   const out = [];
   for (const [slot, part] of choices[key].split(',').entries()) {
     const tok = part.trim().split(/\s+/);
@@ -313,7 +313,12 @@ function choiceLines(choices, sideN, key) {
       }
       out.push(`A ${sideN} ${slot} 1 ${moveSlot} ${tgtSide} ${tgtSlot} ${mega} ${tera} 0`);
     } else if (tok[0] === 'switch') {
-      out.push(`A ${sideN} ${slot} 2 0 255 255 0 0 ${parseInt(tok[1], 10) - 1}`);
+      /* 選擇字串之 switch N 為 Showdown 當下 side.pokemon 位置；C 端 team_idx
+       * 為 M 行原始 team 編號 → 以該回合開始時之 remap 反查（雙換人來回時
+       * position 與原始編號不同，必須轉換）。 */
+      const raw = parseInt(tok[1], 10) - 1;
+      const orig = sideRemap ? sideRemap[raw] : raw;
+      out.push(`A ${sideN} ${slot} 2 0 255 255 0 0 ${orig === undefined ? raw : orig}`);
     } else {
       out.push(`A ${sideN} ${slot} 0 0 255 255 0 0 0`);
     }
@@ -394,8 +399,10 @@ function runCase(c, seed) {
 
   const rounds = c.rounds;   /* [{p1, p2}, ...] */
   const roundSnaps = [];    /* 每回合 [{queue, words}, ...] + 末差分行 */
+  const roundRemaps = [];   /* 每回合開始時 Showdown position → M 行原始 team 編號 */
   const origRunAction = battle.runAction.bind(battle);
   for (let r = 0; r < rounds.length; r++) {
+    roundRemaps[r] = remap.map((sideMap) => sideMap.slice());
     const cps = [];
     battle.runAction = function (action) {
       cps.push({
@@ -499,8 +506,8 @@ function runCase(c, seed) {
   }
 
   for (let r = 0; r < rounds.length; r++) {
-    for (const l of choiceLines(rounds[r], 0, 'p1')) lines.push(l);
-    for (const l of choiceLines(rounds[r], 1, 'p2')) lines.push(l);
+    for (const l of choiceLines(rounds[r], 0, 'p1', roundRemaps[r][0])) lines.push(l);
+    for (const l of choiceLines(rounds[r], 1, 'p2', roundRemaps[r][1])) lines.push(l);
     const { cps, endLines } = roundSnaps[r];
     for (const cp of cps) {
       lines.push(`P ${cp.queue.length}`);
@@ -1757,6 +1764,885 @@ addCase({
     if (rb.boosts.atk !== 0) throw new Error(`Rillaboom 應被 White Herb 清零，實為 ${rb.boosts.atk}`);
     if (rb.item !== '') throw new Error(`White Herb 應消耗，item='${rb.item}'`);
     if (gc.boosts.atk !== -2) throw new Error(`Garchomp 應受雙 Intimidate -2，實為 ${gc.boosts.atk}`);
+  } });
+}
+
+/* ------------------------------------------------------------------ */
+/* M3e batch 2（Wave A）：道具/特性/效果層校準案例                         */
+/* ------------------------------------------------------------------ */
+
+/* 配對種子掃描：同 seed 跑「受測規格」與「對照規格」，兩者述詞皆成立才回傳。
+ * 用於證明 Wide Lens/Bright Powder/Zoom Lens/Compound Eyes 等確實改變命中結果
+ * （單回合、無額外 PRNG 差異之對照）。 */
+function scanSeedPair(specA, specB, predA, predB, maxK = 2048) {
+  for (let k = 1; k <= maxK; k++) {
+    const seed = [k, k, k, k];
+    let okA = false, okB = false;
+    try {
+      const b1 = newBattle(specA.a.map(specToMonSpec), specA.b.map(specToMonSpec), seed);
+      applyInject(b1, specA);
+      b1.choose('p1', specA.rounds[0].p1);
+      b1.choose('p2', specA.rounds[0].p2);
+      okA = predA(b1);
+    } catch { okA = false; }
+    if (!okA) continue;
+    try {
+      const b2 = newBattle(specB.a.map(specToMonSpec), specB.b.map(specToMonSpec), seed);
+      applyInject(b2, specB);
+      b2.choose('p1', specB.rounds[0].p1);
+      b2.choose('p2', specB.rounds[0].p2);
+      okB = predB(b2);
+    } catch { okB = false; }
+    if (okB) return seed;
+  }
+  throw new Error(`scanSeedPair：${maxK} 個種子內未命中（${specA.name}）`);
+}
+
+/* --- b2_berries_ripen_lum：Ripen Sitrus（double heal）+ Unburden Lum（brn 治癒 +
+ *     道具消耗 + unburden volatile bit46）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_berries_ripen_lum',
+    a: [
+      mon('Chansey', { ability: 'ripen', item: 'sitrusberry', moves: ['splash', 'protect'] }),
+      mon('Sneasler', { ability: 'unburden', item: 'oranberry', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    /* hp 注入不觸發 Showdown item 事件（status 注入會觸發 AfterSetStatus→Lum
+     * 立即食用，與 C U 行直寫不同步）→ 以 hp 低 + Oran/Sitrus 驗 Update 進食。 */
+    hp: [[0, 0, 150], [0, 1, 40]],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const itm0 = snaps[0].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    const itm1 = snaps[0].endLines.find((l) => l.startsWith('Itm 0 1 '));
+    if (itm0.split(' ')[3] !== '0') throw new Error('Sitrus 應消耗');
+    if (itm1.split(' ')[3] !== '0') throw new Error('Oran 應消耗');
+    const ch = b.sides[0].active[0];
+    if (ch.hp <= 300) throw new Error(`Ripen Sitrus 應回復 2*(maxhp/4)（hp=${ch.hp}）`);
+    const sn = b.sides[0].active[1];
+    if (sn.hp !== 50) throw new Error(`Oran 應回復 10（hp=${sn.hp}）`);
+    /* Unburden volatile 應於 R1 末存在（vol_hi bit14 = 1<<(46-32)） */
+    const stx1 = snaps[0].endLines.find((l) => l.startsWith('Stx 0 1 '));
+    const volHi = BigInt(stx1.split(' ')[5]);
+    if ((volHi & (1n << 14n)) === 0n) throw new Error('Unburden volatile 未設');
+  } });
+}
+
+/* --- b2_berries_rawst_pecha_chesto：Rawst(brn)+Pecha(psn) 於第一次 Update 治癒。 --- */
+{
+  const spec = {
+    name: 'mt_b2_berries_rawst_pecha',
+    a: [
+      mon('Chansey', { item: 'rawstberry', moves: ['splash', 'protect'] }),
+      mon('Weavile', { item: 'pechaberry', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    status: [[0, 0, 'brn'], [0, 1, 'psn']],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[0].status !== '') throw new Error('Rawst 未治癒 brn');
+    if (b.sides[0].active[1].status !== '') throw new Error('Pecha 未治癒 psn');
+  } });
+}
+
+/* --- b2_lum_aftersetstatus：Will-O-Wisp 命中 Lum 持有者 → AfterSetStatus 即食
+ *     （非等下個 Update）並治癒；道具消耗。 --- */
+{
+  const spec = {
+    name: 'mt_b2_lum_aftersetstatus',
+    a: [
+      mon('Chansey', { item: 'lumberry', moves: ['splash', 'protect'] }),
+      mon('Sneasler', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Arcanine', { ability: 'pressure', moves: ['willowisp', 'splash'] }),
+      mon('Ferrothorn', { moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.log.some((l) => l.includes('Lum Berry')), 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[0].active[0].status !== '') throw new Error('Lum 未治癒 will-o-wisp');
+    if (b.sides[0].active[0].item !== '') throw new Error('Lum 未消耗');
+  } });
+}
+
+/* --- b2_persim_confusion：Confuse Ray 命中 → 第一次 Update Persim 解混亂並消耗。 --- */
+{
+  const spec = {
+    name: 'mt_b2_persim_confusion',
+    a: [
+      mon('Sneasler', { item: 'persimberry', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', moves: ['confuseray', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+      { p1: 'move 2, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[0].active[0].item === '', 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[0].active[0].item !== '') throw new Error('Persim 應消耗');
+  } });
+}
+
+/* --- b2_leppa_aspear：PP 1→0 後 Update 食 Leppa 補 10 PP；Aspear 解凍注入。 --- */
+{
+  const spec = {
+    name: 'mt_b2_leppa_aspear',
+    a: [
+      mon('Sneasler', { item: 'leppaberry', moves: ['splash', 'protect'] }),
+      mon('Chansey', { item: 'aspearberry', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    status: [[0, 1, 'frz']],
+    pp: [[0, 0, 0, 1]],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[0].active[0].item !== '') throw new Error('Leppa 應消耗');
+    const spl = b.sides[0].active[0].moveSlots.find((m) => m.id === 'splash');
+    if (!spl || spl.pp !== 9) throw new Error(`Leppa 補 10 後 R2 用 1 → 9（${spl && spl.pp}）`);
+    if (b.sides[0].active[1].status !== '') throw new Error('Aspear 未解凍');
+    if (b.sides[0].active[1].item !== '') throw new Error('Aspear 應消耗');
+  } });
+}
+
+/* --- b2_resist_berry：R1 非超倍（Water Gun）不觸發 Occa；R2 超倍（Incinerate）
+ *     觸發 0.5x + 消耗 + Unburden。 --- */
+{
+  const spec = {
+    name: 'mt_b2_resist_berry_occa',
+    a: [
+      mon('Weavile', { ability: 'unburden', item: 'occaberry', moves: ['splash', 'protect'] }),
+      mon('Chansey', { moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Arcanine', { ability: 'pressure', moves: ['watergun', 'incinerate', 'splash'] }),
+      mon('Chansey', { moves: ['splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 2, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const itm1r1 = snaps[0].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm1r1.split(' ')[3] === '0') throw new Error('非 Fire 招不應消耗 Occa');
+    const itm1r2 = snaps[1].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm1r2.split(' ')[3] !== '0') throw new Error('Incinerate 應消耗 Occa');
+    const stx = snaps[1].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    const volHi = BigInt(stx.split(' ')[5]);
+    if ((volHi & (1n << 14n)) === 0n) throw new Error('Occa 消耗後 Unburden 應啟動');
+  } });
+}
+
+/* --- b2_weakness_policy：Abomasnow 被 Ember 超倍 → WP 消耗 + atk/spa +2；
+ *     Dragonite 被 Ember 等倍 → WP 保留、無 boost。 --- */
+{
+  const spec = {
+    name: 'mt_b2_weakness_policy',
+    a: [
+      mon('Abomasnow', { ability: 'pressure', item: 'weaknesspolicy', moves: ['splash', 'protect'] }),
+      mon('Dragonite', { ability: 'pressure', item: 'weaknesspolicy', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Blissey', { ability: 'pressure', moves: ['ember', 'splash'] }),
+      mon('Chansey', { ability: 'pressure', moves: ['ember', 'splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const ab = b.sides[0].active[0];
+    const dn = b.sides[0].active[1];
+    if (ab.item !== '') throw new Error('WP 應於超倍命中消耗');
+    if (ab.boosts.atk !== 2 || ab.boosts.spa !== 2) {
+      throw new Error(`WP 應 atk/spa +2（${ab.boosts.atk},${ab.boosts.spa}）`);
+    }
+    if (dn.item !== 'weaknesspolicy') throw new Error('等倍命中不應消耗 WP');
+    if (dn.boosts.atk !== 0 || dn.boosts.spa !== 0) throw new Error('等倍命中不應加能力');
+  } });
+}
+
+/* --- b2_contact_recoil：Rough Skin(1/8)+Rocky Helmet(1/6) 對接觸攻擊者反傷；
+ *     Iron Barbs(1/8)。 --- */
+{
+  const spec = {
+    name: 'mt_b2_contact_recoil',
+    a: [
+      mon('Garchomp', { ability: 'roughskin', item: 'rockyhelmet', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'ironbarbs', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['tackle', 'splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const c0 = b.sides[1].active[0];
+    const c1 = b.sides[1].active[1];
+    if (c0.hp >= c0.maxhp) throw new Error('Rough Skin+Rocky Helmet 應反傷');
+    if (c1.hp >= c1.maxhp) throw new Error('Iron Barbs 應反傷');
+    /* 反傷量：round(Rough 1/8 + Helmet 1/6) 與 Iron Barbs 1/8（兩回合累積 → 檢查 R1） */
+    const hp0r1 = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 1 0 ')).split(' ')[3], 10);
+    const expect0 = c0.maxhp - Math.floor(c0.maxhp / 8) - Math.floor(c0.maxhp / 6);
+    if (hp0r1 !== expect0) throw new Error(`R1 反傷量 ${c0.maxhp - hp0r1} ≠ ${c0.maxhp - expect0}`);
+  } });
+}
+
+/* --- b2_contact_pads_glove：Protective Pads 與 Punching Glove（punch 招）皆不觸發
+ *     Rough Skin/Rocky Helmet；Punching Glove 仍給 punch 招 1.1x 威力。 --- */
+{
+  const spec = {
+    name: 'mt_b2_contact_pads_glove',
+    a: [
+      mon('Garchomp', { ability: 'roughskin', item: 'rockyhelmet', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', item: 'protectivepads', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', item: 'punchingglove', moves: ['bulletpunch', 'splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[1].active[0].hp !== b.sides[1].active[0].maxhp) {
+      throw new Error('Protective Pads 應阻斷接觸反傷');
+    }
+    if (b.sides[1].active[1].hp !== b.sides[1].active[1].maxhp) {
+      throw new Error('Punching Glove punch 招應不視為接觸');
+    }
+  } });
+}
+
+/* --- b2_static_contact：Static 接觸 30% 麻痺（掃描命中種子）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_static_contact',
+    a: [
+      mon('Chansey', { ability: 'static', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].status === 'par', 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'par') throw new Error('Static 應麻痺攻擊者');
+  } });
+}
+
+/* --- b2_poison_touch：攻擊方 Poison Touch 接觸 30% 毒（掃描命中種子）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_poison_touch',
+    a: [
+      mon('Sneasler', { ability: 'poisontouch', moves: ['tackle', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].status === 'psn', 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'psn') throw new Error('Poison Touch 應使目標中毒');
+  } });
+}
+
+/* --- b2_hit_stat_abilities：Stamina（def+1）/ Weak Armor（phys: def-1 spe+2）/
+ *     Justified（Dark → atk+1）/ Water Compaction（Water → def+2）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_hit_stat_abilities',
+    a: [
+      mon('Chansey', { ability: 'stamina', moves: ['splash', 'protect'] }),
+      mon('Sneasler', { ability: 'weakarmor', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Blissey', { ability: 'pressure', moves: ['watergun', 'splash'] }),
+      mon('Chansey', { ability: 'pressure', moves: ['tackle', 'splash'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1 2' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    const c = b.sides[0].active[0];
+    const s = b.sides[0].active[1];
+    if (c.boosts.def !== 2) throw new Error(`Stamina 兩擊應 def+2（${c.boosts.def}）`);
+    if (s.boosts.def !== -2 || s.boosts.spe !== 4) {
+      throw new Error(`Weak Armor 兩擊應 def-2 spe+4（${s.boosts.def},${s.boosts.spe}）`);
+    }
+  } });
+}
+
+/* --- b2_berserk：單擊跨過 maxhp/2 → spa+1；第二擊（已低於半血）不再加。 --- */
+{
+  const spec = {
+    name: 'mt_b2_berserk',
+    a: [
+      mon('Chansey', { ability: 'berserk', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'pressure', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'pressure', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 185]],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 1 && b.sides[0].active[0].boosts.spa === 1, 2048);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const stx0 = snaps[0].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    /* Stx: [0]Stx [1]side [2]slot [3]status [4]lo [5]hi [6]atk [7]def [8]spa ... */
+    if (parseInt(stx0.split(' ')[8], 10) !== 1) throw new Error('R1 Berserk 應 spa+1');
+    if (b.sides[0].active[0].boosts.spa !== 1) throw new Error('R3 後 spa 應維持 1');
+  } });
+}
+
+/* --- b2_moxie_faint：擊倒 → Moxie atk+1；替補由 between（Rp）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_moxie_faint',
+    a: [
+      mon('Garchomp', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'moxie', evs: { spa: 32 }, moves: ['dragonclaw', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 5]],
+    between: { 1: [[0, 0, 2]] },
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].boosts.atk === 1, 2048);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const stx = snaps[0].endLines.find((l) => l.startsWith('Stx 1 0 '));
+    if (parseInt(stx.split(' ')[6], 10) !== 1) throw new Error('Moxie 應 atk+1');
+  } });
+}
+
+/* --- b2_moldbreaker：Mold Breaker Mud-Slap 命中 Levitate 目標；普通 Mud-Slap 被
+ *     Levitate 免疫（0 傷害）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_moldbreaker',
+    a: [
+      mon('Haxorus', { ability: 'moldbreaker', moves: ['mudslap', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['mudslap', 'splash'] }),
+    ],
+    b: [
+      mon('Gengar', { ability: 'levitate', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'ironbarbs', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[1].active[0].hp < b.sides[1].active[0].maxhp, 512);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const hp = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 1 0 ')).split(' ')[3], 10);
+    if (hp >= b.sides[1].active[0].maxhp) throw new Error('Mold Breaker 應突破 Levitate');
+  } });
+}
+
+/* --- b2_sheerforce_lifeorb：有 secondary 招（Flamethrower）→ 1.3x 且無 Life Orb
+ *     反傷、無燒傷；無 secondary 招（Tackle）→ Life Orb 反傷照常。 --- */
+{
+  const spec = {
+    name: 'mt_b2_sheerforce_lifeorb',
+    a: [
+      mon('Nidoking', { ability: 'sheerforce', item: 'lifeorb', moves: ['flamethrower', 'tackle', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 2 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const n0 = b.sides[0].active[0];
+    if (n0.hp >= n0.maxhp) throw new Error('R2 Tackle 應觸發 Life Orb 反傷');
+    const b0hpR1 = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 1 0 ')).split(' ')[3], 10);
+    if (b0hpR1 >= b.sides[1].active[0].maxhp) throw new Error('Flamethrower 應命中');
+    const hpR1 = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hpR1 !== n0.maxhp) throw new Error('R1 Sheer Force 應抑制 Life Orb 反傷');
+  } });
+}
+
+/* --- b2_accuracy_widelens：Hypnosis 60 → Wide Lens 約 66；配對掃描取「有鏡命中、
+ *     無鏡 miss」種子，證明命中率修正實際生效。 --- */
+{
+  const mk = (item) => ({
+    name: item ? 'mt_b2_accuracy_widelens' : 'tmp_control',
+    a: [
+      mon('Chansey', { ability: 'pressure', item, moves: ['hypnosis', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [{ p1: 'move 1 1, move 1', p2: 'move 1, move 1' }],
+  });
+  const spec = mk('widelens');
+  const ctrl = mk('');
+  const seed = scanSeedPair(spec, ctrl,
+    (b) => b.sides[1].active[0].status === 'slp',
+    (b) => b.sides[1].active[0].status !== 'slp', 4096);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'slp') throw new Error('Wide Lens Hypnosis 應命中');
+  } });
+}
+
+/* --- b2_brightpowder_miss：Bright Powder 使 Hypnosis 約 53%；配對掃描取「有粉
+ *     miss、無粉命中」種子。 --- */
+{
+  const mk = (item) => ({
+    name: item ? 'mt_b2_brightpowder_miss' : 'tmp_control',
+    a: [
+      mon('Chansey', { ability: 'pressure', moves: ['hypnosis', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', item, moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [{ p1: 'move 1 1, move 1', p2: 'move 1, move 1' }],
+  });
+  const spec = mk('brightpowder');
+  const ctrl = mk('');
+  const seed = scanSeedPair(spec, ctrl,
+    (b) => b.sides[1].active[0].status !== 'slp',
+    (b) => b.sides[1].active[0].status === 'slp', 4096);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status === 'slp') throw new Error('Bright Powder 應造成 miss');
+  } });
+}
+
+/* --- b2_zoomlens：慢速持有者對已行動目標 Hypnosis 60→72；配對掃描證明。 --- */
+{
+  const mk = (item) => ({
+    name: item ? 'mt_b2_zoomlens' : 'tmp_control',
+    a: [
+      mon('Chansey', { ability: 'pressure', item, moves: ['hypnosis', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', evs: { spe: 32 }, moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [{ p1: 'move 1 1, move 1', p2: 'move 1, move 1' }],
+  });
+  const spec = mk('zoomlens');
+  const ctrl = mk('');
+  const seed = scanSeedPair(spec, ctrl,
+    (b) => b.sides[1].active[0].status === 'slp',
+    (b) => b.sides[1].active[0].status !== 'slp', 4096);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'slp') throw new Error('Zoom Lens Hypnosis 應命中');
+  } });
+}
+
+/* --- b2_compoundeyes：Compound Eyes Hypnosis 60→78；配對掃描證明。 --- */
+{
+  const mk = (ability) => ({
+    name: ability === 'compoundeyes' ? 'mt_b2_compoundeyes' : 'tmp_control',
+    a: [
+      mon('Chansey', { ability, moves: ['hypnosis', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [{ p1: 'move 1 1, move 1', p2: 'move 1, move 1' }],
+  });
+  const spec = mk('compoundeyes');
+  const ctrl = mk('pressure');
+  const seed = scanSeedPair(spec, ctrl,
+    (b) => b.sides[1].active[0].status === 'slp',
+    (b) => b.sides[1].active[0].status !== 'slp', 4096);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'slp') throw new Error('Compound Eyes Hypnosis 應命中');
+  } });
+}
+
+/* --- b2_noguard：No Guard 任一側 → Hypnosis 必中（不擲 accuracy 骰；W 同步）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_noguard',
+    a: [
+      mon('Chansey', { ability: 'noguard', moves: ['hypnosis', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.sides[1].active[0].status !== 'slp') throw new Error('No Guard Hypnosis 應必中');
+  } });
+}
+
+/* --- b2_crit_scopelens：Scope Lens + 高要害招（Night Slash）→ crit ratio+1；
+ *     掃描首擊要害種子。 --- */
+{
+  const spec = {
+    name: 'mt_b2_crit_scopelens',
+    a: [
+      mon('Weavile', { ability: 'pressure', item: 'scopelens', evs: { atk: 32 }, moves: ['nightslash', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.log.some((l) => l.includes('-crit')), 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (!b.log.some((l) => l.includes('-crit'))) throw new Error('Scope Lens 應提升要害率');
+  } });
+}
+
+/* --- b2_focus_band：10% 保命（掃描 hp=1 存活種子；不消耗道具）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_focus_band',
+    a: [
+      mon('Weavile', { ability: 'pressure', item: 'focusband', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', evs: { spa: 32 }, moves: ['flamethrower', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 50]],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.sides[0].active[0].hp === 1, 4096);
+  addCase({ ...spec, seed, assert: (b, snaps) => {
+    const w = b.sides[0].active[0];
+    if (w.item !== 'focusband') throw new Error('Focus Band 不應消耗');
+    const hp1 = snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 '));
+    if (hp1.split(' ')[3] !== '1') throw new Error('Focus Band 應保命 hp=1');
+  } });
+}
+
+/* --- b2_kingsrock：無 flinch secondary 招（Tackle）→ 10% flinch；掃描命中種子。 --- */
+{
+  const spec = {
+    name: 'mt_b2_kingsrock',
+    a: [
+      mon('Chansey', { ability: 'pressure', item: 'kingsrock', moves: ['tackle', 'splash'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  const seed = scanSeed(spec, (b, r) => r === 0 && b.log.some((l) => l.includes('flinch')), 2048);
+  addCase({ ...spec, seed, assert: (b) => {
+    if (!b.log.some((l) => l.includes('flinch'))) throw new Error('King\'s Rock 應 flinch');
+  } });
+}
+
+/* --- b2_regenerator_naturalcure：換下場回復 1/3 maxhp 與解除 brn；再換回檢視。 --- */
+{
+  const spec = {
+    name: 'mt_b2_regenerator_naturalcure',
+    a: [
+      mon('Toxapex', { ability: 'regenerator', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'pressure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    hp: [[0, 0, 60]],
+    status: [[0, 1, 'brn']],
+    rounds: [
+      { p1: 'switch 3, switch 4', p2: 'move 1, move 1' },
+      { p1: 'switch 3, switch 4', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const tx = b.sides[0].active[0];
+    const ch = b.sides[0].active[1];
+    if (tx.species.name !== 'Toxapex' || ch.species.name !== 'Chansey') {
+      throw new Error(`Toxapex/Chansey 應換回（active=${tx.species.name},${ch.species.name} team=${b.sides[0].pokemon.map((p) => p.species.name).join('/')}）`);
+    }
+    if (ch.status !== '') throw new Error('Natural Cure 換下應清 brn');
+    /* Toxapex hp 應為 60 + floor(maxhp/3) */
+    const expect = Math.min(tx.maxhp, 60 + Math.floor(tx.maxhp / 3));
+    if (tx.hp !== expect) throw new Error(`Regenerator 應回復 1/3（hp=${tx.hp} expect=${expect}）`);
+  } });
+}
+
+/* --- b2_trace_download：Trace 拷貝 Intimidate 並立即觸發；Download 依敵方
+ *     Def/SpD 總和加 spa/atk。 --- */
+{
+  const spec = {
+    name: 'mt_b2_trace_download',
+    a: [
+      mon('Gardevoir', { ability: 'trace', moves: ['splash', 'protect'] }),
+      mon('Porygon2', { ability: 'download', item: 'clearamulet', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Incineroar', { ability: 'intimidate', evs: { def: 32, spd: 0 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'forecast', evs: { def: 0, spd: 0 }, moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+    leadInit: true,
+  };
+  addCase({ ...spec, assert: (b) => {
+    const g = b.sides[0].active[0];
+    if (g.ability !== 'intimidate') throw new Error(`Trace 應拷貝 Intimidate（${g.ability}）`);
+    /* Trace 得到 Intimidate 立即觸發 → 敵方 atk -1 */
+    if (b.sides[1].active[0].boosts.atk !== -1 || b.sides[1].active[1].boosts.atk !== -1) {
+      throw new Error(`Trace Intimidate 應使敵方 atk -1（${b.sides[1].active[0].boosts.atk},${b.sides[1].active[1].boosts.atk}）`);
+    }
+    const p = b.sides[0].active[1];
+    /* foes Def 總和 < SpD 總和（Incineroar def 90+20+32=142, spd 90+20=110；
+     * Chansey def 5+20=25, spd 105+20=125）→ 167 < 235 → atk +1 */
+    if (p.boosts.atk !== 1 || p.boosts.spa !== 0) {
+      throw new Error(`Download 應 atk+1（${p.boosts.atk},${p.boosts.spa}）`);
+    }
+  } });
+}
+
+/* --- b2_protosynthesis_quark：晴天 → Protosynthesis volatile（bestStat=atk/spa/spe…）；
+ *     R2 改雨天 → 移除 volatile。 --- */
+{
+  const spec = {
+    name: 'mt_b2_protosynthesis_weather',
+    a: [
+      mon('Raging Bolt', { ability: 'protosynthesis', evs: { spa: 32 }, moves: ['thunderbolt', 'splash'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Torkoal', { ability: 'drought', moves: ['raindance', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 2, move 1', p2: 'move 2, move 1' },   /* R1：Torkoal Drought 晴天（leads） */
+      { p1: 'move 2, move 1', p2: 'move 1, move 1' },   /* R2：Rain Dance 覆蓋 → 移除 */
+    ],
+    leadInit: true,
+  };
+  /* leads 晴天由 battle_start (S0) 觸發；R2 Rain Dance 移除 */
+  addCase({ ...spec, assert: (b, snaps) => {
+    const stx1 = snaps[0].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    /* vol_hi bit11 = VOL_PROTOSYNTHESIS (43-32=11) */
+    const v1 = BigInt(stx1.split(' ')[5]);
+    if ((v1 & (1n << 11n)) === 0n) throw new Error('R1 晴天應啟動 Protosynthesis');
+    const stx2 = snaps[1].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    const v2 = BigInt(stx2.split(' ')[5]);
+    if ((v2 & (1n << 11n)) !== 0n) throw new Error('R2 雨天應移除 Protosynthesis');
+  } });
+}
+
+/* --- b2_quark_drive_terrain：電氣場地（Electric Surge）→ Quark Drive volatile。 --- */
+{
+  const spec = {
+    name: 'mt_b2_quarkdrive_terrain',
+    a: [
+      mon('Iron Valiant', { ability: 'quarkdrive', evs: { atk: 32 }, moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Tapu Koko', { ability: 'electricsurge', moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+    leadInit: true,
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const stx = snaps[0].endLines.find((l) => l.startsWith('Stx 0 0 '));
+    const v = BigInt(stx.split(' ')[5]);
+    if ((v & (1n << 12n)) === 0n) throw new Error('電氣場地應啟動 Quark Drive');
+  } });
+}
+
+/* --- b2_speed_weather_ability：雨天 Swift Swim ×2 改變行動序（金色 Q 行）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_speed_swiftswim',
+    a: [
+      mon('Chansey', { ability: 'swiftswim', evs: { spe: 0 }, moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'drizzle', evs: { spe: 32 }, moves: ['splash', 'protect'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+    leadInit: true,
+  };
+  addCase({ ...spec, assert: (b) => {
+    if (b.field.weather !== 'raindance') throw new Error('Drizzle 應設雨天');
+  } });
+}
+
+/* --- b2_eviolite：Porygon2（NFE）持 Eviolite 減傷（金色 HPe 對比 Showdown）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_eviolite',
+    a: [
+      mon('Porygon2', { ability: 'pressure', item: 'eviolite', moves: ['splash', 'protect'] }),
+      mon('Chansey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', evs: { spa: 32 }, moves: ['dragonpulse', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1 1, move 1' },
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const hp = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hp >= b.sides[0].active[0].maxhp) throw new Error('Dragon Pulse 應命中');
+  } });
+}
+
+/* --- b2_air_balloon：地面免疫 → 被傷害招命中後破裂（道具消耗）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_air_balloon',
+    a: [
+      mon('Chansey', { ability: 'naturalcure', item: 'airballoon', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Garchomp', { ability: 'pressure', moves: ['earthquake', 'tackle', 'splash'] }),
+      mon('Ferrothorn', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R1：Earthquake 被 Air Balloon 免疫 */
+      { p1: 'move 1, move 1', p2: 'move 2 1, move 1' }, /* R2：Tackle 命中 → 破裂 */
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },   /* R3：Earthquake 現在命中 */
+    ],
+  };
+  addCase({ ...spec, assert: (b, snaps) => {
+    const hp0 = parseInt(snaps[0].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hp0 !== b.sides[0].active[0].maxhp) throw new Error('R1 Air Balloon 應免疫地震');
+    const itm2 = snaps[1].endLines.find((l) => l.startsWith('Itm 0 0 '));
+    if (itm2.split(' ')[3] !== '0') throw new Error('R2 命中後 Air Balloon 應破裂');
+    const hp2 = parseInt(snaps[2].endLines.find((l) => l.startsWith('HPe 0 0 ')).split(' ')[3], 10);
+    if (hp2 >= hp0) throw new Error('R3 破氣球後地震應命中');
+  } });
+}
+
+/* --- b2_intimidate_adrenaline_rattled：Intimidate 觸發 Adrenaline Orb + Rattled
+ *     （Rattled 先 spe+1，再 Orb spe+1；共 spe+2、atk-1、Orb 消耗）。 --- */
+{
+  const spec = {
+    name: 'mt_b2_adrenaline_rattled',
+    a: [
+      mon('Chansey', { ability: 'rattled', item: 'adrenalineorb', moves: ['splash', 'protect'] }),
+      mon('Blissey', { ability: 'naturalcure', moves: ['splash', 'protect'] }),
+    ],
+    b: [
+      mon('Hydreigon', { ability: 'pressure', moves: ['splash', 'protect'] }),
+      mon('Incineroar', { ability: 'intimidate', moves: ['splash', 'protect'] }),
+    ],
+    rounds: [
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+      { p1: 'move 1, move 1', p2: 'move 1, move 1' },
+    ],
+    leadInit: true,
+  };
+  addCase({ ...spec, assert: (b) => {
+    const c = b.sides[0].active[0];
+    if (c.boosts.atk !== -1) throw new Error(`Intimidate 應 atk-1（${c.boosts.atk}）`);
+    if (c.boosts.spe !== 2) throw new Error(`Rattled+Adrenaline Orb 應 spe+2（${c.boosts.spe}）`);
+    if (c.item !== '') throw new Error('Adrenaline Orb 應消耗');
   } });
 }
 

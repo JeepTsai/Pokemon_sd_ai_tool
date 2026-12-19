@@ -144,6 +144,20 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
                 (mon->vol.boosted_stat_info & 0x07u) == STAT_SPE) {
                 mod = fx_chain(mod, 6144u);
             }
+        } else if (abid == ABILITY_CHLOROPHYLL &&
+                   (s->field.weather == WEATHER_SUNNY ||
+                    s->field.weather == WEATHER_HARSH_SUNSHINE)) {
+            mod = fx_chain(mod, 8192u);            /* ×2 */
+        } else if (abid == ABILITY_SWIFTSWIM &&
+                   (s->field.weather == WEATHER_RAIN ||
+                    s->field.weather == WEATHER_HEAVY_RAIN)) {
+            mod = fx_chain(mod, 8192u);
+        } else if (abid == ABILITY_SANDRUSH && s->field.weather == WEATHER_SANDSTORM) {
+            mod = fx_chain(mod, 8192u);
+        } else if (abid == ABILITY_SLUSHRUSH && s->field.weather == WEATHER_SNOW) {
+            mod = fx_chain(mod, 8192u);
+        } else if (abid == ABILITY_SURGESURFER && s->field.terrain == TERRAIN_ELECTRIC) {
+            mod = fx_chain(mod, 8192u);
         }
     }
     if (itid == ITEM_CHOICESCARF) {
@@ -217,16 +231,39 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
     out->speed = (uint16_t)mon_calc_speed(s, mon, side, db);
     out->active_turns = mon->vol.active_turns;
     out->stellar_boosted_mask = mon->stellar_boosted_mask;
-    /* M3b 範圍外（恒 0）：fallen / is_nfe / is_terapagos_stellar / gem_active */
+    /* M3e batch 2：Eviolite 條件（SpeciesEntry bit4 = NFE，champions tier 推導） */
+    out->is_nfe = (entry && (entry->species_flags & SPECIES_FLAG_NFE) != 0u) ? 1u : 0u;
+    /* Protosynthesis / Quark Drive 最高能力索引（STAT_*：1..5；0 = 未啟用） */
+    out->boosted_stat = (uint8_t)(mon->vol.boosted_stat_info & 0x07u);
+    uint8_t bv = 0u;
+    if ((mon->volatile_flags & VOL_FLASH_FIRE) != 0u) bv |= DMON_VOL_FLAG_FLASHFIRE;
+    if ((mon->volatile_flags & VOL_HELPING_HAND) != 0u) bv |= DMON_VOL_FLAG_HELPINGHAND;
+    if ((mon->volatile_flags & VOL_HELPING_HAND_2) != 0u) bv |= DMON_VOL_FLAG_HELPINGHAND2;
+    if ((mon->volatile_flags & VOL_PROTOSYNTHESIS) != 0u) bv |= DMON_VOL_FLAG_PROTOSYNTHESIS;
+    if ((mon->volatile_flags & VOL_QUARK_DRIVE) != 0u) bv |= DMON_VOL_FLAG_QUARKDRIVE;
+    if ((mon->volatile_flags & VOL_FOCUS_ENERGY) != 0u) bv |= DMON_VOL_FLAG_FOCUSENERGY;
+    if ((mon->volatile_flags & VOL_UNBURDEN) != 0u) bv |= DMON_VOL_FLAG_UNBURDEN;
+    out->battle_volatile_flags = bv;
+    if (mon->current_ability_id != 0u) {
+        const AbilityEntry* ab = staticdb_get_ability(db, mon->current_ability_id);
+        if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u &&
+            !(ab && (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS))) {
+            out->ability_id = 0u;   /* Gastro Acid：特性被抑制（非 cantsuppress） */
+        }
+    }
 }
 
 /* isGrounded()（M3c-5 全量）：非飛行系、非 Levitate、非 Air Balloon。
- * Gravity/Smack Down/Iron Ball 之「強制接地」屬 M3d（案例不用）。 */
-int mon_is_grounded(const MonState* mon) {
+ * ab_id 為「已考慮 Gastro Acid / Mold Breaker 抑制」後之有效特性。 */
+static int mon_is_grounded_ab(const MonState* mon, uint16_t ab_id) {
     if (mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING) return 0;
-    if (mon->current_ability_id == ABILITY_LEVITATE) return 0;
+    if (ab_id == ABILITY_LEVITATE) return 0;
     if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
     return 1;
+}
+
+int mon_is_grounded(const MonState* mon) {
+    return mon_is_grounded_ab(mon, mon->current_ability_id);
 }
 
 void build_damage_input(const BattleState* s,
@@ -238,8 +275,21 @@ void build_damage_input(const BattleState* s,
     out->db = db;
     mon_build_damage_input(s, attacker, attacker_side, db, &out->attacker);
     mon_build_damage_input(s, defender, defender_side, db, &out->defender);
+    /* Mold Breaker / Teravolt / Turboblaze：攻方特性未被抑制時，守方可破特性視為無效
+     * （Showdown runEvent：effect.flags.breakable && suppressingAbility）。 */
+    {
+        const uint16_t aab = out->attacker.ability_id;
+        if (aab == ABILITY_MOLDBREAKER || aab == ABILITY_TERAVOLT ||
+            aab == ABILITY_TURBOBLAZE) {
+            const AbilityEntry* dab = staticdb_get_ability(db, out->defender.ability_id);
+            if (dab && (dab->effect_flags & ABILITY_FLAG_BREAKABLE)) {
+                out->defender.ability_id = 0u;
+            }
+        }
+    }
     out->move.move_id = mv->move_id;
     out->move.crit = crit;
+    out->move.raw_crit = crit;
     /* 固定傷害路徑（M3b/B1）：MoveEntry.effect_id 編碼 → DamageMove.fixed_damage
      * （1=damage:'level'、2=OHKO、100+N=固定常數；damageCallback 系未編碼留 M3c） */
     if (mv->effect_id == 1u) {
@@ -261,8 +311,10 @@ void build_damage_input(const BattleState* s,
     if (def_side->reflect_turns > 0u) out->field.defender_screens |= SCREEN_REFLECT;
     if (def_side->light_screen_turns > 0u) out->field.defender_screens |= SCREEN_LIGHT_SCREEN;
     if (def_side->aurora_veil_turns > 0u) out->field.defender_screens |= SCREEN_AURORA_VEIL;
-    out->field.attacker_grounded = (uint8_t)mon_is_grounded(attacker);
-    out->field.defender_grounded = (uint8_t)mon_is_grounded(defender);
+    out->field.attacker_grounded =
+        (uint8_t)mon_is_grounded_ab(attacker, out->attacker.ability_id);
+    out->field.defender_grounded =
+        (uint8_t)mon_is_grounded_ab(defender, out->defender.ability_id);
     /* 戰鬥易變旗標子集（DMON_VOL_FLAG_*；M3c-3） */
     if ((attacker->volatile_flags & VOL_FLASH_FIRE) != 0u) {
         out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_FLASHFIRE;

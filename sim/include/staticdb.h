@@ -51,7 +51,7 @@ typedef struct {
     uint8_t  types[2];         /* 0..17；無第二屬性 = TYPE_NONE (0xFF) */
     uint8_t  base_stats[STAT_COUNT]; /* HP/Atk/Def/SpA/SpD/Spe */
     uint8_t  gender_ratio;     /* 0=全雄, 254=全雌, 255=無性別, 其餘=round(M*254) */
-    uint8_t  species_flags;    /* SPECIES_FLAG_*（bit0:Restricted, bit1:Mythical, bit2:Paradox, bit3:battle-only） */
+    uint8_t  species_flags;    /* SPECIES_FLAG_*（bit0:Restricted, bit1:Mythical, bit2:Paradox, bit3:battle-only, bit4:NFE） */
     uint8_t  hp_fixed;         /* 物種固定 HP 覆寫（Shedinja maxHP=1；0=無） */
 } SpeciesEntry;
 
@@ -80,8 +80,13 @@ typedef struct {
      * effect_id 4/5 時 secondary_arg = 第 1 項、arg2/arg3 = 第 2/3 項） */
     uint8_t  effect_arg2;
     uint8_t  effect_arg3;
-    uint8_t  spare[2];
+    uint8_t  spare[2];         /* spare[0] = MOVE_SPARE_*（附加效果旗標；schema 2 佈局不變） */
 } MoveEntry;
+
+/* MoveEntry.spare[0] 位元（build_static_db.py encode_secondary_meta 同步） */
+#define MOVE_SPARE_HAS_SECONDARY      0x01u  /* 有任何 secondary/secondaries（含未編碼者） */
+#define MOVE_SPARE_HAS_FLINCH         0x02u  /* 原招式已含 flinch secondary（King's Rock 不重複加） */
+#define MOVE_SPARE_SHEER_FORCE_BOOST  0x04u  /* hasSheerForceBoost（Sheer Force 不刪 secondaries、仍加成） */
 
 _Static_assert(sizeof(MoveEntry) == 28, "MoveEntry must be 28 bytes");
 

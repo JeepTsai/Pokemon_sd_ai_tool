@@ -96,6 +96,10 @@ int effects_crit_blocked(const EffectCtx* ctx);
  * 回傳 1 = 免疫（getDamage → false → 傷害 0）。 */
 int effects_immune(const EffectCtx* ctx);
 
+/* M3e batch 2：守方抗性莓果是否於此擊發動（onSourceModifyDamage 條件）。
+ * 回傳 1 = 發動 → 呼叫端於傷害套用時消耗樹果（AfterUseItem/Unburden）。 */
+int effects_resist_berry_applies(const DamageInput* in);
+
 #ifdef __cplusplus
 }
 #endif

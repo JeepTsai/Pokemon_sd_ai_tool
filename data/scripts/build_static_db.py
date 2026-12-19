@@ -133,6 +133,8 @@ MOVE_FLAG_BITS = [
 ABILITY_FLAG_BREAKABLE = 1 << 0       # flags.breakable
 ABILITY_FLAG_CANTSUPPRESS = 1 << 1    # flags.cantsuppress
 ABILITY_FLAG_NOENTRAIN = 1 << 2       # flags.noentrain
+ABILITY_FLAG_NOTRACE = 1 << 3         # flags.notrace
+ABILITY_FLAG_FAILSKILLSWAP = 1 << 4   # flags.failskillswap
 
 # 道具 effect_flags 位元（對齊 ids.h 的 ITEM_FLAG_*）
 ITEM_FLAG_BERRY = 1 << 0
@@ -146,6 +148,16 @@ SPECIES_FLAG_RESTRICTED_LEGENDARY = 1 << 0
 SPECIES_FLAG_MYTHICAL = 1 << 1
 SPECIES_FLAG_PARADOX = 1 << 2
 SPECIES_FLAG_BATTLE_ONLY = 1 << 3
+SPECIES_FLAG_NFE = 1 << 4
+
+# Showdown data/moves.ts hasSheerForceBoost（extract_showdown_dex.mjs 尚未輸出該欄位；
+# 目前僅 Order Up / Electro Shot 兩招——以 ID 清單過渡，未來改由 raw dex 欄位提供）
+SHEER_FORCE_BOOST_MOVES = {"orderup", "electroshot"}
+
+# MoveEntry.spare[0] 位元（staticdb.h MOVE_SPARE_*）
+MOVE_SPARE_HAS_SECONDARY = 0x01
+MOVE_SPARE_HAS_FLINCH = 0x02
+MOVE_SPARE_SHEER_FORCE_BOOST = 0x04
 
 # RulesetMask.ruleset_flags 位元
 RULESET_ALLOW_TERA = 1 << 0
@@ -587,6 +599,11 @@ def encode_species_flags(s):
         f |= SPECIES_FLAG_PARADOX
     if s.get("battleOnly"):
         f |= SPECIES_FLAG_BATTLE_ONLY
+    # NFE（Showdown species.nfe）：champions natDexTier 對所有非 CAP 物種與
+    # 「是否有進化」完全等價（LC/NFE ↔ nfe=true；adversarially verified）。
+    tier = s.get("natDexTier_champions") or s.get("natDexTier_base") or ""
+    if tier in ("LC", "NFE"):
+        f |= SPECIES_FLAG_NFE
     return f
 
 
@@ -599,7 +616,36 @@ def encode_ability_flags(ab):
         f |= ABILITY_FLAG_CANTSUPPRESS
     if flags.get("noentrain"):
         f |= ABILITY_FLAG_NOENTRAIN
+    if flags.get("notrace"):
+        f |= ABILITY_FLAG_NOTRACE
+    if flags.get("failskillswap"):
+        f |= ABILITY_FLAG_FAILSKILLSWAP
     return f
+
+
+def encode_secondary_meta(move):
+    """MoveEntry.spare[0]：附加效果存在/flinch/sheer-force 條件旗標。"""
+    meta = 0
+    if move.get("category") == "Status":
+        return meta
+    sec = move.get("secondary")
+    secs = move.get("secondaries")
+    has_any = False
+    has_flinch = False
+    for c in ([sec] if isinstance(sec, dict) else []) + (secs if isinstance(secs, list) else []):
+        if not isinstance(c, dict):
+            continue
+        has_any = True
+        if c.get("volatileStatus") == "flinch":
+            has_flinch = True
+    if has_any:
+        meta |= MOVE_SPARE_HAS_SECONDARY
+    if has_flinch:
+        meta |= MOVE_SPARE_HAS_FLINCH
+    mid = (move.get("id") or "").lower()
+    if mid in SHEER_FORCE_BOOST_MOVES:
+        meta |= MOVE_SPARE_SHEER_FORCE_BOOST
+    return meta
 
 
 def encode_item_flags(it):
@@ -623,7 +669,7 @@ def encode_item_flags(it):
 
 HDR_FMT = "<7I9I"            # StaticDBHeader = 64 B
 SPECIES_FMT = "<6Hf12B"      # SpeciesEntry = 28 B
-MOVE_FMT = "<HHHBBBBbBBBBBIIBB2x"  # MoveEntry = 28 B（M3c-4 schema 2：+effect_arg2/arg3）
+MOVE_FMT = "<HHHBBBBbBBBBBIIBBBB"  # MoveEntry = 28 B（M3c-4 schema 2：+effect_arg2/arg3；spare[2] 明確寫入）
 ABILITY_FMT = "<HHII"        # AbilityEntry = 12 B
 ITEM_FMT = "<HHHBBBBHII"     # ItemEntry = 20 B
 
@@ -1028,7 +1074,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
     for mid in range(num_moves):
         mv = moves_by_id.get(mid)
         if mv is None:
-            move_payload += struct.pack(MOVE_FMT, 0, 0, 0, TYPE_NONE, CATEGORY_STATUS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            move_payload += struct.pack(MOVE_FMT, 0, 0, 0, TYPE_NONE, CATEGORY_STATUS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             continue
         mtype = map_type(mv.get("type"))
         cat = CATEGORY_MAP.get(mv.get("category", "Status"), CATEGORY_STATUS)
@@ -1043,6 +1089,7 @@ def _pack_bin(dex, species_by_id, moves_by_id, abilities_by_id, items_by_id, spe
             encode_recoil_drain(mv), encode_crit_multihit(mv),
             encode_move_flags_full(mv), encode_event_mask(mv),
             encode_boost_arg_n(mv, 2), encode_boost_arg_n(mv, 3),
+            encode_secondary_meta(mv), 0,
         )
 
     num_abilities = (max(abilities_by_id.keys()) + 1) if abilities_by_id else 1

@@ -3,18 +3,18 @@
  "built_by": "data/scripts/build_static_db.py",
  "upstream_commit": "71f3f3178ae50583272f9686a29c6c3a877f3e6f",
  "vgc_mod": "champions",
- "staticdb_sha256": "ecc6de92584320275bf7fa28c2275c388cf55705bc141058388490524a950970",
+ "staticdb_sha256": "9403401135befd0551b85d712824cfab82190756d338c1ff7a5a6471e36ece65",
  "staticdb_bytes": 93768,
  "stats": {
   "num_dex_entries": 1380,
   "num_moves": 955,
   "num_abilities": 323,
   "num_items": 588,
-  "payload_crc32": 439335592,
+  "payload_crc32": 673826840,
   "num_species": 1025
  },
  "file_sha256": {
-  "staticdb.bin": "ecc6de92584320275bf7fa28c2275c388cf55705bc141058388490524a950970",
+  "staticdb.bin": "9403401135befd0551b85d712824cfab82190756d338c1ff7a5a6471e36ece65",
   "ruleset_reg_md.bin": "7fca87a9d4caf728dd04fb70e352ac2515fb060144b655ad3644591354c87d3c",
   "ruleset_all_dex.bin": "57ba6a218441577204d78e587bbbee1dd1e8f30830da46e83691cc72405860cb",
   "registry_lock.json": "044628c7c6062274465377088651ea32fb224ced806181243ee0ec185cd48fa1"

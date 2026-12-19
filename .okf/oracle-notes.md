@@ -326,6 +326,97 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   - **rollout 指紋**：M3e 重釘 `0x719B49F0 → 0xE1830608`（rollout 中
     Gyarados 換入/擊倒替補 Intimidate 觸發＋替補事件流程修正）。
 
+### §8b M3e batch 2（2026-12-19，32 案例／multiturn 75 案 17951 checks 校準）
+
+- **樹果/道具時序**：
+  - 抗性果 `onSourceModifyDamage` 於 `getDamage → modifyDamage → ModifyDamage`
+    事件內 `target.eatItem()`（先於 spreadDamage HP 套用；即使此擊昏厥亦已
+    消耗）；`hitSub = target.volatiles['substitute'] && !move.flags.bypasssub
+    && !infiltrates` → 打替身不發動；Chilan 不要求 typeMod>0，其餘要求 >0。
+  - 固定傷害/damageCallback 在 getDamage 早退（不跑 ModifyDamage → 不觸發
+    抗性果）。
+  - `eatItem` 設 ateBerry、消耗後跑 `AfterUseItem`（Unburden 進 volatile）；
+    `useItem` 不設 ateBerry（Weakness Policy/Adrenaline Orb/Focus Sash 等）。
+  - Lum Berry 有 `onAfterSetStatusPriority -1`（setStatus 結尾立即吃＋治癒
+    status/confusion）與 `onUpdate`（confusion 或漏網 status）；Rest 等
+    睡眠果（Chesto）只有 `onUpdate`。
+  - Ripen：heal 走 `TryHeal` chainModify(2)（Sitrus 1/4→1/2、Oran 10→20）；
+    Leppa 直接 +20；抗性果經 onEatItem 設 berryWeaken → priority -1
+    onSourceModifyDamage 再 0.5x。
+  - Weakness Policy：`onDamagingHit`（secondaries/forceSwitch 之後）；條件
+    `!move.damage && !move.damageCallback && typeMod>0`；`useItem` 在 hp==0
+    時回 false（昏厥不發動）；`boosts {atk:2,spa:2}` 插入序。
+  - Adrenaline Orb：`onAfterBoost` 需 `effect.name==='Intimidate'`、spe!=6、
+    `boost.atk !== 0`。實測 Showdown：Intimidate 被 Clear Body/Inner Focus/
+    Guard Dog 阻擋（boost.atk 被 delete → undefined）時 **仍會觸發** Orb
+    （undefined !== 0）；Rattled 的 `onAfterBoost` 只在 `boost.atk` truthy
+    時 spe+1，且 ability subOrder 7 先於 item 8（先 Rattled 再 Orb；若
+    Rattled 使 spe 到 6 則 Orb 不發動）。
+  - Focus Band：`onDamagePriority -40`，`if (randomChance(1,10) && damage>=hp
+    && effect.effectType==='Move')` → random(10) **先於**條件求值，故任何
+    Damage 事件（含 Endure 已改寫 relayVar 後）都消耗骰；Magic Guard（prio 0）
+    先短路才不消耗。不消耗道具。
+  - King's Rock：`onModifyMovePriority -1` 對非 Status 且無 flinch secondary
+    之招 push `{chance:10, volatileStatus:'flinch'}`（追加在原 secondaries
+    之後 → 每目標原 secondary roll 後再 roll 一次 10%）；已在 secondaries
+    含 flinch 的招不重複加。Sheer Force（onModifyMove 無 priority → 先刪
+    secondaries 再被 KR 加回）之交互本批未建模，案例避開。
+  - Air Balloon：onDamagingHit 直接清 item 並手動跑 `AfterUseItem`（可觸發
+    Unburden）；替身受傷走 `AfterSubDamage` 亦破裂（下批）。
+  - Eye/Lens：Wide Lens `[4505,4096]`、Bright Powder `[3686,4096]`、Zoom
+    Lens `[4915,4096]`（條件 `!queue.willMove(target)`），priority -2；
+    Compound Eyes `onSourceModifyAccuracyPriority -1` `[5325,4096]`；
+    ModifyAccuracy 先於命中/閃避階級、皆 chainModify 最後一次 modify；
+    No Guard 在 Accuracy 事件回 true（不消耗命中骰）。
+  - 命中率 100 仍會擲 `randomChance(accuracy,100)`（random(100) 消耗）。
+- **特性**：
+  - 接觸事件：`runEvent('DamagingHit')` 係 `compareLeftToRightOrder`（order
+    asc → priority → index；**非** speedSort）：order1 Rough Skin/Iron Barbs
+    (1/8)、Aftermath（倒下且接觸 → 1/4）；order2 Rocky Helmet (1/6)；其餘
+    （Stamina/Weak Armor/Justified/Water Compaction/Thermal Exchange/
+    Rattled/Static/Flame Body/Poison Point/Effect Spore/Mummy/Wandering
+    Spirit/Gooey/Toxic Debris/Seed Sower 等）預設 order 最後；同目標
+    ability（collection 先於 item）→ item（Weakness Policy/Air Balloon）；
+    最後 source 的 onSourceDamagingHit（Poison Touch，subOrder 6 但此事件
+    不看 subOrder）。此事件在 secondaries/forceSwitch 之後才跑；替身命中
+    不進 DamagingHit。
+  - Punching Glove `onModifyMovePriority 1` 刪 punch 招的 contact flag；
+    Protective Pads 在 checkMoveMakesContact 回 false。
+  - Berserk（champions mod）：`onDamage` 以 `checkedBerserk = !(effectType
+    ==='Move' && !effect.multihit)` 擋/放行治癒樹果 onTryEatItem；本批 C 只
+    實作 onAfterMoveSecondary 的跨半血 spa+1（multihit 用 totalDamage，單
+    擊用 lastAttackedBy.damage），Sitrus+berserk 縮時序待補。
+  - Moxie：`AfterFaint` 於 resolveFaints 尾端（faintData=最後倒下者、
+    length=本批倒下數）；effect=Move 才 boost({atk:length}, source)。
+  - Regenerator/Natural Cure（champions 覆寫）於 SwitchOut 事件（runSwitch
+    update 之後、clearVolatile 之前）：回 baseMaxhp/3 / clearStatus。
+  - Trace：adjacentFoes 過濾 `!flags.notrace && ability!=='noability'`，
+    `sample` 恆消耗 random(n)（即使 n=1），成功 calls setAbility（cantsuppress
+    兩端檢查）→ 立即 singleEvent Start(新特性)（可連鎖 Intimidate 等）。
+  - Download：foes()（活體）`getStat('def', false, true)`＋spd 總和；totaldef
+    && def>=spd → spa+1，else if totalspd → atk+1。
+  - Protosynthesis/Quark Drive：onSwitchInPriority -2 → onStart singleEvent
+    WeatherChange/TerrainChange；晴天（WEATHER_SUNNY）/電氣場地 → addVolatile
+    + bestStat（getBestStat(false,true)：atk→def→spa→spd→spe 嚴格大於）；
+    Weather/TerrainChange 即時加減 volatile（非 Booster Energy 來源）。
+    能力值 ×1.3（atk/spa prio5、def/spd prio6）、spe ×1.5。
+  - Mold Breaker/Teravolt/Turboblaze：onModifyMove `move.ignoreAbility=true`；
+    runEvent 對 holder 特性 `flags.breakable` 之 handler 一律跳過（含 onTryHit
+    免疫/Levitate/Grounded/Sturdy/DamagingHit 特性/ModifiedDamage 等）。
+  - 天氣速度：Chlorophyll(晴)/Swift Swim(雨)/Sand Rush(沙)/Slush Rush(雪)/
+    Surge Surfer(電場) 皆 onModifySpe chainModify(2)；Sand Force 沙暴免疫。
+  - Speed Boost onResidualOrder 28/subOrder 2（activeTurns!=0 → spe+1）。
+- **其他**：Eviolite 用 Showdown `species.nfe`；C 以 `natDexTier_champions
+  ∈ {LC,NFE}` 推導並寫入 `SpeciesEntry.species_flags` bit4（非 CAP 物種與
+  `nfe` 完全等價，node 對照 0 差異）。顯示招式 critRatio 由
+  ModifyCritRatio（Super Luck/Scope Lens/Leek/Focus Energy）先加再 clamp 4
+  → `critMult=[0,24,8,2,1]`。Sheer Force：有 secondaries 且非
+  hasSheerForceBoost → 刪 secondaries/self、標 hasSheerForce（base power
+  ×1.3；suppressingSecondaries 跳過 afterMoveSecondaryEvent 與
+  AfterMoveSecondarySelf 的 Life Orb 反傷）；無 secondary 招式不觸發。
+  - **rollout 指紋**：M3e batch 2 重釘 `0xE1830608 → 0xF3774C52`（rollout
+    隊伍 Garchomp 為 Rough Skin：接觸招反傷改變 HP/PRNG 流）。
+
 ## §7 工具陷阱（Windows）
 
 - PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀
