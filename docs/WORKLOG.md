@@ -25,7 +25,7 @@
   - `mingw32-make test` → 全綠：staticdb 189 / damage 409+13056 / turn checks=12558 / multiturn 75 案 checks=17951 / api 78（指紋 F3774C52） / encode 52。
   - `mingw32-make sanitize-trap` → 全綠；`mingw32-make test-bindings` → 26 PASS（含 OMP=1 子行程 F3774C52）。
   - c-sim-verifier 複驗：待跑（下一行補結果）。
-- **Commit**：待提交（commit 後回填）。
+- **Commit**：`73ec4c9`（M3e batch 2 效果層；指紋 `0xF3774C52`）。
 
 ---
 
