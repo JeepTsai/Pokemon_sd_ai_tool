@@ -19,7 +19,7 @@
   - `mingw32-make -B test` → staticdb 189 / damage 409+13056 / turn checks=12558 / multiturn 85 案 checks=19678 / api 78（6B9D425E） / encode 52 全 PASS。
   - `mingw32-make -B sanitize-trap`、`mingw32-make test-bindings`：待本提交後重跑確認。
   - c-sim-verifier：B1–B4 已於 5ad0842 確認關閉；B5 修正待第三輪快速確認。
-- **Commit**：待提交（commit 後回填）。
+- **Commit**：`a3230f5`（B5 secondary.self 修正；multiturn 85 案 / 19678 checks；指紋 `0x6B9D425E`）。
 
 ---
 
