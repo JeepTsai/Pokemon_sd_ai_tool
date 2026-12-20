@@ -66,12 +66,26 @@ reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 
 回傳 `status="no_showteam"` 略過。
 
 已知近似：能力點數全 0、PRNG seed 由 replay_id 衍生、模擬器未支援機制
-（Commander、Weather Ball 動態屬性/威力等）→ 實測 100 場（5 OTS）
-在嚴格 `--hp-tolerance 0` 下 5 場皆於前 1–2 回合 hp mismatch 停損
-（M3e 補齊 Intimidate/天氣與場地特性/Mega 特性/Grassy Seed+Unburden/
-Helping Hand/Life Orb/Focus Sash/Sitrus/Leftovers/Aurora Veil 後仍以
-EV 全 0 近似主導）；`--hp-tolerance 100` 下 1/5 ok、stopped=4、
-turns_simulated=22/36，剩餘停點為替換/機制不同步。
+（Commander、Weather Ball 動態屬性/威力等）→ 嚴格 `--hp-tolerance 0`
+下 7 場 OTS 皆於前 1–2 回合 hp mismatch 停損（EV 全 0 近似主導）。
+
+**BC 資料集重建模式（`--resync` + `on_turn`，2026-12-20）**：
+- `resync=True` 以 replay log 的 HP 百分比逐回合對齊模擬 active hp，並依
+  log 驅動擊倒/替換：log 0% 而模擬活 → 強制擊倒後 `replace_apply/commit`；
+  log >0% 而模擬已擊倒 → 還原 hp、清 `MON_PERM_FAINTED`、補跑被跳過的
+  endTurn；無 log 替換的擊倒槽若該側已無板凳（以 brought/log_fainted
+  追蹤，VGC 只帶 4 隻）→ active slot 設 -1（Showdown 單隻在場留空）；
+  重播最後一回合擊倒不換人屬正常終局。
+- 樞紐換人（Flip Turn/U-turn/Parting Shot 等）：`parse_replay` 對本回合
+  已有 move 後且未 upkeep 的 switch 標記 `pivot=True`（及 `from` 原始
+  欄），`replay_to_sim` 近似直接換 active（不經引擎 switchIn、原 active
+  不擊倒；換下清 volatile/boosts、hp 由 log 對齊）。
+- `on_turn(rec)` 每回合 step 前快照 `state_before`/`choice`，step 後回呼
+  （turn、state_before 副本、choice 副本、actions 純量、rc），供 BC
+  builder 逐回合 `sim.encode` 取觀測＋動作標籤。
+- 實測 102 場（7 OTS）：`--hp-tolerance 100 --resync` → **ok=7/7、
+  turns_simulated=49/49**（空槽警告與 pivot/revive 警告記於 report
+  warnings；winner_sim 近似不可靠，訓練標籤以 log winner 為準）。
 
 ## 效果層校準案例（`scripts/gen_multiturn_cases.mjs`，M3e）
 

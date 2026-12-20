@@ -320,6 +320,13 @@ def parse_log(log: str) -> dict:
                 rep = dict(sw)
                 rep["kind"] = "replace"
                 rep["after_turn"] = cur_turn
+                # 招式/道具/特性觸發的樞紐換人（Flip Turn/U-turn/Volt Switch/
+                # Parting Shot 等，出現在本回合已有 move 後且未 upkeep）：
+                # 原 active 並未擊倒。擊倒替換只發生在 upkeep 後（或下回合
+                # 開始前）。
+                rep["pivot"] = (not saw_upkeep and saw_move)
+                if len(args) > 3 and args[3]:
+                    rep["from"] = args[3]
                 out["replacements"].append(rep)
             continue
 

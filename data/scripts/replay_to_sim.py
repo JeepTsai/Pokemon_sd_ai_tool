@@ -22,6 +22,22 @@ C 模擬器（bindings.Sim）逐回合重播，供後續以 sim.encode 產出訓
      不一致即停（reason="turn N: hp mismatch ..."）。這可攔截 EV 未知
      或引擎機制缺口造成的靜默漂移，避免污染後續回合的訓練狀態；需要
      寬鬆比較時用 --hp-tolerance N。
+  6. **resync=True（BC 資料集重建模式；近似軌跡）**：EV 全 0 與未知 PRNG
+     令模擬 HP 必然漂移，resync 以 log HP 百分比逐回合對齊 active hp，
+     並依 log 驅動擊倒旗標（MON_PERM_FAINTED）與替換：
+       - log 0% 而模擬活 → 強制擊倒後 replace_apply/commit；
+       - log >0% 而模擬已擊倒 → 還原 hp、清 FAINTED，並補跑被跳過的
+         endTurn（turn++、存活 active 的 active_turns++）；
+       - 無 log 替換的擊倒槽：該側已無板凳（VGC 只帶 4 隻，以 brought/
+         log_fainted 追蹤）→ active_slots 設 -1（Showdown 單隻在場留空）；
+       - 樞紐換人（parse_replay 標記 pivot：Flip Turn/U-turn/Parting Shot
+         等，原 active 未死）→ 近似直接換 active（不經引擎 switchIn）；
+       - 重播最後一回合的擊倒不換人視為正常終局。
+  7. **on_turn 回調**：每回合 step 前快照 state_before/choice，step 後呼叫
+     `on_turn(report)`；report 含 turn、state_before（BattleState 副本）、
+     choice（JointChoice 副本）、actions（每槽 kind/move_slot/target_side/
+     target_slot/mega/tera/switch_team_idx 純量）、rc——供 BC 資料集
+     builder 逐回合以 sim.encode 取觀測與動作標籤。
 
 輸出（simulate_replay 回傳 report dict）：
   replay_id, status ("ok" / "stopped" / "no_showteam"),
@@ -45,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import ctypes
 import gzip
 import io
 import json
@@ -63,7 +80,14 @@ if REPO_ROOT not in sys.path:
 
 import parse_replay as pr  # noqa: E402
 from bindings import Sim, JointChoice, MonConfig, TEAM_SIZE  # noqa: E402
-from bindings.sim import JOINT_MOVE, JOINT_SWITCH  # noqa: E402
+from bindings.sim import (JOINT_MOVE, JOINT_SWITCH, BattleState,  # noqa: E402
+                          VolatileCounters)
+
+# MonState.volatile_flags bit 63（ids.h MON_PERM_FAINTED）；換手/回合遮罩
+MON_PERM_FAINTED = 1 << 63
+VOL_MASK_TURN = 0x0000000000FFFFFF
+VOL_MASK_SWITCH = 0x00FFFFFFFF000000
+VOL_MASK_PERSIST = 0xFF00000000000000
 
 TYPE_NAMES = [
     "Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting",
@@ -324,6 +348,127 @@ def _apply_hp_event(log_hp: dict, ev: list) -> None:
             log_hp[key] = pct
 
 
+def _clone_struct(struct):
+    buf = ctypes.string_at(ctypes.byref(struct), ctypes.sizeof(struct))
+    return type(struct).from_buffer_copy(buf)
+
+
+def _sync_from_log_hp(state, log_hp):
+    """resync 模式：以 replay log HP 百分比對齊模擬 active 的 hp/fainted。
+
+    EV 全 0 近似與未知 PRNG 令模擬 HP 與 log 必然分歧；BC 資料集需要
+    軌跡能走完整場，故以 log 百分比為準同步：
+      - log 0% 而模擬仍活 → 強制擊倒（hp=0 + MON_PERM_FAINTED），回傳進
+        fainted_slots，供後續 replace_apply。
+      - log >0% 而模擬已帶 FAINTED（模擬傷害過高先行擊倒）→ 還原 hp、
+        清 FAINTED，回傳進 revived，由呼叫端補跑被跳過的 endTurn。
+      - log >0% 而模擬活 → hp 對齊 floor 百分比（max(1, pct*max_hp//100)）。
+    回傳 (fainted_slots: set[(side, slot)], revived: list[(side, slot)])。
+    """
+    fainted = set()
+    revived = []
+    for side_i in range(2):
+        for slot in range(2):
+            ti = int(state.active_slots[side_i][slot])
+            if ti < 0:
+                continue
+            mon = state.mons[side_i][ti]
+            lp = log_hp.get((side_i, slot))
+            if lp is None:
+                continue
+            is_fnt = (int(mon.hp) == 0
+                      or (int(mon.volatile_flags) & MON_PERM_FAINTED) != 0)
+            if lp <= 0:
+                if not is_fnt:
+                    mon.hp = 0
+                    mon.volatile_flags = (int(mon.volatile_flags)
+                                          | MON_PERM_FAINTED)
+                fainted.add((side_i, slot))
+                continue
+            mh = int(mon.max_hp)
+            hp = max(1, min(mh, lp * mh // 100))
+            if is_fnt:
+                mon.volatile_flags = (int(mon.volatile_flags)
+                                      & ~MON_PERM_FAINTED)
+                mon.hp = hp
+                revived.append((side_i, slot))
+                continue
+            mon.hp = hp
+    return fainted, revived
+
+
+def _side_has_available_bench(state, side_i: int, brought, log_fainted,
+                              exclude=()) -> bool:
+    """log 視角：該側是否仍有「已帶出場（brought）且未在 log 擊倒」的板凳。
+    未帶出場的 team preview 成員不算可用（VGC 只帶 4 隻）；exclude 為本回合
+    已被 log 指定換入（(side, team_idx)）之個體。"""
+    act0 = int(state.active_slots[side_i][0])
+    act1 = int(state.active_slots[side_i][1])
+    for t in brought[side_i]:
+        if t == act0 or t == act1 or t in log_fainted[side_i]:
+            continue
+        if (side_i, t) in exclude:
+            continue
+        mon = state.mons[side_i][t]
+        if (int(mon.hp) > 0
+                and (int(mon.volatile_flags) & MON_PERM_FAINTED) == 0):
+            return True
+    return False
+
+
+def _complete_end_turn(state, new_turn: int) -> None:
+    """補跑被模擬 needs_replace 凍結而跳過的 endTurn（turn.c needs_replace=0
+    分支）：turn = new_turn、存活 active 的 active_turns++。"""
+    state.turn = new_turn
+    for side_i in range(2):
+        for slot in range(2):
+            ti = int(state.active_slots[side_i][slot])
+            if ti < 0:
+                continue
+            mon = state.mons[side_i][ti]
+            if (int(mon.volatile_flags) & MON_PERM_FAINTED) != 0:
+                continue
+            mon.vol.active_turns = int(mon.vol.active_turns) + 1
+
+
+def _apply_pivot_switch(state, side_i: int, slot: int, new_idx: int,
+                        log_hp: dict) -> None:
+    """近似樞紐換人（Flip Turn/U-turn 等）：換下清掃、換入設 active；不經
+    引擎 switchIn（C 引擎無半途中換 API），hp 由 log 對齊。"""
+    old = int(state.active_slots[side_i][slot])
+    if old >= 0 and old != new_idx:
+        om = state.mons[side_i][old]
+        for k in range(7):
+            om.boosts[k] = 0
+        om.volatile_flags = int(om.volatile_flags) & VOL_MASK_PERSIST
+        om.stellar_boosted_mask = 0
+        om.vol = VolatileCounters()
+    state.active_slots[side_i][slot] = new_idx
+    nm = state.mons[side_i][new_idx]
+    for k in range(7):
+        nm.boosts[k] = 0
+    nm.volatile_flags = int(nm.volatile_flags) & VOL_MASK_PERSIST
+    nm.stellar_boosted_mask = 0
+    nm.vol = VolatileCounters()
+    nm.vol.active_turns = 1
+    lp = log_hp.get((side_i, slot))
+    if lp is not None and lp > 0:
+        mh = int(nm.max_hp)
+        nm.hp = max(1, min(mh, lp * mh // 100))
+
+
+def _snapshot_action(ja) -> dict:
+    return {
+        "kind": int(ja.kind),
+        "move_slot": int(ja.move_slot),
+        "target_side": int(ja.target_side),
+        "target_slot": int(ja.target_slot),
+        "mega": int(ja.mega),
+        "tera": int(ja.tera),
+        "switch_team_idx": int(ja.switch_team_idx),
+    }
+
+
 def build_choice(turn: dict, state, sets_by_side: dict,
                  tables: StaticTables):
     """單回合 parsed turn → (JointChoice, errors list, warnings list)。"""
@@ -422,14 +567,16 @@ def build_choice(turn: dict, state, sets_by_side: dict,
 def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0),
                     seed: Optional[int] = None, keep_state: bool = False,
-                    max_turns: int = 0, hp_tolerance: int = 0) -> dict:
+                    max_turns: int = 0, hp_tolerance: int = 0,
+                    on_turn=None, resync: bool = False) -> dict:
     rid = parsed.get("replay_id") or ""
+    turns_list = parsed.get("turns", [])
     report = {
         "replay_id": rid,
         "status": "ok",
         "reason": None,
         "turns_simulated": 0,
-        "turns_total": len(parsed.get("turns", [])),
+        "turns_total": len(turns_list),
         "winner_sim": None,
         "winner_log": parsed.get("winner"),
         "outcome_match": None,
@@ -483,6 +630,15 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
     reps_by_turn = {}
     for rep in parsed.get("replacements", []):
         reps_by_turn.setdefault(rep.get("after_turn"), []).append(rep)
+    # log 視角追蹤：brought=已上場過（leads/switches/replacements）之 team
+    # index；log_fainted=log 已擊倒之 team index（供空槽/板凳判定）。
+    brought = [set(), set()]
+    for s_i in range(2):
+        for k in range(2):
+            li = leads[s_i * 2 + k]
+            if li >= 0:
+                brought[s_i].add(li)
+    log_fainted = [set(), set()]
 
     # log HP 追蹤（Champions 百分比 = floor(100*hp/maxhp)）；用於每回合後
     # 交叉驗證模擬狀態是否仍與 replay 一致（EV 未知/機制缺口即時攔截，
@@ -491,7 +647,7 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
     for ev in parsed.get("pre_turn_events", []):
         _apply_hp_event(log_hp, ev)
 
-    for turn in parsed.get("turns", []):
+    for turn in turns_list:
         tno = turn.get("turn")
         if max_turns and report["turns_simulated"] >= max_turns:
             report["status"] = "stopped"
@@ -513,7 +669,22 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             report["status"] = "stopped"
             report["reason"] = f"turn {tno}: " + "; ".join(errors[:3])
             break
+        rec = None
+        if on_turn is not None:
+            # 決策前觀測＋標籤（choice 可能被 step 就地清零非法欄位，先快照）
+            rec = {
+                "turn": int(tno),
+                "state_before": _clone_struct(state),
+                "choice": _clone_struct(choice),
+                "actions": [
+                    [_snapshot_action(choice.act[s][k]) for k in range(2)]
+                    for s in range(2)
+                ],
+            }
         rc = sim.step(state, choice)
+        if rec is not None:
+            rec["rc"] = rc
+            on_turn(rec)
         if rc != 0:
             report["status"] = "stopped"
             report["reason"] = f"turn {tno}: sim.step rc={rc}"
@@ -552,26 +723,156 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             break
 
         reps = reps_by_turn.get(tno, [])
+        apply_reps = reps
         # C 引擎無 PHASE_FORCE_SWITCH：擊倒待替換 = 場上 active 帶
         # MON_PERM_FAINTED（bit 63）且 turn 凍結於本回合。
         fainted_slots = set()
-        for side_i in range(2):
-            for slot in range(2):
-                ti = int(state.active_slots[side_i][slot])
-                if ti < 0:
-                    continue
-                vf = int(state.mons[side_i][ti].volatile_flags)
-                if (vf >> 63) & 1:
+        if resync:
+            fainted_slots, revived = _sync_from_log_hp(state, log_hp)
+            for side_i in range(2):
+                for slot in range(2):
+                    ti_a = int(state.active_slots[side_i][slot])
+                    if ti_a >= 0:
+                        brought[side_i].add(ti_a)
+            for side_i, slot in fainted_slots:
+                ti_f = int(state.active_slots[side_i][slot])
+                if ti_f >= 0:
+                    log_fainted[side_i].add(ti_f)
+            if revived:
+                if int(state.game_over) != 0:
+                    report["status"] = "stopped"
+                    report["reason"] = (f"turn {tno}: resync sim game_over "
+                                        f"but log continues")
+                    break
+                if int(state.turn) == int(tno):
+                    # 模擬因誤擊倒而跳過 endTurn（turn 凍結）：補跑
+                    # turn++ 與存活 active 的 active_turns++（鏡像 turn.c
+                    # needs_replace=0 分支）。
+                    state.turn = int(tno) + 1
+                    for side_i in range(2):
+                        for slot in range(2):
+                            ti_r = int(state.active_slots[side_i][slot])
+                            if ti_r < 0:
+                                continue
+                            m_r = state.mons[side_i][ti_r]
+                            if (int(m_r.volatile_flags)
+                                    & MON_PERM_FAINTED) != 0:
+                                continue
+                            m_r.vol.active_turns = (
+                                int(m_r.vol.active_turns) + 1)
+                report["warnings"].append(
+                    f"turn {tno}: resync revived sim-fainted slot(s) "
+                    f"{revived}")
+            # 樞紐換人（Flip Turn/U-turn/Parting Shot 等，原 active 未死）：
+            # 近似直接換 active（C 引擎無半途中換 API）；擊倒替換照舊走
+            # replace_apply/commit。
+            pivot_reps = [r for r in reps if r.get("pivot")]
+            faint_reps = [r for r in reps if not r.get("pivot")]
+            apply_reps = faint_reps
+            pivot_failed = False
+            for rep in pivot_reps:
+                side_i = 0 if rep.get("side") == "p1" else 1
+                slot = 0 if rep.get("pos") == "a" else 1
+                sets = sets_by_side[rep.get("side")]
+                idx = _team_index_for_species(rep.get("species", ""), sets,
+                                              tables)
+                if idx is None:
+                    report["status"] = "stopped"
+                    report["reason"] = (f"turn {tno}: pivot species "
+                                        f"{rep.get('species')!r} not in team")
+                    pivot_failed = True
+                    break
+                if (side_i, slot) not in fainted_slots:
+                    _apply_pivot_switch(state, side_i, slot, idx, log_hp)
+                    brought[side_i].add(idx)
+                    report["warnings"].append(
+                        f"turn {tno}: pivot switch side={side_i} slot={slot} "
+                        f"-> {rep.get('species')}")
+            if pivot_failed:
+                break
+            rep_slots = set()
+            incoming = set()
+            for rep in faint_reps:
+                r_side = 0 if rep.get("side") == "p1" else 1
+                rep_slots.add((r_side, 0 if rep.get("pos") == "a" else 1))
+                r_idx = _team_index_for_species(
+                    rep.get("species", ""), sets_by_side[rep.get("side")],
+                    tables)
+                if r_idx is not None:
+                    incoming.add((r_side, r_idx))
+            if faint_reps and int(state.game_over) == 0:
+                # log 明確替換此槽 → 現任必已擊倒；log 缺 faint 事件時補強
+                for side_i, slot in rep_slots:
+                    if (side_i, slot) in fainted_slots:
+                        continue
+                    ti_old = int(state.active_slots[side_i][slot])
+                    if ti_old >= 0:
+                        m_old = state.mons[side_i][ti_old]
+                        m_old.hp = 0
+                        m_old.volatile_flags = (int(m_old.volatile_flags)
+                                                | MON_PERM_FAINTED)
+                        log_fainted[side_i].add(ti_old)
                     fainted_slots.add((side_i, slot))
+            # 無替換紀錄的擊倒槽：Showdown 單隻在場時該槽留空；若 log 仍有
+            # 已帶出場未死的板凳卻無替換紀錄 → 日誌/解析不完整，停場。
+            end_of_log = False
+            last_turn = bool(turns_list) and (turn is turns_list[-1])
+            for side_i, slot in sorted(fainted_slots - rep_slots):
+                if int(state.game_over) != 0 or last_turn:
+                    fainted_slots.discard((side_i, slot))
+                    if last_turn and int(state.game_over) == 0:
+                        end_of_log = True
+                    continue
+                if _side_has_available_bench(state, side_i, brought,
+                                             log_fainted, incoming):
+                    report["status"] = "stopped"
+                    report["reason"] = (f"turn {tno}: resync fainted slot "
+                                        f"side={side_i} slot={slot} without "
+                                        f"log replacement "
+                                        f"(bench available)")
+                    fainted_slots.clear()
+                    break
+                state.active_slots[side_i][slot] = -1
+                fainted_slots.discard((side_i, slot))
+                report["warnings"].append(
+                    f"turn {tno}: empty active slot side={side_i} "
+                    f"slot={slot} (no bench left)")
+            if report["status"] == "stopped":
+                break
+            if not fainted_slots and int(state.turn) == int(tno):
+                # 模擬因誤判有替換而凍結 endTurn；已無替換要做 → 補跑
+                _complete_end_turn(state, int(tno) + 1)
+            if end_of_log:
+                break
+        else:
+            for side_i in range(2):
+                for slot in range(2):
+                    ti = int(state.active_slots[side_i][slot])
+                    if ti < 0:
+                        continue
+                    vf = int(state.mons[side_i][ti].volatile_flags)
+                    if (vf >> 63) & 1:
+                        fainted_slots.add((side_i, slot))
         if fainted_slots:
-            if not reps:
+            if not apply_reps:
+                if resync:
+                    # 重播尾端（無後續替換紀錄）：不阻斷，保留已重播回合
+                    report["warnings"].append(
+                        f"turn {tno}: resync fainted slot without log "
+                        f"replacement; stopping after turn")
+                    break
                 report["status"] = "stopped"
                 report["reason"] = (f"turn {tno}: sim needs replacement "
                                     f"but log has none")
                 break
+            # 模擬端是否已凍結回合（其 early-return 未跑 endTurn）：若模擬
+            # 自行擊倒 → turn 仍 == tno；若 resync 強制擊倒（模擬原以為
+            # 活著、endTurn 已跑並 turn++）→ commit 內 endTurn 會多加一次，
+            # 稍後補償。
+            frozen = (int(state.turn) == int(tno))
             ok = True
             covered = set()
-            for rep in reps:
+            for rep in apply_reps:
                 side_i = 0 if rep.get("side") == "p1" else 1
                 slot = 0 if rep.get("pos") == "a" else 1
                 if (side_i, slot) not in fainted_slots:
@@ -594,9 +895,13 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                 rc2 = sim.replace_apply(state, side_i, slot, idx)
                 if rc2 != 0:
                     report["status"] = "stopped"
-                    report["reason"] = (f"turn {tno}: replace_apply rc={rc2}")
+                    report["reason"] = (f"turn {tno}: replace_apply rc={rc2} "
+                                        f"side={side_i} slot={slot} "
+                                        f"idx={idx} "
+                                        f"species={rep.get('species')!r}")
                     ok = False
                     break
+                brought[side_i].add(idx)
             if not ok:
                 break
             if covered != fainted_slots:
@@ -609,14 +914,32 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                 report["status"] = "stopped"
                 report["reason"] = f"turn {tno}: replace_commit rc={rc3}"
                 break
-            for rep in reps:
+            if not frozen:
+                # commit 的 endTurn 多加了一次：turn 還原（tno+1）並把
+                # 「未替換之存活 active」的 active_turns 扣回（換入者為 1
+                # 已正確）。PRNG 消耗差異屬近似軌跡容忍範圍。
+                state.turn = int(state.turn) - 1
+                for side_i in range(2):
+                    for slot in range(2):
+                        if (side_i, slot) in covered:
+                            continue
+                        ti = int(state.active_slots[side_i][slot])
+                        if ti < 0:
+                            continue
+                        mon = state.mons[side_i][ti]
+                        if (int(mon.volatile_flags) & MON_PERM_FAINTED) != 0:
+                            continue
+                        at = int(mon.vol.active_turns)
+                        if at > 0:
+                            mon.vol.active_turns = at - 1
+            for rep in apply_reps:
                 key = _ident_slot(rep.get("actor", ""))
                 if key is None:
                     key = (0 if rep.get("side") == "p1" else 1,
                            0 if rep.get("pos") == "a" else 1)
                 pct = _hp_token_percent(rep.get("hp"))
                 log_hp[key] = pct if pct is not None else 100
-        elif reps and int(state.game_over) == 0:
+        elif (not resync) and reps and int(state.game_over) == 0:
             report["status"] = "stopped"
             report["reason"] = (f"turn {tno}: log has replacement but sim "
                                 f"has no fainted active slot")
@@ -651,7 +974,7 @@ def _reason_key(reason: Optional[str]) -> str:
 
 def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                   max_turns: int = 0, hp_tolerance: int = 0,
-                  sim: Optional[Sim] = None) -> dict:
+                  sim: Optional[Sim] = None, resync: bool = False) -> dict:
     stats = {
         "games": 0, "ots": 0, "no_showteam": 0, "ok": 0, "stopped": 0,
         "turns_simulated": 0, "turns_total": 0, "reasons": {},
@@ -672,7 +995,8 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                 stats["ots"] += 1
                 rep = simulate_replay(parsed, sim, tables, assume_evs,
                                       max_turns=max_turns,
-                                      hp_tolerance=hp_tolerance)
+                                      hp_tolerance=hp_tolerance,
+                                      resync=resync)
                 stats["turns_simulated"] += rep["turns_simulated"]
                 stats["turns_total"] += rep["turns_total"]
                 if rep["outcome_match"] is True:
@@ -703,6 +1027,9 @@ def main(argv: Optional[list] = None) -> int:
                     help="每回合 HP 百分比容差（0=嚴格；預設 0）")
     ap.add_argument("--assume-evs", default="0,0,0,0,0,0",
                     help="OTS 能力點數未公開時假設值（6 個逗號整數）")
+    ap.add_argument("--resync", action="store_true",
+                    help="以 replay log 的 HP 百分比對齊模擬 active hp/"
+                         "擊倒旗標（BC 資料集重建用；近似軌跡）")
     ap.add_argument("--dump-id", default=None,
                     help="輸出指定 replay_id 的重建 report JSON")
     args = ap.parse_args(argv)
@@ -722,7 +1049,8 @@ def main(argv: Optional[list] = None) -> int:
                         rep = simulate_replay(parsed, sim, tables,
                                               assume_evs=assume_evs,
                                               max_turns=args.max_turns,
-                                              hp_tolerance=args.hp_tolerance)
+                                              hp_tolerance=args.hp_tolerance,
+                                              resync=args.resync)
                         rep.pop("state", None)
                         print(json.dumps(rep, ensure_ascii=False, indent=1))
                         return 0
@@ -730,7 +1058,8 @@ def main(argv: Optional[list] = None) -> int:
         return 1
     stats = summarize_sim(args.paths, assume_evs=assume_evs,
                           max_turns=args.max_turns,
-                          hp_tolerance=args.hp_tolerance)
+                          hp_tolerance=args.hp_tolerance,
+                          resync=args.resync)
     print("[sim] summary " + json.dumps(stats, ensure_ascii=False,
                                          sort_keys=True))
     return 0

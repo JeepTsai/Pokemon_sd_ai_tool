@@ -271,5 +271,89 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual((act["target_side"], act["target_pos"]), ("p1", "a"))
 
 
+    def test_on_turn_callback_snapshots(self):
+        parsed = make_parsed(OTS_FULL)
+        seen = []
+        rep = r2s.simulate_replay(parsed, self.sim, self.tables,
+                                  on_turn=seen.append)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual([r["turn"] for r in seen], [1, 2])
+        self.assertEqual([r["rc"] for r in seen], [0, 0])
+        self.assertEqual(int(seen[0]["state_before"].turn), 1)
+        self.assertEqual(int(seen[1]["state_before"].turn), 2)
+        a = seen[0]["actions"][0][0]
+        self.assertEqual(a["kind"], JOINT_MOVE)
+        self.assertEqual((a["target_side"], a["target_slot"]), (1, 0))
+        # 快照在 step 後不被覆寫
+        self.assertEqual(int(seen[0]["state_before"].turn), 1)
+
+    def test_resync_hp_and_forced_faint_replacement(self):
+        log = OTS_HEADER + """|turn|1
+|move|p1a: Garchomp|Dragon Claw|p2a: Pikachu
+|-damage|p2a: Pikachu|50/100
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Pikachu|Tackle|p1a: Garchomp
+|move|p2b: Sableye|Protect|p2b: Sableye
+|-singleturn|p2b: Sableye|Protect
+|upkeep
+|turn|2
+|move|p1a: Garchomp|Dragon Claw|p2a: Pikachu
+|-damage|p2a: Pikachu|0 fnt
+|faint|p2a: Pikachu
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2b: Sableye|Protect|p2b: Sableye
+|-singleturn|p2b: Sableye|Protect
+|upkeep
+|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100
+"""
+        parsed = make_parsed(log)
+        strict = r2s.simulate_replay(parsed, self.sim, self.tables)
+        self.assertEqual(strict["status"], "stopped")
+        self.assertIn("hp mismatch", strict["reason"])
+        rep = r2s.simulate_replay(parsed, self.sim, self.tables,
+                                  hp_tolerance=100, resync=True,
+                                  keep_state=True)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual(rep["turns_simulated"], 2)
+        st = rep["state"]
+        # Pikachu(0) 擊倒（resync 對齊 log）→ 替換 Rillaboom（team idx 2）
+        self.assertEqual(int(st.active_slots[1][0]), 2)
+        self.assertEqual(int(st.mons[1][0].hp), 0)
+
+    def test_resync_pivot_switch_not_faint(self):
+        header = OTS_HEADER.replace(
+            "Sableye|||KeenEye|Protect,Tackle",
+            "Sableye|||KeenEye|Protect,FlipTurn")
+        log = header + """|turn|1
+|move|p1a: Garchomp|Dragon Claw|p2a: Pikachu
+|-damage|p2a: Pikachu|50/100
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Pikachu|Tackle|p1a: Garchomp
+|move|p2b: Sableye|Flip Turn|p1a: Garchomp
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100|[from] move: Flip Turn
+|upkeep
+|win|Alice
+"""
+        parsed = make_parsed(log)
+        reps = parsed["replacements"]
+        self.assertEqual(len(reps), 1)
+        self.assertTrue(reps[0].get("pivot"))
+        self.assertEqual(reps[0]["after_turn"], 1)
+        self.assertEqual(reps[0].get("from"), "[from] move: Flip Turn")
+        rep = r2s.simulate_replay(parsed, self.sim, self.tables,
+                                  hp_tolerance=100, resync=True,
+                                  keep_state=True)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        st = rep["state"]
+        # p2b 換入 Rillaboom(2)；Sableye(1) 未死（不是擊倒替換）
+        self.assertEqual(int(st.active_slots[1][1]), 2)
+        self.assertEqual(int(st.mons[1][1].hp),
+                         int(st.mons[1][1].max_hp))
+        self.assertEqual(int(st.mons[1][1].volatile_flags) & (1 << 63), 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

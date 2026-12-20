@@ -228,6 +228,26 @@ class TestParseLog(unittest.TestCase):
         cmds = [e[0] for e in p["turns"][0]["events"]]
         self.assertEqual(cmds, ["upkeep"])
 
+    def test_pivot_switch_marked_pivot(self):
+        log = ("|player|p1|A|1|\n|player|p2|B|2|\n|start\n"
+               "|switch|p1a: Raichu|Raichu, L50, F|100/100\n"
+               "|switch|p2a: Glimmora|Glimmora, L50, F|100/100\n"
+               "|turn|1\n"
+               "|move|p2a: Glimmora|Flip Turn|p1a: Raichu\n"
+               "|-damage|p1a: Raichu|50/100\n"
+               "|switch|p2a: Kingambit|Kingambit, L50, F|100/100|"
+               "[from] move: Flip Turn\n"
+               "|move|p1a: Raichu|Protect|p1a: Raichu\n"
+               "|upkeep\n"
+               "|switch|p2a: Glimmora|Glimmora, L50, F|100/100\n"
+               "|turn|2\n")
+        p = pr.parse_log(log)
+        reps = p["replacements"]
+        self.assertEqual(len(reps), 2)
+        self.assertTrue(reps[0]["pivot"])
+        self.assertEqual(reps[0]["from"], "[from] move: Flip Turn")
+        self.assertFalse(reps[1]["pivot"])
+
     def test_parse_replay_record_wrapper(self):
         rec = {"id": "abc-123", "format": "fmt", "formatid": "fmt",
                "rating": 1700, "uploadtime": 42, "seed_userid": "alice",

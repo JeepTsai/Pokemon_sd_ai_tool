@@ -5,6 +5,27 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-20｜Phase 2：replay_to_sim resync 模式＋on_turn 回調＋pivot 換人（7/7 OTS 全回合重建）
+
+- **目標**：為 BC 資料集 builder 打通「重播→模擬狀態→encode」路徑；先前 `--hp-tolerance 100` 下 7 場 OTS 僅 3 ok、4 場因 HP/擊倒不同步停損（替換同步錯誤）。
+- **變更**：
+  - `data/scripts/parse_replay.py`：switch 事件在「本回合已有 move 後且未 upkeep」時標記 `pivot=True`（Flip Turn/U-turn/Parting Shot 等樞紐換人；原 active 未擊倒），並保留 `from` 原始欄（`[from] move: Flip Turn`）；擊倒替換在 upkeep 後維持 `pivot=False`。
+  - `data/scripts/replay_to_sim.py`：
+    - `simulate_replay(..., on_turn=None, resync=False)`；CLI 新增 `--resync`。
+    - `on_turn(rec)`：每回合 step 前快照 `BattleState`/`JointChoice`（ctypes `string_at` + `from_buffer_copy`），rec 含 turn、state_before、choice、actions（每槽 kind/move_slot/target_side/target_slot/mega/tera/switch_team_idx）、rc。
+    - `resync`：`_sync_from_log_hp` 以 log HP% 對齊 active hp；log 0% 而模擬活→強制擊倒（hp=0 + `MON_PERM_FAINTED`）；log>0% 而模擬已擊倒→還原 hp/清旗標並補跑被凍結的 endTurn（turn++、存活 active active_turns++）；替換槽以 log 為準（缺 faint 事件時補強）；無替換擊倒槽以 brought/log_fainted 判定板凳（僅計已帶出場者；排除本回合換入者），無板凳→active slot=-1（Showdown 單隻留空）；最後一回合擊倒不換人視為正常終局。
+    - resync 強制擊倒（模擬已跑 endTurn 且 turn++）時，replace_commit 多加一次 endTurn → 補償 turn 與 active_turns；pivot 換人以 `_apply_pivot_switch` 近似（換下清 boosts/volatile 保留永久旗標、換入 active_turns=1、hp 依 log）。
+  - `data/scripts/test_replay_to_sim.py`：新增 3 測（on_turn 快照、resync hp/強制擊倒替換、pivot 不擊倒）→ 12 tests OK；`test_parse_replay.py` 新增 pivot 標記測 → 9 tests OK。
+  - `data/README.md` replay_to_sim 章節更新（resync/on_turn/pivot、實測數據）。
+- **驗證**：
+  - `python data/scripts/test_parse_replay.py` → Ran 9 tests OK。
+  - `python data/scripts/test_replay_to_sim.py` → Ran 12 tests OK。
+  - `python data/scripts/replay_to_sim.py data/raw/replays/replays-gen9championsvgc2026regmd-00000.jsonl.gz data/raw/replays/replays-gen9championsvgc2026regmdbo3-00000.jsonl.gz --hp-tolerance 100 --resync` → games=102、ots=7、**ok=7、stopped=0、turns_simulated=49/49**（outcome_matches=0 屬近似預期；訓練標籤以 log winner 為準）。未動 `sim/`（無需 c-sim-verifier）。
+- **待辦 / 風險**：winner_sim 近似不可靠；resync/pivot 為近似軌跡（資料集 metadata 必註明）；下一步＝`data/scripts/build_bc_dataset.py`（逐回合 encode → npz 訓練集＋測試）與 `training/bc/`（含 checkpoint，送 code-reviewer）。
+- **Commit**：待提交（commit 後回填）。
+
+---
+
 ## 2026-12-19｜M3e batch 2 第二輪複驗修正：secondary.self 編碼與 ModifySecondaries 區分（B5）＋指紋二次重釘；Commit：a3230f5
 
 - **背景**：c-sim-verifier 第二輪複驗確認前次 B1–B4 全關閉，但指出 B5：`sec_blocked` 未區分 self secondary（Covert Cloak/Shield Dust 只濾非 self），且 C 的 `secondary.self.boosts`（Flame Charge/Rapid Spin/Trailblaze/Torch Song/Ancient Power 等）完全未編碼/未套用。
