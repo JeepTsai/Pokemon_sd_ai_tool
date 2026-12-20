@@ -22,7 +22,7 @@
   - `python data/scripts/test_replay_to_sim.py` → Ran 12 tests OK。
   - `python data/scripts/replay_to_sim.py data/raw/replays/replays-gen9championsvgc2026regmd-00000.jsonl.gz data/raw/replays/replays-gen9championsvgc2026regmdbo3-00000.jsonl.gz --hp-tolerance 100 --resync` → games=102、ots=7、**ok=7、stopped=0、turns_simulated=49/49**（outcome_matches=0 屬近似預期；訓練標籤以 log winner 為準）。未動 `sim/`（無需 c-sim-verifier）。
 - **待辦 / 風險**：winner_sim 近似不可靠；resync/pivot 為近似軌跡（資料集 metadata 必註明）；下一步＝`data/scripts/build_bc_dataset.py`（逐回合 encode → npz 訓練集＋測試）與 `training/bc/`（含 checkpoint，送 code-reviewer）。
-- **Commit**：待提交（commit 後回填）。
+- **Commit**：`df35782`。
 
 ---
 
