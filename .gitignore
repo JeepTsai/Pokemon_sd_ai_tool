@@ -17,6 +17,10 @@ sim/staticdb_corrupt_test.bin
 data/raw/replays/
 data/raw/replay_index.sqlite
 
+# --- 產生之訓練資料集 / checkpoint（可由腳本重建，不進版控）---
+data/datasets/
+checkpoints/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

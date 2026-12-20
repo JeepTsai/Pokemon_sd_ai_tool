@@ -87,6 +87,29 @@ reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 
   turns_simulated=49/49**（空槽警告與 pivot/revive 警告記於 report
   warnings；winner_sim 近似不可靠，訓練標籤以 log winner 為準）。
 
+## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
+
+把 OTS replay 經 `parse_replay` → `replay_to_sim.simulate_replay(..., resync=True,
+on_turn=...)` 重建為訓練集 `bc_npz_v1`：每回合每視角一列，觀測 = C 層
+`sim.encode`（`ids` int32[234] / `floats` float32[336]，schema 1；OTS
+`is_ots=1`），標籤 = log 實際動作（雙槽 kind/move_slot/switch_idx/視角相對
+target/mega/tera）＋ `sim.legal_actions` 合法遮罩＋log winner（視角相對
+win）。欄位契約與訓練端見 `training/bc/README.md`。
+
+近似軌跡（`meta_json.approximations` 必註明）：OTS EV 全 0、PRNG seed =
+crc32(replay_id)、resync 以 log HP% 對齊 active、pivot 換人近似、模擬器
+未支援機制。預設只收 `status=="ok"` 的完整重播；`--include-partial` 容許
+stopped 場次已成功 step 的回合。`--val-frac` 切分在訓練端以 replay 為單位。
+
+```
+python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
+    --out data/datasets/bc_v1.npz --hp-tolerance 100
+python data/scripts/test_build_bc_dataset.py     # 4 tests 離線單元測試
+```
+
+實測 102 場（7 OTS）：`samples=98`（49 回合 × 2 視角）、`accepted_replays=7`、
+`skipped=0`；所有玩家動作均落在合法遮罩內（167/167）。
+
 ## 效果層校準案例（`scripts/gen_multiturn_cases.mjs`，M3e）
 
 M3d 多回合產生器現同時覆蓋效果層觸發（案例 25–43）：新增 `S0` 行

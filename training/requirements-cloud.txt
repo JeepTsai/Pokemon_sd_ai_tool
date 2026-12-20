@@ -1,0 +1,4 @@
+# 雲端訓練依賴（AGENTS.md 鐵則 #2：PyTorch 僅可安裝於 Kaggle / Colab / Vast.ai）
+# 本機（requirements.txt）只允許 numpy / onnxruntime / websockets 等推論與資料管線套件。
+torch>=2.2.0,<3
+numpy>=1.24.0

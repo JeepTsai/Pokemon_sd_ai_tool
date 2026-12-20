@@ -85,3 +85,19 @@ header → 重跑校準產生器 → make test）。
   案例重生成 → 全套測試（輸出 sha 必變，WORKLOG 記新基準）。
 - 查 mod 行為用 `fs.readFileSync` 讀原文（require 會踩 getter/exports 形狀，
   oracle-notes §7）。
+
+## §7 BC 資料集與訓練（Phase 2）
+
+- `data/scripts/replay_to_sim.py --resync`：近似軌跡重建（log HP% 對齊、
+  log 驅動擊倒/替換/空槽、revived 補跑 endTurn、pivot 換人近似），
+  `on_turn` 回呼在 `sim.step` **前**快照 `BattleState`/`JointChoice`
+  （step 會就地清零非法欄位）→ BC builder 逐回合取 `sim.encode`。
+- `data/scripts/build_bc_dataset.py` → `bc_npz_v1`（obs schema 1）：
+  每回合雙視角樣本；`action_kind=0`（log 未出手，如出手前倒地）不是真實
+  no-op，訓練端必須遮罩該槽損失；`target_side/slot` 已轉為視角相對
+  （0=己方 1=對手；非顯式目標招=255）；`win` 取 log winner（模擬 winner
+  近似不可靠）。`meta_json.approximations` 必須保留近似標記。
+- `training/bc/train_bc.py`：Entity-Transformer（12 mon entity + global +
+  2 slot query）、合法遮罩、replay 分組 train/val、定時原子 checkpoint
+  含 optimizer/scheduler/scaler/RNG state 與 `--resume latest` 斷點續訓。
+  本機只准 `py_compile`；雲端送出前必過 code-reviewer。

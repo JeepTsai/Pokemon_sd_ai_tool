@@ -1,0 +1,1114 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""train_bc.py — Phase 2 Behavior Cloning（Entity-Transformer）雲端訓練腳本
+
+輸入：`data/scripts/build_bc_dataset.py` 產出的 `bc_npz_v1`（obs schema 1）：
+    ids int32[N,234]、floats float32[N,336]（C 層 sim.encode 唯一特徵源），
+    動作標籤 action_kind/action_move_slot/action_switch_idx/
+    action_target_side/action_target_slot/action_mega/action_tera、
+    合法遮罩 legal_move_mask/legal_switch_mask、視角相對 win、replay_idx。
+
+模型（Entity-Transformer）：
+    - 12 個寶可夢 Entity Token（ally 6 + foe 6；全圖鑑 ID embedding＋
+      數值特徵線性投影）＋1 個 Global Token（側條件/場地/turn/bo3 ids）
+      ＋2 個 Slot Query Token（預測雙打各槽動作）→ TransformerEncoder。
+    - 每個槽輸出因子化策略：
+        action logits[10]（move_slot 0..3、switch team_idx 0..5；以
+        sim.legal_actions 遮罩非法項）
+        target logits[4]（視角相對：ally0/ally1/foe0/foe1；僅顯式目標招）
+        mega / tera logit（二元）
+    - Global Token 輸出 value logit（win：1 勝 / 0 負；-1 忽略）。
+    - 損失：action CE + 0.5×target CE + 0.2×mega BCE + 0.2×tera BCE
+      + 0.5×value BCE；log 內未出現動作（action_kind=0/sim NONE，例如
+      出手前已倒地）之槽不計 action 損失（非真實 no-op 標籤）。
+
+Checkpoint / 斷點續訓（鐵則 #3）：
+    - 每 `--save-every-steps`（預設 500）步與每 epoch 結束原子寫出
+      `latest.pt`（model / optimizer / scheduler / GradScaler / RNG
+      states / epoch / batches_done / global_step / best_val / model_config）。
+    - `--resume <path|latest>` 還原全部狀態並自中斷批次續訓。
+    - `best.pt` 依驗證損失（無驗證集時用訓練損失）更新。
+    - 週期性 `ckpt_epoch*_step*.pt` 依 `--keep-periodic` 保留最近數個。
+
+⚠ 嚴禁在本機執行訓練（AGENTS.md 鐵則 #2）；僅在 Kaggle / Colab / Vast.ai
+   以 `pip install -r training/requirements-cloud.txt` 安裝後執行。
+
+用法（雲端）：
+    python training/bc/train_bc.py \
+        --data data/datasets/bc_v1.npz \
+        --out-dir checkpoints/bc_v1 \
+        --epochs 20 --batch-size 256 --lr 3e-4
+    # 斷點續訓
+    python training/bc/train_bc.py --data ... --out-dir ... --resume latest
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import json
+import math
+import os
+import random
+import sys
+import time
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+try:
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+except ImportError as exc:  # pragma: no cover - 本機無 torch 時給明確指示
+    raise SystemExit(
+        "train_bc.py 需要 PyTorch（僅限雲端）："
+        "pip install -r training/requirements-cloud.txt") from exc
+
+DATASET_FORMAT = "bc_npz_v1"
+OBS_SCHEMA_VERSION = 1
+CKPT_FORMAT = "bc_ckpt_v1"
+
+# encode.h schema 1 佈局常數（與 sim/include/encode.h 同步鎖定）
+OBS_MON_IDS = 17
+OBS_MON_FLOATS = 28
+TEAM_SIZE = 6
+OBS_ID_DIM = 234
+OBS_FLOAT_DIM = 336
+NUM_MONS = 2 * TEAM_SIZE
+
+# JointAction.kind（sim/include/api.h）
+KIND_NONE, KIND_MOVE, KIND_SWITCH = 0, 1, 2
+NUM_MOVE_SLOTS = 4
+NUM_TEAM_SLOTS = 6
+NUM_ACTION_CLASSES = NUM_MOVE_SLOTS + NUM_TEAM_SLOTS   # 10
+NUM_TARGETS = 4                                       # ally0/1, foe0/1
+INVALID_LABEL = 255
+
+# ids[] mon 欄位索引（encode.h 頭註）
+MON_ID_FIELDS = 17
+# 每個 mon id 欄位的 (名稱, 保留 vocab 上限, embedding 維度)。
+# vocab = 完整官方資料庫 ID 上限＋哨兵；`_safe_ids` 將 id v 映射到 row v+1，
+# 負值／超界（例如 active_pos=-1）映射到 row 0（未知哨兵）。
+MON_ID_SPECS: List[Tuple[str, int, int]] = [
+    ("species", 2048, 24),       # 0
+    ("forme", 512, 8),           # 1
+    ("ability", 512, 12),        # 2
+    ("item", 2048, 16),          # 3
+    ("tera_type", 256, 8),       # 4 (0..18；255=OBS_TERA_HIDDEN)
+    ("move0", 1280, 12),         # 5
+    ("move1", 1280, 12),         # 6
+    ("move2", 1280, 12),         # 7
+    ("move3", 1280, 12),         # 8
+    ("level", 128, 4),           # 9
+    ("status_code", 64, 8),      # 10
+    ("status_counter", 32, 4),   # 11
+    ("active_pos", 8, 4),        # 12（-1 板凳 → 哨兵 row 0）
+    ("fainted", 4, 4),           # 13
+    ("last_move_id", 1280, 12),  # 14
+    ("type0", 32, 4),            # 15
+    ("type1", 32, 4),            # 16
+]
+assert len(MON_ID_SPECS) == MON_ID_FIELDS
+
+# floats[] mon 28 欄位的固定縮放常數（見 encode.h 頭註）：
+# 0 hp_ratio / 1 max_hp / 2..7 stats / 8..14 boosts / 15..18 pp /
+# 19..22 maxpp / 23 substitute_hp / 24 active_turns / 25 protect_streak /
+# 26 confusion_turns / 27 taunt_turns
+FLOAT_SCALES: List[float] = (
+    [1.0, 300.0]
+    + [250.0] * 6
+    + [6.0] * 7
+    + [64.0] * 4
+    + [64.0] * 4
+    + [100.0, 10.0, 5.0, 5.0, 5.0]
+)
+assert len(FLOAT_SCALES) == OBS_MON_FLOATS
+
+# Global ids 30：ally 側 9 + foe 側 9 + 場地 8 + turn 1 + bo3 3
+NUM_GLOBAL_IDS = OBS_ID_DIM - NUM_MONS * OBS_MON_IDS   # 30
+GLOBAL_ID_VOCAB = 1024
+GLOBAL_ID_EMB_DIM = 8
+
+
+@dataclass
+class ModelConfig:
+    d_model: int = 128
+    n_layers: int = 3
+    n_heads: int = 4
+    ff_dim: int = 256
+    dropout: float = 0.1
+
+
+@dataclass
+class TrainConfig:
+    label_smoothing: float = 0.02
+    target_weight: float = 0.5
+    mega_weight: float = 0.2
+    tera_weight: float = 0.2
+    value_weight: float = 0.5
+
+
+def _safe_ids(x: torch.Tensor, vocab: int) -> torch.Tensor:
+    """int32 id → embedding row：合法 v∈[0,vocab) → v+1；其餘（負/超界）→ 0。"""
+    x = x.long()
+    valid = (x >= 0) & (x < vocab)
+    return torch.where(valid, x + 1, torch.zeros_like(x))
+
+
+class EntityTransformerPolicy(nn.Module):
+    """12 mon entity tokens + global token + 2 slot query tokens。"""
+
+    def __init__(self, cfg: ModelConfig) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.mon_id_embs = nn.ModuleList([
+            nn.Embedding(vocab + 1, dim) for (_n, vocab, dim) in MON_ID_SPECS
+        ])
+        id_in_dim = sum(dim for (_n, _v, dim) in MON_ID_SPECS)
+        self.register_buffer(
+            "float_scales",
+            torch.tensor(FLOAT_SCALES, dtype=torch.float32),
+            persistent=False,
+        )
+        self.float_proj = nn.Sequential(
+            nn.Linear(OBS_MON_FLOATS, 32),
+            nn.GELU(),
+        )
+        mon_in_dim = id_in_dim + 32
+        self.mon_in = nn.Sequential(
+            nn.LayerNorm(mon_in_dim),
+            nn.Linear(mon_in_dim, cfg.d_model),
+            nn.GELU(),
+        )
+        self.global_id_embs = nn.ModuleList([
+            nn.Embedding(GLOBAL_ID_VOCAB + 1, GLOBAL_ID_EMB_DIM)
+            for _ in range(NUM_GLOBAL_IDS)
+        ])
+        glob_in_dim = NUM_GLOBAL_IDS * GLOBAL_ID_EMB_DIM
+        self.global_in = nn.Sequential(
+            nn.LayerNorm(glob_in_dim),
+            nn.Linear(glob_in_dim, cfg.d_model),
+            nn.GELU(),
+        )
+        self.slot_queries = nn.Parameter(
+            torch.randn(2, cfg.d_model) * 0.02)
+        self.pos_emb = nn.Parameter(
+            torch.randn(NUM_MONS + 1 + 2, cfg.d_model) * 0.02)
+        layer = nn.TransformerEncoderLayer(
+            d_model=cfg.d_model,
+            nhead=cfg.n_heads,
+            dim_feedforward=cfg.ff_dim,
+            dropout=cfg.dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.encoder = nn.TransformerEncoder(
+            layer, num_layers=cfg.n_layers,
+            enable_nested_tensor=False)
+        self.final_norm = nn.LayerNorm(cfg.d_model)
+        self.slot_head = nn.Sequential(
+            nn.Linear(cfg.d_model, cfg.d_model),
+            nn.GELU(),
+            nn.Linear(cfg.d_model, NUM_ACTION_CLASSES + NUM_TARGETS + 2),
+        )
+        self.value_head = nn.Sequential(
+            nn.Linear(cfg.d_model, cfg.d_model),
+            nn.GELU(),
+            nn.Linear(cfg.d_model, 1),
+        )
+
+    def forward(self, ids: torch.Tensor,
+                floats: torch.Tensor) -> Dict[str, torch.Tensor]:
+        b = ids.shape[0]
+        ids_l = ids.long()
+        mon_ids = ids_l[:, :NUM_MONS * OBS_MON_IDS].view(
+            b, NUM_MONS, OBS_MON_IDS)
+        glob_ids = ids_l[:, NUM_MONS * OBS_MON_IDS:]
+        # entity tokens
+        id_parts = []
+        for j, (_name, vocab, _dim) in enumerate(MON_ID_SPECS):
+            id_parts.append(
+                self.mon_id_embs[j](_safe_ids(mon_ids[:, :, j], vocab)))
+        id_feat = torch.cat(id_parts, dim=-1)          # [B,12,id_dims]
+        f = floats.view(b, NUM_MONS, OBS_MON_FLOATS)
+        f = f / self.float_scales
+        f = torch.clamp(f, -10.0, 10.0)
+        f_feat = self.float_proj(f)                    # [B,12,32]
+        mon_tokens = self.mon_in(torch.cat([id_feat, f_feat], dim=-1))
+
+        # global token
+        g_parts = [
+            self.global_id_embs[j](
+                _safe_ids(glob_ids[:, j], GLOBAL_ID_VOCAB))
+            for j in range(NUM_GLOBAL_IDS)
+        ]
+        glob_tok = self.global_in(torch.cat(g_parts, dim=-1)).unsqueeze(1)
+        slots = self.slot_queries.unsqueeze(0).expand(b, -1, -1)
+        tokens = torch.cat([mon_tokens, glob_tok, slots], dim=1)
+        tokens = tokens + self.pos_emb.unsqueeze(0)
+        tokens = self.encoder(tokens)
+        tokens = self.final_norm(tokens)
+        slot_out = tokens[:, NUM_MONS + 1:, :]          # [B,2,D]
+        head = self.slot_head(slot_out)
+        action_logits = head[..., :NUM_ACTION_CLASSES]
+        off = NUM_ACTION_CLASSES
+        target_logits = head[..., off:off + NUM_TARGETS]
+        mega_logit = head[..., off + NUM_TARGETS]
+        tera_logit = head[..., off + NUM_TARGETS + 1]
+        value_logit = self.value_head(tokens[:, NUM_MONS, :]).squeeze(-1)
+        return {
+            "action": action_logits,
+            "target": target_logits,
+            "mega": mega_logit,
+            "tera": tera_logit,
+            "value": value_logit,
+        }
+
+
+def compute_loss_and_stats(
+        model: EntityTransformerPolicy, batch: Dict[str, torch.Tensor],
+        tcfg: TrainConfig) -> Tuple[torch.Tensor, Dict[str, float]]:
+    """因子化 BC 損失＋累計計數（供 epoch 加權平均）。
+
+    回傳 (loss, stats)；stats 內 *_sum 為總和、*_n 為樣本數。
+    """
+    out = model(batch["ids"], batch["floats"])
+    kind = batch["action_kind"].long()                 # [B,2]
+    is_move = kind == KIND_MOVE
+    is_switch = kind == KIND_SWITCH
+    has_action = is_move | is_switch
+
+    move_slot = batch["action_move_slot"].long()
+    sw_idx = batch["action_switch_idx"].long()
+    act_label = torch.where(
+        is_move,
+        move_slot,
+        torch.where(is_switch, NUM_MOVE_SLOTS + sw_idx,
+                    torch.zeros_like(move_slot)),
+    ).clamp(0, NUM_ACTION_CLASSES - 1)
+
+    move_mask = batch["legal_move_mask"].long() & 0x0F
+    sw_mask = batch["legal_switch_mask"].long() & 0x3F
+    legal10 = move_mask | (sw_mask << NUM_MOVE_SLOTS)   # [B,2] 10-bit
+    ar = torch.arange(NUM_ACTION_CLASSES, device=legal10.device)
+    legal_bits = ((legal10.unsqueeze(-1) >> ar) & 1).bool()
+    # 只保留有合法動作且標籤落於合法遮罩內的槽（log 未出手的 NONE 槽忽略）
+    in_legal = ((legal10 >> act_label) & 1).bool() & (legal10 != 0)
+    slot_valid = has_action & in_legal
+
+    # 動作損失：手動在「合法子集」上做 label smoothing（B1：不可用
+    # F.cross_entropy 的 label_smoothing＋-1e4 遮罩——平滑項會把機率質量
+    # 分給被遮成 -1e4 的非法類，單樣本損失被放大約 100 倍且語意錯誤）。
+    any_legal = legal_bits.any(dim=-1, keepdim=True)
+    safe_bits = torch.where(any_legal, legal_bits, torch.ones_like(legal_bits))
+    masked_action = out["action"].float().masked_fill(
+        ~safe_bits, float("-inf"))
+    logp = torch.log_softmax(masked_action, dim=-1)
+    nll = -logp.gather(-1, act_label.unsqueeze(-1)).squeeze(-1)
+    n_legal = safe_bits.sum(dim=-1).clamp(min=1).float()
+    smooth = -(torch.where(safe_bits, logp,
+                           torch.zeros_like(logp)).sum(dim=-1) / n_legal)
+    eps = float(tcfg.label_smoothing)
+    per_slot = (1.0 - eps) * nll + eps * smooth
+    per_slot = torch.where(slot_valid, per_slot, torch.zeros_like(per_slot))
+    action_ce_sum = per_slot.sum()
+    action_n = slot_valid.sum()
+    action_loss = action_ce_sum / action_n.clamp(min=1)
+
+    # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
+    tgt_side = batch["action_target_side"].long()
+    tgt_slot = batch["action_target_slot"].long()
+    tgt_valid = (slot_valid & is_move
+                 & (tgt_side >= 0) & (tgt_side < 2)
+                 & (tgt_slot >= 0) & (tgt_slot < 2))
+    tgt_label = tgt_side * 2 + tgt_slot
+    tgt_label = torch.where(tgt_valid, tgt_label,
+                            torch.full_like(tgt_label, INVALID_LABEL))
+    target_ce_sum = F.cross_entropy(
+        out["target"].reshape(-1, NUM_TARGETS),
+        tgt_label.reshape(-1),
+        ignore_index=INVALID_LABEL,
+        label_smoothing=tcfg.label_smoothing,
+        reduction="sum")
+    target_n = tgt_valid.sum()
+    target_loss = target_ce_sum / target_n.clamp(min=1)
+
+    move_valid = slot_valid & is_move
+    mega_n = move_valid.sum()
+    mega_target = batch["action_mega"].float()[move_valid]
+    mega_sum = F.binary_cross_entropy_with_logits(
+        out["mega"][move_valid], mega_target, reduction="sum")
+    mega_loss = mega_sum / mega_n.clamp(min=1)
+
+    tera_n = move_valid.sum()
+    tera_target = batch["action_tera"].float()[move_valid]
+    tera_sum = F.binary_cross_entropy_with_logits(
+        out["tera"][move_valid], tera_target, reduction="sum")
+    tera_loss = tera_sum / tera_n.clamp(min=1)
+
+    win = batch["win"]
+    win_valid = win >= 0
+    win_n = win_valid.sum()
+    value_sum = F.binary_cross_entropy_with_logits(
+        out["value"][win_valid], win[win_valid].float(), reduction="sum")
+    value_loss = value_sum / win_n.clamp(min=1)
+
+    loss = (action_loss
+            + tcfg.target_weight * target_loss
+            + tcfg.mega_weight * mega_loss
+            + tcfg.tera_weight * tera_loss
+            + tcfg.value_weight * value_loss)
+
+    with torch.no_grad():
+        action_correct = (masked_action.argmax(dim=-1) == act_label)
+        action_correct = (action_correct & slot_valid).sum()
+        target_correct = ((out["target"].argmax(dim=-1) == tgt_label)
+                          & tgt_valid).sum()
+        value_correct = ((out["value"] > 0).long() == win.long())
+        value_correct = (value_correct & win_valid).sum()
+        is_none = kind == KIND_NONE
+        is_illegal = has_action & ~in_legal
+        stats = {
+            "action_ce_sum": float(action_ce_sum.detach()),
+            "slot_none_n": int(is_none.sum()),
+            "slot_illegal_n": int(is_illegal.sum()),
+            "slot_total_n": int(kind.numel()),
+            "action_loss_sum": float(action_loss.detach()) * int(action_n),
+            "action_n": int(action_n),
+            "action_correct": int(action_correct),
+            "target_ce_sum": float(target_ce_sum.detach()),
+            "target_loss_sum": float(target_loss.detach()) * int(target_n),
+            "target_n": int(target_n),
+            "target_correct": int(target_correct),
+            "mega_sum": float(mega_sum.detach()),
+            "mega_n": int(mega_n),
+            "tera_sum": float(tera_sum.detach()),
+            "tera_n": int(tera_n),
+            "value_sum": float(value_sum.detach()),
+            "value_n": int(win_n),
+            "value_correct": int(value_correct),
+            "action_loss": float(action_loss.detach()),
+            "target_loss": float(target_loss.detach()),
+            "mega_loss": float(mega_loss.detach()),
+            "tera_loss": float(tera_loss.detach()),
+            "value_loss": float(value_loss.detach()),
+        }
+    return loss, stats
+
+
+def _merge_stats(acc: Dict[str, float], add: Dict[str, float]) -> None:
+    for k, v in add.items():
+        acc[k] = acc.get(k, 0.0) + float(v)
+
+
+def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
+    def _div(num: str, den: str) -> float:
+        return acc.get(num, 0.0) / max(1.0, acc.get(den, 0.0))
+    return {
+        "loss": _div("loss_sum", "loss_batches"),
+        "action_loss": _div("action_loss_sum", "action_n"),
+        "action_acc": _div("action_correct", "action_n"),
+        "target_loss": _div("target_loss_sum", "target_n"),
+        "target_acc": _div("target_correct", "target_n"),
+        "mega_loss": _div("mega_sum", "mega_n"),
+        "tera_loss": _div("tera_sum", "tera_n"),
+        "value_loss": _div("value_sum", "value_n"),
+        "value_acc": _div("value_correct", "value_n"),
+        "n_slots": acc.get("action_n", 0.0),
+        "none_slot_rate": _div("slot_none_n", "slot_total_n"),
+        "illegal_slot_rate": _div("slot_illegal_n", "slot_total_n"),
+    }
+
+
+class BcDataset:
+    """npz → 常駐 CPU tensor；get_batch(idx) 回傳裝置上的 batch。"""
+
+    _FIELDS = (
+        "ids", "floats", "action_kind", "action_move_slot",
+        "action_switch_idx", "action_target_side", "action_target_slot",
+        "action_mega", "action_tera", "legal_move_mask",
+        "legal_switch_mask", "win", "replay_idx", "perspective", "turn",
+    )
+    # 每批只需搬到裝置的欄位（perspective/turn/replay_idx 僅後設）
+    _LOSS_FIELDS = (
+        "ids", "floats", "action_kind", "action_move_slot",
+        "action_switch_idx", "action_target_side", "action_target_slot",
+        "action_mega", "action_tera", "legal_move_mask",
+        "legal_switch_mask", "win",
+    )
+
+    def __init__(self, npz: Dict[str, np.ndarray]) -> None:
+        meta = json.loads(str(npz["meta_json"]))
+        if meta.get("format") != DATASET_FORMAT:
+            raise ValueError(
+                f"資料集 format 不符：{meta.get('format')!r} "
+                f"(期望 {DATASET_FORMAT})")
+        if int(meta.get("obs_schema_version", -1)) != OBS_SCHEMA_VERSION:
+            raise ValueError(
+                "obs_schema_version 不符："
+                f"{meta.get('obs_schema_version')!r} "
+                f"(期望 {OBS_SCHEMA_VERSION})——特徵契約已變更，須重新產生資料集")
+        ids = npz["ids"]
+        floats = npz["floats"]
+        if ids.ndim != 2 or ids.shape[1] != OBS_ID_DIM:
+            raise ValueError(f"ids shape 不符：{ids.shape}")
+        if floats.ndim != 2 or floats.shape[1] != OBS_FLOAT_DIM:
+            raise ValueError(f"floats shape 不符：{floats.shape}")
+        n = ids.shape[0]
+        # 範圍/有限性檢查：避免 _safe_ids 靜默吞掉超界 ID 或 NaN 汙染 loss
+        if n:
+            mon = ids[:, :NUM_MONS * OBS_MON_IDS].reshape(
+                n, NUM_MONS, OBS_MON_IDS)
+            for j, (name, vocab, _dim) in enumerate(MON_ID_SPECS):
+                mx = int(mon[:, :, j].max())
+                if mx >= vocab:
+                    raise ValueError(
+                        f"ids mon 欄位 {name}({j}) 值 {mx} 超過 vocab {vocab}"
+                        "——請更新 train_bc.py MON_ID_SPECS 並記錄 schema 變更")
+            gmax = int(ids[:, NUM_MONS * OBS_MON_IDS:].max())
+            if gmax >= GLOBAL_ID_VOCAB:
+                raise ValueError(
+                    f"global ids 值 {gmax} 超過 vocab {GLOBAL_ID_VOCAB}")
+            if not np.isfinite(floats).all():
+                raise ValueError("floats 含 NaN/Inf——資料集特徵異常")
+        self.n = int(n)
+        self.meta = meta
+        self.tensors: Dict[str, torch.Tensor] = {}
+        # ids/floats 已載入區域變數：直接零拷貝轉 tensor（dtype/連續性已對
+        # 則不複製），避免重複解壓與 2× 峰值 RAM（複驗 N3）
+        self.tensors["ids"] = torch.from_numpy(
+            np.ascontiguousarray(ids, dtype=np.int32))
+        self.tensors["floats"] = torch.from_numpy(
+            np.ascontiguousarray(floats, dtype=np.float32))
+        for k in self._FIELDS:
+            if k in ("ids", "floats"):
+                continue
+            if k not in npz:
+                raise ValueError(f"資料集缺少欄位 {k!r}")
+            arr = np.asarray(npz[k])
+            if arr.shape[0] != n:
+                raise ValueError(
+                    f"欄位 {k!r} 樣本數不符：{arr.shape} vs {n}")
+            self.tensors[k] = torch.from_numpy(np.ascontiguousarray(arr))
+        self.replay_idx = self.tensors["replay_idx"].numpy().astype(np.int64)
+
+    def get_batch(self, idx: torch.Tensor,
+                  device: torch.device) -> Dict[str, torch.Tensor]:
+        batch = {}
+        for k in self._LOSS_FIELDS:
+            v = self.tensors[k][idx].to(device=device, non_blocking=True)
+            if k == "ids":
+                v = v.long()
+            elif k == "floats":
+                v = v.float()
+            batch[k] = v
+        return batch
+
+
+def split_replays(n_replays: int, val_frac: float,
+                  seed: int) -> Tuple[List[int], List[int]]:
+    """以 replay 為單位切分 train/val（避免同場對局同時落入兩邊洩漏）。"""
+    all_idx = list(range(n_replays))
+    if n_replays <= 1 or val_frac <= 0.0:
+        return all_idx, []
+    n_val = int(round(n_replays * val_frac))
+    n_val = max(1, min(n_replays - 1, n_val))
+    rng = np.random.RandomState(seed)
+    perm = rng.permutation(n_replays).tolist()
+    val = sorted(perm[:n_val])
+    train = sorted(perm[n_val:])
+    return train, val
+
+
+class _SplitData:
+    """以 replay 集合切出 train/val 的樣本索引（每 epoch 可重算）。"""
+
+    def __init__(self, ds: BcDataset, train_replays: List[int],
+                 val_replays: List[int]) -> None:
+        tr = set(train_replays)
+        va = set(val_replays)
+        self.train_idx: List[int] = []
+        self.val_idx: List[int] = []
+        for i, r in enumerate(ds.replay_idx.tolist()):
+            if r in tr:
+                self.train_idx.append(i)
+            elif r in va:
+                self.val_idx.append(i)
+
+    def train_tensor(self) -> torch.Tensor:
+        return torch.tensor(self.train_idx, dtype=torch.long)
+
+    def val_tensor(self) -> torch.Tensor:
+        return torch.tensor(self.val_idx, dtype=torch.long)
+
+
+def _make_scheduler(optimizer: torch.optim.Optimizer, warmup_steps: int,
+                    total_steps: int) -> torch.optim.lr_scheduler.LambdaLR:
+    total_steps = max(1, int(total_steps))
+    warmup_steps = max(0, min(int(warmup_steps), total_steps))
+
+    def _factor(step: int) -> float:
+        if warmup_steps > 0 and step < warmup_steps:
+            return float(step + 1) / float(warmup_steps)
+        prog = (step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+        prog = min(1.0, max(0.0, prog))
+        return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * prog))
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_factor)
+
+
+def _capture_rng(use_cuda: bool) -> Dict[str, object]:
+    state = {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch": torch.get_rng_state(),
+    }
+    if use_cuda and torch.cuda.is_available():
+        state["cuda"] = torch.cuda.get_rng_state_all()
+    return state
+
+
+def _restore_rng(state: Dict[str, object], use_cuda: bool) -> None:
+    if not state:
+        return
+    if "python" in state:
+        random.setstate(state["python"])  # type: ignore[arg-type]
+    if "numpy" in state:
+        np.random.set_state(state["numpy"])  # type: ignore[arg-type]
+    if "torch" in state:
+        torch.set_rng_state(state["torch"])  # type: ignore[arg-type]
+    if use_cuda and torch.cuda.is_available() and "cuda" in state:
+        torch.cuda.set_rng_state_all(state["cuda"])  # type: ignore[arg-type]
+
+
+def _atomic_save(obj: dict, path: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as fp:
+        torch.save(obj, fp)
+        fp.flush()
+        os.fsync(fp.fileno())
+    os.replace(tmp, path)
+    # fsync 目錄（POSIX；Windows 無此語意，忽略失敗）確保 rename 耐久
+    try:
+        dfd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+
+
+def save_checkpoint(path: str, model: EntityTransformerPolicy,
+                    optimizer: torch.optim.Optimizer,
+                    scheduler: torch.optim.lr_scheduler.LambdaLR,
+                    scaler, mcfg: ModelConfig, tcfg: TrainConfig,
+                    epoch: int, batches_done: int, global_step: int,
+                    best_val: float, use_cuda: bool,
+                    data_meta: dict, args_meta: dict) -> None:
+    obj = {
+        "format": CKPT_FORMAT,
+        "obs_schema_version": OBS_SCHEMA_VERSION,
+        "torch_version": torch.__version__,
+        "model_config": dataclasses.asdict(mcfg),
+        "train_config": dataclasses.asdict(tcfg),
+        "model": {k: v.detach().cpu()
+                  for k, v in model.state_dict().items()},
+        "optimizer": optimizer.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        "scaler": scaler.state_dict() if scaler is not None else None,
+        "epoch": int(epoch),
+        "batches_done": int(batches_done),
+        "global_step": int(global_step),
+        "best_val": float(best_val),
+        "rng": _capture_rng(use_cuda),
+        "data_meta": data_meta,
+        "args": args_meta,
+    }
+    _atomic_save(obj, path)
+
+
+def load_checkpoint(path: str) -> dict:
+    try:
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    except TypeError:  # PyTorch < 2.0 無 weights_only 參數
+        ckpt = torch.load(path, map_location="cpu")
+    if ckpt.get("format") != CKPT_FORMAT:
+        raise ValueError(f"checkpoint format 不符：{ckpt.get('format')!r}")
+    if int(ckpt.get("obs_schema_version", -1)) != OBS_SCHEMA_VERSION:
+        raise ValueError("checkpoint obs_schema_version 不符")
+    return ckpt
+
+
+def _resolve_resume_path(resume: Optional[str], out_dir: str) -> Optional[str]:
+    if not resume:
+        return None
+    if resume == "latest":
+        return os.path.join(out_dir, "latest.pt")
+    return resume
+
+
+def _add_loss(acc: Dict[str, float], loss: torch.Tensor) -> None:
+    acc["loss_sum"] = acc.get("loss_sum", 0.0) + float(loss.detach())
+    acc["loss_batches"] = acc.get("loss_batches", 0.0) + 1.0
+
+
+def _autocast_ctx(enabled: bool):
+    if not enabled:
+        return contextlib.nullcontext()
+    if hasattr(torch, "amp") and hasattr(torch.amp, "autocast"):
+        return torch.amp.autocast(device_type="cuda", dtype=torch.float16)
+    return torch.cuda.amp.autocast(enabled=True)
+
+
+def _make_grad_scaler(enabled: bool):
+    if not enabled:
+        return None
+    if hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler"):
+        return torch.amp.GradScaler("cuda", enabled=True)
+    return torch.cuda.amp.GradScaler(enabled=True)
+
+
+@torch.no_grad()
+def run_validation(model: EntityTransformerPolicy, ds: BcDataset,
+                   idx: torch.Tensor, device: torch.device,
+                   tcfg: TrainConfig, batch_size: int) -> Dict[str, float]:
+    model.eval()
+    acc: Dict[str, float] = {}
+    nb = max(1, int(math.ceil(len(idx) / batch_size)))
+    for bi in range(nb):
+        sub = idx[bi * batch_size:(bi + 1) * batch_size]
+        if len(sub) == 0:
+            continue
+        batch = ds.get_batch(sub, device)
+        loss, stats = compute_loss_and_stats(model, batch, tcfg)
+        _merge_stats(acc, stats)
+        _add_loss(acc, loss)
+    model.train()
+    return _summarize_stats(acc)
+
+
+def _prune_periodic(out_dir: str, keep: int) -> None:
+    if keep <= 0:
+        return
+    try:
+        names = [n for n in os.listdir(out_dir)
+                 if n.startswith("ckpt_epoch") and n.endswith(".pt")]
+    except OSError:
+        return
+    if len(names) <= keep:
+        return
+    # 檔名 ckpt_epoch{03d}_step{06d}.pt 零填充 → 字典序即時間序
+    names.sort()
+    for n in names[:-keep]:
+        try:
+            os.remove(os.path.join(out_dir, n))
+        except OSError:
+            pass
+
+
+def _log_metrics(out_dir: str, rec: dict) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "metrics.jsonl"), "a",
+              encoding="utf-8") as fp:
+        fp.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def train(args: argparse.Namespace) -> int:
+    if args.epochs <= 0:
+        raise ValueError("--epochs 必須 > 0")
+    if args.batch_size <= 0:
+        raise ValueError("--batch-size 必須 > 0")
+    if args.lr <= 0:
+        raise ValueError("--lr 必須 > 0")
+    if not 0.0 <= args.val_frac < 1.0:
+        raise ValueError("--val-frac 必須在 [0, 1)")
+    if args.grad_clip <= 0:
+        raise ValueError("--grad-clip 必須 > 0")
+    if not 0.0 <= args.label_smoothing < 1.0:
+        raise ValueError("--label-smoothing 必須在 [0, 1)")
+    for _name in ("weight_decay", "target_weight", "mega_weight",
+                  "tera_weight", "value_weight"):
+        if getattr(args, _name) < 0:
+            raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
+    if args.max_steps < 0:
+        raise ValueError("--max-steps 必須 >= 0")
+    if args.save_every_steps < 0:
+        raise ValueError("--save-every-steps 必須 >= 0")
+
+    device_str = args.device
+    if device_str == "auto":
+        device_str = "cuda" if torch.cuda.is_available() else "cpu"
+    device = torch.device(device_str)
+    use_cuda = device.type == "cuda"
+    if use_cuda:
+        torch.backends.cudnn.benchmark = True
+    print(f"[bc] device={device} data={args.data} out={args.out_dir}",
+          flush=True)
+
+    # 固定種子（前向/權重初始化可重現；資料排列另以 Generator 固定）
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if use_cuda:
+        torch.cuda.manual_seed_all(args.seed)
+
+    npz = np.load(args.data, allow_pickle=False)
+    ds = BcDataset(npz)
+    n_replays = int(npz["replay_ids"].shape[0])
+    npz.close()
+    train_replays, val_replays = split_replays(
+        n_replays, args.val_frac, args.seed)
+    split = _SplitData(ds, train_replays, val_replays)
+    if len(split.train_idx) == 0:
+        raise ValueError(
+            "訓練集為空——資料集樣本數=0 或 val_frac 切分後無訓練樣本")
+    train_idx = split.train_tensor()
+    val_idx = split.val_tensor()
+    n_train = int(train_idx.numel())
+    n_val = int(val_idx.numel())
+    batches_per_epoch = int(math.ceil(n_train / args.batch_size))
+    total_steps = batches_per_epoch * args.epochs
+    print(f"[bc] samples total={ds.n} train={n_train} val={n_val} "
+          f"replays train={len(train_replays)} val={len(val_replays)} "
+          f"batches/epoch={batches_per_epoch} total_steps={total_steps}",
+          flush=True)
+    meta = ds.meta
+    if isinstance(meta, dict) and meta.get("approximations"):
+        print(f"[bc] dataset is approximate (resync/EV0): "
+              f"{len(meta['approximations'])} noted approximations",
+              flush=True)
+
+    mcfg = ModelConfig(
+        d_model=args.d_model, n_layers=args.n_layers,
+        n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout)
+    tcfg = TrainConfig(
+        label_smoothing=args.label_smoothing,
+        target_weight=args.target_weight,
+        mega_weight=args.mega_weight,
+        tera_weight=args.tera_weight,
+        value_weight=args.value_weight)
+    model = EntityTransformerPolicy(mcfg).to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"[bc] model params={n_params} config={dataclasses.asdict(mcfg)}",
+          flush=True)
+
+    # 標準 weight decay 分組：embedding / LayerNorm / bias 不做 decay
+    no_decay_ids = set()
+    for _m in model.modules():
+        if isinstance(_m, (nn.Embedding, nn.LayerNorm)):
+            for _p in _m.parameters(recurse=False):
+                no_decay_ids.add(id(_p))
+    decay_params, no_decay_params = [], []
+    for _name, _p in model.named_parameters():
+        if not _p.requires_grad:
+            continue
+        if (id(_p) in no_decay_ids or _p.ndim < 2
+                or _name.endswith(".bias")):
+            no_decay_params.append(_p)
+        else:
+            decay_params.append(_p)
+    optimizer = torch.optim.AdamW(
+        [
+            {"params": decay_params, "weight_decay": args.weight_decay},
+            {"params": no_decay_params, "weight_decay": 0.0},
+        ],
+        lr=args.lr)
+    eff_warmup = (min(args.warmup_steps, max(1, total_steps // 10))
+                  if args.warmup_steps > 0 else 0)
+    if eff_warmup != args.warmup_steps:
+        print(f"[bc] warmup capped {args.warmup_steps} -> {eff_warmup} "
+              f"(10% of total_steps={total_steps})", flush=True)
+    scheduler = _make_scheduler(optimizer, eff_warmup, total_steps)
+    use_amp = bool(use_cuda and args.amp)
+    scaler = _make_grad_scaler(use_amp)
+
+    os.makedirs(args.out_dir, exist_ok=True)
+    data_meta = {
+        "n_samples": ds.n,
+        "n_replays": n_replays,
+        "n_train": n_train,
+        "n_val": n_val,
+        "train_replays": train_replays,
+        "val_replays": val_replays,
+        "seed": args.seed,
+        "val_frac": args.val_frac,
+        "batch_size": args.batch_size,
+        "obs_schema_version": OBS_SCHEMA_VERSION,
+        "dataset_format": meta.get("format"),
+        "approximate": bool(meta.get("approximations")),
+        "source_paths": meta.get("source_paths", []),
+    }
+    args_meta = {
+        "data": os.path.abspath(args.data),
+        "out_dir": os.path.abspath(args.out_dir),
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "lr": args.lr,
+        "weight_decay": args.weight_decay,
+        "warmup_steps": eff_warmup,
+        "warmup_steps_requested": args.warmup_steps,
+        "total_steps": total_steps,
+        "grad_clip": args.grad_clip,
+        "val_frac": args.val_frac,
+        "seed": args.seed,
+        "max_steps": args.max_steps,
+        "save_every_steps": args.save_every_steps,
+        "keep_periodic": args.keep_periodic,
+        "amp": bool(use_amp),
+    }
+
+    start_epoch = 0
+    start_batch = 0
+    global_step = 0
+    best_val = float("inf")
+    resume_path = _resolve_resume_path(args.resume, args.out_dir)
+    if resume_path:
+        if not os.path.isfile(resume_path):
+            raise FileNotFoundError(f"resume checkpoint 不存在：{resume_path}")
+        ckpt = load_checkpoint(resume_path)
+        ck_mcfg = ModelConfig(**ckpt["model_config"])
+        if dataclasses.asdict(ck_mcfg) != dataclasses.asdict(mcfg):
+            raise ValueError(
+                "resume 模型架構與 --d-model/--n-layers/... 不一致："
+                f"ckpt={dataclasses.asdict(ck_mcfg)} vs "
+                f"args={dataclasses.asdict(mcfg)}")
+        ck_data = ckpt.get("data_meta") or {}
+        for _key in ("n_samples", "n_replays", "n_train", "n_val",
+                     "train_replays", "val_replays", "seed", "val_frac",
+                     "batch_size"):
+            if _key in ck_data and ck_data[_key] != data_meta[_key]:
+                raise ValueError(
+                    "resume 資料集/切分參數不符（" + _key + "）："
+                    f"ckpt={ck_data[_key]!r} vs now={data_meta[_key]!r}"
+                    "——請用相同 --seed/--val-frac/--batch-size 與資料集")
+        ck_tcfg = ckpt.get("train_config")
+        if ck_tcfg and ck_tcfg != dataclasses.asdict(tcfg):
+            print("[bc] WARN resume train_config differs: "
+                  f"ckpt={ck_tcfg} vs now={dataclasses.asdict(tcfg)}",
+                  flush=True)
+        ck_total = (ckpt.get("args") or {}).get("total_steps")
+        if ck_total is not None and int(ck_total) != total_steps:
+            print(f"[bc] WARN total_steps changed {ck_total} -> "
+                  f"{total_steps}; cosine LR shape differs from original",
+                  flush=True)
+        model.load_state_dict(ckpt["model"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        scheduler.load_state_dict(ckpt["scheduler"])
+        if scaler is not None and ckpt.get("scaler") is not None:
+            scaler.load_state_dict(ckpt["scaler"])
+        start_epoch = int(ckpt["epoch"])
+        start_batch = int(ckpt["batches_done"])
+        global_step = int(ckpt["global_step"])
+        best_val = float(ckpt.get("best_val", float("inf")))
+        _restore_rng(ckpt.get("rng", {}), use_cuda)
+        print(f"[bc] resumed {resume_path}: epoch={start_epoch} "
+              f"batch={start_batch} step={global_step} "
+              f"best_val={best_val:.6f}", flush=True)
+
+    model.train()
+    for epoch in range(start_epoch, args.epochs):
+        # 每 epoch 資料排列由 (seed, epoch) 決定性生成 → 斷點續訓可從
+        # batches_done 精確跳過已訓練批次（同 epoch 同順序）
+        gen = torch.Generator()
+        gen.manual_seed((args.seed * 1000003 + epoch) & 0x7FFFFFFF)
+        perm = torch.randperm(n_train, generator=gen)
+        skip_batches = start_batch if epoch == start_epoch else 0
+        if skip_batches > batches_per_epoch:
+            raise ValueError(
+                f"checkpoint batches_done={skip_batches} > "
+                f"batches_per_epoch={batches_per_epoch}")
+        if skip_batches == batches_per_epoch:
+            skip_batches = 0
+        acc: Dict[str, float] = {}
+        t0 = time.time()
+        n_batches_run = 0
+        stopped_mid_epoch = False
+        for bi in range(skip_batches, batches_per_epoch):
+            if args.max_steps and global_step >= args.max_steps:
+                stopped_mid_epoch = True
+                break
+            sub_pos = perm[bi * args.batch_size:(bi + 1) * args.batch_size]
+            sub_idx = train_idx[sub_pos]
+            batch = ds.get_batch(sub_idx, device)
+            if use_amp:
+                with _autocast_ctx(True):
+                    loss, stats = compute_loss_and_stats(model, batch, tcfg)
+            else:
+                loss, stats = compute_loss_and_stats(model, batch, tcfg)
+            if not torch.isfinite(loss):
+                raise FloatingPointError(
+                    f"non-finite loss at epoch={epoch} batch={bi} "
+                    f"step={global_step}: {loss.item()}")
+            optimizer.zero_grad(set_to_none=True)
+            if scaler is not None:
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(
+                    model.parameters(), args.grad_clip)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(
+                    model.parameters(), args.grad_clip)
+                optimizer.step()
+            scheduler.step()
+            global_step += 1
+            n_batches_run += 1
+            _merge_stats(acc, stats)
+            _add_loss(acc, loss)
+            if args.save_every_steps > 0 and \
+                    global_step % args.save_every_steps == 0:
+                done_in_epoch = bi + 1
+                if done_in_epoch >= batches_per_epoch:
+                    ck_epoch, ck_batch = epoch + 1, 0
+                else:
+                    ck_epoch, ck_batch = epoch, done_in_epoch
+                save_checkpoint(
+                    os.path.join(args.out_dir, "latest.pt"),
+                    model, optimizer, scheduler, scaler, mcfg, tcfg,
+                    ck_epoch, ck_batch, global_step, best_val,
+                    use_cuda, data_meta, args_meta)
+                per_name = (f"ckpt_epoch{epoch:03d}_"
+                            f"step{global_step:06d}.pt")
+                save_checkpoint(
+                    os.path.join(args.out_dir, per_name),
+                    model, optimizer, scheduler, scaler, mcfg, tcfg,
+                    ck_epoch, ck_batch, global_step, best_val,
+                    use_cuda, data_meta, args_meta)
+                _prune_periodic(args.out_dir, args.keep_periodic)
+                cur = _summarize_stats(acc)
+                print(f"[bc] step={global_step} epoch={epoch} "
+                      f"loss={cur['loss']:.4f} "
+                      f"action_acc={cur['action_acc']:.3f} "
+                      f"value_acc={cur['value_acc']:.3f} "
+                      f"lr={scheduler.get_last_lr()[0]:.2e} "
+                      f"({time.time() - t0:.1f}s) -> saved latest.pt",
+                      flush=True)
+        train_stats = _summarize_stats(acc)
+        if n_batches_run == 0:
+            # 進入本輪時已達 max_steps：直接收尾（不重複存檔）
+            break
+        val_stats: Dict[str, float] = {}
+        if n_val > 0:
+            val_stats = run_validation(
+                model, ds, val_idx, device, tcfg, args.batch_size)
+        monitor = val_stats.get("loss", train_stats["loss"]) if n_val > 0 \
+            else train_stats["loss"]
+        improved = monitor < best_val
+        if improved:
+            best_val = monitor
+        if stopped_mid_epoch:
+            # 於 epoch 中途達 max_steps：記住目前位置，下次續訓可續
+            next_epoch = epoch
+            next_batch = min(batches_per_epoch,
+                             skip_batches + n_batches_run)
+        else:
+            next_epoch = epoch + 1
+            next_batch = 0
+        save_checkpoint(
+            os.path.join(args.out_dir, "latest.pt"),
+            model, optimizer, scheduler, scaler, mcfg, tcfg,
+            next_epoch, next_batch, global_step, best_val,
+            use_cuda, data_meta, args_meta)
+        if improved:
+            save_checkpoint(
+                os.path.join(args.out_dir, "best.pt"),
+                model, optimizer, scheduler, scaler, mcfg, tcfg,
+                next_epoch, next_batch, global_step, best_val,
+                use_cuda, data_meta, args_meta)
+        rec = {
+            "epoch": epoch,
+            "global_step": global_step,
+            "train": train_stats,
+            "val": val_stats,
+            "monitor": monitor,
+            "best_val": best_val,
+            "improved": bool(improved),
+            "lr": float(scheduler.get_last_lr()[0]),
+            "elapsed_sec": round(time.time() - t0, 3),
+        }
+        _log_metrics(args.out_dir, rec)
+        print(f"[bc] epoch={epoch} step={global_step} "
+              f"train_loss={train_stats['loss']:.4f} "
+              f"train_action_acc={train_stats['action_acc']:.3f}"
+              + (f" val_loss={val_stats.get('loss', 0.0):.4f} "
+                 f"val_action_acc={val_stats.get('action_acc', 0.0):.3f}"
+                 if n_val > 0 else "")
+              + f" lr={scheduler.get_last_lr()[0]:.2e} "
+              + ("*" if improved else "")
+              + f" ({time.time() - t0:.1f}s)", flush=True)
+        if stopped_mid_epoch or (args.max_steps
+                                 and global_step >= args.max_steps):
+            print(f"[bc] reached max_steps={args.max_steps}; stopping",
+                  flush=True)
+            break
+    print(f"[bc] done global_step={global_step} best_val={best_val:.6f} "
+          f"out={args.out_dir}", flush=True)
+    return 0
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description="Phase 2 BC（Entity-Transformer）雲端訓練——"
+                    "必含 checkpoint 續訓；嚴禁本機訓練")
+    ap.add_argument("--data", required=True, help="bc_npz_v1 .npz 資料集")
+    ap.add_argument("--out-dir", default="checkpoints/bc",
+                    help="checkpoint/metrics 輸出目錄")
+    ap.add_argument("--resume", default=None,
+                    help="斷點續訓：'latest' 或 checkpoint 路徑")
+    ap.add_argument("--epochs", type=int, default=20)
+    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--weight-decay", type=float, default=1e-2)
+    ap.add_argument("--warmup-steps", type=int, default=500)
+    ap.add_argument("--grad-clip", type=float, default=1.0)
+    ap.add_argument("--val-frac", type=float, default=0.1,
+                    help="依 replay 切分驗證集比例（0=不切）")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--device", default="auto",
+                    choices=("auto", "cuda", "cpu"))
+    ap.add_argument("--amp", action=argparse.BooleanOptionalAction,
+                    default=True, help="CUDA 上使用 FP16 AMP（預設開）")
+    ap.add_argument("--max-steps", type=int, default=0,
+                    help=">0 時於指定 global step 停止（煙霧測試用）")
+    ap.add_argument("--save-every-steps", type=int, default=500,
+                    help="週期自動存檔間隔（0=僅 epoch 存檔）")
+    ap.add_argument("--keep-periodic", type=int, default=2,
+                    help="保留最近幾個週期 checkpoint（0=不刪）")
+    # 模型架構
+    ap.add_argument("--d-model", type=int, default=128)
+    ap.add_argument("--n-layers", type=int, default=3)
+    ap.add_argument("--n-heads", type=int, default=4)
+    ap.add_argument("--ff-dim", type=int, default=256)
+    ap.add_argument("--dropout", type=float, default=0.1)
+    # 損失權重
+    ap.add_argument("--label-smoothing", type=float, default=0.02)
+    ap.add_argument("--target-weight", type=float, default=0.5)
+    ap.add_argument("--mega-weight", type=float, default=0.2)
+    ap.add_argument("--tera-weight", type=float, default=0.2)
+    ap.add_argument("--value-weight", type=float, default=0.5)
+    return ap
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+    ap = build_arg_parser()
+    args = ap.parse_args(argv)
+    if args.d_model % args.n_heads != 0:
+        ap.error("--d-model 必須可被 --n-heads 整除")
+    if not 0.0 <= args.dropout < 1.0:
+        ap.error("--dropout 必須在 [0, 1)")
+    return train(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

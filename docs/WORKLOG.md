@@ -5,6 +5,34 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-20｜Phase 2：BC 資料集 builder＋Entity-Transformer BC 訓練腳本（含 checkpoint 續訓）＋code-reviewer 複驗
+
+- **目標**：完成 Phase 2 冷啟動資料與訓練端：replay → C 模擬狀態 → `sim.encode` 特徵 → `bc_npz_v1` 訓練集；雲端 PyTorch BC 訓練腳本（鐵則 #3 checkpoint 續訓）；送出前過 code-reviewer（鐵則 #6）。
+- **變更**：
+  - `data/scripts/build_bc_dataset.py`（新）：逐場 `parse_replay` → `simulate_replay(resync=True, on_turn=...)`，每回合 step 前快照以 `sim.encode(state_before, perspective, is_ots)` 編碼雙視角觀測（ids int32[234] / floats float32[336], schema 1）＋ `sim.legal_actions` 遮罩；動作標籤（雙槽 kind/move_slot/switch_idx/視角相對 target/mega/tera；非顯式目標招 target=255）、視角相對 win（取 log winner）、replay_idx/replay_ids/meta_json（含 `approximations` 近似標記、format=`bc_npz_v1`）。預設只收 status=="ok" 完整重播；`--include-partial` 收 stopped 場次已成功 step 的回合；`--hp-tolerance` 預設 100。
+  - `data/scripts/test_build_bc_dataset.py`（新，4 tests）：schema/meta/視角相對 win、動作標籤與合法遮罩（含 Helping Hand 己方視角相對 target）、include_partial（hp mismatch 停損前回合）、空資料集 npz round-trip。
+  - `training/bc/train_bc.py`（新）：Entity-Transformer（12 mon entity tokens＋1 global token＋2 slot query tokens；全圖鑑 ID 逐欄位 embedding＋固定縮放數值特徵）；因子化雙槽策略（action logits[10] 以合法遮罩、target logits[4]、mega/tera logit）＋value 頭；loss = action CE（手動在合法子集 label smoothing）＋0.5 target CE＋0.2 mega BCE＋0.2 tera BCE＋0.5 value BCE；log 未出手（action_kind=0）或標籤不在合法遮罩的槽不計 action loss。replay 分組 train/val；AdamW lr 3e-4、warmup 上限 total_steps 10%、cosine 下限 5%、grad clip 1.0、weight decay 分組（embedding/LayerNorm/bias 不做 decay）、CUDA FP16 AMP；定時（`--save-every-steps` 預設 500）＋每 epoch 原子 checkpoint（tmp+fsync+replace；model/optimizer/scheduler/scaler/RNG/epoch/batches_done/global_step/best_val/model_config/data_meta/args/torch_version），`--resume latest` 完整續訓、週期檔保留最近 N、`best.pt`、`metrics.jsonl`。
+  - `training/bc/README.md`、`training/requirements-cloud.txt`（torch>=2.2,<3、numpy>=1.24；本機不裝）。
+  - `data/README.md` 新增 BC 資料集章節；`.okf/map-data-pipeline.md` 新增 §7；`.gitignore` 忽略 `data/datasets/`、`checkpoints/`。
+- **code-reviewer 複驗（free deepseek）**：
+  - B1（已修）：`F.cross_entropy(label_smoothing=0.02)`＋`masked_fill(-1e4)` 會把平滑質量分給非法類（單樣本 action loss 被放大約 100 倍）→ 改為手動對合法子集做 log-softmax / label smoothing（`per_slot=(1-eps)*nll+eps*smooth`，smooth 除以 n_legal）。
+  - N 級已修：resume 比對資料集切分（replay 集合/seed/val_frac/batch_size）不一致即報錯、model_config 不符報錯、train_config/total_steps 變更警告；`BcDataset` ids/floats 零拷貝＋範圍/NaN 檢查；get_batch 只搬 loss 欄位；CLI 參數驗證（grad_clip/label_smoothing/weights/max_steps/save_every_steps）；warmup 上限 10% total_steps；optimizer weight decay 分組；`_atomic_save` fsync；週期 ckpt 依檔名排序；stats 新增 none/illegal slot 比例可觀測性。
+  - 未修（非阻斷）：val 每 epoch 全量 fp32（煙霧測試建議 `--val-frac 0`）、GPU→CPU sync 次數、SIGTERM/KeyboardInterrupt 攔截（週期 ckpt 已限制損失）、mega/tera 極不平衡未加 pos_weight。
+  - Q 驗證：`target_slot` 实測僅 0/1（非 team index）、switch_idx 0..5 對應 `sim.legal_actions` switch_mask bit t（api.h 契約）；實測資料 ids 最大 1000、global 最大 9、floats 全 finite，均在 vocab 內。
+- **驗證**：
+  - `python -m py_compile training/bc/train_bc.py data/scripts/build_bc_dataset.py data/scripts/test_build_bc_dataset.py` → OK（本機無 torch，依鐵則 #2 不執行訓練）。
+  - `python data/scripts/test_parse_replay.py` → Ran 9 tests OK。
+  - `python data/scripts/test_replay_to_sim.py` → Ran 12 tests OK。
+  - `python data/scripts/test_build_bc_dataset.py` → Ran 4 tests OK。
+  - `python data/scripts/build_bc_dataset.py data/raw/replays/replays-gen9championsvgc2026regmd-00000.jsonl.gz data/raw/replays/replays-gen9championsvgc2026regmdbo3-00000.jsonl.gz --out <tmp>/bc_test.npz` → games=102、ots=7、accepted_replays=7、turns_simulated=49/49、samples=98（49 回合 × 2 視角）、skipped=0；玩家動作 167/167 落於合法遮罩。
+  - `python data/scripts/repo_guard.py` PASS、`python data/scripts/check_worklog.py` PASS、`git diff --check` clean。未動 `sim/`（無需 c-sim-verifier）。
+- **待辦 / 風險**：
+  - 訓練真正雲端跑前需先擴大 OTS replay 數量（目前僅 7 場 98 樣本，僅夠煙霧測試）；建議 Kaggle/Colab 先 `--val-frac 0 --max-steps 20` 煙霧測試確認 GPU/AMP/checkpoint 續訓，再正式訓練；訓練完下載 best.pt/latest.pt/metrics.jsonl。
+  - ONNX 匯出/推理端尚未實作（後續 Phase 2/3）；資料集與軌跡仍為近似（meta_json.approximations），不可當精確還原。
+- **Commit**：待提交（commit 後回填）。
+
+---
+
 ## 2026-12-20｜Phase 2：replay_to_sim resync 模式＋on_turn 回調＋pivot 換人（7/7 OTS 全回合重建）
 
 - **目標**：為 BC 資料集 builder 打通「重播→模擬狀態→encode」路徑；先前 `--hp-tolerance 100` 下 7 場 OTS 僅 3 ok、4 場因 HP/擊倒不同步停損（替換同步錯誤）。
