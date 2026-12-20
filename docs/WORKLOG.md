@@ -29,7 +29,7 @@
 - **待辦 / 風險**：
   - 訓練真正雲端跑前需先擴大 OTS replay 數量（目前僅 7 場 98 樣本，僅夠煙霧測試）；建議 Kaggle/Colab 先 `--val-frac 0 --max-steps 20` 煙霧測試確認 GPU/AMP/checkpoint 續訓，再正式訓練；訓練完下載 best.pt/latest.pt/metrics.jsonl。
   - ONNX 匯出/推理端尚未實作（後續 Phase 2/3）；資料集與軌跡仍為近似（meta_json.approximations），不可當精確還原。
-- **Commit**：待提交（commit 後回填）。
+- **Commit**：`8d81d33`。
 
 ---
 
