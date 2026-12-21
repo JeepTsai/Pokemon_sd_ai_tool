@@ -17,7 +17,7 @@
   - meta 池 50 matchups（200 場/模式、雙側 obs_blend）v30 vs v27：**CTS 50.5%（101–99）、OTS 50.5%（101–98–1）** → 持平。
 - **決策**：adopt **v30** 為 checkpoint（`checkpoints/bc_v1_mixed/` 已更新；ONNX 為 `output_v30/bc_v11.onnx`，4,227,375 bytes，多第 6 輸出）；預設推理維持 obs_blend W=1.0，joint search 關閉。1~3 循環完成：1 CTS tech 池、2 PU aux head（小正向/持平）、3 joint search 無增益。
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`deploy/README.md`、`docs/WORKLOG.md`。
-- **Commit**：`待填`（連同 GitHub push）
+- **Commit**：`2de0d9b`。
 
 ---
 
