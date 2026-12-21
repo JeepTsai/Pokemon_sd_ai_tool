@@ -876,7 +876,9 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0),
                     seed: Optional[int] = None, keep_state: bool = False,
                     max_turns: int = 0, hp_tolerance: int = 0,
-                    on_turn=None, resync: bool = False) -> dict:
+                    on_turn=None, resync: bool = False,
+                    live_prefix: bool = False,
+                    sets_override: Optional[dict] = None) -> dict:
     rid = parsed.get("replay_id") or ""
     turns_list = parsed.get("turns", [])
     report = {
@@ -917,6 +919,11 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             sets_by_side, cts_stats = build_cts_sets(
                 parsed, tables, assume_evs)
             report["reveal_stats"] = cts_stats
+        if sets_override:
+            for side_key, ov in sets_override.items():
+                if side_key in sets_by_side and ov:
+                    sets_by_side[side_key] = [dict(s) for s in ov]
+                    _canonicalize_moves(sets_by_side[side_key], tables)
         team_a = team_from_sets(sets_by_side["p1"], tables, assume_evs)
         team_b = team_from_sets(sets_by_side["p2"], tables, assume_evs)
     except (KeyError, ValueError) as exc:
@@ -1158,7 +1165,11 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             # 無替換紀錄的擊倒槽：Showdown 單隻在場時該槽留空；若 log 仍有
             # 已帶出場未死的板凳卻無替換紀錄 → 日誌/解析不完整，停場。
             end_of_log = False
-            last_turn = bool(turns_list) and (turn is turns_list[-1])
+            # live_prefix=True：即時連線前綴（後面還有回合），不可視為
+            # 重播末回合的擊倒替換省略；缺替換且無板凳 → 空槽、續跑
+            # endTurn（例：VGC 剩 1 隻在場，另槽擊倒後保持空槽）。
+            last_turn = ((not live_prefix) and bool(turns_list)
+                         and (turn is turns_list[-1]))
             for side_i, slot in sorted(fainted_slots - rep_slots):
                 if int(state.game_over) != 0 or last_turn:
                     fainted_slots.discard((side_i, slot))

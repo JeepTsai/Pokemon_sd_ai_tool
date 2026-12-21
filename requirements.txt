@@ -3,3 +3,4 @@
 # 本機嚴禁訓練（AGENTS 鐵則 #2）。
 numpy>=1.24
 onnxruntime>=1.16
+websockets>=12

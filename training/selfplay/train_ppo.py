@@ -155,7 +155,7 @@ def _fill_choice(choice, acts_by_side):
             ja.move_slot = int(a["move_slot"])
             ja.target_side = int(a["target_side"])
             ja.target_slot = int(a["target_slot"])
-            ja.mega = 0
+            ja.mega = int(a.get("mega", 0))
             ja.tera = 0
             ja.switch_team_idx = int(a["switch_team_idx"])
 
@@ -166,7 +166,8 @@ def _masked_log_softmax(logits, mask_bool):
 
 
 def _new_logprob(out, ids_t, kind_t, move_slot_t, sw_idx_t,
-                 target_rel_t, tgt_bits_t, action_mask10_t):
+                 target_rel_t, tgt_bits_t, action_mask10_t,
+                 mega_t, mega_legal_t):
     act_logits = out["action"].float()
     legal_bits = ((action_mask10_t.unsqueeze(-1) >> torch.arange(
         10, device=act_logits.device)) & 1).bool()
@@ -195,7 +196,13 @@ def _new_logprob(out, ids_t, kind_t, move_slot_t, sw_idx_t,
     t_lp = tlogp.gather(-1, trel.unsqueeze(-1)).squeeze(-1)
     t_used = (target_rel_t >= 0).float()
     lp = lp + (t_lp * t_used).sum(dim=-1)
-    return lp, logp, safe, slot_w, tlogp, tmask, slot_lp, t_lp
+    # mega Bernoulli（只在可 Mega 且出招的槽計入）
+    mega_logits = out["mega"].float()                  # [B,2]
+    mlp = -F.binary_cross_entropy_with_logits(
+        mega_logits, mega_t.float(), reduction="none")
+    mlp = (mlp * mega_legal_t.float()).sum(dim=-1)
+    lp = lp + mlp
+    return lp, logp, safe, slot_w, tlogp, tmask, slot_lp, t_lp, mlp
 
 
 def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
@@ -260,6 +267,7 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
             out = model(ids_t, fl_t, is_ots=iso_t, move_damage=md_t)
             act_logits = out["action"].float().detach()
             tgt_logits = out["target"].float().detach().cpu().numpy()
+            mega_logits_np = out["mega"].float().detach().cpu().numpy()
             val_logits = out["value"].float().detach().cpu().numpy().reshape(-1)
             B = len(active) * 2
             mask10 = np.zeros((B, 2, 10), dtype=np.int64)
@@ -306,6 +314,8 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                     swidxs = [255, 255]
                     tgt_rel = [-1, -1]
                     tgt_bits = [0, 0]
+                    mega_flags = [0, 0]
+                    mega_legal = [0, 0]
                     for slot in range(2):
                         cl = int(chosen_np[bi, slot])
                         bits = _legal10_bits(mk, slot)
@@ -313,12 +323,29 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                             acts.append({"kind": JOINT_NONE, "move_slot": 0,
                                          "target_side": 0xFF,
                                          "target_slot": 0xFF,
+                                         "mega": 0,
                                          "switch_team_idx": 0})
                             continue
                         ti = int(st.active_slots[side][slot])
                         if cl < 4:
                             kinds[slot] = JOINT_MOVE
                             mslots[slot] = cl
+                            # Mega 抽樣（動作抽樣之後；合法 bit 且啟用）
+                            mleg = 0
+                            if (int(args.mega) != 0
+                                    and ((int(mk.mega_mask) >> slot) & 1)):
+                                mleg = 1
+                                z = float(mega_logits_np[bi, slot])
+                                p_meg = 1.0 / (1.0 + np.exp(-max(-30.0,
+                                                                 min(30.0, z))))
+                                meg = 1 if rng.rand() < p_meg else 0
+                                lp_meg = (-np.log1p(np.exp(-z)) if meg
+                                          else -np.log1p(np.exp(z)))
+                                act_lp_np[bi, slot] += float(lp_meg)
+                            else:
+                                meg = 0
+                            mega_legal[slot] = mleg
+                            mega_flags[slot] = meg
                             mid = _mon_move_id(st.mons[side][ti], cl)
                             tclass = move_targets.get(mid, "")
                             ts_abs = 0xFF
@@ -356,6 +383,7 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                                          "move_slot": cl,
                                          "target_side": ts_abs,
                                          "target_slot": tsl_abs,
+                                         "mega": meg,
                                          "switch_team_idx": 0})
                         else:
                             kinds[slot] = JOINT_SWITCH
@@ -364,6 +392,7 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                                          "move_slot": 0,
                                          "target_side": 0xFF,
                                          "target_slot": 0xFF,
+                                         "mega": 0,
                                          "switch_team_idx": cl - 4})
                     acts_side[side] = acts
                     dec = {
@@ -376,6 +405,8 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                         "switch_idx": swidxs,
                         "target_rel": tgt_rel,
                         "tgt_bits": tgt_bits,
+                        "mega": mega_flags,
+                        "legal_mega": mega_legal,
                         "legal_move": [int(mk.move_mask[s]) & 0x0F
                                        for s in range(2)],
                         "legal_switch": [int(mk.switch_mask[s]) & 0x3F
@@ -419,11 +450,17 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                 d["win"] = -1
             if d["win"] >= 0:
                 decisions.append(d)
+    n_mega_legal = sum(1 for d in decisions for s in (0, 1)
+                       if d.get("legal_mega", [0, 0])[s])
+    n_mega_used = sum(1 for d in decisions for s in (0, 1)
+                      if d.get("mega", [0, 0])[s])
     return decisions, {"games": len(games), "decisions": len(decisions),
                        "wins_side0": wins, "draws": draws,
                        "turns": total_turns,
                        "cts_games": sum(1 for g in games if not g["is_ots"]),
-                       "ots_games": sum(1 for g in games if g["is_ots"])}
+                       "ots_games": sum(1 for g in games if g["is_ots"]),
+                       "mega_legal": n_mega_legal,
+                       "mega_used": n_mega_used}
 
 
 def _tensors_from_decisions(decs, device):
@@ -456,10 +493,14 @@ def _tensors_from_decisions(decs, device):
                            dtype=torch.float32, device=device)
     win = torch.tensor([d["win"] for d in decs], dtype=torch.float32,
                        device=device)
+    mega = torch.tensor([d.get("mega", [0, 0]) for d in decs],
+                        dtype=torch.float32, device=device)
+    mega_legal = torch.tensor([d.get("legal_mega", [0, 0]) for d in decs],
+                              dtype=torch.long, device=device)
     return {"ids": ids, "floats": fl, "md": md, "iso": iso, "kind": kind,
             "ms": ms, "sw": sw, "trel": trel, "tbits": tbits,
             "mask10": mask10, "old_lp": old_lp, "old_val": old_val,
-            "win": win}
+            "win": win, "mega": mega, "mega_legal": mega_legal}
 
 
 def ppo_update(model, ref_model, decs, args, device, optimizer):
@@ -487,9 +528,12 @@ def ppo_update(model, ref_model, decs, args, device, optimizer):
             old_lp = tensors["old_lp"][idx]
             old_val = tensors["old_val"][idx]
             win = tensors["win"][idx]
+            mega = tensors["mega"][idx]
+            mega_legal = tensors["mega_legal"][idx]
             out = model(ids, fl, is_ots=iso, move_damage=md)
-            new_lp, logp, safe, slot_w, tlogp, tmask, slot_lp, t_lp = \
-                _new_logprob(out, ids, kind, ms, sw, trel, tbits, mask10)
+            new_lp, logp, safe, slot_w, tlogp, tmask, slot_lp, t_lp, mlp = \
+                _new_logprob(out, ids, kind, ms, sw, trel, tbits, mask10,
+                             mega, mega_legal)
             ratio = torch.exp((new_lp - old_lp).clamp(-10.0, 10.0))
             adv = win - torch.sigmoid(old_val)
             if adv.numel() > 1 and float(adv.std()) > 1e-6:
@@ -524,6 +568,16 @@ def ppo_update(model, ref_model, decs, args, device, optimizer):
                 tkl_terms = (rtlogp.exp() * (rtlogp - tlogp)).sum(dim=-1)
                 kl = kl + (tkl_terms * tused).sum() / \
                     tused.sum().clamp(min=1.0)
+                # mega Bernoulli KL (ref || model)
+                pr = torch.sigmoid(rout["mega"].float())
+                pm = torch.sigmoid(out["mega"].float())
+                pr_c = pr.clamp(1e-6, 1.0 - 1e-6)
+                pm_c = pm.clamp(1e-6, 1.0 - 1e-6)
+                mkl = (pr_c * (torch.log(pr_c) - torch.log(pm_c))
+                       + (1.0 - pr_c) * (torch.log1p(-pr_c)
+                                         - torch.log1p(-pm_c)))
+                mkl = mkl * mega_legal.float()
+                kl = kl + mkl.sum() / mega_legal.sum().clamp(min=1.0)
             loss = (policy_loss + args.vf_coef * value_loss
                     - args.ent_coef * entropy + args.kl_coef * kl)
             if ep == 0 and s == 0:
@@ -572,6 +626,8 @@ def main(argv=None) -> int:
     ap.add_argument("--grad-clip", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save-every", type=int, default=2)
+    ap.add_argument("--mega", type=int, default=1,
+                    help="1=自我對戰抽樣 Mega／計入 logprob+KL；0=停用")
     ap.add_argument("--resume", default=None,
                     help="續訓 checkpoint（latest.pt）；--iters 為總 iteration 數")
     ap.add_argument("--device", default="cuda")
@@ -660,6 +716,8 @@ def main(argv=None) -> int:
                 "games": rstats["games"],
                 "decisions": rstats["decisions"],
                 "turns": rstats["turns"],
+                "mega_legal": rstats.get("mega_legal", 0),
+                "mega_used": rstats.get("mega_used", 0),
                 "roll_sec": round(t_roll, 2),
                 "update_sec": round(t_upd, 2),
                 "games_per_sec": round(rstats["games"] / max(t_roll, 1e-6), 2),

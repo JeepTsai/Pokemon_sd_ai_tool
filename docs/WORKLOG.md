@@ -5,6 +5,36 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Showdown WebSocket client＋Mega 時機修正（招式條件 prior，非 always）：本地實戰跑通；v32 prior 仍勝 v31
+
+- **背景／發現**：Reg M-D 屬 Open Team Sheets（Showdown `Open Team Sheets` 需雙方 `/acceptopenteamsheets` 才有 `|showteam|`）；200 場 replay 中 189 場用 Mega。原 PPO r2／eval／client 全強制 `mega=0`，v32 的 mega head 校準漂移（thr0 recall v31 20.8% → v32 11.2%）；但 `always Mega` 會錯過保留 Mega 時機（人類可 Mega 且出招時 71.6% 選 Mega；不 Mega 最大宗為 Protect 679/1434、Detect、Spiky Shield 等保護招，亦含保留威嚇/避雷針/天氣/氣象球情境）。
+- **Showdown client（`deploy/showdown/`）**：
+  - `team.py`：meta MonConfig → packed team（`team_to_packed`；本地 Showdown master `/vtm gen9championsvgc2026regmd` 驗證 team0/team1 合法）＋ team preview 4 帶 2 啟發式（`--team-order` 可覆寫）。
+  - `mirror.py`：每回合以 `parse_log` + `simulate_replay(resync=True, hp_tolerance=100, live_prefix=True)` 重建 C 狀態；`live_prefix` 修正 live 前綴被當 replay 末回合（擊倒後無板凳空槽）問題；無 showteam（對手拒絕 OTS）走 CTS 重建（我方以 `sets_override` 完整配置覆寫、policy 切 `is_ots=False`，20 場 OTS replay 124/124 turn boundary 重建 ok；合成 CTS fallback 測試 ok）。
+  - `agent.py`：Showdown request JSON 為合法權威（disabled/PP、bring-4、active/condition）映射本機 canonical move/team idx；`move <id> [targetLoc] [mega|megax|megay]`／`switch <slot>`／`team <order>` 語法；雙槽不同板凳；`|error|` 重送 default。
+  - `client.py` / `play.py`：WebSocket 登入（`PS_USERNAME`/`PS_PASSWORD` → `/api/login` assertion → `/trn`；無帳密 Guest）、`/utm`+`/search`、`/acceptopenteamsheets`、forceSwitch、對局結束寫 JSONL（含完整 replay log＋bot decisions；可直接 `parse_replay`/`replay_to_sim`）。新增 `websockets>=12` 到 `requirements.txt`。
+- **Mega 修正（不用 always 當正式策略）**：
+  - `OnnxPolicy`／`eval_meta`／`eval_cts_tech`／`gate.py`／client 支援 `mega_mode`：`off / always / head / prior`；`gen_selfplay` 預設 `prior`；`train_ppo.py` 補 Mega 抽樣（`out["mega"]` Bernoulli 納入 joint logprob/PPO ratio/KL-to-ref，`--mega 0|1`）與 mega 使用率統計。
+  - recalibration（`training/bc/train_mega_head.py`，凍結 v32 backbone 只訓 mega 列）：修正 restore 蓋回 mega 列 bug 後 val_loss 1.72→0.535，但只達多數類水準（held-out acc 77.5% vs 多數類 77.1%，slot_out 線性不可分）→ 不採用。
+  - **招式條件先驗 `prior`**：`data/scripts/build_mega_timing_prior.py` 由人類 BC（5048 個 legal-Mega+MOVE 槽）統計 `P(Mega|move_id)` 與 `P(Mega|species_id,move_id)` hierarchical empirical Bayes；`data/static/mega_timing_prior_v1.json`（6.7KB；Protect 0.29／Detect 0.22／Spiky Shield 0.32 保留、Fake Out 0.68／Weather Ball 0.87／Heat Wave 0.88 Mega）。held-out replay 群組 val 準確率 move 82.7%／species_move 84.0%（majority/always 77.1%）。`deploy/inference/mega_prior.py` 共用查表；client 預設 `--mega-mode prior`。
+- **C 模擬器 ablation（50 matchups＝200 場/模式；tech 10 matchups＝60 場；vs=v32 unless noted）**：
+  - v31 always vs v31 off：OTS **56.0%**（112–88）、CTS **57.5%**（115–85）、tech 51.7%。
+  - v32 always vs v31 always：OTS **52.5%**（105–95）、CTS **57.5%**（115–85）、tech **65.0%**（39–21）→ PASS。
+  - v32 head(-2) vs v31 head(-2)：OTS 58.0%、CTS 57.5%、tech 60.0% → PASS。
+  - v32 always vs v32 head(-2)：OTS 58.0%、CTS 60.5%、tech 45.0%；vs head(-3)：OTS 63.0%、CTS 57.0%、tech 41.7% → v32 mega head 時機太差。
+  - v32 prior vs v32 off：OTS **57.0%**（114–86）、CTS **58.5%**（117–83）、tech 56.7%（34–26）。
+  - v32 prior vs v32 always：OTS 51.0%、CTS 50.5%、tech 41.7%（60 場小樣本）→ meta 打平，prior 保留人類時機。
+  - **v32 prior vs v31 prior：OTS 52.5%（105–95）、CTS 55.0%（110–90）、tech 61.7%（37–23）→ PASS，維持 v32 checkpoint。**
+- **整合驗證**：
+  - `deploy/showdown/test_showdown_client.py` 7 tests OK；`data/scripts/test_replay_to_sim.py` 19 OK；`test_parse_replay.py` 11 OK。
+  - 本地 Showdown master（含 Reg M-D）雙 bot 完整對局（OTS accept→showteam 鏡像→Mega `move ... mega`→forceSwitch→win/loss→JSONL 落盤）；prior 預設局（`move ... mega` 正常）與 always/head 局皆跑完；保存 log `parse_replay_record` + `simulate_replay` 6/6 turns status ok。
+  - `gen_selfplay.py --mega-mode prior` smoke：2 場 56 rows、6 legal Mega 槽只 Mega 4 次；OT S `gen_selfplay --mega-mode always` smoke 8/8 legal Mega 被使用。
+- **變更檔案**：新增 `deploy/showdown/{__init__,team,mirror,agent,client,play,test_showdown_client}.py`、`deploy/showdown/README.md`、`deploy/inference/mega_prior.py`、`data/scripts/build_mega_timing_prior.py`、`data/static/mega_timing_prior_v1.json`、`training/bc/train_mega_head.py`、`.opencode/plans/005-showdown-live-client.md`；修改 `deploy/inference/policy.py`、`deploy/eval/{eval_meta,eval_cts_tech,gate}.py`、`data/scripts/replay_to_sim.py`、`training/selfplay/{gen_selfplay,train_ppo}.py`、`deploy/README.md`、`requirements.txt`、`.opencode/plans/004-self-play-rl.md`。
+- **待辦 / 風險**：正式天梯需設定 `PS_USERNAME`/`PS_PASSWORD` 才可 rated（Guest 僅本地/除錯）；client OTS 需對手亦同意，否則走 CTS 近似重建；v32 的 action 強度在 Mega 世界優勢較小（prior gate OTS 52.5%、CTS 55.0%）；長期應訓練 action-conditioned mega head（或帶 chosen-move 特徵）並以 Mega-aware PPO/AWR 產出 v33；`train_ppo.py --mega 1` 目前用模型 mega head 抽樣，尚未用 prior 行為策略。temp ONNX 仍為 `kaggle_export/output_ppo2/bc_v32.onnx`；`checkpoints/bc_v1_mixed/best.pt`＝v32。
+- **Commit**：<待填>。
+
+---
+
 ## 2026-12-21｜Stage 3.2 PPO r2：擊敗 v31（OTS 56.5%／CTS 60.8%／tech 66.7%）→ 升為 v32 checkpoint
 
 - **程式新增**：

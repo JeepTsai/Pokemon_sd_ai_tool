@@ -8,6 +8,22 @@ expectimax/  1–2 回合深度受限 Expectimax / MCTS 搜尋層（Phase 3）
 eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 ```
 
+## Showdown 天梯客戶端（`deploy/showdown/`）
+
+- `python deploy/showdown/play.py --onnx bc_v32.onnx --format
+  gen9championsvgc2026regmd --pool data/static/meta_teams_ots.json
+  --team-index 0 --games 1 --out data/raw/showdown_live/live.jsonl`
+- 流程：WebSocket 登入（`PS_USERNAME`/`PS_PASSWORD` 或 Guest）→ `/utm`+
+  `/search` → `|/acceptopenteamsheets` 請求 OTS → 以 `parse_replay`+
+  `replay_to_sim` 重建每回合 C 狀態（`live_prefix=True`）→ `OnnxPolicy`
+  （obs_blend W=1.0）決策 → 以 Showdown request JSON 過濾合法動作（bring-4、
+  disabled/PP）並轉 `move/switch/team` 指令 → 對局結束寫出 replay JSONL。
+- Mega 時機：`--mega-mode prior`（預設，招式條件式人類時機先驗
+  `data/static/mega_timing_prior_v1.json`；Protect/Detect 等保留 Mega）、
+  `head`（mega head logit>門檻）、`always`（診斷）／`off`；支援
+  `canMegaEvo/X/Y` → ` mega/megax/megay`。
+- 細節、本地 master 伺服器整合測試與已知限制見 `deploy/showdown/README.md`。
+
 ## 正式推論策略模組（`deploy/inference/policy.py`）
 
 - `OnnxPolicy(onnx_paths, is_ots=True, target_mode="obs_blend",

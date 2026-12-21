@@ -67,11 +67,23 @@ def main(argv=None) -> int:
     ap.add_argument("--min-ots", type=float, default=0.52)
     ap.add_argument("--min-cts", type=float, default=0.52)
     ap.add_argument("--min-tech", type=float, default=0.47)
+    ap.add_argument("--a-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--b-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
     ap.add_argument("--out", default=None, help="輸出 JSON 路徑")
     args = ap.parse_args(argv)
 
-    common_t = ["--a-target-mode", "obs_blend", "--a-damage-weight", "1.0",
-                "--b-target-mode", "obs_blend", "--b-damage-weight", "1.0"]
+    common_t = [
+        "--a-target-mode", "obs_blend", "--a-damage-weight", "1.0",
+        "--b-target-mode", "obs_blend", "--b-damage-weight", "1.0",
+        "--a-mega-mode", args.a_mega_mode,
+        "--b-mega-mode", args.b_mega_mode,
+        "--a-mega-threshold", str(args.a_mega_threshold),
+        "--b-mega-threshold", str(args.b_mega_threshold),
+    ]
     ots = _run([EVAL_META, "--a", args.cand, "--b", args.ref,
                 "--matchups", str(args.matchups), "--ots", "1",
                 "--seed", str(args.seed)] + common_t)
@@ -80,7 +92,11 @@ def main(argv=None) -> int:
                 "--seed", str(args.seed)] + common_t)
     tech = _run([EVAL_TECH, "--a", args.cand, "--b", args.ref,
                  "--matchups", str(args.tech_matchups),
-                 "--seed", str(args.tech_seed)])
+                 "--seed", str(args.tech_seed),
+                 "--a-mega-mode", args.a_mega_mode,
+                 "--b-mega-mode", args.b_mega_mode,
+                 "--a-mega-threshold", str(args.a_mega_threshold),
+                 "--b-mega-threshold", str(args.b_mega_threshold)])
 
     res = {
         "cand": args.cand,

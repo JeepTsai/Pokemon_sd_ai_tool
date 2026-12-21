@@ -86,6 +86,12 @@ def main(argv=None) -> int:
     ap.add_argument("--ots", type=int, default=0)
     ap.add_argument("--seed", type=int, default=900)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--a-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--b-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
     args = ap.parse_args(argv)
     with open(args.tech_pool, encoding="utf-8") as fp:
         tech_data = json.load(fp)
@@ -108,10 +114,12 @@ def main(argv=None) -> int:
     opp_cfgs = [em.team_to_cfgs(t) for t in uniq]
     pol_a = polmod.OnnxPolicy(
         [p.strip() for p in args.a.split(",") if p.strip()],
-        is_ots=bool(args.ots), target_mode="obs_blend", damage_weight=1.0)
+        is_ots=bool(args.ots), target_mode="obs_blend", damage_weight=1.0,
+        mega_mode=args.a_mega_mode, mega_threshold=args.a_mega_threshold)
     pol_b = polmod.OnnxPolicy(
         [p.strip() for p in args.b.split(",") if p.strip()],
-        is_ots=bool(args.ots), target_mode="obs_blend", damage_weight=1.0)
+        is_ots=bool(args.ots), target_mode="obs_blend", damage_weight=1.0,
+        mega_mode=args.b_mega_mode, mega_threshold=args.b_mega_threshold)
     import replay_to_sim as r2s
     tables = r2s.StaticTables()
     aqua_jet_id = tables.move_id("Aqua Jet")

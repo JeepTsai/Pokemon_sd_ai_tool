@@ -198,9 +198,40 @@
   iter60（11,740,119B）；ONNX 在 temp
   `kaggle_export/output_ppo2/bc_v32.onnx`（4,227,375B）。iter50/40 亦過
   gate 但 CTS meta/tech 間權衡較差，選 iter60（整體趨勢隨 iters 上升）。
-- **待辦**：PPO 目前僅更新 action/target/value，mega/tera 在 rollout 與
-  評估中皆未啟用；下一步可加 league（對手池含 v31/歷史 checkpoint）、
-  校正 critic、或開始 Showdown WebSocket client 實戰驗證。
+- **待辦（已完成）**：PPO 現在已納入 Mega（rollout Bernoulli 抽樣＋joint
+  logprob/PPO ratio/KL-to-ref；`--mega 0|1`）；mega/tera 原本全關閉的偏差
+  已用 Showdown client／eval 的 Mega 模式修正（見下節與 `005` 設計文件）。
+- **Mega bias 修正（2026-12-21）**：
+  - 發現：Reg M-D 200 場 replay 中 189 場使用 Mega；人類可 Mega 且出招時
+    71.6% 選 Mega，但 PPO r2 的 rollout/gate 全強制 mega=0，mega head 校準
+    漂移（thr0 recall v31 20.8% → v32 11.2%）。修正前 gate 都在無 Mega
+    世界量測（v32 vs v31：OTS 54.5／CTS 60.5／tech 60.0）。
+  - `OnnxPolicy`／eval_meta／eval_cts_tech／gate／client 新增 mega mode：
+    `off`、`always`、`head`、**`prior`**（招式/物種條件式人類時機先驗）。
+  - **flip ablation（v32 同模型，50 matchups＝200 場/模式）**：
+    - v31 always vs v31 off：OTS **56.0%**（112–88）、CTS **57.5%**
+      （115–85）、tech 51.7% → Mega 本身約 +7.5pp。
+    - v32 vs v31（雙方 always Mega）：OTS **52.5%**、CTS **57.5%**、
+      tech **65.0%** → 仍全數過 gate（優勢較無 Mega 世界縮小）。
+    - v32 vs v31（雙方 head thr -2）：OTS **58.0%**、CTS **57.5%**、
+      tech **60.0%**。
+    - v32 always vs v32 head(-2/-3)：always OTS 58.0/63.0%、CTS 60.5/57.0%
+      → v32 mega head 時機選擇校準太差，不能直接用。
+    - recalibration（凍結 backbone 只訓 mega row）失敗：held-out 只達
+      多數類水準（slot_out 對時機線性不可分），不採用。
+    - **招式條件式先驗 `prior`**（人類 BC 統計 + hierarchical empirical
+      Bayes；Protect 0.29／Detect 0.22／Spiky Shield 0.32 → 保留 Mega；
+      Fake Out 0.68／Weather Ball 0.87／Heat Wave 0.88 → Mega；held-out
+      replay val 84.0% vs always/多數類 77.1%）：
+      - v32 prior vs v32 off：OTS **57.0%**、CTS **58.5%**、tech **56.7%**
+        → Mega 增益保留。
+      - v32 prior vs v32 always：OTS 51.0%、CTS 50.5%、tech 41.7%（60 場
+        小樣本）→ meta 幾乎打平，但 prior 符合人類保留 Mega 時機。
+      - v32 prior vs v31 prior：OTS **52.5%**（105–95）、CTS **55.0%**
+        （110–90）、tech **61.7%**（37–23）→ 全數 PASS，維持 v32。
+  - `gen_selfplay.py` 預設 `--mega-mode prior`；`train_ppo.py` 新增 `--mega`
+    （Mega 抽樣納入 logprob/ratio/KL）；`data/static/mega_timing_prior_v1.json`
+    由 `data/scripts/build_mega_timing_prior.py` 產生。
 
 ## 7. 下一步具體工作（順序）
 

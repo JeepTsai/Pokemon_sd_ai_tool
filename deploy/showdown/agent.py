@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""agent.py — 將 Showdown request JSON 轉成合法 `/choose` 指令並以 v32 決策。
+
+核心原则：
+- 策略強度來自 `OnnxPolicy`（v32 ONNX + obs_blend W=1.0）讀取 C 模擬器
+  鏡像狀態（`sim.encode` / `move_damage_features`）。
+- 但合法動作以 **Showdown request JSON 為權威**（moves 的 disabled/PP、
+  side.pokemon 的 active/condition、bring-4 限制），再映射回本機 canonical
+  move slot（招式按 move_id 升冪）與 team index；只在 Showdown 允許的類別中
+  取模型 argmax。
+- target 以 `OnnxPolicy._pick_target`（obs_blend）挑選；輸出 choice 字串時
+  依 Showdown 語法（`move <moveid> [targetLoc]`、`switch <1-based slot>`、
+  `team <positions>`）轉換，相鄰隊友為負、對手為正。
+- 任何鏡像失敗或無合法動作 → 回傳 None，由 client 送 `default` 安全後備。
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                    os.pardir, os.pardir))
+for _p in (REPO, os.path.join(REPO, "data", "scripts"),
+           os.path.join(REPO, "deploy", "inference")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import parse_replay as pr  # noqa: E402
+from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
+from mirror import build_mirror_state, log_turn_number  # noqa: E402
+from mega_prior import mega_prior_prob  # noqa: E402
+from team import choose_team_order  # noqa: E402
+
+SHOWDOWN_CHOOSABLE_TARGETS = {
+    "normal", "any", "adjacentally", "adjacentallyorself", "adjacentfoe",
+}
+
+
+def _species_match(cfg_a_name: str, cfg_b_name: str) -> bool:
+    return pr.to_id(cfg_a_name) == pr.to_id(cfg_b_name)
+
+
+def _request_pokemon_hp_frac(entry: dict) -> float:
+    cond = str(entry.get("condition") or "")
+    if "fnt" in cond:
+        return 0.0
+    hp = cond.split(" ", 1)[0]
+    if "/" not in hp:
+        return 1.0
+    try:
+        cur, mx = hp.split("/", 1)
+        cur = float(cur)
+        mx = float(mx)
+        return cur / mx if mx > 0 else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _request_side_entries(request: dict) -> list[dict]:
+    side = request.get("side") or {}
+    return list(side.get("pokemon") or [])
+
+
+def _entry_species(entry: dict) -> str:
+    det = entry.get("details") or ""
+    if det:
+        return pr.parse_details(det).get("species") or ""
+    ident = entry.get("ident") or ""
+    if ": " in ident:
+        return ident.split(": ", 1)[1]
+    return ""
+
+
+def map_team_indices_to_request(request: dict, state, side: int,
+                                names) -> tuple[dict, dict]:
+    """本機 team index ↔ request.side.pokemon index（以 species 配對）。
+
+    回傳 (local_to_req, req_to_local)。
+    """
+    entries = _request_side_entries(request)
+    l2r, r2l = {}, {}
+    local_species = []
+    for ti in range(6):
+        cfg = state.mons[side][ti].cfg
+        if int(cfg.species_id) == 0:
+            local_species.append("")
+        else:
+            local_species.append(names.name_of_cfg(cfg))
+    for ri, ent in enumerate(entries):
+        sp = _entry_species(ent)
+        if not sp:
+            continue
+        for ti, lsp in enumerate(local_species):
+            if not lsp or ti in l2r:
+                continue
+            if _species_match(lsp, sp):
+                l2r[ti] = ri
+                r2l[ri] = ti
+                break
+    return l2r, r2l
+
+
+def allowed_classes_from_request(request: dict, state, side: int, slot: int,
+                                 tables, names) -> tuple[set, list]:
+    """依 Showdown request 產生本機 action class 合法集合（0..9）。"""
+    allowed = set()
+    active = request.get("active") or []
+    act = active[slot] if slot < len(active) else None
+    ti = int(state.active_slots[side][slot])
+    if ti < 0:
+        return allowed, []
+    if not isinstance(act, dict):
+        return allowed, []
+    if act.get("commanding") or act.get("reviving"):
+        return allowed, []
+    # --- moves（map request move id -> 本機 canonical slot）---
+    enabled_ids = set()
+    for mv in act.get("moves") or []:
+        if not isinstance(mv, dict):
+            continue
+        if mv.get("disabled"):
+            continue
+        pp = mv.get("pp")
+        if pp is not None and int(pp) <= 0:
+            continue
+        mid_txt = pr.to_id(mv.get("id") or mv.get("move") or "")
+        if mid_txt:
+            enabled_ids.add(mid_txt)
+    mon = state.mons[side][ti]
+    if int(mon.transformed):
+        moves = [int(mon.trans_moves[k]) for k in range(4)]
+    else:
+        moves = [int(mon.cfg.moves[k]) for k in range(4)]
+    for k in range(4):
+        mid = moves[k]
+        if mid <= 0:
+            continue
+        mname = names.moves.get(mid, "")
+        if not mname:
+            continue
+        if pr.to_id(mname) in enabled_ids:
+            allowed.add(k)
+    # --- switches（request.side.pokemon 中非 active、未擊倒的板凳）---
+    l2r, _ = map_team_indices_to_request(request, state, side, names)
+    entries = _request_side_entries(request)
+    for ti_m, ri in l2r.items():
+        if ti_m == ti:
+            continue
+        if ti_m == int(state.active_slots[side][1 - slot]):
+            continue
+        ent = entries[ri]
+        if ent.get("active"):
+            continue
+        if _request_pokemon_hp_frac(ent) <= 0.0:
+            continue
+        allowed.add(4 + ti_m)
+    return allowed, [moves[k] if k < 4 else 0 for k in range(4)]
+
+
+def choose_move_choice(agent, request: dict, lines, battle_id: str):
+    """回傳 (choice_str_or_None, info_dict)。"""
+    sim = agent.sim
+    tables = agent.tables
+    names = agent.names
+    policy = agent.policy
+    side = agent.side
+    rng = agent.rng
+    our_side_key = "p1" if side == 0 else "p2"
+    mir = build_mirror_state(
+        sim, tables, battle_id, lines,
+        cts_our_sets=getattr(agent, "our_sets", None),
+        our_side_key=our_side_key)
+    info = {
+        "turn": mir.get("turn"),
+        "sim_ok": mir.get("ok"),
+        "sim_status": (mir.get("report") or {}).get("status"),
+        "sim_reason": (mir.get("report") or {}).get("reason"),
+        "source": None,
+        "classes": None,
+        "is_ots": mir.get("is_ots"),
+    }
+    if not mir["ok"]:
+        info["source"] = "fallback"
+        return None, info
+    # 對手未同意 OTS → 改用 CTS 觀測模式（is_ots=False）
+    policy.is_ots = bool(mir.get("is_ots", True))
+    state = mir["state"]
+    (act_logits, tgt_logits, val_logit, ids, floats,
+     mega_logits, _tera_logits) = policy._forward(sim, state, side)
+    allowed_by_slot = []
+    for slot in range(2):
+        allowed, _ = allowed_classes_from_request(
+            request, state, side, slot, tables, names)
+        allowed_by_slot.append(allowed)
+    # active slots 皆需合法動作；若無任何合法動作 → 安全後備 default
+    active_slots = [s for s in range(2)
+                    if int(state.active_slots[side][s]) >= 0
+                    and request.get("active") and s < len(request["active"])
+                    and isinstance(request["active"][s], dict)
+                    and not request["active"][s].get("commanding")
+                    and not request["active"][s].get("reviving")]
+    for s in active_slots:
+        if not allowed_by_slot[s]:
+            info["source"] = "fallback"
+            info["reason"] = f"slot{s}_no_allowed"
+            return None, info
+    chosen = [None, None]
+    for slot in range(2):
+        allowed = allowed_by_slot[slot]
+        if slot not in active_slots or not allowed:
+            chosen[slot] = None
+            continue
+        best = max(allowed,
+                   key=lambda c: float(act_logits[slot, c]))
+        chosen[slot] = best
+    # 不可兩個槽同時換到同一隻板凳
+    if (chosen[0] is not None and chosen[1] is not None
+            and chosen[0] >= 4 and chosen[1] >= 4
+            and chosen[0] == chosen[1]):
+        allowed1 = allowed_by_slot[1] - {chosen[0]}
+        if allowed1:
+            chosen[1] = max(allowed1,
+                            key=lambda c: float(act_logits[1, c]))
+    # 組裝行動 dict（target 用 policy._pick_target / obs_blend）
+    acts = []
+    for slot in range(2):
+        cls = chosen[slot]
+        if cls is None:
+            acts.append({"kind": JOINT_NONE, "move_slot": 0,
+                         "target_side": 0xFF, "target_slot": 0xFF,
+                         "mega": 0, "tera": 0, "switch_team_idx": 0})
+            continue
+        a = policy._action_for_class(
+            sim, state, side, slot, cls, tgt_logits, rng, ids, floats)
+        if (cls < 4 and request_mega_event(request, slot) is not None
+                and getattr(policy, "mega_mode", "off") != "off"):
+            mode = policy.mega_mode
+            if mode == "always":
+                a["mega"] = 1
+            elif mode == "head":
+                thr = float(getattr(policy, "mega_threshold", -2.0))
+                if float(mega_logits[slot]) > thr:
+                    a["mega"] = 1
+            elif mode == "prior":
+                ti_m = int(state.active_slots[side][slot])
+                if ti_m >= 0:
+                    mon_m = state.mons[side][ti_m]
+                    mid_m = (int(mon_m.trans_moves[cls])
+                             if int(mon_m.transformed)
+                             else int(mon_m.cfg.moves[cls]))
+                    p_meg = mega_prior_prob(
+                        int(mon_m.cfg.species_id), int(mid_m))
+                    thr = float(getattr(policy, "mega_prob_threshold", 0.5))
+                    if p_meg >= thr:
+                        a["mega"] = 1
+        acts.append(a)
+    choice, reason = format_choice_from_actions(
+        agent, state, request, acts, active_slots)
+    if choice is None:
+        info["source"] = "fallback"
+        info["reason"] = reason
+        return None, info
+    info["source"] = "model"
+    info["classes"] = chosen
+    info["value_logit"] = float(val_logit)
+    return choice, info
+
+
+def request_mega_event(request: dict, slot: int):
+    """Showdown request.active[slot] 的 Mega 可用性 → 指令後綴字串。"""
+    active = request.get("active") or []
+    if slot >= len(active) or not isinstance(active[slot], dict):
+        return None
+    act = active[slot]
+    if act.get("canMegaEvo"):
+        return "mega"
+    if act.get("canMegaEvoX"):
+        return "megax"
+    if act.get("canMegaEvoY"):
+        return "megay"
+    return None
+
+
+def format_choice_from_actions(agent, state, request, acts,
+                               active_slots=None):
+    """把本機 action dict[2] 轉成 Showdown choice 字串。
+
+    回傳 (choice_str_or_None, reason_or_None)。
+    """
+    names = agent.names
+    tables = agent.tables
+    side = int(agent.side)
+    if active_slots is None:
+        active_slots = [s for s in range(2)
+                        if int(state.active_slots[side][s]) >= 0]
+    parts = []
+    l2r, _ = map_team_indices_to_request(request, state, side, names)
+    for slot in range(2):
+        a = acts[slot]
+        if slot not in active_slots:
+            parts.append("pass")
+            continue
+        if a["kind"] == JOINT_MOVE:
+            ti = int(state.active_slots[side][slot])
+            mon = state.mons[side][ti]
+            ms = int(a["move_slot"])
+            mid = int(mon.trans_moves[ms]) if int(mon.transformed) \
+                else int(mon.cfg.moves[ms])
+            mname = names.moves.get(mid, "")
+            if not mname:
+                return None, f"slot{slot}_unknown_move"
+            m_id = pr.to_id(mname)
+            tcls = tables.move_target.get(mid, "")
+            tgt_txt = ""
+            if tcls in SHOWDOWN_CHOOSABLE_TARGETS:
+                ts = int(a["target_side"])
+                tsl = int(a["target_slot"])
+                if ts in (0, 1) and tsl in (0, 1):
+                    loc = -(tsl + 1) if ts == side else (tsl + 1)
+                    tgt_txt = f" {loc}"
+                else:
+                    return None, f"slot{slot}_missing_target"
+            mega_txt = ""
+            if int(a.get("mega", 0)):
+                ev = request_mega_event(request, slot)
+                if ev:
+                    mega_txt = f" {ev}"
+            parts.append(f"move {m_id}{tgt_txt}{mega_txt}")
+        elif a["kind"] == JOINT_SWITCH:
+            ti = int(a["switch_team_idx"])
+            ri = l2r.get(ti)
+            if ri is None:
+                return None, f"slot{slot}_switch_unmapped"
+            parts.append(f"switch {ri + 1}")
+        else:
+            return None, f"slot{slot}_none"
+    return ", ".join(parts), None
+
+
+def choose_force_switch(request: dict):
+    """擊倒替換：選 request.side.pokemon 中非 active 且存活、HP% 最高者。"""
+    fs = request.get("forceSwitch") or []
+    entries = _request_side_entries(request)
+    bench = []
+    for ri, ent in enumerate(entries):
+        if ent.get("active"):
+            continue
+        frac = _request_pokemon_hp_frac(ent)
+        if frac <= 0.0:
+            continue
+        bench.append((frac, ri))
+    bench.sort(key=lambda x: (-x[0], x[1]))
+    parts = []
+    used = set()
+    for slot, need in enumerate(fs):
+        if not need:
+            continue
+        pick = None
+        for frac, ri in bench:
+            if ri not in used:
+                pick = ri
+                break
+        if pick is None:
+            return None
+        used.add(pick)
+        parts.append(f"switch {pick + 1}")
+    if not parts:
+        return None
+    return ", ".join(parts)
+
+
+def choose_team_preview(agent, request: dict, lines):
+    """團隊預覽：選 4 帶 2 先發並回傳 `team ...` 字串。"""
+    max_choose = int(request.get("maxChosenTeamSize") or 4)
+    if agent.team_order:
+        order = list(agent.team_order)[:max_choose]
+        return "team " + "".join(str(i + 1) for i in order)
+    # 對手 showteam（從累積 protocol 行取另一側）
+    opp_side = "p2" if agent.side == 0 else "p1"
+    opp_species = []
+    for line in lines:
+        if line.startswith(f"|showteam|{opp_side}|"):
+            packed = line.split("|", 3)[3] if line.count("|") >= 3 else ""
+            for s in pr.unpack_showteam(packed):
+                opp_species.append(s.get("species", ""))
+            break
+    order = choose_team_order(agent.our_team_dicts, opp_species,
+                              max_choose, agent.names)
+    return "team " + "".join(str(i + 1) for i in order)

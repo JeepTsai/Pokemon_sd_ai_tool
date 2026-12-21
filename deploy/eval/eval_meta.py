@@ -25,11 +25,13 @@ import numpy as np
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                     os.pardir, os.pardir))
-for _p in (REPO, os.path.join(REPO, "data", "scripts")):
+for _p in (REPO, os.path.join(REPO, "data", "scripts"),
+           os.path.join(REPO, "deploy", "inference")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import cts_move_prior as cts_prior  # noqa: E402
+from mega_prior import mega_prior_prob  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 from bindings import JointChoice, MonConfig, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
@@ -278,7 +280,8 @@ def _move_action_damage_score(sim, st, side, slot, move_slot, move_id,
 
 def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                   greedy=True, switch_bias=0.0, target_mode="model",
-                  damage_weight=2.0, action_damage_weight=0.0):
+                  damage_weight=2.0, action_damage_weight=0.0,
+                  mega_mode="off", mega_threshold=-2.0):
     ids, floats = sim.encode(st, perspective=side, is_ots=bool(is_ots))
     feeds = {
         "ids": ids.astype(np.int64)[None, :],
@@ -289,6 +292,7 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
     sess_list = sess if isinstance(sess, (list, tuple)) else [sess]
     act_acc = None
     tgt_acc = None
+    mega_acc = None
     md = None
     fp = None
     for s in sess_list:
@@ -307,10 +311,13 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
         outs = s.run(None, sfeeds)
         a = outs[0][0].astype(np.float32)
         t = outs[1][0].astype(np.float32)
+        m = outs[2][0].astype(np.float32)
         act_acc = a if act_acc is None else act_acc + a
         tgt_acc = t if tgt_acc is None else tgt_acc + t
+        mega_acc = m if mega_acc is None else mega_acc + m
     act_logits = act_acc / len(sess_list)
     tgt_logits = tgt_acc / len(sess_list)
+    mega_logits = mega_acc / len(sess_list)
     if switch_bias:
         act_logits = act_logits + np.array(
             [0.0, 0.0, 0.0, 0.0, switch_bias, switch_bias, switch_bias,
@@ -355,6 +362,19 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                 obs_ids=ids, obs_floats=floats)
             act["target_side"] = ts
             act["target_slot"] = tslot
+            # Mega 宣告：需 C 合法 mask bit＋模式
+            if ((int(mask.mega_mask) >> slot) & 1) and \
+                    mega_mode != "off":
+                if mega_mode == "always":
+                    act["mega"] = 1
+                elif (mega_mode == "head"
+                      and float(mega_logits[slot]) > mega_threshold):
+                    act["mega"] = 1
+                elif mega_mode == "prior":
+                    p_meg = mega_prior_prob(
+                        int(st.mons[side][ti].cfg.species_id), int(mid))
+                    if p_meg >= 0.5:
+                        act["mega"] = 1
         else:
             act["kind"] = JOINT_SWITCH
             act["switch_team_idx"] = chosen - 4
@@ -460,7 +480,9 @@ def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
              move_targets, rng, bias_by_side=(0.0, 0.0),
              target_mode_by_side=("model", "model"),
              damage_weight_by_side=(2.0, 2.0),
-             action_weight_by_side=(0.0, 0.0), max_turns=80):
+             action_weight_by_side=(0.0, 0.0),
+             mega_mode_by_side=("off", "off"),
+             mega_threshold_by_side=(-2.0, -2.0), max_turns=80):
     st = sim.reset(team_a, team_b, tuple(leads), seed=seed)
     for _turn in range(max_turns):
         if int(st.game_over) != 0:
@@ -476,7 +498,9 @@ def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
                     greedy=True, switch_bias=float(bias_by_side[side]),
                     target_mode=target_mode_by_side[side],
                     damage_weight=float(damage_weight_by_side[side]),
-                    action_damage_weight=float(action_weight_by_side[side]))
+                    action_damage_weight=float(action_weight_by_side[side]),
+                    mega_mode=mega_mode_by_side[side],
+                    mega_threshold=float(mega_threshold_by_side[side]))
         ch = JointChoice()
         fill_choice(ch, acts)
         rc = sim.step(st, ch)
@@ -524,6 +548,13 @@ def main():
     ap.add_argument("--a-action-weight", type=float, default=0.0,
                     help="OTS move 候選 logit 加 action_weight×傷害分數")
     ap.add_argument("--b-action-weight", type=float, default=0.0)
+    ap.add_argument("--a-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"),
+                    help="A 的 Mega 宣告：off/always/head/prior（招式條件先驗）")
+    ap.add_argument("--b-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
     args = ap.parse_args()
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -589,6 +620,9 @@ def main():
                                 args.b_damage_weight)
                     aweights = (args.a_action_weight,
                                 args.b_action_weight)
+                    mmodes = (args.a_mega_mode, "off")
+                    mthresh = (args.a_mega_threshold,
+                               args.b_mega_threshold)
                 elif a_side == 0:
                     sess_by_side = {0: sa, 1: sb}
                     a_side_eff = 0
@@ -598,6 +632,9 @@ def main():
                                 args.b_damage_weight)
                     aweights = (args.a_action_weight,
                                 args.b_action_weight)
+                    mmodes = (args.a_mega_mode, args.b_mega_mode)
+                    mthresh = (args.a_mega_threshold,
+                               args.b_mega_threshold)
                 else:
                     sess_by_side = {0: sb, 1: sa}
                     a_side_eff = 1
@@ -607,16 +644,22 @@ def main():
                                 args.a_damage_weight)
                     aweights = (args.b_action_weight,
                                 args.a_action_weight)
+                    mmodes = (args.b_mega_mode, args.a_mega_mode)
+                    mthresh = (args.b_mega_threshold,
+                               args.a_mega_threshold)
                 configs.append((t0, t1, leads, sess_by_side, a_side_eff,
-                                biases, tmodes, tweights, aweights))
+                                biases, tmodes, tweights, aweights,
+                                mmodes, mthresh))
             for (t0, t1, leads, sess_by_side, a_side, biases,
-                 tmodes, tweights, aweights) in configs:
+                 tmodes, tweights, aweights, mmodes, mthresh) in configs:
                 w = run_game(sim, t0, t1, leads, seed, sess_by_side,
                              bool(args.ots), mt, rng,
                              bias_by_side=biases,
                              target_mode_by_side=tmodes,
                              damage_weight_by_side=tweights,
-                             action_weight_by_side=aweights)
+                             action_weight_by_side=aweights,
+                             mega_mode_by_side=mmodes,
+                             mega_threshold_by_side=mthresh)
                 if w == -1:
                     draws += 1
                 elif w == a_side:

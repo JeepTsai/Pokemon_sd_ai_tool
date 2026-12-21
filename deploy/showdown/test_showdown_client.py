@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""test_showdown_client.py — deploy/showdown 離線測試（不依賴網路/外部資料）。
+
+驗證：
+  - team_to_packed roundtrip（meta pool → packed → unpack_showteam）
+  - choose_team_order 回傳合法 4 帶 2 順序
+  - mirror 由合成 live protocol log 重建 turn 1 狀態（含 OTS showteam）
+  - allowed_classes_from_request（disabled move 過濾、bring-4 板凳限制）
+  - choose_move_choice 的 Showdown choice 語法（move/targetLoc/switch）
+  - choose_force_switch 與 choose_team_preview
+
+執行：python deploy/showdown/test_showdown_client.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
+for p in (HERE, REPO, os.path.join(REPO, "data", "scripts"),
+          os.path.join(REPO, "deploy", "inference")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import numpy as np  # noqa: E402
+import parse_replay as pr  # noqa: E402
+import replay_to_sim as r2s  # noqa: E402
+from bindings import Sim  # noqa: E402
+from bindings.sim import (JOINT_MOVE, JOINT_NONE,  # noqa: E402
+                          JOINT_SWITCH)
+from policy import OnnxPolicy, load_move_targets  # noqa: E402
+
+from agent import (allowed_classes_from_request,  # noqa: E402
+                   choose_force_switch, choose_move_choice,
+                   choose_team_preview, format_choice_from_actions)
+from mirror import build_mirror_state  # noqa: E402
+from team import (StaticNames, choose_team_order,  # noqa: E402
+                  meta_team_to_sets, team_to_packed)
+
+
+class FakePolicy(OnnxPolicy):
+    """不載 ONNX 的測試替身：偏好指定 action class 的 logits。"""
+
+    def __init__(self, cls0=0, cls1=0, tgt_rel0=2, tgt_rel1=3,
+                 mega_logits=(-5.0, -5.0), mega_mode="off",
+                 mega_threshold=-2.0, mega_prob_threshold=0.5):
+        self.move_targets = load_move_targets()
+        self.target_mode = "model"
+        self.damage_weight = 0.0
+        self.switch_bias = 0.0
+        self.greedy = True
+        self.is_ots = True
+        self.cls = (int(cls0), int(cls1))
+        self.tgt_rel = (int(tgt_rel0), int(tgt_rel1))
+        self.mega_logits = np.array(mega_logits, dtype=np.float32)
+        self.mega_mode = mega_mode
+        self.mega_threshold = float(mega_threshold)
+        self.mega_prob_threshold = float(mega_prob_threshold)
+
+    def _forward(self, sim, st, side):
+        ids, floats = sim.encode(st, perspective=side, is_ots=True)
+        act = np.full((2, 10), -5.0, dtype=np.float32)
+        act[0, self.cls[0]] = 10.0
+        act[1, self.cls[1]] = 10.0
+        tgt = np.full((2, 4), -5.0, dtype=np.float32)
+        tgt[0, self.tgt_rel[0]] = 5.0
+        tgt[1, self.tgt_rel[1]] = 5.0
+        return (act, tgt, 0.0, ids, floats, self.mega_logits.copy(),
+                np.zeros(2, dtype=np.float32))
+
+
+class ShowdownClientOfflineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.names = StaticNames()
+        with open(os.path.join(REPO, "data", "static",
+                               "meta_teams_ots.json"),
+                  encoding="utf-8") as fp:
+            cls.pool = json.load(fp)["teams"]
+        cls.tables = r2s.StaticTables()
+        cls.sim_cm = Sim(ruleset=False)
+        cls.sim = cls.sim_cm.__enter__()
+        cls.packed0 = team_to_packed(cls.pool[0], cls.names)
+        cls.packed1 = team_to_packed(cls.pool[1], cls.names)
+        cls.sets0 = pr.unpack_showteam(cls.packed0)
+        cls.sets1 = pr.unpack_showteam(cls.packed1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.sim_cm.__exit__(None, None, None)
+
+    def _base_lines(self, leads0=(0, 1), leads1=(0, 1)):
+        s0 = [s["species"] for s in self.sets0]
+        s1 = [s["species"] for s in self.sets1]
+        lines = [
+            "|player|p1|TesterA|1|1000",
+            "|player|p2|TesterB|2|1000",
+            "|gametype|doubles", "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rated|", "|clearpoke",
+            "|teampreview|4",
+            f"|showteam|p1|{self.packed0}",
+            f"|showteam|p2|{self.packed1}",
+            "|teamsize|p1|4", "|teamsize|p2|4",
+            "|start",
+            f"|switch|p1a: {s0[leads0[0]]}|{s0[leads0[0]]}, L50|100/100",
+            f"|switch|p1b: {s0[leads0[1]]}|{s0[leads0[1]]}, L50|100/100",
+            f"|switch|p2a: {s1[leads1[0]]}|{s1[leads1[0]]}, L50|100/100",
+            f"|switch|p2b: {s1[leads1[1]]}|{s1[leads1[1]]}, L50|100/100",
+            "|turn|1",
+        ]
+        return lines
+
+    def _agent(self, policy, side=0, team_order=None):
+        return types.SimpleNamespace(
+            sim=self.sim, tables=self.tables, names=self.names,
+            policy=policy, side=side,
+            rng=np.random.RandomState(0),
+            our_team_dicts=self.pool[0], team_order=team_order)
+
+    def _request_for_state(self, state, side=0, active_team_indices=(0, 1),
+                           brought=(0, 1, 2, 3), disabled=()):
+        """依隊本 team index 建 Showdown move request JSON。"""
+        entries = []
+        for idx in brought:
+            s = self.sets0[idx]
+            entries.append({
+                "ident": f"p1: {s['species']}",
+                "details": f"{s['species']}, L50",
+                "condition": "100/100",
+                "active": idx in active_team_indices,
+            })
+        active = []
+        for slot in range(2):
+            ti = int(state.active_slots[side][slot])
+            mon = state.mons[side][ti]
+            mids = [int(mon.cfg.moves[k]) for k in range(4)
+                    if int(mon.cfg.moves[k]) > 0]
+            mv_list = []
+            for mid in mids:
+                name = self.names.moves[mid]
+                mid_txt = pr.to_id(name)
+                mv_list.append({
+                    "move": name, "id": mid_txt, "pp": 10, "maxpp": 10,
+                    "disabled": mid_txt in disabled,
+                })
+            active.append({"moves": mv_list})
+        return {"active": active, "side": {"id": "p1", "pokemon": entries},
+                "rqid": 7}
+
+    def test_pack_roundtrip_and_order(self):
+        self.assertEqual(len(self.sets0), 6)
+        self.assertEqual(pr.to_id(self.sets0[0]["species"]),
+                         self.names.species[
+                             (self.pool[0][0]["species_id"],
+                              self.pool[0][0]["forme_id"])].lower()
+                         .replace("-", "").replace(" ", ""))
+        order = choose_team_order(
+            self.pool[0], [s["species"] for s in self.sets1], 4, self.names)
+        self.assertEqual(len(order), 4)
+        self.assertEqual(len(set(order)), 4)
+        self.assertTrue(all(0 <= i < 6 for i in order))
+
+    def test_mirror_turn1(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-battle-1",
+                                 self._base_lines())
+        self.assertTrue(mir["ok"], msg=str(mir["report"]))
+        st = mir["state"]
+        self.assertEqual(int(st.turn), 1)
+        self.assertEqual(int(st.phase), 1)
+        for slot in range(2):
+            ti = int(st.active_slots[0][slot])
+            self.assertEqual(int(st.mons[0][ti].cfg.species_id),
+                             int(self.pool[0][slot]["species_id"]))
+
+    def test_disabled_move_and_switch_mapping(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-battle-2",
+                                 self._base_lines())
+        self.assertTrue(mir["ok"])
+        state = mir["state"]
+        # 找一隻第一槽有 explicit target 招的隊伍；直接用 pool[0] 第 0 隻
+        req = self._request_for_state(state)
+        ti0 = int(state.active_slots[0][0])
+        mon0 = state.mons[0][ti0]
+        mids0 = [int(mon0.cfg.moves[k]) for k in range(4)
+                 if int(mon0.cfg.moves[k]) > 0]
+        tgt_cls = [self.tables.move_target.get(m, "") for m in mids0]
+        choosable = [k for k, c in enumerate(tgt_cls)
+                     if c in ("normal", "any", "adjacentfoe")]
+        self.assertTrue(choosable, msg=f"moves targets={tgt_cls}")
+        k0 = choosable[0]
+        agent = self._agent(FakePolicy(cls0=k0, cls1=0))
+        # 第一槽挑 k0、第二槽挑 class 0；target head 指向 rel2 (foe slot0)
+        choice, info = choose_move_choice(agent, req,
+                                          self._base_lines(),
+                                          "test-battle-2")
+        self.assertIsNotNone(choice, msg=str(info))
+        self.assertIn("move ", choice)
+        self.assertIn(" 1", choice)  # foe slot0 => targetLoc +1
+        # 若 k0 被禁用 → 應改挑下一個合法 move class
+        m0_txt = pr.to_id(self.names.moves[mids0[k0]])
+        req2 = self._request_for_state(state, disabled=(m0_txt,))
+        allowed, _ = allowed_classes_from_request(
+            req2, state, 0, 0, self.tables, self.names)
+        self.assertNotIn(k0, allowed)
+        choice2, info2 = choose_move_choice(agent, req2,
+                                            self._base_lines(),
+                                            "test-battle-2")
+        self.assertIsNotNone(choice2, msg=str(info2))
+        self.assertNotIn(f"move {m0_txt}", choice2)
+        # 換人：class 4+2 (team idx 2) → request side.pokemon 第 3 隻
+        agent_sw = self._agent(FakePolicy(cls0=4 + 2, cls1=0))
+        choice3, info3 = format_choice_from_actions(
+            agent_sw, state, req,
+            [{"kind": JOINT_SWITCH, "move_slot": 0, "target_side": 0xFF,
+              "target_slot": 0xFF, "switch_team_idx": 2},
+             {"kind": JOINT_MOVE, "move_slot": 0, "target_side": 0xFF,
+              "target_slot": 0xFF, "switch_team_idx": 0}],
+            active_slots=[0, 1])
+        self.assertIsNotNone(choice3, msg=info3)
+        self.assertTrue(choice3.startswith("switch 3"), msg=choice3)
+
+    def test_ally_target_negative_loc(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-battle-3",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        agent = self._agent(FakePolicy(cls0=0, cls1=0))
+        # 把 slot0 設成 adjacentAlly 類招式（若隊伍有）或直接檢查負 loc
+        acts = [
+            {"kind": JOINT_MOVE, "move_slot": 0, "target_side": 0,
+             "target_slot": 1, "switch_team_idx": 0},
+            {"kind": JOINT_MOVE, "move_slot": 0, "target_side": 1,
+             "target_slot": 1, "switch_team_idx": 0},
+        ]
+        # 若第一招不需目標，改用有目標的招 slot
+        ti0 = int(state.active_slots[0][0])
+        mon0 = state.mons[0][ti0]
+        slots = [k for k in range(4)
+                 if self.tables.move_target.get(
+                     int(mon0.cfg.moves[k]), "") in (
+                         "normal", "any", "adjacentally",
+                         "adjacentallyorself", "adjacentfoe")]
+        if not slots:
+            self.skipTest("team0 slot0 has no choosable-target move")
+        acts[0]["move_slot"] = slots[0]
+        acts[1]["move_slot"] = slots[0]
+        choice, reason = format_choice_from_actions(
+            agent, state, req, acts, active_slots=[0])
+        self.assertIsNotNone(choice, msg=reason)
+        self.assertIn("-2", choice)   # ally slot1 -> -2
+        self.assertIn(", pass", choice)
+
+    def test_mega_choice_syntax(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-battle-4",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        # set canMegaEvo on slot0 request active
+        req["active"][0]["canMegaEvo"] = True
+        agent = self._agent(FakePolicy(cls0=0, cls1=0, mega_mode="always"))
+        choice, info = choose_move_choice(agent, req, self._base_lines(),
+                                          "test-battle-4")
+        self.assertIsNotNone(choice, msg=str(info))
+        first = choice.split(", ")[0]
+        self.assertTrue(first.startswith("move "), msg=choice)
+        self.assertTrue(first.endswith(" mega"), msg=choice)
+        # 第二槽無 canMegaEvo → 不應出現第二個 mega
+        self.assertEqual(choice.count(" mega"), 1, msg=choice)
+        # head threshold：logit 高於門檻才 mega；X/Y 後綴
+        agent2 = self._agent(FakePolicy(
+            cls0=0, cls1=0, mega_logits=(0.5, -5.0), mega_mode="head",
+            mega_threshold=-2.0))
+        req_x = self._request_for_state(state)
+        req_x["active"][0].pop("canMegaEvo", None)
+        req_x["active"][0]["canMegaEvoX"] = True
+        choice2, info2 = choose_move_choice(agent2, req_x,
+                                            self._base_lines(),
+                                            "test-battle-4")
+        self.assertIsNotNone(choice2, msg=str(info2))
+        self.assertTrue(choice2.split(", ")[0].endswith(" megax"),
+                        msg=choice2)
+
+    def test_cts_fallback_without_showteam(self):
+        # 無 showteam（對手拒絕 OTS）→ 我方用已知完整配置覆寫、policy 切 CTS
+        s0 = [s["species"] for s in self.sets0]
+        s1 = [s["species"] for s in self.sets1]
+        lines = [
+            "|player|p1|TesterA|1|1000",
+            "|player|p2|TesterB|2|1000",
+            "|gametype|doubles", "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rated|", "|clearpoke",
+        ]
+        for sp in s0:
+            lines.append(f"|poke|p1|{sp}, L50|")
+        for sp in s1:
+            lines.append(f"|poke|p2|{sp}, L50|")
+        lines += [
+            "|teampreview|4",
+            "|teamsize|p1|4", "|teamsize|p2|4",
+            "|start",
+            f"|switch|p1a: {s0[0]}|{s0[0]}, L50|100/100",
+            f"|switch|p1b: {s0[1]}|{s0[1]}, L50|100/100",
+            f"|switch|p2a: {s1[0]}|{s1[0]}, L50|100/100",
+            f"|switch|p2b: {s1[2]}|{s1[2]}, L50|100/100",
+            "|turn|1",
+        ]
+        our_sets = meta_team_to_sets(self.pool[0], self.names)
+        mir = build_mirror_state(self.sim, self.tables, "test-cts-1", lines,
+                                 cts_our_sets=our_sets,
+                                 our_side_key="p1")
+        self.assertFalse(mir["is_ots"])
+        self.assertTrue(mir["ok"], msg=str(mir["report"]))
+        state = mir["state"]
+        req = self._request_for_state(state)
+        agent = self._agent(FakePolicy(cls0=0, cls1=0))
+        agent.our_sets = our_sets
+        choice, info = choose_move_choice(agent, req, lines, "test-cts-1")
+        self.assertIsNotNone(choice, msg=str(info))
+        self.assertTrue(choice.startswith("move "), msg=choice)
+        self.assertFalse(agent.policy.is_ots)
+
+    def test_force_switch_and_team_preview(self):
+        req = {
+            "forceSwitch": [True, False],
+            "side": {"id": "p1", "pokemon": [
+                {"ident": "p1: A", "details": "A, L50", "active": True,
+                 "condition": "0 fnt"},
+                {"ident": "p1: B", "details": "B, L50", "active": True,
+                 "condition": "50/100"},
+                {"ident": "p1: C", "details": "C, L50", "active": False,
+                 "condition": "80/100"},
+                {"ident": "p1: D", "details": "D, L50", "active": False,
+                 "condition": "0 fnt"},
+                {"ident": "p1: E", "details": "E, L50", "active": False,
+                 "condition": "60/100"},
+            ]},
+        }
+        self.assertEqual(choose_force_switch(req), "switch 3")
+        req["forceSwitch"] = [True, True]
+        self.assertEqual(choose_force_switch(req), "switch 3, switch 5")
+        req2 = dict(req)
+        req2["forceSwitch"] = [False, True]
+        self.assertEqual(choose_force_switch(req2), "switch 3")
+        agent = self._agent(FakePolicy(), team_order=None)
+        lines = self._base_lines()
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4,
+                  "side": {"id": "p1", "pokemon": []}}
+        choice = choose_team_preview(agent, tp_req, lines)
+        self.assertTrue(choice.startswith("team "))
+        digits = choice.split()[1]
+        self.assertEqual(len(digits), 4)
+        self.assertEqual(len(set(digits)), 4)
+        agent2 = self._agent(FakePolicy(), team_order=[2, 0, 3, 1])
+        self.assertEqual(choose_team_preview(agent2, tp_req, lines),
+                         "team 3142")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

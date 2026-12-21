@@ -67,14 +67,16 @@ def _team_cfgs(team_dicts):
     return em.team_to_cfgs(team_dicts)
 
 
-def _init_ctx(onnx_paths, is_ots, seed):
+def _init_ctx(onnx_paths, is_ots, seed, mega_mode="prior",
+              mega_threshold=-2.0):
     import eval_meta as em
     import policy as polmod
     _CTX["em"] = em
     _CTX["sim"] = Sim()
     _CTX["policy"] = polmod.OnnxPolicy(
         onnx_paths, is_ots=is_ots, target_mode="obs_blend",
-        damage_weight=1.0)
+        damage_weight=1.0, mega_mode=mega_mode,
+        mega_threshold=mega_threshold)
     _CTX["rng"] = np.random.RandomState(seed)
     _CTX["is_ots"] = bool(is_ots)
     _CTX["move_targets"] = polmod.load_move_targets()
@@ -186,8 +188,10 @@ def _play_game(seed, collect, game_idx=0):
 
 
 def _run_chunk(args):
-    onnx_paths, is_ots, seeds, collect, tech_prob, rng_seed = args
-    _init_ctx(onnx_paths, is_ots, rng_seed)
+    (onnx_paths, is_ots, seeds, collect, tech_prob, rng_seed,
+     mega_mode, mega_threshold) = args
+    _init_ctx(onnx_paths, is_ots, rng_seed, mega_mode=mega_mode,
+              mega_threshold=mega_threshold)
     _CTX["tech_prob"] = tech_prob
     meta, tech, _ = _load_pools(tech_prob)
     _CTX["meta_cfgs"] = [_team_cfgs(t) for t in meta]
@@ -267,6 +271,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tech-prob", type=float, default=0.15)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--mega-mode", default="prior",
+                    choices=("off", "always", "head", "prior"))
+    ap.add_argument("--mega-threshold", type=float, default=-2.0)
     args = ap.parse_args(argv)
     onnx_paths = [p.strip() for p in args.onnx.split(",") if p.strip()]
     collect = args.out is not None
@@ -279,13 +286,15 @@ def main(argv=None) -> int:
         import concurrent.futures as cf
         chunks = [seeds[i::args.workers] for i in range(args.workers)]
         jobs = [(onnx_paths, bool(args.ots), ch, collect, args.tech_prob,
-                 int(args.seed + 1000 * wi + 1))
+                 int(args.seed + 1000 * wi + 1), args.mega_mode,
+                 args.mega_threshold)
                 for wi, ch in enumerate(chunks) if ch]
         with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
             results = list(ex.map(_run_chunk, jobs))
     else:
         results = [_run_chunk((onnx_paths, bool(args.ots), seeds, collect,
-                               args.tech_prob, int(args.seed + 1)))]
+                               args.tech_prob, int(args.seed + 1),
+                               args.mega_mode, args.mega_threshold))]
     elapsed = time.time() - t0
     games = sum(r[0] for r in results)
     turns = sum(r[1] for r in results)
@@ -305,6 +314,8 @@ def main(argv=None) -> int:
         "mode": "ots" if args.ots else "cts",
         "onnx": args.onnx,
         "tech_prob": args.tech_prob,
+        "mega_mode": args.mega_mode,
+        "mega_threshold": args.mega_threshold,
         "seed": args.seed,
         "workers": args.workers,
         "games": games,
