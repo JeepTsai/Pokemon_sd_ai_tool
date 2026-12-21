@@ -75,8 +75,14 @@
   switch-features 最佳 acc 0.5605（OTS 0.3968）／switch recall 0.134、
   precision 0.856；v23 僅 factorized 最佳 acc 0.5587／switch recall 0.219、
   precision 0.508；兩者合用 v21 最佳（acc 0.5662／recall 0.231）。下一輪：
-  switch 召回率仍低（預測 4.7% vs 真實 11.6%）可試 gate 加權／輸出 bias；
-  正式化評估（meta 隊伍池/更多對手）、精確傷害/命中特徵；Phase 2.6 延後。
+  switch 召回率仍低（預測 4.7% vs 真實 11.6%）；meta 池評估（446 隊 OTS
+  showteam）v21 vs v17：OTS 60%／CTS 51%，bias 消融無顯著效果。
+- **第七批資料（2026-12-21 bo3 crawl）**：raw **2,548 場（1,950 CTS＋598 OTS）**
+  → `bc_npz_v1` **33,948 樣本（CTS 25,892／OTS 8,056）**；`--obs-mode both`
+  增廣版 42,004 樣本（CTS 33,948／OTS 8,056）。**v24（`--ots-repeat 3`）**：
+  best epoch11 acc 0.5589（OTS 0.3574）、action_loss 1.1079 → 負結果，維持
+  repeat 2。v25（v21 設定＋新資料集 33,948）與 v26（＋both 增廣 42,004）執行中；
+  下一輪依結果選 checkpoint、持續正式化評估與精確傷害/命中特徵；Phase 2.6 延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

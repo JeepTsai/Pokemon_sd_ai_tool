@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜第七批 bo3 資料擴增（33,948 樣本）、v24 ots-repeat 3 負結果、meta pool 更新＋bias 消融
+
+- **資料擴增（bo3 crawl）**：新增 148 場全 OTS replay（bo3 共 498 場）；總 raw **2,548 場（1,950 CTS＋598 OTS）**。
+  - 重建 `bc_v1_mixed.npz`（`--obs-mode auto`）：accepted 2,533、samples **33,948（CTS 25,892／OTS 8,056）**、turns 16,974/17,314（98.0%）、reveal unknown 0/conflicts 2/overflow 6。
+  - 另建 `bc_v1_mixed_both.npz`（`--obs-mode both`）：samples **42,004（CTS 33,948／OTS 8,056；598 場 OTS 加產 CTS 遮罩視角）**。
+- **v24（v21 設定＋`--ots-repeat 3`，舊 32,038 資料集）**：Kernel COMPLETE；best epoch11 action_loss 1.1079、acc **0.5589**（CTS 0.6015／OTS **0.3574**）、target 0.4937、value 0.6282、switch recall 0.235／precision 0.551 → OTS 過度重複反而變差，維持 v21（repeat 2）與 ots-repeat 2；checkpoint 仍 v21。
+- **meta 隊伍池更新**：含新 bo3 資料後 `data/static/meta_teams_ots.json` → **446 隊**（2,548 raw 中 598 OTS；538KB）。`deploy/eval/eval_meta.py` 加 `--a-bias`/`--b-bias` 選項（switch logits classes 4..9 偏置）。
+- **bias 消融（v21 自身 vs 自身，25 matchups＝100 場 OTS，seed101）**：A bias -0.5→46%、-1.0→51%、+0.5→53%（皆抽樣誤差內）→ 無顯著效果，維持 bias 0。
+- **進行中**：v25（v21 設定＋新 33,948 資料集）與 v26（同設定＋both 增廣 42,004）在 Kaggle 背景依序訓練。
+- **變更檔案**：`deploy/eval/eval_meta.py`、`deploy/README.md`、`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`data/static/meta_teams_ots.json`、`docs/WORKLOG.md`。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜正式化 meta 隊伍池胜率評估管線；v21 vs v17：OTS 60%／CTS 51%
 
 - **背景**：固定 `Teams.A/B` 的 h2h 對 v21 無區分力（全 50%）；依 Phase 2.5 需求建立可重現、多樣隊伍的 ONNX×C 模擬器評估。

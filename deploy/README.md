@@ -19,5 +19,8 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   精確遮罩、onnxruntime CPU。輸出 JSON `a_win_rate`。
 - 例（2026-12-21，v21 vs v17，25 matchups＝100 games/模式）：OTS **60%**
   （60–40）、CTS **51%**（51–49）；v21 vs 合法隨機 20/20 全勝（sanity）。
+- `--a-bias` / `--b-bias` 可對 switch logits（classes 4..9）加固定偏置做消融
+  （v21 測 -0.5/-1.0/+0.5 vs 0 戰績 46/51/53% → 無顯著效果、維持 0）。
+- 最新 pool：446 隊（2,548 raw 場中 598 場 OTS）。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。

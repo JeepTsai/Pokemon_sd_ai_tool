@@ -245,6 +245,21 @@ python training/bc/train_bc.py \
     precision 0.508、value_acc 0.6014。結論：factorized head 主要拉高 switch
     recall（0.219 vs 0.134），switch features 主要提升 OTS 與精度／後期 CTS
     上限，兩者合用（v21）整體最佳，保留 v21 為 checkpoint。
+- **資料擴增（2026-12-21 第七批 bo3 crawl）**：raw **2,548 場（1,950 CTS +
+  598 OTS；bo3 全 OTS 498 場）** → `bc_npz_v1` **33,948 樣本（CTS 25,892／
+  OTS 8,056）**，accepted 2,533、turns 16,974/17,314（98.0%）、reveal unknown 0
+  ／conflicts 2／overflow 6。另 `--obs-mode both` 增廣版 `bc_v1_mixed_both.npz`：
+  **42,004 樣本（CTS 33,948／OTS 8,056；598 場 OTS 加產 CTS 遮罩視角）**。
+- **v24 負結果**（v21 設定＋`--ots-repeat 3`，32,038 舊資料集）：best epoch11
+  action_loss 1.1079、acc 0.5589（CTS 0.6015／OTS 0.3574）、value 0.6282；
+  OTS 過度重複反而變差（v21 OTS 0.3991）→ 維持 `--ots-repeat 2`。
+- **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
+  從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
+  `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：
+  - v21 vs v17（25 matchups＝100 games/模式）：OTS **60%**（60–40）、CTS 51%
+    （51–49）；v21 vs 合法隨機 20/20 全勝（sanity）。
+  - v21 同模型 switch logit bias（-0.5/-1.0/+0.5 vs 0）戰績 46%／51%／53%
+    → 無顯著效果，維持 bias 0。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

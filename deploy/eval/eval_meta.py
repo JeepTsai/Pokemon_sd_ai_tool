@@ -91,7 +91,7 @@ def pick_target(st, side, slot, move_id, target_logits, move_targets, rng,
 
 
 def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
-                  greedy=True):
+                  greedy=True, switch_bias=0.0):
     ids, floats = sim.encode(st, perspective=side, is_ots=bool(is_ots))
     feeds = {
         "ids": ids.astype(np.int64)[None, :],
@@ -100,6 +100,10 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
     }
     outs = sess.run(None, feeds)
     act_logits = outs[0][0]
+    if switch_bias:
+        act_logits = act_logits + np.array(
+            [0.0, 0.0, 0.0, 0.0, switch_bias, switch_bias, switch_bias,
+             switch_bias, switch_bias, switch_bias], dtype=act_logits.dtype)
     tgt_logits = outs[1][0]
     mask = sim.legal_actions(st, side)
     acts = []
@@ -228,7 +232,7 @@ def team_to_cfgs(team_dicts):
 
 
 def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
-             move_targets, rng, max_turns=80):
+             move_targets, rng, bias_by_side=(0.0, 0.0), max_turns=80):
     st = sim.reset(team_a, team_b, tuple(leads), seed=seed)
     for _turn in range(max_turns):
         if int(st.game_over) != 0:
@@ -239,8 +243,9 @@ def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
             if sess is None:
                 acts[side] = choose_random(sim, st, side, move_targets, rng)
             else:
-                acts[side] = choose_policy(sim, st, side, sess, is_ots,
-                                           move_targets, rng, greedy=True)
+                acts[side] = choose_policy(
+                    sim, st, side, sess, is_ots, move_targets, rng,
+                    greedy=True, switch_bias=float(bias_by_side[side]))
         ch = JointChoice()
         fill_choice(ch, acts)
         rc = sim.step(st, ch)
@@ -271,6 +276,10 @@ def main():
     ap.add_argument("--matchups", type=int, default=30)
     ap.add_argument("--ots", type=int, default=1)
     ap.add_argument("--seed", type=int, default=777)
+    ap.add_argument("--a-bias", type=float, default=0.0,
+                    help="model A switch logits (classes 4..9) 加值")
+    ap.add_argument("--b-bias", type=float, default=0.0,
+                    help="model B switch logits 加值")
     args = ap.parse_args()
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -327,16 +336,21 @@ def main():
                         continue
                     sess_by_side = {0: sa, 1: None}
                     a_side_eff = 0
+                    biases = (args.a_bias, args.b_bias)
                 elif a_side == 0:
                     sess_by_side = {0: sa, 1: sb}
                     a_side_eff = 0
+                    biases = (args.a_bias, args.b_bias)
                 else:
                     sess_by_side = {0: sb, 1: sa}
                     a_side_eff = 1
-                configs.append((t0, t1, leads, sess_by_side, a_side_eff))
-            for t0, t1, leads, sess_by_side, a_side in configs:
+                    biases = (args.b_bias, args.a_bias)
+                configs.append((t0, t1, leads, sess_by_side, a_side_eff,
+                                biases))
+            for t0, t1, leads, sess_by_side, a_side, biases in configs:
                 w = run_game(sim, t0, t1, leads, seed, sess_by_side,
-                             bool(args.ots), mt, rng)
+                             bool(args.ots), mt, rng,
+                             bias_by_side=biases)
                 if w == -1:
                     draws += 1
                 elif w == a_side:
