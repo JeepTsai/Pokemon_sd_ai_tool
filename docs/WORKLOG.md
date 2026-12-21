@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Stage 3.2 PPO r2：擊敗 v31（OTS 56.5%／CTS 60.8%／tech 66.7%）→ 升為 v32 checkpoint
+
+- **程式新增**：
+  - `training/selfplay/train_ppo.py`（Kaggle GPU）：kernel 內解壓 `ppo_bundle.zip`（sim C + bindings + static + `type_chart.json`）並 gcc 編譯 Linux `sim.dll`；同步批次自我對戰 rollout（meta+CTS tech 隊伍池、合法遮罩 action 抽樣、target head 抽樣、terminal win/loss reward、advantage = win − sigmoid(old_value)）；PPO clip 0.2＋value BCE 0.5＋entropy 0.01＋KL-to-ref 0.05（action＋target head）＋grad clip 1.0；lr 3e-5、minibatch 128、2 epochs、AdamW wd 0；每槽 action class 10 類；每 iter 存 latest.pt、`--save-every` 存 iter_NN.pt；`--resume` 載回 model/optimizer/iter/RNG state（`--iters` 為總數）。
+  - `deploy/eval/gate.py`：一鍵 Promotion gate（呼叫 eval_meta OTS/CTS＋eval_cts_tech，門檻 meta≥0.52、tech≥0.47，輸出 JSON）；`deploy/eval/eval_cts_tech.py` 摘要補 `b_wins`。
+- **PPO r1（8 iters×128 games，負結果）**：每 iter 全 CTS 或全 OTS；iter2/4/6/8 vs v31 meta 勝率（OTS/CTS）50.5/49.5、48/45、50/46.5、50.5/49.5% → 全未過 gate。
+- **修正**：per-game OTS/CTS 混合、加入 target-head KL、放大至 60 iters×512 games（30,720 場）；`-1e9` masked logits 避免 entropy/KL NaN。
+- **PPO r2（60 iters×512 games，roll ~200 games/s、update ~9s/iter）**：KL-to-v31 0.22–0.25、entropy 0.85、value_loss ~0.50、clipfrac 0.08–0.09。
+  - Gate（vs v31，meta 50 matchups＝200 場/模式、tech 10 matchups＝60 場）：iter10 PASS（OTS 52.5%／CTS 58.0%／tech 55.0%）、iter20 FAIL（49.5/54.0/55.0）、iter30 FAIL（50.0/55.5/56.7）、iter40 FAIL（51.0/57.0/65.0）、iter50 PASS（55.5/57.5/61.7）、iter60 PASS（54.5/60.5/60.0）。
+  - 大規模複驗（100 matchups＝400 場/模式、tech 20 matchups＝120 場）：iter40（56.8／56.2／64.2%）、iter50（56.8／60.5／54.2%）、**iter60（OTS 56.5%（226–174）／CTS 60.8%（243–157）／tech 66.7%（80–40；tech_wp_aj 62.5%／control_no_aj 67.5%／tech_wp_aj_av 70.0%，AJ tech-side 17））**。
+  - iter60 第二組 seed（meta 2024、tech 2401，同 400/120 場）：OTS **54.5%**（218–182）、CTS **60.3%**（241–159）、tech **60.0%**（72–47–1）→ 非單一 seed 運氣。
+- **決策**：**升 PPO iter60 為 v32 checkpoint**。`checkpoints/bc_v1_mixed/` 備份 `best_v31.pt`/`latest_v31.pt`（12,033,401B），`best.pt`/`latest.pt` 更新為 PPO iter60（11,740,119B）；ONNX 在 temp `kaggle_export/output_ppo2/bc_v32.onnx`（4,227,375B，輸入 ids/floats/is_ots/move_damage，輸出含 foe_move）。
+- **變更檔案**：`training/selfplay/train_ppo.py`（新）、`deploy/eval/gate.py`（新）、`deploy/eval/eval_cts_tech.py`、`.opencode/plans/004-self-play-rl.md`。
+- **待辦 / 風險**：PPO rollout/評估仍未啟用 mega/tera；未跑 PPO checkpoint 的 human val（PPO 僅吃自對戰資料，強度以 gate 為準）；下步可做 league（對手池含 v31/歷史 checkpoint）、critic 校準，或寫 Showdown WebSocket client 做真實天梯驗證與資料回流。
+- **Commit**：<待填>。
+
+---
+
 ## 2026-12-21｜AWR v3（sample_weight＋masked value）：CTS meta 53.0%／OTS 46.5%／tech 49.7% → 未過 gate，維持 v31
 
 - **程式新增**：

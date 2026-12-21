@@ -142,6 +142,66 @@
     Stage 3.2 on-policy PPO/league（多 checkpoint 對手池、value critic
     校準）或改做 socket/真實天梯驗收。
 
+### Stage 3.2 PPO v1（2026-12-21，負結果）
+- 新增 `training/selfplay/train_ppo.py`（Kaggle GPU）：
+  - kernel 內解壓 `ppo_bundle.zip`（sim C source + bindings + static tables +
+    `type_chart.json`）並以 gcc 編譯 Linux `sim.dll`。
+  - 同步批次自我對戰 rollout：`sim.step`、meta+CTS tech 隊伍池、合法遮罩
+    softmax 抽樣、顯式目標以 target head 抽樣、terminal reward win=1/loss=0
+    （draw 略過）、advantage = win − sigmoid(old_value)。
+  - PPO clipped surrogate（clip 0.2）＋ value BCE（vf 0.5）＋ entropy 0.01
+    ＋ KL-to-v31 0.05（action head）＋ grad clip 1.0；lr 3e-5、minibatch 128、
+    2 epochs、AdamW（wd 0）。
+  - 修過工程問題：bundle zip/dir 兩型、`type_chart.json` 未入 bundle、
+    masked logits 用 `-1e9`（`-inf` 令 entropy/KL NaN）、`slot_has` broadcast。
+- Run1：8 iters × 128 games（每 iter 全 CTS 或全 OTS，4+4；roll ~1s/128、
+  update ~3s；final KL 0.0326、value_loss 0.5601、entropy 0.9377）。
+- Gate（iter 2/4/6/8 vs v31，meta 50 matchups×雙模式）：
+  - iter2：OTS 50.5%（101–99）、CTS 49.5%（99–101）
+  - iter4：OTS 48.0%（96–104）、CTS 45.0%（90–110）
+  - iter6：OTS 50.0%（100–100）、CTS 46.5%（93–107）
+  - iter8：OTS 50.5%（101–99）、CTS 49.5%（99–101）
+  - ⚠ 初次 `gate.py` 印 tech 時 KeyError `b_wins`（eval_cts_tech 摘要缺欄位，
+    已修）；meta 皆未過門檻，故未追跑 tech。→ 全部未過 gate，維持 v31。
+- 小規模 PPO 無可測增益；改進方向：per-game OTS/CTS 混合、target-head KL、
+  放大 60 iters × 512 games（每 10 iters save）再 gate。
+- 工具：新增 `deploy/eval/gate.py` 一鍵 Promotion gate（OTS meta ≥0.52、
+  CTS meta ≥0.52、CTS tech ≥0.47；輸出 JSON；`eval_cts_tech` 補 `b_wins`）。
+
+### Stage 3.2 PPO r2（2026-12-21，成功，升為 v32 checkpoint）
+- **修正**：per-game OTS/CTS 混合（原本每 iter 全 CTS 或全 OTS）、加入
+  target-head KL-to-v31（與 action KL 同等權重 0.05）、每 10 iters 存檔、
+  `--resume` 續訓（model/optimizer/iter/RNG state）；`train_ppo.py` 內
+  `--iters` 為總 iteration 數。
+- **Run2**：60 iters × 512 games = **30,720 場**自我對戰（每次 ~50% CTS／50% OTS、
+  tech_prob 0.25、max_turns 60）；roll ~200 games/s、update ~9s/iter；
+  KL-to-v31 由 0.03 升至 0.22–0.25、entropy 0.94→0.85、value_loss ~0.50、
+  clipfrac ~0.08–0.09（Kaggle kernel `jeeptsai/pokemon-vgc-ppo-v1`）。
+- **Gate（vs v31；meta 50 matchups＝200 場/模式、tech 10 matchups=60 場）**：
+  - iter10：OTS **52.5%**（105–95）、CTS **58.0%**（116–84）、tech **55.0%**（33–27）→ PASS
+  - iter20：OTS 49.5%、CTS 54.0%、tech 55.0% → FAIL
+  - iter30：OTS 50.0%、CTS 55.5%、tech 56.7% → FAIL
+  - iter40：OTS 51.0%、CTS 57.0%、tech 65.0% → FAIL
+  - iter50：OTS **55.5%**（111–89）、CTS **57.5%**（115–85）、tech **61.7%**（37–23）→ PASS
+  - iter60：OTS **54.5%**（109–91）、CTS **60.5%**（121–79）、tech **60.0%**（36–24）→ PASS
+- **大規模複驗（100 matchups＝400 場/模式、tech 20 matchups＝120 場）**：
+  - iter40：OTS 56.8%（227–173）、CTS 56.2%（225–175）、tech 64.2%（77–43）
+  - iter50：OTS 56.8%（227–173）、CTS 60.5%（242–158）、tech 54.2%（65–54–1）
+  - **iter60**：OTS **56.5%**（226–174）、CTS **60.8%**（243–157）、
+    tech **66.7%**（80–40；tech_wp_aj 62.5%／control_no_aj 67.5%／
+    tech_wp_aj_av 70.0%，AJ tech-side 17 次）
+  - iter60 第二組 seed（meta seed 2024、tech seed 2401，同規模）：OTS **54.5%**
+    （218–182）、CTS **60.3%**（241–159）、tech **60.0%**（72–47–1）→
+    非單一 seed 運氣。
+- **決策**：**升 iter60 為 v32 checkpoint**；`checkpoints/bc_v1_mixed/`
+  保留 `best_v31.pt`/`latest_v31.pt` 備份，`best.pt`/`latest.pt` 換為 PPO
+  iter60（11,740,119B）；ONNX 在 temp
+  `kaggle_export/output_ppo2/bc_v32.onnx`（4,227,375B）。iter50/40 亦過
+  gate 但 CTS meta/tech 間權衡較差，選 iter60（整體趨勢隨 iters 上升）。
+- **待辦**：PPO 目前僅更新 action/target/value，mega/tera 在 rollout 與
+  評估中皆未啟用；下一步可加 league（對手池含 v31/歷史 checkpoint）、
+  校正 critic、或開始 Showdown WebSocket client 實戰驗證。
+
 ## 7. 下一步具體工作（順序）
 
 1. `gen_selfplay.py` smoke＋本地吞吐 benchmark（1/多 worker），記錄 games/sec、

@@ -168,6 +168,7 @@ def main(argv=None) -> int:
     res = {"mode": "ots" if args.ots else "cts",
            "matchups_per_scenario": args.matchups,
            "games": games_total, "a_wins": wins_total,
+           "b_wins": games_total - wins_total - draws_total,
            "draws": draws_total,
            "a_win_rate": wins_total / max(1, games_total),
            "scenarios": per}
