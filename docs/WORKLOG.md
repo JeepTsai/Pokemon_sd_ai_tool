@@ -27,7 +27,7 @@
   - CTS 近似（meta_json.approximations 已記）：未揭示欄位維持 0、性格中性、EV 全 0、己方視角以全場 reveal 近似、招式槽序=首次使用順序；C 引擎 `revealed_moves` 尚由管線逐回合設定，未事件驅動寫入。
   - 已知模擬器限制：Illusion（1/95）、Encore 強制失效招 validation rc=-3（1/95）、開放前棄權（1/95）；C 引擎未支援機制清單仍見 OKF。
   - raw 資料量仍少（CTS 95 場＋OTS 7 場、1442 樣本），建議先擴大 crawl 至 300–500 場再正式訓練；Kaggle 環境 Python 3.9 已就緒但需確認 torch>=2.2 wheels 相容（必要時升級雲端 Python 3.11 或調整版本）。
-- **Commit**：`待填`
+- **Commit**：`c88aa53`。
 
 ---
 
