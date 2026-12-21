@@ -217,7 +217,9 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(sets["p1"][0]["species"], "Ditto")
         self.assertEqual(sets["p1"][0]["ability"], "Imposter")
         self.assertEqual(sets["p1"][0]["moves"], [])
-        self.assertEqual(sets["p2"][1]["moves"], ["U-turn", "Protect"])
+        self.assertEqual(
+            sets["p2"][1]["moves"],
+            sorted(["U-turn", "Protect"], key=self.tables.move_id))
         self.assertEqual(stats["conflicts"], [])
         self.assertEqual(stats["move_overflow"], 0)
         seen = []
@@ -233,8 +235,8 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(
             int(ditto0.current_species_id),
             self.tables.species_lookup("Rillaboom")[0])
-        self.assertEqual(int(ditto0.trans_moves[0]),
-                         self.tables.move_id("U-turn"))
+        self.assertIn(self.tables.move_id("U-turn"),
+                      [int(ditto0.trans_moves[i]) for i in range(4)])
         # 變身中招式 reveal bits 保守清除；特性 Imposter bit5 保留
         m = int(snap.revealed_moves[0][0])
         self.assertEqual(m & 0x0F, 0)

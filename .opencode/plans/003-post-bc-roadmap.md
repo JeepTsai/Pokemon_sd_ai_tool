@@ -31,12 +31,15 @@
 - C 模擬器：M3e 效果層＋M3f Transform／Imposter＋M4 ABI／bindings／encode（obs schema 1）；
   `sim.legal_actions` 精確遮罩；c-sim-verifier 複驗通過（MonState 128B／BattleState 1632B、
   rollout 指紋 `0x6A1B5E42`）。
-- 資料：第三批 crawl 後 902 場可解析（711 CTS + 191 OTS、6182 回合）→ `bc_npz_v1`
-  12176 樣本（OTS 2562／CTS 9614），accepted 895、turns 6088/6182（98.5%）。
-- BC：Entity-Transformer 0.91M 參數，Kaggle T4 跑通 smoke→resume→1740 steps（902 場／12176 樣本）；
-  最佳 epoch 4：val loss 1.8642、val action_acc 0.5943（CTS 0.6734／OTS 0.2680，val_n 224/940、value_acc 0.6143）；
-  後期 val loss 回升（2.065）仍過擬合，以 `best.pt` 為準。
-- 進行中：Phase 2.5 資料已達 902 場 gate；下一步 Phase 2.6 ONNX 匯出／檢討／組隊工具（可再視需要擴資料與 regularize）。
+- 資料：第四批 crawl 後 **1,600 場可解析（1,197 CTS + 403 OTS、10,941 回合）** →
+  `bc_npz_v1` **21,404 樣本（CTS 15,920／OTS 5,484）**，accepted 1,588、
+  turns 10,702/10,941（97.8%）、合法動作 34,337/34,341。
+- BC 實驗（18,648 樣本 canonical＋分層 val）：fixed-slot baseline v5 val loss 1.9231／
+  acc 0.5023（CTS 0.5408／OTS 0.2796）；`--mode-embed --ots-repeat 2` v6 無改善；
+  `--pointer-head` v7 **val loss 1.8750、acc 0.5334（CTS 0.5732／OTS 0.3033）** 有效。
+  仍過擬合（後期 val loss 回升），需正則化/early stop 與更多資料。
+- 進行中：以 1,600 場／21,404 樣本＋pointer head 重訓，再做正則化與模式組合實驗；
+  Phase 2.6 工具依指示延後至模型穩定後或等資料/GPU 空檔。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

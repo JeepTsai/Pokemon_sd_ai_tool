@@ -53,7 +53,18 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   ＋0.2×tera BCE＋0.5×value BCE。log 中未出現動作的槽（action_kind=0，
   例如出手前已倒地）不計 action 損失——這不是真實的 no-op 標籤。
 - 訓練/驗證以 `replay_idx` 分組切分（`--val-frac`，預設 0.1），避免同一場
-  對局同時落入兩邊。
+  對局同時落入兩邊；並依 `is_ots` 模式分層切分（每模式至少 1 場 val），
+  確保 OTS/CTS 分模式指標穩定，`data_meta` 記 `split_strategy` 與
+  `val_ots_replays`/`val_cts_replays`。
+- 特徵一致性：資料集建構端已將 OTS/CTS 招式槽統一按 `move_id` 升冪排序
+  （canonical），避免 CTS 首次使用順序造成的 slot 偏誤；重建資料集後才可
+  用新槽序訓練。
+- 模型改善開關（預設關，ablation 用）：
+  - `--mode-embed`：把 `is_ots` embedding 加到 global token；
+  - `--ots-repeat N`：訓練集 OTS 樣本重複 N 倍（不改 val）；
+  - `--pointer-head`：動作頭改候選打分（招式槽用實際 move ID embedding、
+    換人槽用 ally 6 隻 mon token 打分），移除固定的 10-class slot 線性輸出。
+    在 18,648 樣本上 pointer head 明顯優於 fixed-slot（見下）。
 - label smoothing 僅在**合法動作子集**上平滑（手動 log-softmax 遮罩，
   不使用 `F.cross_entropy(label_smoothing=...)`——記者複驗 B1：後者會把
   平滑質量分給被遮成 -1e4 的非法類，令 action loss 被放大約 100 倍）。
@@ -130,6 +141,15 @@ python training/bc/train_bc.py \
 - 舊（4648 樣本）驗證紀錄：最佳 epoch 4（step 165）val loss 1.8101、val action_acc
   0.5913（CTS 0.6386／OTS 0.2500；val_n 52/394）。`illegal_slot_rate`
   訓練/驗證約 0.0001/0，分模式指標與 `val_ots_n`/`val_cts_n` 寫入 `metrics.jsonl`。
+- **ablation（2026-12-21，18,648 樣本 canonical＋分層 val：139 replays，val 1,820）**：
+  - fixed-slot baseline（v5）：best epoch5 val loss 1.9231、acc 0.5023
+    （CTS 0.5408／OTS 0.2796）、value_acc 0.6566。
+  - `--mode-embed --ots-repeat 2`（v6）：best val loss 1.9525、acc 0.4904
+    （CTS 0.5289／OTS 0.2678）→ 無改善，暫不採用。
+  - `--pointer-head`（v7）：best epoch6 val loss **1.8750**、acc **0.5334**
+    （CTS 0.5732／OTS **0.3033**）、target_acc 0.5044、value_acc 0.6445；
+    後期 CTS/OTS acc 最高 0.59/0.34 但 val loss 回升（過擬合），取 `best.pt`。
+    結論：pointer head 有效，下一輪搭配 1,600 場／21,404 樣本（OTS 5,484）重訓。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

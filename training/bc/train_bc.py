@@ -143,6 +143,8 @@ class ModelConfig:
     n_heads: int = 4
     ff_dim: int = 256
     dropout: float = 0.1
+    mode_embed: bool = False
+    pointer_head: bool = False
 
 
 @dataclass
@@ -196,6 +198,8 @@ class EntityTransformerPolicy(nn.Module):
             nn.Linear(glob_in_dim, cfg.d_model),
             nn.GELU(),
         )
+        # OTS/CTS 模式條件輸入（不變更 obs schema；資料集 is_ots 欄位）
+        self.mode_emb = nn.Embedding(2, cfg.d_model) if cfg.mode_embed else None
         self.slot_queries = nn.Parameter(
             torch.randn(2, cfg.d_model) * 0.02)
         self.pos_emb = nn.Parameter(
@@ -218,6 +222,19 @@ class EntityTransformerPolicy(nn.Module):
             nn.GELU(),
             nn.Linear(cfg.d_model, NUM_ACTION_CLASSES + NUM_TARGETS + 2),
         )
+        # 候選打分 pointer head：招式槽由「實際 move ID embedding」打分、
+        # 換人槽由 ally 6 隻 mon entity token 打分；消除 OTS/CTS 間招式槽
+        # 順序/截斷造成的 slot 位置偏誤。
+        if cfg.pointer_head:
+            self.move_cand_emb = nn.Embedding(1281, 16)  # vocab 1280 + row0 哨兵
+            self.move_cand_key = nn.Linear(16, 32)
+            self.action_query = nn.Linear(cfg.d_model, 32)
+            self.switch_cand_key = nn.Linear(cfg.d_model, 32)
+        else:
+            self.move_cand_emb = None
+            self.move_cand_key = None
+            self.action_query = None
+            self.switch_cand_key = None
         self.value_head = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_model),
             nn.GELU(),
@@ -225,7 +242,9 @@ class EntityTransformerPolicy(nn.Module):
         )
 
     def forward(self, ids: torch.Tensor,
-                floats: torch.Tensor) -> Dict[str, torch.Tensor]:
+                floats: torch.Tensor,
+                is_ots: Optional[torch.Tensor] = None
+                ) -> Dict[str, torch.Tensor]:
         b = ids.shape[0]
         ids_l = ids.long()
         mon_ids = ids_l[:, :NUM_MONS * OBS_MON_IDS].view(
@@ -250,6 +269,12 @@ class EntityTransformerPolicy(nn.Module):
             for j in range(NUM_GLOBAL_IDS)
         ]
         glob_tok = self.global_in(torch.cat(g_parts, dim=-1)).unsqueeze(1)
+        if self.mode_emb is not None:
+            if is_ots is None:
+                mode = torch.zeros(b, dtype=torch.long, device=ids.device)
+            else:
+                mode = is_ots.long()
+            glob_tok = glob_tok + self.mode_emb(mode).unsqueeze(1)
         slots = self.slot_queries.unsqueeze(0).expand(b, -1, -1)
         tokens = torch.cat([mon_tokens, glob_tok, slots], dim=1)
         tokens = tokens + self.pos_emb.unsqueeze(0)
@@ -257,7 +282,31 @@ class EntityTransformerPolicy(nn.Module):
         tokens = self.final_norm(tokens)
         slot_out = tokens[:, NUM_MONS + 1:, :]          # [B,2,D]
         head = self.slot_head(slot_out)
-        action_logits = head[..., :NUM_ACTION_CLASSES]
+        if self.move_cand_emb is not None:
+            # ally 6 隻的 active_pos（ids 欄位 12）與招式 ID（5..8）
+            ally_ids = mon_ids[:, :TEAM_SIZE, :]
+            active_pos = ally_ids[:, :, 12]
+            move_ids = ally_ids[:, :, 5:9].float()      # [B,6,4]
+            masks = torch.stack(
+                [(active_pos == 0), (active_pos == 1)], dim=1).float()
+            # [B,2,4]：各場上槽 active 寶可夢的 4 個 move ID
+            cand_move_ids = (
+                masks.unsqueeze(-1) * move_ids.unsqueeze(1)
+            ).sum(dim=2).long()
+            m_emb = self.move_cand_emb(
+                _safe_ids(cand_move_ids, 1280))         # [B,2,4,16]
+            m_key = self.move_cand_key(m_emb)           # [B,2,4,32]
+            q = self.action_query(slot_out)             # [B,2,32]
+            scale = 32.0 ** 0.5
+            move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
+            ally_tokens = mon_tokens[:, :TEAM_SIZE, :]  # [B,6,D]
+            sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
+            switch_logits = torch.einsum(
+                "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
+            action_logits = torch.cat(
+                [move_logits, switch_logits], dim=-1)   # [B,2,10]
+        else:
+            action_logits = head[..., :NUM_ACTION_CLASSES]
         off = NUM_ACTION_CLASSES
         target_logits = head[..., off:off + NUM_TARGETS]
         mega_logit = head[..., off + NUM_TARGETS]
@@ -279,7 +328,7 @@ def compute_loss_and_stats(
 
     回傳 (loss, stats)；stats 內 *_sum 為總和、*_n 為樣本數。
     """
-    out = model(batch["ids"], batch["floats"])
+    out = model(batch["ids"], batch["floats"], is_ots=batch.get("is_ots"))
     kind = batch["action_kind"].long()                 # [B,2]
     is_move = kind == KIND_MOVE
     is_switch = kind == KIND_SWITCH
@@ -441,7 +490,7 @@ class BcDataset:
         "ids", "floats", "action_kind", "action_move_slot",
         "action_switch_idx", "action_target_side", "action_target_slot",
         "action_mega", "action_tera", "legal_move_mask",
-        "legal_switch_mask", "win",
+        "legal_switch_mask", "win", "is_ots",
     )
 
     def __init__(self, npz: Dict[str, np.ndarray]) -> None:
@@ -542,18 +591,40 @@ class BcDataset:
 
 
 def split_replays(n_replays: int, val_frac: float,
-                  seed: int) -> Tuple[List[int], List[int]]:
-    """以 replay 為單位切分 train/val（避免同場對局同時落入兩邊洩漏）。"""
+                  seed: int,
+                  replay_modes: Optional[List[int]] = None
+                  ) -> Tuple[List[int], List[int]]:
+    """以 replay 為單位切分 train/val（避免同場對局同時落入兩邊洩漏）。
+
+    replay_modes（每場 1=OTS 0=CTS）存在時照模式分層切分：每組各自隨機取
+    val_frac（至少 1 場、至多 len-1），避免小樣本 OTS 在 val 缺席或過少。
+    """
     all_idx = list(range(n_replays))
     if n_replays <= 1 or val_frac <= 0.0:
         return all_idx, []
-    n_val = int(round(n_replays * val_frac))
-    n_val = max(1, min(n_replays - 1, n_val))
     rng = np.random.RandomState(seed)
-    perm = rng.permutation(n_replays).tolist()
-    val = sorted(perm[:n_val])
-    train = sorted(perm[n_val:])
-    return train, val
+    if replay_modes is None or len(replay_modes) != n_replays:
+        n_val = int(round(n_replays * val_frac))
+        n_val = max(1, min(n_replays - 1, n_val))
+        perm = rng.permutation(n_replays).tolist()
+        return sorted(perm[n_val:]), sorted(perm[:n_val])
+    groups: Dict[int, List[int]] = {}
+    for i, m in enumerate(replay_modes):
+        groups.setdefault(int(m), []).append(i)
+    train: List[int] = []
+    val: List[int] = []
+    for m in sorted(groups):
+        idxs = groups[m]
+        if len(idxs) <= 1:
+            train.extend(idxs)
+            continue
+        n_val_g = int(round(len(idxs) * val_frac))
+        n_val_g = max(1, min(len(idxs) - 1, n_val_g))
+        perm = rng.permutation(len(idxs)).tolist()
+        ordered = [idxs[j] for j in perm]
+        val.extend(ordered[:n_val_g])
+        train.extend(ordered[n_val_g:])
+    return sorted(train), sorted(val)
 
 
 class _SplitData:
@@ -803,6 +874,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--max-steps 必須 >= 0")
     if args.save_every_steps < 0:
         raise ValueError("--save-every-steps 必須 >= 0")
+    if args.ots_repeat < 1:
+        raise ValueError("--ots-repeat 必須 >= 1")
 
     device_str = args.device
     if device_str == "auto":
@@ -825,14 +898,28 @@ def train(args: argparse.Namespace) -> int:
     ds = BcDataset(npz)
     n_replays = int(npz["replay_ids"].shape[0])
     npz.close()
+    # 每場 replay 的模式（1=OTS 0=CTS；若同場混合樣本標 -1）；供分層切分
+    replay_modes: List[Optional[int]] = [None] * n_replays
+    for _i, _r in enumerate(ds.replay_idx.tolist()):
+        _m = int(ds.is_ots[_i])
+        if replay_modes[_r] is None:
+            replay_modes[_r] = _m
+        elif replay_modes[_r] != _m:
+            replay_modes[_r] = -1
+    modes_int = [int(x) if x is not None else -1 for x in replay_modes]
     train_replays, val_replays = split_replays(
-        n_replays, args.val_frac, args.seed)
+        n_replays, args.val_frac, args.seed, modes_int)
     split = _SplitData(ds, train_replays, val_replays)
     if len(split.train_idx) == 0:
         raise ValueError(
             "訓練集為空——資料集樣本數=0 或 val_frac 切分後無訓練樣本")
     train_idx = split.train_tensor()
     val_idx = split.val_tensor()
+    if args.ots_repeat > 1:
+        ots_rows = train_idx[ds.tensors["is_ots"][train_idx].long() == 1]
+        if int(ots_rows.numel()) > 0:
+            train_idx = torch.cat(
+                [train_idx] + [ots_rows] * (args.ots_repeat - 1))
     n_train = int(train_idx.numel())
     n_val = int(val_idx.numel())
     batches_per_epoch = int(math.ceil(n_train / args.batch_size))
@@ -849,7 +936,8 @@ def train(args: argparse.Namespace) -> int:
 
     mcfg = ModelConfig(
         d_model=args.d_model, n_layers=args.n_layers,
-        n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout)
+        n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout,
+        mode_embed=args.mode_embed, pointer_head=args.pointer_head)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -899,6 +987,12 @@ def train(args: argparse.Namespace) -> int:
         "n_val": n_val,
         "train_replays": train_replays,
         "val_replays": val_replays,
+        "split_strategy": "stratified_is_ots",
+        "val_ots_replays": int(sum(1 for r in val_replays
+                                   if modes_int[r] == 1)),
+        "val_cts_replays": int(sum(1 for r in val_replays
+                                   if modes_int[r] == 0)),
+        "ots_repeat": int(args.ots_repeat),
         "seed": args.seed,
         "val_frac": args.val_frac,
         "batch_size": args.batch_size,
@@ -930,6 +1024,9 @@ def train(args: argparse.Namespace) -> int:
         "save_every_steps": args.save_every_steps,
         "keep_periodic": args.keep_periodic,
         "amp": bool(use_amp),
+        "mode_embed": bool(args.mode_embed),
+        "ots_repeat": int(args.ots_repeat),
+        "pointer_head": bool(args.pointer_head),
     }
 
     start_epoch = 0
@@ -966,7 +1063,7 @@ def train(args: argparse.Namespace) -> int:
         for _key in ("n_samples", "n_replays", "n_train", "n_val",
                      "train_replays", "val_replays", "seed", "val_frac",
                      "batch_size", "dataset_fingerprint", "mode_samples",
-                     "obs_mode"):
+                     "obs_mode", "split_strategy", "ots_repeat"):
             if _key in ck_data and ck_data[_key] != data_meta[_key]:
                 raise ValueError(
                     "resume 資料集/切分參數不符（" + _key + "）："
@@ -1189,6 +1286,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--n-heads", type=int, default=4)
     ap.add_argument("--ff-dim", type=int, default=256)
     ap.add_argument("--dropout", type=float, default=0.1)
+    ap.add_argument("--mode-embed", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="將 is_ots 模式 embedding 加入 global token（預設關）")
+    ap.add_argument("--ots-repeat", type=int, default=1,
+                    help="訓練集 OTS 樣本重複倍數（緩解 OTS/CTS 不平衡；預設 1）")
+    ap.add_argument("--pointer-head", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="候選打分動作頭（move ID embedding / ally token "
+                         "打分；消除招式槽順序偏誤；預設關）")
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)

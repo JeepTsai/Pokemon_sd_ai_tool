@@ -26,9 +26,10 @@ on_turn=…) → 每回合以 C 層 sim.encode（SIM_OBS_SCHEMA_VERSION=1）編�
       replay_idx（指到 replay_ids）、is_ots（1=OTS 0=CTS）。
 
 CTS 模式（無 showteam）：以 `|poke|` 建 6 隻 MonConfig，招式/道具/特性/
-太晶由 log reveal 事件重建（招式槽序 = 首次使用順序）；每回合決策前依
-「本回合前已 reveal」設定 state_before.revealed_moves（供 encode 對
-foe_cts 遮蔽；C 引擎尚未事件驅動寫入）。未公開性格→中性、EV 全 0 近似。
+太晶由 log reveal 事件重建；OTS/CTS 招式槽統一按 `move_id` 升冪排序
+（canonical order，避免 CTS 首次使用順序造成的 slot0 偏誤與 OTS 崩潰）；
+每回合決策前依「本回合前已 reveal」設定 state_before.revealed_moves（供
+encode 對 foe_cts 遮蔽；C 引擎尚未事件驅動寫入）。未公開性格→中性、EV 全 0 近似。
 
 近似（必記於 meta_json，不可當精確還原）：OTS EV 全 0（assume_evs）、
 PRNG seed=crc32(replay_id)、resync 以 log HP 對齊 active、pivot 換人近似、
@@ -335,7 +336,8 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     if stats["cts"] or n_cts:
         approximations += [
             "CTS 無 showteam：招式/道具/特性/太晶由 log reveal 重建"
-            "（未使用/未觸發欄位維持 0；性格中性、EV 全 0 近似）",
+            "（未使用/未觸發欄位維持 0；性格中性、EV 全 0 近似；"
+            "招式槽與 OTS 統一按 move_id 排序避免槽位分布偏誤）",
             "CTS 己方視角：己方配置以全場 reveal 近似（log 未必揭露"
             "玩家全部配置）",
             "CTS 對手視角：revealed_moves 依當回合前 log reveal 遮罩"

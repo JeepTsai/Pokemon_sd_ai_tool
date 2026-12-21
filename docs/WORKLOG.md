@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜模型完善實驗：canonical 排序＋分層切分＋mode embed／OTS repeat 負結果＋pointer head 有效＋資料擴至 1600 場／21404 樣本
+
+- **背景**：依使用者指示先全力完善模型（工具延後）；分析發現 CTS 首次使用順序造成 move slot 分布偏誤（slot0 54%）、OTS 均勻，OTS val acc≈多數類 baseline，且原 val split 未分模式分層。
+- **本輪程式變更**：
+  - `data/scripts/replay_to_sim.py`：新增 `_canonicalize_moves()`，OTS/CTS 招式槽統一按 `move_id` 升冪 canonical 排序（`build_cts_sets` 與 OTS showteam 皆套用）；`build_bc_dataset.py` meta 說明更新；測試更新（18/6 全過）。
+  - `training/bc/train_bc.py`：
+    - `split_replays` 支援依 `is_ots` 分模式分層切分（每模式至少 1 場 val），`data_meta` 記 `split_strategy/val_ots_replays/val_cts_replays`；resume 比對新增 `split_strategy/ots_repeat`。
+    - 新增 `--mode-embed`（is_ots embedding 加 global token）、`--ots-repeat N`（OTS 訓練列重複）、`--pointer-head`（候選打分動作頭：招式槽用實際 move ID embedding dot product、換人槽用 ally 6 隻 mon entity token dot product；目標/mega/tera/value 頭不變）。
+  - 文件：`training/bc/README.md`、`data/README.md`、`.okf/map-data-pipeline.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **資料擴增**：regmd +500（14 OTS）、bo3 +198（全 OTS）→ raw **1,600 場（1,197 CTS + 403 OTS、10,941 回合）**；重建 canonical 資料集 **21,404 樣本（CTS 15,920／OTS 5,484）**，accepted 1,588、turns 10,702/10,941（97.8%）、合法動作 34,337/34,341、reveal unknown 0/conflicts 2/overflow 4。
+- **Kaggle 實驗（18,648 樣本 canonical＋stratified val，139 replays／1,820 val samples）**：
+  - v5 fixed-slot baseline：best epoch5 val loss 1.9231、acc 0.5023（CTS 0.5408／OTS 0.2796）、value_acc 0.6566；canonical 排序單獨不足（CTS 因 reveal 少仍前綴偏誤、模型表現下降）。
+  - v6 `--mode-embed --ots-repeat 2`：best val loss 1.9525、acc 0.4904（CTS 0.5289／OTS 0.2678）→ 無改善。
+  - v7 `--pointer-head`：best epoch6 val loss **1.8750**、acc **0.5334**（CTS 0.5732／OTS **0.3033**）、target_acc 0.5044、value_acc 0.6445 → 明顯優於 baseline；後期仍過擬合（val loss 回升至 2.14），取 best.pt。
+- **驗證**：test_parse_replay 11 OK、test_replay_to_sim 18 OK、test_build_bc_dataset 6 OK；`py_compile` 全 OK。資料集重建 stats 如上。
+- **待辦 / 風險**：以 1,600 場／21,404 樣本＋pointer head 重訓（下一輪），再加正則化（dropout/wd/early stop）與 pointer+mode/ots-repeat 組合；目前仍只有 action acc/value 等 proxy，胜率評估待補；Phase 2.6 工具暫緩。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜優先序調整：先全力完善模型，使用者工具延後（只在等資料／等 GPU 空檔開發）
 
 - **使用者指示**：工具都等模型完善之後再準備；先全力完善模型，除非中間有等資料蒐集或 GPU 運作空檔再開發工具。

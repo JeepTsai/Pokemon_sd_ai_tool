@@ -103,8 +103,10 @@ header → 重跑校準產生器 → make test）。
   本機只准 `py_compile`；雲端送出前必過 code-reviewer。
 - CTS（無 showteam）支援（2026-12-21）：`parse_replay` 收集 `reveal_events`
   （招式/道具/特性/太晶，附當下 active 物種與回合），`replay_to_sim.
-  build_cts_sets` 以 `poke` + 全場 reveal 建 6 隻 `MonConfig`（招式槽序 =
-  首次使用順序；未知性格 Serious、EV `assume_evs`、未揭示欄位 0），
+  build_cts_sets` 以 `poke` + 全場 reveal 建 6 隻 `MonConfig`（招式槽序與
+  OTS 統一按 `move_id` 升冪 canonical 排序；2026-12-21 修正：過去 CTS 首次
+  使用順序令 move slot0 占 54%、OTS 均勻，模型學到 slot 偏誤使 OTS acc≈
+  多數類 baseline；未知性格 Serious、EV `assume_evs`、未揭示欄位 0），
   `RevealTracker` 每回合決策前依 `turn < t` 寫入 `state_before.
   revealed_moves`（bits0..3 招式、bit4 道具、bit5 特性、bit6 太晶），
   `sim.encode(..., is_ots=False)` 遮蔽 foe。資料集新增 `is_ots` 欄與

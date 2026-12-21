@@ -91,7 +91,8 @@ reason（避免 EV 未知或引擎機制缺口污染後續狀態）。
 
 **CTS 隊伍重建（2026-12-21）**：無 showteam 時以 `|poke|` 建 6 隻
 `MonConfig`（`build_cts_sets`），招式/道具/特性/太晶由 `reveal_events`
-全場重建：招式槽序 = 首次使用順序（最多 4）、未知性格＝中性 Serious、
+全場重建：招式槽序與 OTS 統一按 `move_id` 升冪 canonical 排序（最多 4；
+避免過去 CTS 首次使用順序造成 slot0 標籤偏誤、OTS 驗證崩潰）、未知性格＝中性 Serious、
 EV 用 `assume_evs`、IV 31、未知欄位維持 0。`RevealTracker` 在每回合
 決策前依 `turn < t` 的 reveal 位元寫入 `state_before.revealed_moves`
 （bits0..3 招式、bit4 道具、bit5 特性、bit6 太晶；C 引擎尚未事件驅動
@@ -141,6 +142,11 @@ replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disa
   6182 回合）：`--include-partial` → `samples=12176`（OTS 2562 + CTS
   9614）、`accepted_replays=895`、`turns_simulated=6088/6182（98.5%）`、
   `reveal` unknown/conflict 0、move_overflow 4（2 場，屬近似揭露邊界）。
+- 第四批 crawl 後（2026-12-21，共 **1,600 場可解析＝1,197 CTS + 403 OTS、
+  10,941 回合**）：`--include-partial` → `samples=21404`（OTS 5484 + CTS
+  15920）、`accepted_replays=1588`、`turns_simulated=10702/10941（97.8%）`、
+  reveal unknown 0／conflicts 2／move_overflow 4；合法動作 34337/34341。
+  招式槽已改 OTS/CTS 共用 `move_id` canonical 排序。
 
 ## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
 

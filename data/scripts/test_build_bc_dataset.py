@@ -237,19 +237,21 @@ class TestBuildBcDataset(unittest.TestCase):
     def test_action_labels_and_legal_masks(self):
         npz, _ = self._build(self.gz_path)
         # turn 1（idx 0=p1 視角、1=p2 視角）
-        # p1a Garchomp Dragon Claw → p2a：DragonClaw 為 moves[0]
+        # canonical move order（move_id 升冪）：Garchomp [Protect, Dragon Claw]
+        # → Dragon Claw 為 slot 1
         self.assertEqual(int(npz["action_kind"][0, 0]), JOINT_MOVE)
-        self.assertEqual(int(npz["action_move_slot"][0, 0]), 0)
+        self.assertEqual(int(npz["action_move_slot"][0, 0]), 1)
         self.assertEqual(int(npz["action_target_side"][0, 0]), 1)  # 對手
         self.assertEqual(int(npz["action_target_slot"][0, 0]), 0)
-        # p2 視角下 Sableye Helping Hand → p2a（己方）：絕對 side=1 轉為
-        # 視角相對 0，target_slot 維持 0
+        # p2 視角下 Sableye Helping Hand → p2a（己方）：canonical order
+        # [Tackle, Protect, Helping Hand] → Helping Hand 為 slot 2
         self.assertEqual(int(npz["action_kind"][1, 1]), JOINT_MOVE)
-        self.assertEqual(int(npz["action_move_slot"][1, 1]), 1)
+        self.assertEqual(int(npz["action_move_slot"][1, 1]), 2)
         self.assertEqual(int(npz["action_target_side"][1, 1]), 0)
-        # p1b Incineroar Protect（moves[0]；非顯式目標 → 255）
+        # p1b Incineroar Protect（canonical [Tackle, Protect] → slot 1；
+        # 非顯式目標 → 255）
         self.assertEqual(int(npz["action_kind"][0, 1]), JOINT_MOVE)
-        self.assertEqual(int(npz["action_move_slot"][0, 1]), 0)
+        self.assertEqual(int(npz["action_move_slot"][0, 1]), 1)
         self.assertEqual(int(npz["action_target_side"][0, 1]), 255)
         self.assertEqual(int(npz["action_target_slot"][0, 1]), 255)
         # p2a Pikachu 首回合倒地前未出手 → NONE
@@ -262,9 +264,9 @@ class TestBuildBcDataset(unittest.TestCase):
         self.assertEqual(int(npz["action_switch_idx"][2, 0]), 2)
         self.assertEqual(int(npz["action_move_slot"][2, 0]), 255)
         self.assertEqual(int(npz["action_target_side"][2, 0]), 255)
-        # p1b Protect（slot 0）
+        # p1b Protect（canonical [Tackle, Protect] → slot 1）
         self.assertEqual(int(npz["action_kind"][2, 1]), JOINT_MOVE)
-        self.assertEqual(int(npz["action_move_slot"][2, 1]), 0)
+        self.assertEqual(int(npz["action_move_slot"][2, 1]), 1)
         # CTS 樣本（rows 4..7）：四隻皆僅揭露 Protect（moves[0]）、無顯式目標
         for i in range(4, 8):
             for s in range(2):

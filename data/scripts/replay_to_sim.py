@@ -257,6 +257,20 @@ def mon_config_from_set(s: dict, tables: StaticTables,
     return cfg
 
 
+def _canonicalize_moves(sets: list, tables: StaticTables) -> None:
+    """把每個 set 的招式槽按 move_id 升冪排序（就地）。
+
+    OTS showteam 的招式順序是玩家自訂/隨機，CTS 過去用首次使用順序，兩者
+    槽位分布完全不同（OTS 0..3 均勻、CTS 偏 slot0），模型會學到 slot 偏誤並
+    在 OTS 崩潰。改用共同的 move_id 排序，讓 slot 語意跨模式一致；招式本身
+    仍以 ID embedding 表示，build_choice 用招式 ID 對映槽位。
+    """
+    for s in sets:
+        mvs = s.get("moves") or []
+        if len(mvs) > 1:
+            s["moves"] = sorted(mvs, key=lambda m: tables.move_id(m))
+
+
 def team_from_sets(sets: list, tables: StaticTables,
                    assume_evs=(0, 0, 0, 0, 0, 0)) -> list:
     """showteam sets（最多 6）→ [MonConfig]*6；缺位/空槽補 species_id=0。"""
@@ -410,6 +424,9 @@ def build_cts_sets(parsed: dict, tables: StaticTables,
             elif pr.to_id(s["tera_type"]) != pr.to_id(value):
                 stats["conflicts"].append(
                     f"{side} {s['species']}: tera {s['tera_type']} vs {value}")
+    # 跨模式一致的招式槽順序（move_id 升冪），與 OTS 共用 canonical 排序
+    for side in ("p1", "p2"):
+        _canonicalize_moves(sets_by_side[side], tables)
     return sets_by_side, stats
 
 
@@ -888,6 +905,8 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                 "p2": [dict(s) for s in parsed["showteam"]["p2"]],
             }
             apply_tera_overrides(parsed, sets_by_side, tables)
+            _canonicalize_moves(sets_by_side["p1"], tables)
+            _canonicalize_moves(sets_by_side["p2"], tables)
             report["reveal_stats"] = {"source": "showteam"}
         else:
             report["mode"] = "cts"
