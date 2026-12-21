@@ -17,7 +17,7 @@
 - **變更**：`training/bc/README.md` 更新最新執行紀錄；`.opencode/plans/003-post-bc-roadmap.md` §1 baseline 更新；無程式碼變更。
 - **驗證**：Kaggle Kernel v4 COMPLETE；metrics 22 行、分模式指標與 `val_ots_n`/`val_cts_n` 正常。repo_guard/check_worklog/git diff --check 見 commit 前檢查。
 - **待辦 / 風險**：OTS 指標仍低且資料量僅 902 場（CTS 711、OTS 191）；Phase 2.5 已達最小 gate，下一步進 Phase 2.6（ONNX 匯出＋本地推理、Replay 檢討工具、組隊／配點工具），之後再視錯誤分析結果擴資料或加正則化。
-- **Commit**：`待填`
+- **Commit**：`30eaa04`。
 
 ---
 
