@@ -65,6 +65,20 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   - `--pointer-head`：動作頭改候選打分（招式槽用實際 move ID embedding、
     換人槽用 ally 6 隻 mon token 打分），移除固定的 10-class slot 線性輸出。
     在 18,648 樣本上 pointer head 明顯優於 fixed-slot（見下）。
+  - `--move-features`：pointer head 招式候選加入靜態特徵（屬性 embedding、
+    威力/優先度/物理特殊變化/命中率、對敵方 active 的屬性相剋 log2、以及
+    `base_power×STAB×天氣×場地×相剋` 複合攻擊力 proxy）；需 `moves.csv` 與
+    `type_chart.json`。v16/v17 證實有效（見下）。
+  - `--factorized-head`：動作頭加獨立 switch gate（`gate_head`，其 logit 作為
+    switch 族在 10-way softmax 的偏移量），損失除原 10-way action CE 外另加
+    move 族內 CE、switch 族內 CE、switch gate BCE（權重 `--move-aux-weight`/
+    `--switch-aux-weight`/`--gate-weight`，預設各 0.5），緩解 switch 類別
+    在 10-way softmax 中被 move 壓過與族內排序耦合的問題。
+  - `--switch-features`：換人候選加入 23 維候選特徵（HP、板凳/瀕死/異常、
+    能力值、能力階級、對敵方 active 速度差、最佳攻擊招複合威力/屬性相剋、
+    自身屬性防禦面最差弱點與最佳抗性），與 move 候選靜態特徵對稱。
+  指標新增 `switch_recall`/`switch_precision`（依 overall action argmax 計算）
+  與 `gate_acc`/`gate_loss`/`move_aux_loss`/`switch_aux_loss`。
 - label smoothing 僅在**合法動作子集**上平滑（手動 log-softmax 遮罩，
   不使用 `F.cross_entropy(label_smoothing=...)`——記者複驗 B1：後者會把
   平滑質量分給被遮成 -1e4 的非法類，令 action loss 被放大約 100 倍）。
@@ -199,6 +213,31 @@ python training/bc/train_bc.py \
   - v18 再加目標感知（估計傷害/敵 HP、overkill、命中率加權、KO 機率）：best epoch5
     val loss 1.8454（略低）但 acc 0.5467（CTS 0.5989／OTS 0.3754）、value_acc 0.6038
     未優於 v17 → 已回退程式至 v17 版本；目標感知特徵待更精確傷害估計後再試。
+  - v19 move semantics（73 維 flags/status/volatile/boosts/drain/recoil/
+    multihit/target 靜態語意特徵）：best val loss 1.8677（劣於 v17 1.8497）
+    → 不採用，已移除該選項與產生腳本。
+  - v17 onnx 驗證：OTS move acc 0.437／switch acc 0.066、CTS move acc 0.652／
+    switch acc 0.159 → 換人預測仍是最大弱點，v21 起改因子化 switch head＋
+    換人候選特徵（見下）。
+- **資料擴增＋v20（2026-12-21 第六批 crawl）**：raw **2,400 場（1,950 CTS +
+  450 OTS）** → `bc_npz_v1` **32,038 樣本（CTS 25,892／OTS 6,146）**，accepted
+  2,386、turns 16,019/16,334（98.1%）、reveal unknown 0／conflicts 2／overflow 6。
+  v20（v17 設定＋新資料集）：best epoch3 val loss **1.8240**、action_acc
+  **0.5581**（CTS 0.5946／OTS 0.3856）、value_acc 0.6141；後期 epoch18–19
+  acc 0.581（CTS 0.618／OTS 0.406）但 val loss 回升（過擬合，取 best）。
+- **v21（`--factorized-head --switch-features`，同 32,038 樣本）**：best epoch9
+  val action_loss 1.0845、action_acc **0.5662**（CTS **0.6015**／OTS
+  **0.3991**）、target_acc **0.4941**、value_acc **0.6232**；switch recall
+  **0.231**、precision **0.566**（OTS recall 0.180／CTS 0.241），後期 epoch13
+  acc 0.571／recall 0.278（precision 0.51）。對比 v20：action acc、CTS/OTS、
+  target/value 全升且 switch 從幾乎不輸出變成可預測；`loss` 含 gate/aux 項
+  不可與 v20 直接比。**目前最佳 checkpoint＝v21**（詳細 h2h 見 WORKLOG）。
+  ONNX val 推論分析（n slots 5085）：OTS action_acc 0.3991（move 0.4273／
+  switch **0.1461**，v17 switch 0.0656）、CTS 0.6017（move 0.6563／switch
+  **0.1852**，v17 0.1588）；overall top2 0.817／top3 0.926／top5 0.990；
+  預測 switch 佔 4.6%（235/5085，真實 11.6%），較 v17 的 ~2% 大幅提高。
+  h2h v21 vs v17（Teams.A/B、greedy）：OTS 20–20、CTS 20–20（各 40 場）
+  → 固定兩隊的 h2h 尚分不出差異，但 val 與錯誤分析明確改善。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

@@ -149,6 +149,12 @@ class ModelConfig:
     pointer_head: bool = False
     switch_mlp: bool = False
     move_features: bool = False
+    factorized_head: bool = False
+    switch_features: bool = False
+
+
+# 換人候選特徵維度（_switch_candidate_features 產出）
+SWITCH_FEAT_DIM = 23
 
 
 _TYPE_NAMES = [
@@ -243,6 +249,10 @@ class TrainConfig:
     tera_weight: float = 0.2
     value_weight: float = 0.5
     switch_weight: float = 1.0
+    # factorized_head 輔助損失權重（move/switch 族內 CE＋switch gate BCE）
+    move_aux_weight: float = 0.5
+    switch_aux_weight: float = 0.5
+    gate_weight: float = 0.5
 
 
 def _safe_ids(x: torch.Tensor, vocab: int) -> torch.Tensor:
@@ -316,6 +326,11 @@ class EntityTransformerPolicy(nn.Module):
         # 順序/截斷造成的 slot 位置偏誤。
         if cfg.pointer_head:
             self.move_cand_emb = nn.Embedding(1281, 16)  # vocab 1280 + row0 哨兵
+            base_dir_m = os.path.dirname(os.path.abspath(__file__))
+            mt, mn, chart = _load_move_feature_tables(base_dir_m)
+            self.register_buffer("move_type_buf", mt, persistent=False)
+            self.register_buffer("move_num_buf", mn, persistent=False)
+            self.register_buffer("type_chart_buf", chart, persistent=False)
             if cfg.move_features:
                 self.move_type_emb = nn.Embedding(21, 8)
                 self.move_feat_proj = nn.Sequential(
@@ -324,18 +339,26 @@ class EntityTransformerPolicy(nn.Module):
                     nn.Linear(32, 32),
                 )
                 self.move_cand_key = nn.Linear(16 + 32, 32)
-                mt, mn, chart = _load_move_feature_tables(
-                    os.path.dirname(os.path.abspath(__file__)))
-                self.register_buffer("move_type_buf", mt, persistent=False)
-                self.register_buffer("move_num_buf", mn, persistent=False)
-                self.register_buffer("type_chart_buf", chart,
-                                     persistent=False)
             else:
                 self.move_type_emb = None
                 self.move_feat_proj = None
                 self.move_cand_key = nn.Linear(16, 32)
             self.action_query = nn.Linear(cfg.d_model, 32)
-            self.switch_cand_key = nn.Linear(cfg.d_model, 32)
+            if cfg.switch_features:
+                self.switch_feat_proj = nn.Sequential(
+                    nn.Linear(SWITCH_FEAT_DIM, 32),
+                    nn.GELU(),
+                )
+                self.switch_cand_key = nn.Linear(cfg.d_model + 32, 32)
+            else:
+                self.switch_feat_proj = None
+                self.switch_cand_key = nn.Linear(cfg.d_model, 32)
+            self.gate_head = (
+                nn.Sequential(
+                    nn.Linear(cfg.d_model, 64),
+                    nn.GELU(),
+                    nn.Linear(64, 1),
+                ) if cfg.factorized_head else None)
         else:
             self.move_cand_emb = None
             self.move_cand_key = None
@@ -343,6 +366,8 @@ class EntityTransformerPolicy(nn.Module):
             self.switch_cand_key = None
             self.move_type_emb = None
             self.move_feat_proj = None
+            self.switch_feat_proj = None
+            self.gate_head = None
         if cfg.pointer_head and cfg.switch_mlp:
             self.switch_scorer = nn.Sequential(
                 nn.Linear(cfg.d_model * 2, 64),
@@ -356,6 +381,102 @@ class EntityTransformerPolicy(nn.Module):
             nn.GELU(),
             nn.Linear(cfg.d_model, 1),
         )
+
+    def _switch_candidate_features(
+            self, mon_ids: torch.Tensor, ids_l: torch.Tensor,
+            raw_f: torch.Tensor, b: int) -> torch.Tensor:
+        """每隻我方寶可夢的換人候選特徵 [B,6,SWITCH_FEAT_DIM]。
+
+        與 move 候選的靜態特徵對稱：場上狀態（HP/板凳/瀕死/異常/能力值/
+        能力階級）＋相對敵方 active 的速度差、最佳攻擊招式複合威力與屬性
+        相剋、自身屬性防禦面最差弱點／最佳抗性。板凳寶可夢的 boosts 由
+        引擎不變量恆為 0；換下再上場的回合成本交由 encoder／slot query。
+        """
+        ally_ids = mon_ids[:, :TEAM_SIZE, :]
+        ally_raw = raw_f[:, :TEAM_SIZE, :]
+        foe_ids = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+        foe_raw = raw_f[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+        active_pos = ally_ids[:, :, 12]
+        fainted = mon_ids[:, :TEAM_SIZE, 13].float()
+        status_code = mon_ids[:, :TEAM_SIZE, 10].float()
+        is_bench = ((active_pos < 0) & (fainted < 0.5)).float()
+        status_flag = (status_code > 0).float() * (1.0 - fainted)
+        hp = ally_raw[:, :, 0]
+        max_hp = ally_raw[:, :, 1] / 300.0
+        # stats 欄位 HP/Atk/Def/SpA/SpD/Spe → 取 Atk..Spe 五項
+        stats = ally_raw[:, :, 2:8][:, :, 1:6] / 250.0
+        boosts = ally_raw[:, :, 8:13] / 6.0
+
+        foe_apos = foe_ids[:, :, 12]
+        foe_masks = torch.stack(
+            [(foe_apos == 0), (foe_apos == 1)], dim=1).float()  # [B,2,6]
+        foe_cnt = foe_masks.sum(dim=2).clamp(min=1.0)           # [B,2]
+        present = (foe_masks.sum(dim=2, keepdim=True) > 0.5).float()
+        present_f = present.squeeze(-1).unsqueeze(1)            # [B,1,2]
+        foe_spe = (foe_masks * foe_raw[:, :, 7].unsqueeze(1)).sum(
+            dim=2) / foe_cnt                                    # [B,2]
+        ally_spe = ally_raw[:, :, 7]                            # [B,6]
+        speed_diff = torch.tanh(
+            (ally_spe.unsqueeze(2) - foe_spe.unsqueeze(1)) / 100.0)
+        speed_diff = speed_diff * present_f                     # [B,6,2]
+
+        foe_types = foe_ids[:, :, 15:17].clamp(0, 20).long()
+        foe_t = (foe_masks.unsqueeze(-1) *
+                 foe_types.float().unsqueeze(1)).sum(dim=2).long()
+        ally_types = ally_ids[:, :, 15:17].clamp(0, 20).long()
+        ally_moves = mon_ids[:, :TEAM_SIZE, 5:9].long()
+        midx = ally_moves.clamp(0, 1279)
+        m_num = self.move_num_buf[midx]                         # [B,6,4,6]
+        m_type = self.move_type_buf[midx]                       # [B,6,4]
+        stab_mask = (m_type.unsqueeze(-1) ==
+                     ally_types.unsqueeze(2)).any(dim=-1)       # [B,6,4]
+        mt_f = m_type.float()
+        stab = torch.where(stab_mask, torch.full_like(mt_f, 1.5),
+                           torch.full_like(mt_f, 1.0))
+        atk = m_type.view(b, TEAM_SIZE, 4, 1, 1).expand(
+            b, TEAM_SIZE, 4, 2, 2)
+        defi = foe_t.view(b, 1, 1, 2, 2).expand(
+            b, TEAM_SIZE, 4, 2, 2)
+        mult = self.type_chart_buf[defi, atk]                   # [B,6,4,2,2]
+        eff = mult.prod(dim=-1)                                 # [B,6,4,2]
+        base_pow = m_num[:, :, :, 0].unsqueeze(-1) * 250.0      # [B,6,4,1]
+        proxy = base_pow * stab.unsqueeze(-1) * eff             # [B,6,4,2]
+        best_proxy = proxy.max(dim=2).values                    # [B,6,2]
+        best_proxy_f = torch.where(
+            best_proxy > 0,
+            torch.log2(best_proxy.clamp(min=1.0) / 50.0),
+            torch.full_like(best_proxy, -4.0))
+        best_eff = eff.max(dim=2).values
+        best_eff_f = torch.where(
+            best_eff > 0, torch.log2(best_eff.clamp(min=0.125)),
+            torch.full_like(best_eff, -4.0))
+        best_proxy_f = best_proxy_f * present_f
+        best_eff_f = best_eff_f * present_f
+
+        # 防禦面：自身屬性對全 18 種攻擊屬性的最差弱點／最佳抗性
+        rows = self.type_chart_buf[ally_types]                  # [B,6,2,21]
+        inc = rows.prod(dim=2)[:, :, :18]                       # [B,6,18]
+        max_weak = torch.log2(inc.max(dim=2).values.clamp(min=0.25))
+        min_mult = inc.min(dim=2).values
+        best_resist = torch.where(
+            min_mult > 0, torch.log2(min_mult.clamp(min=0.125)),
+            torch.full_like(min_mult, -4.0))
+
+        feat = torch.cat([
+            hp.unsqueeze(-1),
+            is_bench.unsqueeze(-1),
+            fainted.unsqueeze(-1),
+            status_flag.unsqueeze(-1),
+            max_hp.unsqueeze(-1),
+            stats,
+            boosts,
+            speed_diff,
+            max_weak.unsqueeze(-1),
+            best_resist.unsqueeze(-1),
+            best_proxy_f,
+            best_eff_f,
+        ], dim=-1)
+        return feat
 
     def forward(self, ids: torch.Tensor,
                 floats: torch.Tensor,
@@ -474,10 +595,9 @@ class EntityTransformerPolicy(nn.Module):
                     proxy > 0,
                     torch.log2(proxy.clamp(min=1.0) / 50.0),
                     torch.full_like(proxy, -8.0))
-                # 註：v18 曾加目標感知 hurt/HP/overkill/命中率特徵，但 val
-                # action_acc/OTS 未升（val loss 1.8454 vs v17 1.8497，acc
-                # 0.5467 vs 0.5481、OTS 0.375 vs 0.390）→ 已回退為 v17 複合
-                # 威力 proxy，保持最佳 checkpoint 可載入。
+                # 註：v18 目標感知 hurt/HP/overkill/命中率特徵與 v19
+                # move semantics 73 維特徵皆未優於 v17 複合威力 proxy，
+                # 已移除；維持 v17 特徵以保持最佳 checkpoint 相容。
                 feat = self.move_feat_proj(
                     torch.cat([m_num, type_e, eff_f, proxy_f], dim=-1))
                 m_key = self.move_cand_key(
@@ -498,25 +618,47 @@ class EntityTransformerPolicy(nn.Module):
                 switch_logits = self.switch_scorer(
                     torch.cat([q_exp, a_exp], dim=-1)).squeeze(-1)
             else:
-                sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
+                if self.switch_feat_proj is not None:
+                    sw_feat = self._switch_candidate_features(
+                        mon_ids, ids_l, raw_f, b)       # [B,6,23]
+                    sw_feat_h = self.switch_feat_proj(sw_feat)
+                    sw_key = self.switch_cand_key(
+                        torch.cat([ally_tokens, sw_feat_h], dim=-1))
+                else:
+                    sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
                 switch_logits = torch.einsum(
                     "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
-            action_logits = torch.cat(
-                [move_logits, switch_logits], dim=-1)   # [B,2,10]
+            gate_logit = None
+            if self.gate_head is not None:
+                # 因子化 switch gate：10-way softmax 中給 switch 族一個
+                # 獨立偏移量，避免 move 類別數優勢壓垮 switch。
+                gate_logit = self.gate_head(slot_out).squeeze(-1)  # [B,2]
+                action_logits = torch.cat(
+                    [move_logits,
+                     switch_logits + gate_logit.unsqueeze(-1)], dim=-1)
+            else:
+                action_logits = torch.cat(
+                    [move_logits, switch_logits], dim=-1)   # [B,2,10]
         else:
             action_logits = head[..., :NUM_ACTION_CLASSES]
+            gate_logit = None
         off = NUM_ACTION_CLASSES
         target_logits = head[..., off:off + NUM_TARGETS]
         mega_logit = head[..., off + NUM_TARGETS]
         tera_logit = head[..., off + NUM_TARGETS + 1]
         value_logit = self.value_head(tokens[:, NUM_MONS, :]).squeeze(-1)
-        return {
+        res = {
             "action": action_logits,
             "target": target_logits,
             "mega": mega_logit,
             "tera": tera_logit,
             "value": value_logit,
         }
+        if gate_logit is not None:
+            res["gate"] = gate_logit
+            res["move"] = move_logits
+            res["switch"] = switch_logits
+        return res
 
 
 def compute_loss_and_stats(
@@ -622,10 +764,53 @@ def compute_loss_and_stats(
             + tcfg.mega_weight * mega_loss
             + tcfg.tera_weight * tera_loss
             + tcfg.value_weight * value_loss)
+    # 因子化頭輔助損失：族內 CE（move 4 選 1／switch 6 選 1，各自只在
+    # 合法子集上 softmax）＋ switch gate BCE；讓 switch 不必在 10-way
+    # softmax 中與 move 類別數硬碰，也讓 move/switch 族內排序獨立學習。
+    gate_loss = None
+    move_aux_loss = None
+    switch_aux_loss = None
+    if out.get("gate") is not None:
+        gate = out["gate"].float()
+        move_l = out["move"].float()
+        switch_l = out["switch"].float()
+        ar_m = torch.arange(NUM_MOVE_SLOTS, device=legal10.device)
+        ar_s = torch.arange(NUM_TEAM_SLOTS, device=legal10.device)
+        m_bits = ((move_mask.unsqueeze(-1) >> ar_m) & 1).bool()
+        s_bits = ((sw_mask.unsqueeze(-1) >> ar_s) & 1).bool()
+        m_safe = torch.where(m_bits.any(dim=-1, keepdim=True), m_bits,
+                             torch.ones_like(m_bits))
+        s_safe = torch.where(s_bits.any(dim=-1, keepdim=True), s_bits,
+                             torch.ones_like(s_bits))
+        m_logp = torch.log_softmax(
+            move_l.masked_fill(~m_safe, -1e9), dim=-1)
+        m_ce = -m_logp.gather(
+            -1, move_slot.clamp(0, 3).unsqueeze(-1)).squeeze(-1)
+        mv_f = move_valid.float()
+        move_aux_loss = (m_ce * mv_f).sum() / mv_f.sum().clamp(min=1.0)
+        s_logp = torch.log_softmax(
+            switch_l.masked_fill(~s_safe, -1e9), dim=-1)
+        s_ce = -s_logp.gather(
+            -1, sw_idx.clamp(0, 5).unsqueeze(-1)).squeeze(-1)
+        sv = slot_valid & is_switch
+        sv_f = sv.float()
+        switch_aux_loss = (s_ce * sv_f).sum() / sv_f.sum().clamp(min=1.0)
+        g_valid_f = slot_valid.float()
+        g_bce = F.binary_cross_entropy_with_logits(
+            gate, is_switch.float(), reduction="none")
+        gate_loss = (g_bce * g_valid_f).sum() / g_valid_f.sum().clamp(min=1.0)
+        loss = (loss
+                + tcfg.gate_weight * gate_loss
+                + tcfg.move_aux_weight * move_aux_loss
+                + tcfg.switch_aux_weight * switch_aux_loss)
 
     with torch.no_grad():
-        action_correct = (masked_action.argmax(dim=-1) == act_label)
-        action_correct = (action_correct & slot_valid).sum()
+        pred_action = masked_action.argmax(dim=-1)
+        action_correct = (pred_action == act_label) & slot_valid
+        action_correct = action_correct.sum()
+        sw_true = is_switch & slot_valid
+        sw_pred = (pred_action >= NUM_MOVE_SLOTS) & slot_valid
+        sw_tp = (sw_true & sw_pred).sum()
         target_correct = ((out["target"].argmax(dim=-1) == tgt_label)
                           & tgt_valid).sum()
         value_correct = ((out["value"] > 0).long() == win.long())
@@ -656,7 +841,22 @@ def compute_loss_and_stats(
             "mega_loss": float(mega_loss.detach()),
             "tera_loss": float(tera_loss.detach()),
             "value_loss": float(value_loss.detach()),
+            "switch_tp": int(sw_tp),
+            "switch_true_n": int(sw_true.sum()),
+            "switch_pred_n": int(sw_pred.sum()),
         }
+        if gate_loss is not None:
+            gate_l = out["gate"].float()
+            gate_correct = (((gate_l > 0) == is_switch) & slot_valid).sum()
+            stats.update({
+                "gate_correct": int(gate_correct),
+                "gate_n": int(slot_valid.sum()),
+                "gate_loss_sum": float(gate_loss.detach()) * int(action_n),
+                "move_aux_loss_sum": (float(move_aux_loss.detach())
+                                      * int(action_n)),
+                "switch_aux_loss_sum": (float(switch_aux_loss.detach())
+                                        * int(action_n)),
+            })
     return loss, stats
 
 
@@ -678,6 +878,12 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "tera_loss": _div("tera_sum", "tera_n"),
         "value_loss": _div("value_sum", "value_n"),
         "value_acc": _div("value_correct", "value_n"),
+        "switch_recall": _div("switch_tp", "switch_true_n"),
+        "switch_precision": _div("switch_tp", "switch_pred_n"),
+        "gate_acc": _div("gate_correct", "gate_n"),
+        "gate_loss": _div("gate_loss_sum", "gate_n"),
+        "move_aux_loss": _div("move_aux_loss_sum", "gate_n"),
+        "switch_aux_loss": _div("switch_aux_loss_sum", "gate_n"),
         "n_slots": acc.get("action_n", 0.0),
         "none_slot_rate": _div("slot_none_n", "slot_total_n"),
         "illegal_slot_rate": _div("slot_illegal_n", "slot_total_n"),
@@ -1075,11 +1281,16 @@ def train(args: argparse.Namespace) -> int:
     if not 0.0 <= args.label_smoothing < 1.0:
         raise ValueError("--label-smoothing 必須在 [0, 1)")
     for _name in ("weight_decay", "target_weight", "mega_weight",
-                  "tera_weight", "value_weight", "switch_weight"):
+                  "tera_weight", "value_weight", "switch_weight",
+                  "move_aux_weight", "switch_aux_weight", "gate_weight"):
         if getattr(args, _name) < 0:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
         raise ValueError("--switch-weight 必須 > 0")
+    if args.factorized_head and not args.pointer_head:
+        raise ValueError("--factorized-head 需同時開啟 --pointer-head")
+    if args.switch_features and not args.pointer_head:
+        raise ValueError("--switch-features 需同時開啟 --pointer-head")
     if args.max_steps < 0:
         raise ValueError("--max-steps 必須 >= 0")
     if args.save_every_steps < 0:
@@ -1148,14 +1359,19 @@ def train(args: argparse.Namespace) -> int:
         d_model=args.d_model, n_layers=args.n_layers,
         n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout,
         mode_embed=args.mode_embed, pointer_head=args.pointer_head,
-        switch_mlp=args.switch_mlp, move_features=args.move_features)
+        switch_mlp=args.switch_mlp, move_features=args.move_features,
+        factorized_head=args.factorized_head,
+        switch_features=args.switch_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
         mega_weight=args.mega_weight,
         tera_weight=args.tera_weight,
         value_weight=args.value_weight,
-        switch_weight=args.switch_weight)
+        switch_weight=args.switch_weight,
+        move_aux_weight=args.move_aux_weight,
+        switch_aux_weight=args.switch_aux_weight,
+        gate_weight=args.gate_weight)
     model = EntityTransformerPolicy(mcfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"[bc] model params={n_params} config={dataclasses.asdict(mcfg)}",
@@ -1242,6 +1458,11 @@ def train(args: argparse.Namespace) -> int:
         "switch_mlp": bool(args.switch_mlp),
         "switch_weight": float(args.switch_weight),
         "move_features": bool(args.move_features),
+        "factorized_head": bool(args.factorized_head),
+        "switch_features": bool(args.switch_features),
+        "gate_weight": float(args.gate_weight),
+        "move_aux_weight": float(args.move_aux_weight),
+        "switch_aux_weight": float(args.switch_aux_weight),
     }
 
     start_epoch = 0
@@ -1444,6 +1665,10 @@ def train(args: argparse.Namespace) -> int:
                     mode_note += (f" val_{_m}_loss={val_stats[f'{_m}_loss']:.4f}"
                                   f" val_{_m}_acc="
                                   f"{val_stats[f'{_m}_action_acc']:.3f}")
+            mode_note += (f" val_sw_rec="
+                          f"{val_stats.get('switch_recall', 0.0):.3f}"
+                          f" val_sw_pre="
+                          f"{val_stats.get('switch_precision', 0.0):.3f}")
             mode_note += (f" val_n(ots/cts)="
                           f"{val_stats.get('val_ots_n', 0)}/"
                           f"{val_stats.get('val_cts_n', 0)}")
@@ -1519,14 +1744,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--move-features", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="pointer head 加入靜態 move 特徵（type/power/priority/"
-                         "category/accuracy）與對敵方 active 屬性相剋倍率；"
+                         "category/accuracy/STAB/天氣場地複合 proxy）與屬性相剋；"
                          "需要 moves.csv 與 type_chart.json（或 repo dex）")
+    ap.add_argument("--factorized-head", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="因子化 switch gate＋move/switch 族內 CE 輔助損失")
+    ap.add_argument("--switch-features", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="pointer head 換人候選加入 23 維靜態/場況特徵"
+                         "（HP/板凳/能力值/對敵速度差/最佳攻擊威力/防禦面）")
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)
     ap.add_argument("--mega-weight", type=float, default=0.2)
     ap.add_argument("--tera-weight", type=float, default=0.2)
     ap.add_argument("--value-weight", type=float, default=0.5)
+    ap.add_argument("--gate-weight", type=float, default=0.5,
+                    help="factorized head 的 switch gate BCE 權重")
+    ap.add_argument("--move-aux-weight", type=float, default=0.5,
+                    help="factorized head 的 move 族內 CE 權重")
+    ap.add_argument("--switch-aux-weight", type=float, default=0.5,
+                    help="factorized head 的 switch 族內 CE 權重")
     return ap
 
 

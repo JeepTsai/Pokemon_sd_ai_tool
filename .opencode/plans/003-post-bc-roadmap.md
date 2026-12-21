@@ -56,9 +56,25 @@
   acc 0.5426（CTS 0.5996／OTS 0.3557）；v17 加 `base_power×STAB×天氣/場地×相剋`
   proxy → val loss **1.8497**、acc **0.5481**（CTS 0.5964／OTS **0.3899**）、
   value_acc 0.6229；v18 目標感知傷害/HP/overkill/命中率特徵未再提升（val loss
-  1.8454、acc 0.5467，已回退）。目前 checkpoint＝v17；下一輪：正式化評估
-  （meta 隊伍池/更多對手）、精確傷害/命中特徵與更多資料；Phase 2.6 工具延後。
-- 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
+  1.8454、acc 0.5467，已回退）；v19 move semantics 73 維亦未提升（val loss
+  1.8677，已移除）。
+- **資料擴增（2026-12-21 第六批）**：raw **2,400 場（1,950 CTS + 450 OTS）** →
+  `bc_npz_v1` **32,038 樣本（CTS 25,892／OTS 6,146）**，accepted 2,386、
+  turns 16,019/16,334（98.1%）、reveal unknown 0／conflicts 2／overflow 6。
+  **v20（v17 設定＋新資料集）**：best epoch3 val loss **1.8240**、acc **0.5581**
+  （CTS 0.5946／OTS 0.3856）、value_acc 0.6141；後期 acc 0.581（CTS 0.618／
+  OTS 0.406）但 val loss 回升（overfit）。
+  **v21（v20＋`--factorized-head --switch-features`）**：best epoch9 action_loss
+  1.0845、action_acc **0.5662**（CTS **0.6015**／OTS **0.3991**）、target_acc
+  0.4941、value_acc **0.6232**；switch recall **0.231**／precision **0.566**
+  （OTS recall 0.180／CTS 0.241；v20 幾乎不輸出 switch），後期 epoch13 acc
+  0.571／recall 0.278。目前最佳 checkpoint＝v21；專案 val loss 含 gate/aux
+  項不能與 v20 直接比。v21 ONNX val：OTS switch acc 0.146（v17 0.066）、
+  CTS 0.185（v17 0.159），預測 switch 4.6%（真實 11.6%）；h2h v21 vs v17
+  固定兩隊 greedy 各 40 場皆 20–20（尚分不出強度差異）。下一輪：消融
+  factorized 與 switch features 貢獻、正式化評估（meta 隊伍池/更多對手）、
+  精確傷害/命中特徵；Phase 2.6 工具延後。
+- 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）
 

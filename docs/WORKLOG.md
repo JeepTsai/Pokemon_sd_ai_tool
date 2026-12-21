@@ -5,6 +5,29 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜資料擴增至 2,400 場／32,038 樣本＋因子化 switch head 與換人候選特徵（v21）
+
+- **背景**：v17 ONNX 錯誤分析顯示 switch acc 仍極低（OTS 0.066／CTS 0.159，預測 switch 約 2%）；使用者追問「替換問題有方向嗎」。方向：因子化 switch/move head＋換人候選特徵對稱於招式特徵。
+- **資料擴增（第六批 crawl）**：raw **2,400 場（1,950 CTS＋450 OTS、16,334 回合）**；重建 `data/datasets/bc_v1_mixed.npz` → **32,038 樣本（CTS 25,892／OTS 6,146）**，accepted 2,386、turns 16,019/16,334（98.1%）、reveal unknown 0／conflicts 2／overflow 6。
+- **程式變更（`training/bc/train_bc.py`）**：
+  - v19 `--move-semantics`（73 維 flags/status/volatile/boosts/drain/recoil/multihit/target 靜態語意特徵）負結果：best val loss 1.8677（劣於 v17 1.8497），已移除選項與 `gen_move_semantics.py`。
+  - 新增 `--factorized-head`：pointer head 加 `gate_head`（switch 族在 10-way softmax 的獨立偏移 gate logit），TrainConfig 加 `move_aux_weight`／`switch_aux_weight`／`gate_weight`（預設各 0.5）：原 10-way action CE 外另加 move 族內 CE（合法 4 選 1）、switch 族內 CE（合法 6 選 1）、switch gate BCE；輸出仍為 `action[10]`（ONNX/推論介面不變）。
+  - 新增 `--switch-features`：`_switch_candidate_features` 產出每隻我方寶可夢 23 維特徵（HP、板凳/瀕死/異常、max_hp、能力值 5 項、能力階級 5 項、對敵方 active 速度差 2、最佳攻擊招複合威力/屬性相剋 2＋2、自身屬性防禦面最差弱點／最佳抗性 2），以 `switch_feat_proj` 投影後與 encoder ally token 串接打分。
+  - 指標新增 `switch_recall`／`switch_precision`（overall action argmax）、`gate_acc`／`gate_loss`／`move_aux_loss`／`switch_aux_loss`，並於 epoch log 印 `val_sw_rec`／`val_sw_pre`；CLI 新增 `--factorized-head`／`--switch-features`／`--gate-weight`／`--move-aux-weight`／`--switch-aux-weight`。
+- **Kaggle 結果（32,038 樣本；val 238 replays／3,174 樣本：OTS 546／CTS 2,628）**：
+  - **v20（v17 設定＋新資料集）**：best epoch3 val loss **1.8240**、action_acc **0.5581**（CTS 0.5946／OTS 0.3856）、target_acc 0.4853、value_acc 0.6141；後期 epoch18–19 acc 0.581（CTS 0.618／OTS 0.406）但 val loss 回升。
+  - **v21（v20＋`--factorized-head --switch-features`）**：best epoch9 action_loss 1.0845、action_acc **0.5662**（CTS **0.6015**／OTS **0.3991**）、target_acc **0.4941**、value_acc **0.6232**；**switch recall 0.231／precision 0.566**（OTS recall 0.180／CTS 0.241），後期 epoch13 acc 0.571／recall 0.278。`loss` 含 gate/aux 項不可與 v20 直接比。**checkpoint 已更新為 v21**（`checkpoints/bc_v1_mixed/`）。
+  - 注意：v21 首次推送因 `_switch_candidate_features` 誤用攤平 `ids_l`（應為 `mon_ids`）及 `present` broadcast 維度錯誤而 ERROR，修正後 COMPLETE。
+- **v21 ONNX 匯出與分析（本機 onnxruntime）**：
+  - ONNX 匯出成功（`output_v21/bc_v11.onnx`，4,083,943 bytes）。val n slots 5,085：overall action_acc 0.5664（top2 0.817／top3 0.926／top5 0.990）；OTS action_acc 0.3991（move 0.4273／switch **0.1461**）、CTS 0.6017（move 0.6563／switch **0.1852**）；OTS target_acc 0.480／value_acc 0.520，CTS target 0.497／value 0.645；mega_acc 0.941／0.949，tera 正例 0。預測 switch 235/5085＝4.6%（真實 11.6%），v17 約 2%。
+  - h2h v21 vs v17（Teams.A/B、greedy、各模式 40 場）：OTS 20–20、CTS 20–20（各 50%，尚分不出強度差異）。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新 v19–v21、ONNX 分析與 ablation。
+- **進行中**：Kaggle 背景消融 v22（`--move-features --switch-features`，不含 factorized）與 v23（`--move-features --factorized-head`，不含 switch_features），結果下一個條目補記。
+- **待辦 / 風險**：固定 Teams.A/B 的 h2h 無法區分模型強度，需正式化 meta 隊伍池評估；switch recall 仍待提升（gate_acc 約 0.887 幾乎等於 move 先驗，可試 gate pos_weight／加權）；OTS 仍落後 CTS；工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜找到有效模式：pointer head 加入靜態招式特徵＋複合攻擊力（v16/v17）；目標感知 v18 未再提升
 
 - **背景**：使用者指出「屬性相剋不能單獨當威力，需考慮本系/天氣/場地；也要考慮傷害溢出與命中率」。依錯誤分析（v11 switch 極低、BC 樣本效率不足），實作 model 端靜態特徵。
