@@ -15,7 +15,7 @@
   - 結論：無明確增益（抽樣誤差內），維持單一 v21 checkpoint；不新增集成部署。
 - **驗證**：eval_meta 集成路徑執行正常（4×100 games）；無模型/資料變更。
 - **待辦 / 風險**：meta 池 100 games 模式秒差 ±10%，後續若要偵測小增益需提高 matchups 數或做多 seed 重複；目前 v21 為最佳（val overall 0.5662、meta 池 vs v17 OTS 60%）。
-- **Commit**：`待填`
+- **Commit**：`e85c1a3`。
 
 ---
 
