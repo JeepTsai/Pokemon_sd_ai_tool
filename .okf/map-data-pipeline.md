@@ -117,10 +117,16 @@ header → 重跑校準產生器 → make test）。
   → 不可當額外招式揭露；`-singleturn`/`-start` 的 `[of]` 是施加者/擁有者
   （Helping Hand、Yawn），不是 args[0] 目標；Mega 形態特性（dex `isMega`）
   不可當基礎特性（模擬器 `exec_mega` 自表切換）；`|drag|`（強制換人）歸
-  pivot 替換；Illusion/Zoroark 物種變形屬模擬器未支援限制，已記入 meta
-  approximations。Encore 強制已失效招（`|move|...||[still]` 無目標）原本
-  令 C request 驗證回 rc=-3 停場；2026-12-21 已讓 `build_choice` 對無目標
-  的 explicit-target move 以 `JOINT_NONE` pass 近似（加 warning，並有
+  pivot 替換；Ditto/Transform/Imposter 已於 M3f 完整實作（C 引擎
+  `mon_transform_into/clear`、`mon_move_id()`、`encode` 與資料管線
+  `|-transform|` 歸戶／`RevealTracker`／pivot restore，見 map-sim-engine
+  §4；非未支援項目）。Illusion/Zoroark 的資料管線 `|replace|` 回溯歸戶
+  已修，`ids.h` 預留 `MON_PERM_ILLUSION_BROKEN`；**C 引擎仍未建模
+  Illusion ability 本體**（破功前假冒 species/屬性與部分失敗條件），
+  live mirror 在破功前仍屬近似。Encore 強制已失效招
+  （`|move|...||[still]` 無目標）原本令 C request 驗證回 rc=-3 停場；
+  2026-12-21 已讓 `build_choice` 對無目標的 explicit-target move 以
+  `JOINT_NONE` pass 近似（加 warning，並有
   `test_missing_target_move_translated_to_pass`），不再停場。
 - 實測 2026-12-21：95 場 CTS `--resync` → ok=92/95、turns=672/683
   （98.4%）；全 102 場（7 OTS + 95 CTS）`--include-partial` →

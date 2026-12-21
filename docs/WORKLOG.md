@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜更正：Ditto/Transform/Imposter 已於 M3f 實作；Illusion `|replace|` 資料管線已修
+
+- **更正前條（`34a60c5`）**：前條把 Illusion/Zoroark 列為「已知未支援」不精確，也漏記 Ditto/Transform/Imposter 已完成；正確現況：
+  - **Ditto／Transform／Imposter**：C 引擎 M3f 已實作（`sim/include/state.h` MonState 128B、`turn.c` `mon_transform_into/clear`、`mon_move_id()`、`encode.c` Transform 觀測；`sim/tests/test_api.c` §6 103 PASS、`test_encode.c` §7 63 PASS，c-sim-verifier 複驗通過）。資料管線亦已跟上：`parse_replay.py` 處理 `|-transform|` 揭露歸戶、`replay_to_sim.py` 變身/pivot 還原、`build_bc_dataset.py` 移除 unsupported 統計；`test_replay_to_sim.py` 含 Ditto 測試（現 20 tests OK）。
+  - **Illusion／Zoroark**：資料管線 `|replace|IDENT|真物種` 已修（parse_replay/replay_to_sim 回溯改寫 lead/switch/replacement species 與 revealed moves 歸戶，WORKLOG 第二批 crawl 條目）；`ids.h` 也有 `MON_PERM_ILLUSION_BROKEN` 預留。**仍未建模的是 C 引擎的 Illusion ability 本體**（破功前假冒 species/屬性與部分 Transform 失敗條件），不是資料管線未支援。
+  - **真正 live mirror 差異（前條維持）**：P0 Encore 無目標招式 rc=-3 已修（`34a60c5`）；P1 Wide Guard／Quick Guard 尚未實作；`resync revived`／pivot／empty slot 屬近似。
+- **變更檔案**：`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **待辦**：若後續要修 Illusion ability 或 Wide Guard，需走 `sim/` 變更＋c-sim-verifier 流程；目前優先維持 v34 / 天梯驗證。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜Live mirror 差異盤點＋修正 P0 Encore/無目標招式停場（replay_to_sim）
 
 - **差異盤點（live `check_mirror_live`，v34 天梯 replay）**：
