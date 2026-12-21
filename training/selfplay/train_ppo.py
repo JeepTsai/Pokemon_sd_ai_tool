@@ -89,7 +89,7 @@ def _team_cfgs(team_dicts):
     return arr
 
 
-def _load_team_cfgs():
+def _load_team_cfgs(stat_points="infer"):
     with open(os.path.join(REPO, "data", "static",
                            "meta_teams_ots.json"), encoding="utf-8") as fp:
         meta = json.load(fp)["teams"]
@@ -99,14 +99,35 @@ def _load_team_cfgs():
         if sig in seen:
             continue
         seen.add(sig)
-        uniq.append(_team_cfgs(t))
+        uniq.append(t)
     tech_path = os.path.join(REPO, "data", "static",
                              "cts_tech_teams_v1.json")
     tech = []
     if os.path.isfile(tech_path):
         with open(tech_path, encoding="utf-8") as fp:
-            tech = [_team_cfgs(t) for t in json.load(fp).get("teams") or []]
-    return uniq, tech
+            tech = list(json.load(fp).get("teams") or [])
+    if stat_points == "infer":
+        scripts_dir = os.path.join(REPO, "data", "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import replay_to_sim as r2s
+        tables = r2s.StaticTables()
+
+        def _with_sp(team):
+            out = []
+            for d in team:
+                nd = dict(d)
+                evs = nd.get("evs")
+                if not evs or sum(int(x) for x in evs) == 0:
+                    nd["evs"] = r2s.infer_stat_points(
+                        int(nd["species_id"]), int(nd.get("forme_id", 0)),
+                        int(nd.get("nature_id", 0)), tables)
+                nd["ivs"] = [31] * 6
+                out.append(nd)
+            return out
+        uniq = [_with_sp(t) for t in uniq]
+        tech = [_with_sp(t) for t in tech]
+    return [_team_cfgs(t) for t in uniq], [_team_cfgs(t) for t in tech]
 
 
 def _legal10_bits(mask, slot):
@@ -628,6 +649,10 @@ def main(argv=None) -> int:
     ap.add_argument("--save-every", type=int, default=2)
     ap.add_argument("--mega", type=int, default=1,
                     help="1=自我對戰抽樣 Mega／計入 logprob+KL；0=停用")
+    ap.add_argument("--stat-points", default="infer",
+                    choices=("zero", "infer"),
+                    help="隊伍池 Champions Stat Points：infer=依 species/nature"
+                         " 推估 32/32/2（SP-aware rollout）；zero=舊 evs=0")
     ap.add_argument("--resume", default=None,
                     help="續訓 checkpoint（latest.pt）；--iters 為總 iteration 數")
     ap.add_argument("--device", default="cuda")
@@ -669,7 +694,7 @@ def main(argv=None) -> int:
         print(f"[ppo] resumed from {args.resume} iter={start_iter}",
               flush=True)
     os.makedirs(args.out_dir, exist_ok=True)
-    meta_cfgs, tech_cfgs = _load_team_cfgs()
+    meta_cfgs, tech_cfgs = _load_team_cfgs(args.stat_points)
     move_targets = _load_move_target_classes()
     print(f"[ppo] meta_teams={len(unwrap(meta_cfgs))} tech={len(tech_cfgs)}",
           flush=True)

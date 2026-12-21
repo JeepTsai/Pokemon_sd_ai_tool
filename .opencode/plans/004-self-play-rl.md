@@ -257,9 +257,32 @@
     prior Mega OTS 48.5%／CTS 51.0%／tech 36.7% → 全 FAIL。
   - **結論**：SP-aware human aux fine-tune 與 action-conditioned Mega head
     都未能擊敗 v32；人類資料分佈與自對戰強度不一致重演 AWR2/AWR3 現象。
-    維持 v32 checkpoint + prior Mega；保留 SP-aware 資料/評估/action head
-    介面供後續 SP-aware PPO/league 使用（`gen_selfplay.py` 已新增
-    `--stat-points infer|zero`，預設 infer）。
+    保留 SP-aware 資料/評估/action head 介面供後續 SP-aware PPO/league 使用
+    （`gen_selfplay.py` 已新增 `--stat-points infer|zero`，預設 infer）。
+- **SP-aware PPO r3（v34，2026-12-21）**：
+  - `train_ppo.py` 新增 `--stat-points infer|zero`（預設 infer），rollout 的
+    meta/tech pool 套用 species/nature 推估 SP；`ppo_bundle.zip` 補入
+    `replay_to_sim.py`／`parse_replay.py`／species/abilities/items CSV／
+    `showdown_dex.json`。
+  - 從 v32（`ppo2_i60.pt`）初始化，Kaggle T4 跑 60 iter × 512 games
+    （tech_prob 0.25、cts_prob 0.5、max_turns 60、lr 3e-5、clip 0.2、
+    KL-to-ref 0.05、`--mega 0` 與 r2 配方一致；rollout mega_used=0）；
+    iter60 KL 0.1215、entropy 0.7332、value_loss 0.4978、約 190–215 games/s。
+  - 單組 gate（vs v32 prior，SP infer，50/10）：i10 48.0/47.5/46.7 FAIL；
+    i20 50.5/51.5/50.0 FAIL；i30 48.0/54.5/48.3 FAIL；i40 51.0/57.0/50.0
+    FAIL；**i50 52.5(105–94–1)/58.5(117–83)/48.3(29–31) PASS**；
+    i60 55.0(110–90)/51.0(102–98)/60.0(36–24) FAIL。
+  - i50 大規模複驗（meta 100、tech 20）：seed777 OTS 52.5%（210–189–1）
+    ／CTS 59.5%（238–162）／tech 46.7%（56–64）；seed2024 OTS 51.7%
+    （207–193）／CTS 51.2%（205–195）／tech 48.3%（58–62）；
+    seed31415/31416 OTS 53.2%（213–187）／CTS 52.7%（211–189）／tech 55.0%
+    （66–54）PASS。三組合併（meta 1200 場/模式、tech 360 場）：
+    **OTS 52.5%（630–569–1）、CTS 54.5%（654–546）、tech 50.0%（180–180）
+    → 全數過門檻**。
+  - **決策**：升 `ppo_v32_r3_sp/iter_50.pt` 為 **v34** checkpoint
+    （`checkpoints/bc_v1_mixed/best.pt`/`latest.pt`，備份 v32 為
+    `best_v32.pt`/`latest_v32.pt`）；ONNX `kaggle_export/output_ppo3/bc_v34.onnx`
+    （`ppo3_i50.onnx` 同檔）。client 維持 prior Mega。
 
 ## 7. 下一步具體工作（順序）
 

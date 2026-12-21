@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""play.py — Showdown 天梯客戶端 CLI（v32 ONNX + obs_blend）。
+"""play.py — Showdown 天梯客戶端 CLI（v34 ONNX + obs_blend）。
 
 用法範例（正式天梯需設定 PS_USERNAME / PS_PASSWORD 環境變數）：
   $env:PS_USERNAME = "YourName"
   $env:PS_PASSWORD = "..."
   python deploy/showdown/play.py ^
-      --onnx "C:\\Users\\jepk0\\AppData\\Local\\Temp\\opencode\\kaggle_export\\output_ppo2\\bc_v32.onnx" ^
+      --onnx "C:\\Users\\jepk0\\AppData\\Local\\Temp\\opencode\\kaggle_export\\output_ppo3\\bc_v34.onnx" ^
       --format gen9championsvgc2026regmd --team-index 0 --games 1 ^
       --out data/raw/showdown_live/live_run1.jsonl --verbose
 

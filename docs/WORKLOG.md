@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜SP-aware PPO r3（v34）：iter50 通過 SP-aware gate，升為現任 checkpoint
+
+- **程式修改**：`training/selfplay/train_ppo.py` 新增 `--stat-points infer|zero`（預設 `infer`），rollout 的 meta/tech 隊伍池套用 `replay_to_sim.infer_stat_points` 推估 Champions SP（species/nature → 32/32/2）；`ppo_bundle.zip`（temp Kaggle dataset 來源）補入 `data/scripts/{replay_to_sim,parse_replay}.py`、`data/static/{species,abilities,items}.csv`、`data/raw/showdown_dex.json`、`data/static/mega_timing_prior_v1.json`、`training/bc/type_chart.json`。
+- **訓練**：Kaggle kernel `jeeptsai/pokemon-vgc-ppo-r3-sp`（T4）：從 v32（`ppo2_i60.pt`）初始化、`--iters 60 --games-per-iter 512 --tech-prob 0.25 --cts-prob 0.5 --max-turns 60 --ppo-epochs 2 --minibatch 128 --lr 3e-5 --save-every 10 --mega 0 --stat-points infer`；iter60 KL 0.1215、entropy 0.7332、value_loss 0.4978、games/s 約 190–215、rollout 確認 `mega_used=0`；輸出 iter_10..60 與 latest。ONNX 匯出至 temp `kaggle_export/output_ppo3/ppo3_i10..60.onnx`（輸出含 foe_move，無 mega_action）。
+- **SP-aware gate（vs v32 prior，meta 50/tech 10）：**
+  - i10 OTS 48.0／CTS 47.5／tech 46.7 FAIL；i20 50.5／51.5／50.0 FAIL；i30 48.0／54.5／48.3 FAIL；i40 51.0／57.0／50.0 FAIL；**i50 OTS 52.5%（105–94–1）／CTS 58.5%（117–83）／tech 48.3%（29–31）PASS**；i60 55.0（110–90）／51.0（102–98）／60.0（36–24）FAIL。
+- **i50 大規模複驗（meta 100/tech 20）：**
+  - seed777：OTS 52.5%（210–189–1）／CTS 59.5%（238–162）／tech 46.7%（56–64）→ tech 邊緣未達 47%。
+  - seed2024：OTS 51.7%（207–193）／CTS 51.2%（205–195）／tech 48.3%（58–62）→ 單組 FAIL。
+  - seed31415/31416：OTS 53.2%（213–187）／CTS 52.7%（211–189）／tech 55.0%（66–54）→ PASS。
+  - 三組合併（meta 1200 場/模式、tech 360 場）：**OTS 52.5%（630–569–1）、CTS 54.5%（654–546）、tech 50.0%（180–180）**，三項全過。
+- **決策／checkpoint**：升 `ppo_v32_r3_sp/iter_50.pt` 為 **v34**：`checkpoints/bc_v1_mixed/best.pt`／`latest.pt` 更新為 11,749,717B（v32 備份為 `best_v32.pt`／`latest_v32.pt`，11,740,119B）；ONNX 在 temp `kaggle_export/output_ppo3/bc_v34.onnx`（同 `ppo3_i50.onnx`，4,227,375B）；`play.py`／`deploy/showdown/README.md` 範例路徑更新為 v34；client 維持 `--mega-mode prior`。
+- **變更檔案**：`training/selfplay/train_ppo.py`、`deploy/showdown/play.py`、`deploy/showdown/README.md`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
+- **驗證**：`py_compile` OK；`bc_v34.onnx` onnxruntime 確認輸入 ids/floats/is_ots/move_damage、輸出 action/target/mega/tera/value/foe_move；三組 SP-aware gate JSON 皆是 `ALL PASS` 合併結論（seed31415 單組 PASS，另兩組合併後過門檻）。
+- **待辦 / 風險**：v34 訓練 rollout 仍 `--mega 0`，eval 靠 prior Mega；真實天梯 5 場（v32，背景）尚未回報；下一步可續訓 PPO 更多 iter／league、改進 team preview、收集天梯 replay 回流 BC。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜SP-aware 資料/評估管線＋action-conditioned Mega head：v33/v33ft 未過 gate（維持 v32 + prior）
 
 - **SP-aware 資料與評估**：

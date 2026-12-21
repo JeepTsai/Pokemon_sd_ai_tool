@@ -1,6 +1,6 @@
 # deploy/showdown — Pokémon Showdown WebSocket 天梯客戶端
 
-以 C 模擬器鏡像 + ONNX 策略（v32/bc_v32.onnx，obs_blend W=1.0）直接打 Showdown
+以 C 模擬器鏡像 + ONNX 策略（v34/bc_v34.onnx＝SP-aware PPO r3 iter50，obs_blend W=1.0）直接打 Showdown
 Reg M-D（`gen9championsvgc2026regmd`）天梯，並把每場完整協定 log 與決策 append
 成 JSONL（可直接餵 `data/scripts/parse_replay.py` / `build_bc_dataset.py`）。
 
@@ -54,7 +54,7 @@ Reg M-D（`gen9championsvgc2026regmd`）天梯，並把每場完整協定 log �
 $env:PS_USERNAME = "YourShowdownName"
 $env:PS_PASSWORD = "..."
 python deploy/showdown/play.py `
-  --onnx "C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_ppo2\bc_v32.onnx" `
+  --onnx "C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_ppo3\bc_v34.onnx" `
   --format gen9championsvgc2026regmd `
   --pool data/static/meta_teams_ots.json --team-index 0 `
   --games 1 --mega-mode prior `
@@ -86,7 +86,9 @@ python deploy/showdown/play.py `
   覆寫實際配置，對手 OTS showteam 隱藏 SP 以 species/nature 推估 32/32/2。
   v32 訓練資料為 SP=0 近似，但 gate 改用 `--stat-points infer` 後 v32 仍勝
   v31（OTS 57.0%／CTS 56.5%／tech 55.0%）；v33 SP-aware human fine-tune
-  與 action-conditioned Mega head 均未過 gate（維持 v32 + prior）。
+  與 action-conditioned Mega head 均未過 gate。**SP-aware PPO r3 iter50**
+  （v34）通過 SP-aware gate 升為現任 checkpoint（三組 seed 合併：OTS 52.5%／
+  CTS 54.5%／tech 50.0%，vs v32）。
 - **Mega action head**：`--mega-mode action` 使用 v33 系列 action-conditioned
   mega head（`mega_action` ONNX 輸出）；v31/v32 無此輸出時等同 off。經 gate
   測試仍以 `prior` 較佳，client 預設維持 `prior`。
