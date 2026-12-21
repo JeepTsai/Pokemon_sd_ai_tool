@@ -30,7 +30,8 @@ import numpy as np
 # REPO layout: 本檔在 <repo>/training/selfplay，或 kernel 解壓後的 repo root
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
-for _p in (REPO, os.path.join(REPO, "training", "bc")):
+for _p in (REPO, os.path.join(REPO, "training", "bc"),
+           os.path.join(REPO, "deploy", "inference")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -38,6 +39,7 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 import train_bc  # noqa: E402
+from mega_prior import mega_prior_prob  # noqa: E402
 from bindings import JointChoice, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import (  # noqa: E402
     JOINT_MOVE, JOINT_NONE, JOINT_SWITCH, MonConfig)
@@ -351,23 +353,32 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                         if cl < 4:
                             kinds[slot] = JOINT_MOVE
                             mslots[slot] = cl
-                            # Mega 抽樣（動作抽樣之後；合法 bit 且啟用）
+                            mid = _mon_move_id(st.mons[side][ti], cl)
+                            # Mega：head=模型抽樣（policy action）；
+                            # prior=固定人類時機先驗（當環境，不進 policy
+                            # gradient，與 eval/client 的 prior Mega 對齊）
                             mleg = 0
+                            meg = 0
                             if (int(args.mega) != 0
                                     and ((int(mk.mega_mask) >> slot) & 1)):
-                                mleg = 1
-                                z = float(mega_logits_np[bi, slot])
-                                p_meg = 1.0 / (1.0 + np.exp(-max(-30.0,
-                                                                 min(30.0, z))))
-                                meg = 1 if rng.rand() < p_meg else 0
-                                lp_meg = (-np.log1p(np.exp(-z)) if meg
-                                          else -np.log1p(np.exp(z)))
-                                act_lp_np[bi, slot] += float(lp_meg)
-                            else:
-                                meg = 0
+                                if getattr(args, "mega_rule",
+                                           "head") == "prior":
+                                    sp_id = int(
+                                        st.mons[side][ti].cfg.species_id)
+                                    p_meg = mega_prior_prob(sp_id, mid)
+                                    meg = 1 if p_meg >= 0.5 else 0
+                                    mleg = 0
+                                else:
+                                    mleg = 1
+                                    z = float(mega_logits_np[bi, slot])
+                                    p_meg = 1.0 / (1.0 + np.exp(
+                                        -max(-30.0, min(30.0, z))))
+                                    meg = 1 if rng.rand() < p_meg else 0
+                                    lp_meg = (-np.log1p(np.exp(-z)) if meg
+                                              else -np.log1p(np.exp(z)))
+                                    act_lp_np[bi, slot] += float(lp_meg)
                             mega_legal[slot] = mleg
                             mega_flags[slot] = meg
-                            mid = _mon_move_id(st.mons[side][ti], cl)
                             tclass = move_targets.get(mid, "")
                             ts_abs = 0xFF
                             tsl_abs = 0xFF
@@ -648,7 +659,12 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save-every", type=int, default=2)
     ap.add_argument("--mega", type=int, default=1,
-                    help="1=自我對戰抽樣 Mega／計入 logprob+KL；0=停用")
+                    help="1=自我對戰啟用 Mega；0=停用")
+    ap.add_argument("--mega-rule", default="head",
+                    choices=("head", "prior"),
+                    help="head=模型 mega head 抽樣（進 logprob/KL）；"
+                         "prior=招式條件先驗固定 Mega（當環境，不進 policy "
+                         "gradient，與 eval/client 對齊）")
     ap.add_argument("--stat-points", default="infer",
                     choices=("zero", "infer"),
                     help="隊伍池 Champions Stat Points：infer=依 species/nature"

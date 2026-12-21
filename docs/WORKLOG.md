@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜PPO r5（prior Mega rollout）未過 gate（維持 v34）＋team 62 累計 6–9
+
+- **train_ppo 新選項**：`--mega-rule head|prior`（預設 head）；`prior` 在 rollout 合法 Mega＋出招時以 `mega_prior_prob(species_id, move_id) >= 0.5` 固定 Mega，當作環境（不計入 policy logprob/KL），與 eval/client 的 prior Mega 對齊。`ppo_bundle.zip` 加入 `deploy/inference/mega_prior.py`。
+- **PPO r5（Kaggle `pokemon-vgc-ppo-r5-sp`）**：從 v34（`ppo3_i50.pt`）初始化、60 iter×512 games、`--mega 1 --mega-rule prior --stat-points infer`；rollout 每 512 場約 1035 次 Mega、iter60 KL 0.1105、entropy 0.6165、value_loss 0.4578。ONNX `output_ppo5/ppo5_i10..60.onnx`。單組 gate vs v34 prior（50/10）：i10 OTS 46.5／CTS 52.0／tech 48.3 FAIL；i20 44.0／53.5／48.3 FAIL；i30 49.0／49.0／53.3 FAIL；i40 52.0／48.5／53.3 FAIL；i50 53.0／51.5／48.3 FAIL；i60 50.5／48.0／55.0 FAIL → **不採用，維持 v34**。
+- **team 62 天梯累計（v34 + prior，`live_v34_team62.jsonl`）**：共 15 場 **6–9**（external loop `--games 1` 每場獨立 process 穩定完成）；OTS 5 場全敗（對手 rating 1129–1169）、CTS 10 場 6–4；我方 rating 約 1016→1101→1085 區間。全部決策 `sim_ok=True`、`source=model`（除 2 次 forceSwitch default）。兩敗輸給同一 Grimmsnarl 雙牆＋Pelipper/Archaludon Wide Guard 隊，policy 反覆選擇散開招式被 Wide Guard 擋下（C 模擬器無 Wide Guard 效果）。
+- **隊伍評估**：v34 對 meta pool 40 場/隊：team 0 67.5%、62 65.0%、17 57.5%、159/307 52.5%、86 50.0%、335 27.5%。已背景跑全部 446 隊 ×10 matchups×雙邊（20 場/隊）評估，找更高 C-sim 勝率隊伍。
+- **驗證**：`train_ppo.py` py_compile OK；PPO r5 匯出 ONNX 正常（4,227,375B）；team 62 天梯 replay 15 筆落盤。
+- **變更檔案**：`training/selfplay/train_ppo.py`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`（ppo_bundle temp 更新）。
+- **待辦 / 風險**：全 446 隊評估結果待看；Wide Guard／部分 Champions 機制在 C 模擬器未實作影響訓練與決策；PPO 連續迭代邊際遞減；需更多真實 replay／團隊 preview 改進才能衝高 rating。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜client 防卡死（/timer on＋idle timeout）＋team 62 天梯 3–2（rating 1016→1101）
 
 - **天梯穩定性修正**：team 62 首次 5 場 run 在第 2 場新房間（`battle-...-4610`）卡住後 timeout（1 小時）；`client.py` 追加：

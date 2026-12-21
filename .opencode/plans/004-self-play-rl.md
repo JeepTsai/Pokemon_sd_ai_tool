@@ -289,6 +289,14 @@
   （100/20）全 FAIL：seed777 50.5／55.2／50.0、seed2024 46.3／48.2／41.7、
   seed31415 46.5／51.0／45.8 → **不升 v35，維持 v34**。PPO 連續迭代已出現
   邊際報酬遞減與 seed 變異，下一步優先真實天梯資料回流／隊伍與 preview 改進。
+- **PPO r5（prior Mega 對齊 rollout，負結果）**：`train_ppo.py` 新增
+  `--mega-rule prior`（合法 Mega＋出招時用 `mega_prior_prob(species,move)>=0.5`
+  固定 Mega，當環境不進 policy gradient/KL，與 eval/client 的 prior Mega 對齊；
+  ppo_bundle 加入 `deploy/inference/mega_prior.py`）。從 v34 初始化跑 60 iter
+  （rollout 每 512 場約 1035 次 Mega、KL 0.1105、entropy 0.6165）。單組 gate
+  vs v34：i10 46.5/52.0/48.3 FAIL、i20 44.0/53.5/48.3 FAIL、
+  i30 49.0/49.0/53.3 FAIL、i40 52.0/48.5/53.3 FAIL、i50 53.0/51.5/48.3 FAIL、
+  i60 50.5/48.0/55.0 FAIL → **不採用，維持 v34**。`--mega-rule` 介面保留。
 
 ## 7. 下一步具體工作（順序）
 
