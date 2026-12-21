@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Diagnostic：v31 human-only 低 lr fine-tune 無增益（分離 self-play 貢獻）
+
+- **設定**：從 v31 checkpoint 初始化、只用 `bc_v1_mixed_aux.npz`（human 33,948）＋KL-to-v31 0.5、lr 5e-5、4 epochs、val_frac 0.1、batch 128、ots-repeat 2；Kaggle kernel 4 COMPLETE（1,184 steps）。
+- **結果**：best 為 epoch0 step20：val loss 2.6551、action_acc **0.5605**（CTS 0.5989／OTS 0.4280）、value 0.6305、target 0.4951；後續 val loss 升至 2.660–2.675、acc 回落 0.558。v31 原始 human val 為 0.5622（CTS 0.6003／OTS 0.4305、value 0.6302）→ human-only 額外訓練無法超越 v31。
+- **解讀**：AWR1 的 val/meta 增益不是「多幾輪人類資料」造成；self-play 資料有實際作用，但配方非常敏感（AWR2 用 v31 tech40 勝方反而 meta/tech 下降）。下一輪要改用 advantage 加權 AWR（以 v31 value 為 baseline）或 on-policy PPO/league，而非純勝方 filtered BC。
+- **文件**：`.opencode/plans/004-self-play-rl.md`。
+- **待辦**：advantage-weighted AWR 或 Stage 3.2 PPO/league；checkpoint 維持 v31。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜AWR v2（v31 tech40 自對戰）human val 升但 meta/tech gate 下降 → 不採用，維持 v31
 
 - **資料／訓練**：以 v31 ONNX 生成 tech 40% 自對戰（OTS 500 場：10,036 rows、24.1s、20.8 games/s；CTS 500 場：16,384 rows、35.5s、14.1 games/s），勝方 13,130 rows；合併 human aux 33,948＝`awr_v2.npz` 47,078 樣本；從 v31 初始化、KL-to-v31 0.5、lr 1e-4、4 epochs（1,880 steps，train loss 2.190）。Kaggle kernel 3 COMPLETE；ONNX `output_awr2/bc_v11.onnx`（4,227,375B）。

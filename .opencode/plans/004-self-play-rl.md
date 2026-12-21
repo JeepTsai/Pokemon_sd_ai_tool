@@ -121,6 +121,13 @@
   （tech_wp_aj 47%／control 40%／av 42%，300 場）→ **不採用，維持 v31**。
   推測：self-play 勝方過擬合自身 policy 分佈 / 與 human BC 分佈偏離，val 指標
   未反映實際對局強度；下一代需 advantage 加權/更強 KL 或直接進入 PPO/league。
+- **Diagnostic（human-only fine-tune，2026-12-21）**：從 v31 只用
+  `bc_v1_mixed_aux.npz` 以 lr 5e-5、KL-to-v31 0.5、val_frac 0.1、4 epochs
+  fine-tune；best 在 epoch0 step20：val loss 2.6551、acc 0.5605（CTS 0.5989／
+  OTS 0.4280）、value 0.6305，之後 val loss 2.66–2.675 逐步變差、acc 回落
+  0.558 → human-only 額外訓練無增益（v31 原本 val acc 0.5622 較高）。結論：
+  AWR1 的增益不是單純多訓人類資料；self-play 資料有作用但組成/配方敏感
+  （AWR2 tech40 反而 meta 下降），下一步需 advantage 加權或 on-policy PPO/league。
 
 ## 7. 下一步具體工作（順序）
 
