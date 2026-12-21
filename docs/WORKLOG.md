@@ -15,7 +15,7 @@
 - Regression test 更新：target logits 相同時不因傷害分數選 ally；target head 強烈偏好 ally 時 ally 仍為合法目標。
 - 驗證：`test_showdown_client.py` 17 OK。
 - **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：6af6ccd（本批）
 
 ---
 
@@ -28,7 +28,7 @@
   - 符合時 ally 可作為目標，分數用 model target logit + 0.35（不獎勵打自己傷害）；一般非觸發/非擊殺 ally 仍被排除，避免誤傷。
 - 驗證：`test_showdown_client.py` 17 tests OK；`py_compile` OK。
 - **變更檔案**：`deploy/inference/policy.py`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：ef4d368（本批）
 
 ---
 
