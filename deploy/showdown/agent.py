@@ -30,8 +30,9 @@ import parse_replay as pr  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
-from policy import (obs_switch_in_score,  # noqa: E402
-                    resolve_fakeout_collision, select_mega_slots)
+from policy import (action_scores_with_heuristics,  # noqa: E402
+                    obs_switch_in_score, resolve_fakeout_collision,
+                    select_mega_slots)
 from team import choose_team_order  # noqa: E402
 
 SHOWDOWN_CHOOSABLE_TARGETS = {
@@ -239,8 +240,11 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         if slot not in active_slots or not allowed:
             chosen[slot] = None
             continue
+        h_scores = action_scores_with_heuristics(
+            policy, sim, state, side, slot, allowed,
+            act_logits[slot], ids, floats)
         best = max(allowed,
-                   key=lambda c: float(act_logits[slot, c]))
+                   key=lambda c: h_scores[int(c)])
         chosen[slot] = best
     # 不可兩個槽同時換到同一隻板凳
     if (chosen[0] is not None and chosen[1] is not None

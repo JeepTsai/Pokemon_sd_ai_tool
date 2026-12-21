@@ -516,7 +516,17 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                 continue
             tps = list(names.species_info.get(key, ((), ()))[0] or ())
             if tps:
-                opp_profiles.append({"types": tps, "moves": []})
+                # CTS/no-showteam fallback: synthesize STAB attacks from species
+                # types so 4x weaknesses / spread Ice (Blizzard) still affect
+                # preview scoring and lead risk.
+                moves = []
+                for t in tps:
+                    ti = int(t)
+                    if ti == 5:      # Ice -> Blizzard spread proxy
+                        moves.append((1, 110.0, ti, 1))
+                    else:
+                        moves.append((1, 100.0, ti, 0))
+                opp_profiles.append({"types": tps, "moves": moves})
 
     def _eff(def_types, atk_type):
         e = 1.0
@@ -524,6 +534,18 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
             if 0 <= int(dt) < len(type_chart):
                 e *= float(type_chart[int(dt)][int(atk_type)])
         return e
+
+    ability_immune_type = {
+        "flashfire": 1, "wellbakedbody": 1,
+        "waterabsorb": 2, "stormdrain": 2, "dryskin": 2,
+        "voltabsorb": 3, "lightningrod": 3, "motordrive": 3,
+        "sapsipper": 4, "levitate": 8, "eartheater": 8,
+    }
+
+    def _def_eff(p, atk_type):
+        if ability_immune_type.get(p.get("ability", "")) == int(atk_type):
+            return 0.0
+        return _eff(p["types"] or [0], atk_type)
 
     profiles = []
     for i, m in enumerate(our_team_dicts):
@@ -589,16 +611,36 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                 if omoves:
                     worst = 0.0
                     for cat, bp, mt, _sp in omoves:
-                        e = _eff(tps or [0], mt)
+                        e = _def_eff(p, mt)
                         worst = max(worst, e * (bp / 100.0))
                     dfn += worst
                 else:
                     worst = 1.0 if not tps else 0.0
                     for st in otps:
-                        worst = max(worst, _eff(tps or [0], st))
+                        worst = max(worst, _def_eff(p, st))
                     dfn += worst
             off /= max(1, len(opp_profiles))
             dfn /= max(1, len(opp_profiles))
+        weak4_spread = False
+        weak4_single = False
+        spread_resist = 0.0
+        for op in opp_profiles:
+            for cat, bp, mt, sp in op["moves"]:
+                if bp < 70.0:
+                    continue
+                e = _def_eff(p, mt)
+                if e >= 4.0 and bp >= 80.0:
+                    if sp:
+                        weak4_spread = True
+                    else:
+                        weak4_single = True
+                if sp and bp >= 90.0 and e <= 0.5:
+                    spread_resist = max(
+                        spread_resist,
+                        0.40 if e <= 0.25 else 0.12)
+        p["weak4_penalty"] = (0.70 if weak4_spread else 0.0) + (
+            0.10 if weak4_single else 0.0)
+        p["spread_resist_bonus"] = spread_resist
         p["off"] = off
         p["dfn"] = dfn
         p["bst"] = bst
@@ -662,7 +704,9 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                 syn_lead[b] += 0.12
     for p in profiles:
         p["base_score"] = (0.40 * p["off"] - 0.35 * p["dfn"]
-                           + p["bst"] / 650.0 + p["spe"] / 900.0)
+                           + p["bst"] / 650.0 + p["spe"] / 900.0
+                           - p["weak4_penalty"]
+                           + p["spread_resist_bonus"])
         p["lead_score"] = (0.40 * p["off"] - 0.35 * p["dfn"]
                            + p["spe"] / 400.0)
 
@@ -726,7 +770,7 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                 severe = False
                 spread_hit = False
                 for cat, bp, mt, sp in op["moves"]:
-                    e = _eff(profiles[p["i"]]["types"] or [0], mt)
+                    e = _def_eff(profiles[p["i"]], mt)
                     m = max(m, e * (bp / 100.0))
                     if e >= 2.0 and bp >= 80.0:
                         severe = True

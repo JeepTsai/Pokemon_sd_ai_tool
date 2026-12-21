@@ -39,7 +39,8 @@ from bindings import JointChoice, MonConfig, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from policy import (  # noqa: E402
     FAKE_OUT_MOVE_ID, ABILITY_INNER_FOCUS, ITEM_COVERT_CLOAK,
-    obs_target_threat_score, obs_type_eff, select_mega_slots,
+    action_scores_with_heuristics, obs_target_threat_score, obs_type_eff,
+    select_mega_slots,
 )
 
 EXPLICIT_TARGET_CLASSES = {
@@ -367,10 +368,12 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
         if ti < 0 or not lc:
             acts.append(act)
             continue
+        h_scores = action_scores_with_heuristics(
+            None, sim, st, side, slot, lc, act_logits[slot], ids, floats)
         if greedy and action_damage_weight and is_ots:
             scores = {}
             for c in lc:
-                s = float(act_logits[slot, c])
+                s = h_scores[int(c)]
                 if c < 4:
                     mid_c = mon_move_id(st.mons[side][ti], c)
                     ds = _move_action_damage_score(
@@ -379,7 +382,7 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                 scores[c] = s
             chosen = max(lc, key=lambda c: scores[c])
         elif greedy:
-            chosen = max(lc, key=lambda c: float(act_logits[slot, c]))
+            chosen = max(lc, key=lambda c: h_scores[int(c)])
         else:
             logits = np.array([float(act_logits[slot, c]) for c in lc])
             p = np.exp(logits - logits.max())

@@ -55,6 +55,7 @@ ITEM_COVERT_CLOAK = 529
 ABILITY_NO_GUARD = 99
 ABILITY_AERILATE = 184
 ABILITY_LIQUID_VOICE = 204
+ABILITY_ARMOR_TAIL = 296
 
 
 def load_move_targets():
@@ -471,6 +472,55 @@ def obs_switch_in_score(ids, floats, perspective, team_idx):
     hp_ratio = float(floats[fb + 0])
     return (0.60 * (total_off / n) - 0.75 * (total_thr / n)
             + 0.15 * (total_speed / n) + 0.10 * hp_ratio)
+
+
+def action_scores_with_heuristics(policy, sim, st, side, slot, legal,
+                                  act_logits_row, ids, floats):
+    """Adjust action logits for systematic live mistakes without hard bans:
+      - switch actions with very negative incoming-matchup score are softened
+        (avoids e.g. switching 4x-weak Salamence into Snow Blizzard),
+      - Fake Out gets a penalty when opponent Armor Tail is active or all
+        opposing active targets are flinch-immune (Ghost/Inner Focus/Covert Cloak).
+    """
+    ti = int(st.active_slots[side][slot])
+    if ti < 0:
+        return {int(c): float(act_logits_row[int(c)]) for c in legal}
+    mon = st.mons[side][ti]
+    armor_tail = False
+    any_valid_fo = False
+    for oslot in (0, 1):
+        oi = _obs_active_index(ids, side, 1 - side, oslot)
+        if oi < 0 or int(ids[oi * 17]) == 0:
+            continue
+        if float(floats[oi * 28 + 0]) <= 0.0:
+            continue
+        ab = int(ids[oi * 17 + 2])
+        it = int(ids[oi * 17 + 3])
+        if ab == ABILITY_ARMOR_TAIL:
+            armor_tail = True
+        ghost = obs_type_eff(ids, side, 1 - side, oslot, 0) == 0.0
+        immune = (ghost or ab == ABILITY_INNER_FOCUS
+                  or it == ITEM_COVERT_CLOAK)
+        if not immune:
+            any_valid_fo = True
+    fo_useless = armor_tail or (not any_valid_fo)
+    out = {}
+    for c in legal:
+        c = int(c)
+        val = float(act_logits_row[c])
+        if c >= 4:
+            try:
+                sw = float(obs_switch_in_score(ids, floats, side, c - 4))
+            except Exception:
+                sw = 0.0
+            if sw < 0.0:
+                val += 0.80 * sw
+        else:
+            mid = int(mon_move_id(mon, c))
+            if mid == FAKE_OUT_MOVE_ID and fo_useless:
+                val -= 3.0
+        out[c] = val
+    return out
 
 
 def _est_mega_stats(cur_stats, cur_base, mega_base, evs):
@@ -1091,7 +1141,10 @@ class OnnxPolicy:
                 acts.append(act)
                 continue
             if self.greedy:
-                chosen = max(lc, key=lambda c: float(act_logits[slot, c]))
+                h_scores = action_scores_with_heuristics(
+                    self, sim, st, side, slot, lc, act_logits[slot],
+                    ids, floats)
+                chosen = max(lc, key=lambda c: h_scores[int(c)])
             else:
                 logits = np.array([float(act_logits[slot, c]) for c in lc])
                 p = np.exp(logits - logits.max())

@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜fix4 敗場分析（7 敗：5 場 Snow Blizzard）＋主動 heuristic 修正
+
+- **fix4 敗場分析**：
+  - 5/7 敗場遇到 Snow 天氣（Abomasnow / Froslass ×3 / Ninetales-Alola）：對手 Blizzard spread 打穿我方 Salamence(4x Ice)／Rillaboom(2x Ice)，預覽卻常把 Heatran 放板凳（只算平均 dfn，抵銷不了 Salamence 的 util/off）。
+  - `bin83hhqpw` t3：我方自願 switch Salamence 進 Froslass Snow Blizzard（4x OHKO）→ action logits 沒考慮換入 matchup。
+  - `wocj3tcepw` t1：對面 Farigiraf Armor Tail 場上，我方 Raichu/Rillaboom 雙 Fake Out 被 cant（完全浪費回合）。
+  - `2732411311` MelvinBot：Charizard-Y Drought + Dragonite Tailwind，sun Heat Wave 秒我方 Raichu/Sneasler；預覽未計入對手天氣/特性，Heatran 被放板凳（殘留待改）。
+  - 另有多場攻擊打進對手 Protect（Latias / Snorlax），屬 opponent Protect 預測，尚未處理。
+- **主動修正**：
+  - `team.py` preview：4x 弱點依 spread/single 分開罰（spread −0.70、single −0.10）；高 BP(≥90) spread 抵抗/免疫加分（eff≤0.25 或 0 → +0.40；eff 0.5 → +0.12）；我方特性免疫（Flash Fire/Levitate/Water Absorb 等）納入防守評估；CTS/no-showteam fallback 以 species types 合成 STAB proxy（Ice 視為 110BP spread Blizzard），讓 CTS 也能避開 Snow Salamence。驗證：原 Salamence+Incineroar 隊仍選 Raichu+Sneasler 先發；Snow 對手 OTS/CTS 現在會帶 Heatran 取代 Salamence。
+  - `policy.action_scores_with_heuristics`（agent/policy/eval 共用）：換人 action 若 `obs_switch_in_score < 0` 給 0.8 倍軟罰（不硬禁）；Fake Out 在對手 active 有 Armor Tail 或全部敵方目標 flinch-immune 時 −3 logit。
+- **驗證**：`test_showdown_client.py` 15 OK；離線預覽回放 4 場 Snow 敗場均改帶 Heatran；`py_compile` OK。
+- **待辦**：新 live batch 驗證；MelvinBot sun/CTS fallback Heat Wave 風險、opponent Protect 預測待處理。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-22｜Live fix4（修 forceSwitch pass + deferred OTS preview 後）：5W-7L
 
 - **結果**：12 場 **5W-7L**；`error_retry=0`、`default=0`、audit mirror_fail=0。
