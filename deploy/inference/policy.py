@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""policy.py — 正式推論策略模組（ONNX＋C 模擬器＋obs_blend 目標重排搜尋）。
+
+提供可重用 `OnnxPolicy`：輸入 v27 系列 ONNX（可多模型 logits 平均），對每個
+決策點輸出雙打兩槽 action dict；支援 OTS/CTS、`obs_blend` 1-ply 目標重排
+（只用 sim.encode 可見觀測＋moves.csv/typechart，不洩漏 CTS 未揭示配置）。
+
+用法：
+    with Sim() as sim:
+        pol = OnnxPolicy(["deploy/onnx/reg_md_v27.onnx"], is_ots=True)
+        acts = pol.choose_actions(sim, state, side=0, rng)
+        # 轉入 JointChoice 見 eval_meta.fill_choice 或自行填欄位
+"""
+from __future__ import annotations
+
+import csv
+import json
+import os
+
+import numpy as np
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                    os.pardir, os.pardir))
+try:
+    from bindings.sim import (JOINT_MOVE, JOINT_NONE, JOINT_SWITCH)
+except ImportError:  # 允許以 repo root 為 sys.path 匯入
+    import sys
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from bindings.sim import (JOINT_MOVE, JOINT_NONE, JOINT_SWITCH)
+
+EXPLICIT_TARGET_CLASSES = {
+    "normal", "any", "adjacentfoe", "randomnormal",
+    "adjacentally", "adjacentallyorself",
+}
+
+_TYPE_NAMES = [
+    "normal", "fire", "water", "electric", "grass", "ice", "fighting",
+    "poison", "ground", "flying", "psychic", "bug", "rock", "ghost",
+    "dragon", "dark", "steel", "fairy", "stellar",
+]
+_OBS_TABLES = None
+
+
+def load_move_targets():
+    out = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            out[int(row["move_id"])] = row["target"]
+    return out
+
+
+def load_obs_tables():
+    """moves.csv + showdown_dex type chart（供 obs_blend 傷害估計）。"""
+    global _OBS_TABLES
+    if _OBS_TABLES is not None:
+        return _OBS_TABLES
+    tidx = {n: i for i, n in enumerate(_TYPE_NAMES)}
+    moves = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row["move_id"])
+            except Exception:
+                continue
+            cat = (row.get("category") or "").strip().lower()
+            category = 0 if cat == "physical" else (
+                1 if cat == "special" else 2)
+            try:
+                bp = float(row.get("base_power") or 0)
+            except ValueError:
+                bp = 0.0
+            try:
+                acc = float(row.get("accuracy") or 0)
+            except ValueError:
+                acc = 0.0
+            moves[mid] = (
+                tidx.get((row.get("type") or "").strip().lower(), 19),
+                category, bp, acc)
+    chart = np.ones((21, 21), dtype=np.float32)
+    dex_path = os.path.join(REPO, "data", "raw", "showdown_dex.json")
+    with open(dex_path, encoding="utf-8") as fp:
+        data = json.load(fp)
+    mp = {0: 1.0, 1: 2.0, 2: 0.5, 3: 0.0}
+    tids = {str(t.get("name", "")).lower(): int(t.get("id", i))
+            for i, t in enumerate(data.get("types", []))}
+    for def_t, row in (data.get("type_chart") or {}).items():
+        di = tids.get(def_t.lower(), tidx.get(def_t.lower()))
+        if di is None:
+            continue
+        for atk_t, v in row.items():
+            ai = tids.get(atk_t.lower(), tidx.get(atk_t.lower()))
+            if ai is None:
+                continue
+            chart[di, ai] = mp.get(int(v), 1.0)
+    _OBS_TABLES = (moves, chart)
+    return _OBS_TABLES
+
+
+def mon_move_id(mon, slot):
+    if int(mon.transformed):
+        return int(mon.trans_moves[slot])
+    return int(mon.cfg.moves[slot])
+
+
+def legal_classes(mask, slot):
+    lc = []
+    mm = int(mask.move_mask[slot])
+    for k in range(4):
+        if mm & (1 << k):
+            lc.append(k)
+    sm = int(mask.switch_mask[slot])
+    for k in range(6):
+        if sm & (1 << k):
+            lc.append(4 + k)
+    return lc
+
+
+def _stage_mult(boost):
+    b = max(-6, min(6, int(boost)))
+    return (2.0 + b) / 2.0 if b >= 0 else 2.0 / (2.0 - b)
+
+
+def _obs_active_index(ids, side, tside, tslot):
+    base = 0 if tside == side else 6
+    for m in range(6):
+        idx = (base + m) * 17
+        if int(ids[idx + 12]) == tslot:
+            return base + m
+    return -1
+
+
+def obs_damage_target_score(ids, floats, side, slot, move_slot,
+                            tside, tslot):
+    """只用 encode 觀測（CTS 已遮罩）估目標傷害分數。"""
+    moves, chart = load_obs_tables()
+    am = _obs_active_index(ids, side, side, slot)
+    tm = _obs_active_index(ids, side, tside, tslot)
+    if am < 0 or tm < 0:
+        return None
+    mid = int(ids[am * 17 + 5 + move_slot])
+    if mid <= 0 or mid not in moves:
+        return None
+    mtype, cat, bp, acc = moves[mid]
+    if cat == 2 or bp <= 0:
+        return None
+    tbase = tm * 28
+    hp_ratio = float(floats[tbase + 0])
+    max_hp = float(floats[tbase + 1])
+    hp = max(1.0, hp_ratio * max_hp)
+    if hp_ratio <= 0.0:
+        return None
+    t0 = int(ids[tm * 17 + 15])
+    t1 = int(ids[tm * 17 + 16])
+    eff = 1.0
+    if 0 <= t0 < 19:
+        eff *= float(chart[t0, mtype])
+    if 0 <= t1 < 19:
+        eff *= float(chart[t1, mtype])
+    if eff == 0.0:
+        return 0.0
+    a0 = int(ids[am * 17 + 15])
+    a1 = int(ids[am * 17 + 16])
+    stab = 1.5 if mtype in (a0, a1) else 1.0
+    abase = am * 28
+    if cat == 0:
+        atk = float(floats[abase + 3]) * _stage_mult(floats[abase + 8])
+        df = float(floats[tbase + 4]) * _stage_mult(floats[tbase + 9])
+    else:
+        atk = float(floats[abase + 5]) * _stage_mult(floats[abase + 10])
+        df = float(floats[tbase + 6]) * _stage_mult(floats[tbase + 11])
+    df = max(1.0, df)
+    dmg = ((22.0 * bp * atk / df) / 50.0 + 2.0) * stab * eff
+    hit = 1.0 if acc <= 0 else min(acc, 100.0) / 100.0
+    frac = dmg / hp
+    capped = min(frac, 1.0)
+    over = max(frac - 1.0, 0.0)
+    guaranteed = 1.0 if frac >= 1.0 else 0.0
+    return hit * (capped + 0.25 * guaranteed) - 0.10 * (over / (1.0 + over))
+
+
+class OnnxPolicy:
+    """ONNX greedy + 可選 1-ply obs_blend 目標重排（OTS/CTS 通用）。"""
+
+    def __init__(self, onnx_paths, is_ots=True, target_mode="obs_blend",
+                 damage_weight=1.0, switch_bias=0.0, greedy=True):
+        import onnxruntime as ort
+        if isinstance(onnx_paths, str):
+            onnx_paths = [onnx_paths]
+        self.sessions = [
+            ort.InferenceSession(p, providers=["CPUExecutionProvider"])
+            for p in onnx_paths
+        ]
+        self.is_ots = bool(is_ots)
+        self.target_mode = target_mode
+        self.damage_weight = float(damage_weight)
+        self.switch_bias = float(switch_bias)
+        self.greedy = bool(greedy)
+        self.move_targets = load_move_targets()
+
+    def _pick_target(self, sim, st, side, slot, move_slot, move_id,
+                     target_logits, rng, ids, floats):
+        cls = self.move_targets.get(move_id, "")
+        if cls not in EXPLICIT_TARGET_CLASSES:
+            return 0xFF, 0xFF
+        cands = [(side, 0, 0), (side, 1, 1),
+                 (1 - side, 0, 2), (1 - side, 1, 3)]
+        valid = []
+        for ts, tslot, rel in cands:
+            ti = int(st.active_slots[ts][tslot])
+            if ti >= 0 and int(st.mons[ts][ti].hp) > 0:
+                valid.append((rel, ts, tslot))
+        if not valid:
+            return 0xFF, 0xFF
+        if self.greedy and self.target_mode == "obs_blend" and \
+                cls not in ("adjacentally", "adjacentallyorself"):
+            scored = []
+            for rel, ts, tslot in valid:
+                ds = obs_damage_target_score(
+                    ids, floats, side, slot, move_slot, ts, tslot)
+                if ds is None:
+                    scored = []
+                    break
+                scored.append((float(target_logits[rel])
+                               + self.damage_weight * ds, rel, ts, tslot))
+            if scored:
+                best = max(scored, key=lambda x: x[0])
+                return best[2], best[3]
+        if self.greedy:
+            best = max(valid, key=lambda x: float(target_logits[x[0]]))
+        else:
+            probs = np.array([float(target_logits[x[0]]) for x in valid])
+            probs = np.exp(probs - probs.max())
+            probs /= probs.sum()
+            best = valid[int(rng.choice(len(valid), p=probs))]
+        return best[1], best[2]
+
+    def choose_actions(self, sim, st, side, rng):
+        ids, floats = sim.encode(st, perspective=side,
+                                 is_ots=self.is_ots)
+        feeds = {
+            "ids": ids.astype(np.int64)[None, :],
+            "floats": floats.astype(np.float32)[None, :],
+            "is_ots": np.array([1 if self.is_ots else 0], dtype=np.int64),
+        }
+        act_acc = None
+        tgt_acc = None
+        md = None
+        for sess in self.sessions:
+            sfeeds = feeds
+            if any(i.name == "move_damage" for i in sess.get_inputs()):
+                if md is None:
+                    md = sim.move_damage_features(st, side,
+                                                  bool(self.is_ots))
+                sfeeds = dict(feeds)
+                sfeeds["move_damage"] = md[None, ...]
+            outs = sess.run(None, sfeeds)
+            a = outs[0][0].astype(np.float32)
+            t = outs[1][0].astype(np.float32)
+            act_acc = a if act_acc is None else act_acc + a
+            tgt_acc = t if tgt_acc is None else tgt_acc + t
+        act_logits = act_acc / len(self.sessions)
+        tgt_logits = tgt_acc / len(self.sessions)
+        if self.switch_bias:
+            act_logits = act_logits + np.array(
+                [0.0, 0.0, 0.0, 0.0, self.switch_bias, self.switch_bias,
+                 self.switch_bias, self.switch_bias, self.switch_bias,
+                 self.switch_bias], dtype=act_logits.dtype)
+        mask = sim.legal_actions(st, side)
+        acts = []
+        for slot in range(2):
+            ti = int(st.active_slots[side][slot])
+            lc = legal_classes(mask, slot)
+            act = {"kind": JOINT_NONE, "move_slot": 0,
+                   "target_side": 0xFF, "target_slot": 0xFF,
+                   "mega": 0, "tera": 0, "switch_team_idx": 0}
+            if ti < 0 or not lc:
+                acts.append(act)
+                continue
+            if self.greedy:
+                chosen = max(lc, key=lambda c: float(act_logits[slot, c]))
+            else:
+                logits = np.array([float(act_logits[slot, c]) for c in lc])
+                p = np.exp(logits - logits.max())
+                p /= p.sum()
+                chosen = lc[int(rng.choice(len(lc), p=p))]
+            if chosen < 4:
+                act["kind"] = JOINT_MOVE
+                act["move_slot"] = chosen
+                mid = mon_move_id(st.mons[side][ti], chosen)
+                ts, tslot = self._pick_target(
+                    sim, st, side, slot, chosen, mid, tgt_logits[slot],
+                    rng, ids, floats)
+                act["target_side"] = ts
+                act["target_slot"] = tslot
+            else:
+                act["kind"] = JOINT_SWITCH
+                act["switch_team_idx"] = chosen - 4
+            acts.append(act)
+        return acts

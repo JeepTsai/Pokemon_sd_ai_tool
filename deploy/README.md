@@ -8,6 +8,18 @@ expectimax/  1–2 回合深度受限 Expectimax / MCTS 搜尋層（Phase 3）
 eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 ```
 
+## 正式推論策略模組（`deploy/inference/policy.py`）
+
+- `OnnxPolicy(onnx_paths, is_ots=True, target_mode="obs_blend",
+  damage_weight=1.0)`：封裝 ONNX greedy（支援多模型 logits 平均、偵測
+  `move_damage` 輸入並餵入 `sim.move_damage_features`）、`sim.legal_actions`
+  遮罩、`obs_blend` 1-ply 目標重排（只用 encode 觀測＋moves.csv/typechart）。
+- `pol.choose_actions(sim, state, side, rng)` 回傳雙打兩槽 action dict（格式同
+  `eval_meta`／`bindings.JointAction` 欄位），與 `eval_meta.choose_policy`
+  在同狀態／同 seed 下 action 完全一致（OTS/CTS 皆驗證 parity）。
+- 推薦設定：v27 ONNX + `is_ots` 依對局模式 + `target_mode="obs_blend"`、
+  `damage_weight=1.0`（meta 池對純 target head：OTS 65%／CTS 61%）。
+
 ## 胜率評估（Phase 2.5）
 
 - 隊伍池：`python data/scripts/build_meta_team_pool.py` 從 `data/raw/replays/*.gz`

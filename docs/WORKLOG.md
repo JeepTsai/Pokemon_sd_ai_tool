@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜正式推論策略模組 `deploy/inference/policy.py`（v27＋obs_blend，與 eval 策略 parity 驗證）
+
+- **新增**：`deploy/inference/policy.py` — `OnnxPolicy` 類封裝：
+  - 多 ONNX session 載入／logits 平均；偵測模型輸入是否含 `move_damage` 並以 `sim.move_damage_features` 餵入；
+  - `sim.legal_actions` 精確遮罩、`sim.encode` 為唯一觀測來源；
+  - `target_mode="obs_blend"`（預設，`damage_weight=1.0`）1-ply 目標重排：只用 encode 可見 ids/floats＋`data/static/moves.csv`＋`data/raw/showdown_dex.json` type chart（與 `eval_meta` 同公式；非攻擊/友方輔助招 fallback target head）；亦支援 `model` 模式。
+  - `choose_actions(sim, state, side, rng)` 回傳兩槽 action dict（相容 `bindings.JointAction` 欄位）。
+- **驗證**：與 `deploy/eval/eval_meta.py` 的 `choose_policy` 在 Teams.A/B 開局 seed 1/2/3、OTS 與 CTS 兩模式共 6 組狀態逐項比對 action dict **完全一致**；`py_compile` OK。
+- **文件**：`deploy/README.md` 新增正式推論模組章節與推薦設定（v27 ONNX＋obs_blend W=1.0）。
+- **待辦**：後續 Showdown WebSocket 客戶端（含狀態追蹤/obs 重建）可直接呼叫 `OnnxPolicy`；工具仍依計畫延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜統一 obs_blend 目標重排（只用 encode 可見資訊）：CTS 61.0%／OTS 65.0%（各 200 場）
 
 - **動機**：C `sim_damage_preview` 版 target blend 在 OTS 有效（63%），但 CTS 若用真狀態會洩漏未揭示配置；改以「只用 `sim.encode` 的 ids/floats（CTS 已遮罩）＋moves.csv／showdown_dex type chart」估計目標傷害分數（atk/def 能力值與階級、STAB、屬性相剋、命中率、overkill 飽和與 KO 獎勵），與 `target_logits` 混合。
