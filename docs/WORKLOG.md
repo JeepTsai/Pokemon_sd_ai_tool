@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜正式化 meta 隊伍池胜率評估管線；v21 vs v17：OTS 60%／CTS 51%
+
+- **背景**：固定 `Teams.A/B` 的 h2h 對 v21 無區分力（全 50%）；依 Phase 2.5 需求建立可重現、多樣隊伍的 ONNX×C 模擬器評估。
+- **新增**：
+  - `data/scripts/build_meta_team_pool.py`：解析 OTS replay showteam（`parse_replay`＋`replay_to_sim.team_from_sets`），以隊伍集合簽名去重，輸出 `data/static/meta_teams_ots.json`（**368 隊**、2415 原始紀錄中 465 場 OTS；`meta_team_pool_v1`，EV/IV 依契約 assume 0/31）。
+  - `deploy/eval/eval_meta.py`：ONNX greedy policy 評估；每 matchup 隨機抽兩支不同隊伍、各隨機抽 2 隻首發、固定 seed，做「隊伍×側別」2×2 對稱（4 games/matchup，無 --b 時對合法隨機）。支援 --ots 1/0、--matchups、--seed。
+  - `deploy/README.md` 補 eval/ 目錄與用法。
+- **驗證（本機 onnxruntime CPU＋C sim）**：
+  - v21 vs v17（25 matchups＝100 games/模式）：**OTS 60%**（60–40）、**CTS 51%**（51–49）。
+  - v21 vs 合法隨機（10 matchups，OTS）：**20/20**（100%）sanity 通過。
+  - 隊伍池去重後 359 隊（依 species/item/ability/moves 簽名）。
+- **用途**：後續模型改動（v24+）以 meta 池 OTS/CTS 胜率＋val 分模式指標共同驗收，不再只依賴固定 Teams.A/B。
+- **待辦 / 風險**：EV 全 0 近似、pool 來源以 bo3 OTS 為主（可能偏特定 meta）；樣本 100 games 仍有抽樣誤差（±~10%）；後續可擴充 pool 與 matchups 數。bo3 增量 crawl 正在背景執行，完成後重建資料集重訓。
+- **變更檔案**：`data/scripts/build_meta_team_pool.py`、`deploy/eval/eval_meta.py`、`deploy/README.md`、`data/static/meta_teams_ots.json`、`docs/WORKLOG.md`。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜switch 元件消融 v22（僅換人特徵）／v23（僅因子化 head）：兩者合用 v21 最佳
 
 - **背景**：v21（`--factorized-head --switch-features`）val 全面提升且 switch recall 0.231／precision 0.566；需確認貢獻來源，於同一 32,038 樣本／val 跑單項消融。

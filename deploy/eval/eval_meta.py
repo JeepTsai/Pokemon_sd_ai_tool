@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""eval_meta.py — 以 OTS meta 隊伍池做可重現 ONNX 對戰評估。
+
+用法：
+    python deploy/eval/eval_meta.py --a model_a.onnx [--b model_b.onnx] \
+        --pool data/static/meta_teams_ots.json --matchups 50 --ots 1
+
+- 隊伍池由 `data/scripts/build_meta_team_pool.py` 從 OTS replay showteam 產出。
+- 每場 matchup 隨機抽兩隊（可同隊？避免同隊：抽到同隊就重抽）、各抽 2 隻首發
+  （lead）與 seed，並以 A/B 各持一隊、先後手各一場（2 games/matchup）
+  對稱化以降低隊伍/側別偏差。
+- greedy policy、`sim.legal_actions` 精確遮罩、擊倒替補由仿真器處理。
+- 預設 --b 省略時對手為合法隨機 baseline。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import sys
+
+import numpy as np
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                    os.pardir, os.pardir))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+import onnxruntime as ort  # noqa: E402
+from bindings import JointChoice, MonConfig, Sim, TEAM_SIZE  # noqa: E402
+from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
+
+EXPLICIT_TARGET_CLASSES = {
+    "normal", "any", "adjacentfoe", "randomnormal",
+    "adjacentally", "adjacentallyorself",
+}
+
+
+def load_move_targets():
+    out = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            out[int(row["move_id"])] = row["target"]
+    return out
+
+
+def mon_move_id(mon, slot):
+    if int(mon.transformed):
+        return int(mon.trans_moves[slot])
+    return int(mon.cfg.moves[slot])
+
+
+def legal_classes(mask, slot):
+    lc = []
+    mm = int(mask.move_mask[slot])
+    for k in range(4):
+        if mm & (1 << k):
+            lc.append(k)
+    sm = int(mask.switch_mask[slot])
+    for k in range(6):
+        if sm & (1 << k):
+            lc.append(4 + k)
+    return lc
+
+
+def pick_target(st, side, slot, move_id, target_logits, move_targets, rng,
+                greedy=True):
+    cls = move_targets.get(move_id, "")
+    if cls not in EXPLICIT_TARGET_CLASSES:
+        return 0xFF, 0xFF
+    cands = [(side, 0, 0), (side, 1, 1),
+             (1 - side, 0, 2), (1 - side, 1, 3)]
+    valid = []
+    for ts, tslot, rel in cands:
+        ti = int(st.active_slots[ts][tslot])
+        if ti >= 0 and int(st.mons[ts][ti].hp) > 0:
+            valid.append((rel, ts, tslot))
+    if not valid:
+        return 0xFF, 0xFF
+    if greedy:
+        best = max(valid, key=lambda x: float(target_logits[x[0]]))
+    else:
+        probs = np.array([float(target_logits[x[0]]) for x in valid])
+        probs = np.exp(probs - probs.max())
+        probs /= probs.sum()
+        best = valid[int(rng.choice(len(valid), p=probs))]
+    return best[1], best[2]
+
+
+def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
+                  greedy=True):
+    ids, floats = sim.encode(st, perspective=side, is_ots=bool(is_ots))
+    feeds = {
+        "ids": ids.astype(np.int64)[None, :],
+        "floats": floats.astype(np.float32)[None, :],
+        "is_ots": np.array([1 if is_ots else 0], dtype=np.int64),
+    }
+    outs = sess.run(None, feeds)
+    act_logits = outs[0][0]
+    tgt_logits = outs[1][0]
+    mask = sim.legal_actions(st, side)
+    acts = []
+    for slot in range(2):
+        ti = int(st.active_slots[side][slot])
+        lc = legal_classes(mask, slot)
+        act = {"kind": JOINT_NONE, "move_slot": 0, "target_side": 0xFF,
+               "target_slot": 0xFF, "mega": 0, "tera": 0,
+               "switch_team_idx": 0}
+        if ti < 0 or not lc:
+            acts.append(act)
+            continue
+        if greedy:
+            chosen = max(lc, key=lambda c: float(act_logits[slot, c]))
+        else:
+            logits = np.array([float(act_logits[slot, c]) for c in lc])
+            p = np.exp(logits - logits.max())
+            p /= p.sum()
+            chosen = lc[int(rng.choice(len(lc), p=p))]
+        if chosen < 4:
+            act["kind"] = JOINT_MOVE
+            act["move_slot"] = chosen
+            mid = mon_move_id(st.mons[side][ti], chosen)
+            ts, tslot = pick_target(st, side, slot, mid, tgt_logits[slot],
+                                    move_targets, rng, greedy)
+            act["target_side"] = ts
+            act["target_slot"] = tslot
+        else:
+            act["kind"] = JOINT_SWITCH
+            act["switch_team_idx"] = chosen - 4
+        acts.append(act)
+    return acts
+
+
+def choose_random(sim, st, side, move_targets, rng):
+    mask = sim.legal_actions(st, side)
+    acts = []
+    for slot in range(2):
+        ti = int(st.active_slots[side][slot])
+        lc = legal_classes(mask, slot)
+        act = {"kind": JOINT_NONE, "move_slot": 0, "target_side": 0xFF,
+               "target_slot": 0xFF, "mega": 0, "tera": 0,
+               "switch_team_idx": 0}
+        if ti < 0 or not lc:
+            acts.append(act)
+            continue
+        chosen = int(rng.choice(lc))
+        if chosen < 4:
+            act["kind"] = JOINT_MOVE
+            act["move_slot"] = chosen
+            mid = mon_move_id(st.mons[side][ti], chosen)
+            ts, tslot = pick_target(st, side, slot, mid,
+                                    np.zeros(4), move_targets, rng,
+                                    greedy=False)
+            act["target_side"] = ts
+            act["target_slot"] = tslot
+        else:
+            act["kind"] = JOINT_SWITCH
+            act["switch_team_idx"] = chosen - 4
+        acts.append(act)
+    return acts
+
+
+def fill_choice(choice, acts_by_side):
+    for side in (0, 1):
+        for slot in (0, 1):
+            a = acts_by_side[side][slot]
+            ja = choice.act[side][slot]
+            ja.kind = int(a["kind"])
+            ja.move_slot = int(a["move_slot"])
+            ja.target_side = int(a["target_side"])
+            ja.target_slot = int(a["target_slot"])
+            ja.mega = int(a["mega"])
+            ja.tera = int(a["tera"])
+            ja.switch_team_idx = int(a["switch_team_idx"])
+    return choice
+
+
+def handle_replacements(sim, st, rng):
+    reps = []
+    for side in (0, 1):
+        a0, a1 = int(st.active_slots[side][0]), int(st.active_slots[side][1])
+        for slot in (0, 1):
+            ti = int(st.active_slots[side][slot])
+            if ti < 0:
+                continue
+            mon = st.mons[side][ti]
+            if int(mon.hp) == 0 or ((int(mon.volatile_flags) >> 63) & 1):
+                bench = [t for t in range(6)
+                         if t not in (a0, a1)
+                         and int(st.mons[side][t].cfg.species_id) != 0
+                         and int(st.mons[side][t].hp) > 0]
+                if bench:
+                    reps.append((side, slot, int(rng.choice(bench))))
+    applied = False
+    for side, slot, idx in reps:
+        rc = sim.replace_apply(st, side, slot, idx)
+        if rc == 0:
+            applied = True
+    if applied:
+        sim.replace_commit(st)
+
+
+def team_to_cfgs(team_dicts):
+    out = []
+    for d in team_dicts:
+        m = MonConfig()
+        m.species_id = int(d["species_id"])
+        m.forme_id = int(d["forme_id"])
+        m.item_id = int(d["item_id"])
+        m.ability_id = int(d["ability_id"])
+        for i, mv in enumerate(list(d["moves"])[:4]):
+            m.moves[i] = int(mv)
+        m.level = int(d["level"])
+        for i in range(6):
+            m.evs[i] = int(d["evs"][i])
+            m.ivs[i] = int(d["ivs"][i])
+        m.nature_id = int(d["nature_id"])
+        m.tera_type = int(d["tera_type"])
+        m.happiness = int(d["happiness"])
+        m.gender = int(d["gender"])
+        out.append(m)
+    while len(out) < TEAM_SIZE:
+        out.append(MonConfig())
+    return out
+
+
+def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
+             move_targets, rng, max_turns=80):
+    st = sim.reset(team_a, team_b, tuple(leads), seed=seed)
+    for _turn in range(max_turns):
+        if int(st.game_over) != 0:
+            break
+        acts = {}
+        for side in (0, 1):
+            sess = sess_by_side[side]
+            if sess is None:
+                acts[side] = choose_random(sim, st, side, move_targets, rng)
+            else:
+                acts[side] = choose_policy(sim, st, side, sess, is_ots,
+                                           move_targets, rng, greedy=True)
+        ch = JointChoice()
+        fill_choice(ch, acts)
+        rc = sim.step(st, ch)
+        if rc != 0:
+            rc = sim.step(st, sim.default_choice(JOINT_NONE))
+            if rc != 0:
+                break
+        handle_replacements(sim, st, rng)
+    if int(st.game_over) == 0:
+        return -1
+    return int(st.winner)
+
+
+def _team_sig(team_dicts):
+    return tuple(sorted((
+        int(d["species_id"]), int(d["item_id"]), int(d["ability_id"]),
+        tuple(sorted(int(x) for x in d["moves"] if int(x) > 0)),
+    ) for d in team_dicts))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--a", required=True, help="model A ONNX")
+    ap.add_argument("--b", default=None,
+                    help="model B ONNX（省略＝合法隨機 baseline）")
+    ap.add_argument("--pool", default=os.path.join(
+        REPO, "data", "static", "meta_teams_ots.json"))
+    ap.add_argument("--matchups", type=int, default=30)
+    ap.add_argument("--ots", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=777)
+    args = ap.parse_args()
+    with open(args.pool, encoding="utf-8") as fp:
+        pool = json.load(fp)["teams"]
+    # 去除同隊重複簽名
+    uniq = []
+    seen = set()
+    for t in pool:
+        s = _team_sig(t)
+        if s in seen:
+            continue
+        seen.add(s)
+        uniq.append(t)
+    pool = uniq
+    cfgs = [team_to_cfgs(t) for t in pool]
+    print(f"[eval_meta] pool teams={len(pool)} matchups={args.matchups} "
+          f"ots={args.ots}", flush=True)
+    sa = ort.InferenceSession(args.a, providers=["CPUExecutionProvider"])
+    sb = (ort.InferenceSession(args.b, providers=["CPUExecutionProvider"])
+          if args.b else None)
+    mt = load_move_targets()
+    rng = np.random.RandomState(args.seed)
+    a_wins = b_wins = draws = 0
+    a_wins_ots = a_wins_cts = 0
+    n_ots = n_cts = 0
+    total_turns = 0
+    with Sim() as sim:
+        for mi in range(args.matchups):
+            ia = int(rng.randint(len(pool)))
+            ib = int(rng.randint(len(pool) - 1))
+            if ib >= ia:
+                ib += 1
+            ta, tb = cfgs[ia], cfgs[ib]
+            lead_a = rng.permutation(6)[:2].tolist()
+            lead_b = rng.permutation(6)[:2].tolist()
+            seed = int((args.seed * 1000003 + mi * 7919 + args.ots * 104729)
+                       & 0xFFFFFFFF)
+            # 四場對稱（隊伍 × 側別 2×2）：
+            #  1) A 持 ta 在 side0 vs B 持 tb side1
+            #  2) B 持 tb 在 side0 vs A 持 ta side1
+            #  3) A 持 tb 在 side0 vs B 持 ta side1
+            #  4) B 持 ta 在 side0 vs A 持 tb side1
+            # 無模型 B（對隨機）時 A 固定 side0，改以兩種隊伍各打一場。
+            configs = []
+            for team_a_side0, a_side in ((True, 0), (True, 1),
+                                         (False, 0), (False, 1)):
+                if team_a_side0:
+                    t0, t1 = ta, tb
+                    leads = [lead_a[0], lead_a[1], lead_b[0], lead_b[1]]
+                else:
+                    t0, t1 = tb, ta
+                    leads = [lead_b[0], lead_b[1], lead_a[0], lead_a[1]]
+                if sb is None:
+                    if a_side == 1:
+                        continue
+                    sess_by_side = {0: sa, 1: None}
+                    a_side_eff = 0
+                elif a_side == 0:
+                    sess_by_side = {0: sa, 1: sb}
+                    a_side_eff = 0
+                else:
+                    sess_by_side = {0: sb, 1: sa}
+                    a_side_eff = 1
+                configs.append((t0, t1, leads, sess_by_side, a_side_eff))
+            for t0, t1, leads, sess_by_side, a_side in configs:
+                w = run_game(sim, t0, t1, leads, seed, sess_by_side,
+                             bool(args.ots), mt, rng)
+                if w == -1:
+                    draws += 1
+                elif w == a_side:
+                    a_wins += 1
+                else:
+                    b_wins += 1
+    total = a_wins + b_wins + draws
+    print(json.dumps({
+        "a_wins": a_wins, "b_wins": b_wins, "draws": draws,
+        "games": total, "a_win_rate": a_wins / max(1, total),
+        "matchups": args.matchups, "ots": bool(args.ots),
+        "pool_teams": len(pool),
+    }, ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()
