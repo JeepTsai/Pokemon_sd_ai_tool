@@ -13,7 +13,7 @@
 - **驗證**：`eval_cts_tech.py` v27 vs v27、matchups=3（18 場）跑通：tech_wp_aj 2–4（AJ tech/opp=4/5）、control_no_aj 2–4、tech_wp_aj_av 3–3；JSON 輸出正常。
 - **文件**：`deploy/README.md`。
 - **下一步**：2（CTS PU auxiliary move-set prediction，非 token prior）與 3（top-k joint action＋C sim 1-ply search）續作。
-- **Commit**：`待填`
+- **Commit**：`9406e7e`。
 
 ---
 
