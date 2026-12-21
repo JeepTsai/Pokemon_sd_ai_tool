@@ -29,6 +29,13 @@ except ImportError:  # 允許以 repo root 為 sys.path 匯入
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     from bindings.sim import (JOINT_MOVE, JOINT_NONE, JOINT_SWITCH)
+try:
+    import cts_move_prior as cts_prior
+except ImportError:
+    import sys
+    if os.path.join(REPO, "data", "scripts") not in sys.path:
+        sys.path.insert(0, os.path.join(REPO, "data", "scripts"))
+    import cts_move_prior as cts_prior
 
 EXPLICIT_TARGET_CLASSES = {
     "normal", "any", "adjacentfoe", "randomnormal",
@@ -249,14 +256,21 @@ class OnnxPolicy:
         act_acc = None
         tgt_acc = None
         md = None
+        fp = None
         for sess in self.sessions:
             sfeeds = feeds
-            if any(i.name == "move_damage" for i in sess.get_inputs()):
+            names = {i.name for i in sess.get_inputs()}
+            if "move_damage" in names:
                 if md is None:
                     md = sim.move_damage_features(st, side,
                                                   bool(self.is_ots))
-                sfeeds = dict(feeds)
+                sfeeds = dict(sfeeds)
                 sfeeds["move_damage"] = md[None, ...]
+            if "foe_prior" in names:
+                if fp is None:
+                    fp = cts_prior.foe_prior_features_from_state(st, side)
+                sfeeds = dict(sfeeds)
+                sfeeds["foe_prior"] = fp[None, ...]
             outs = sess.run(None, sfeeds)
             a = outs[0][0].astype(np.float32)
             t = outs[1][0].astype(np.float32)

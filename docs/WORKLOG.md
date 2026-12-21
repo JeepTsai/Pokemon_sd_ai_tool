@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜CTS 團隊條件招式先驗實驗（v28/v29）：目標子集小升但 meta 池下降 → 不採用，維持 v27
+
+- **背景**：使用者指出 CTS 資訊差 tech（如 Weakness Policy／Armor Cannon Armarouge＋Aqua Jet Primarina）在 CTS 更有價值、OTS 因公開招式道具個性而較少見。以現有 CTS replay reveal events 驗證：含 Primarina 的 CTS 隊伍 710 支中 Aqua Jet 揭示 10（1.4%）；同隊有 Armarouge 的 56 支中 9（16.1%）；OTS showteam 231 支中 14（6.1%）、Armarouge 同隊 0/11。
+- **新增**：
+  - `data/scripts/build_cts_move_prior.py` → `data/static/cts_move_prior_v1.json`：由 1,950 場 CTS（3,900 側隊伍）reveal events 建 species base＋pair delta（OTS showteam 權重 0.25 fallback；pair smooth 5、min_n 5、min_delta 0.02；179 物種、2,349 pair、13,454 delta、238KB）。驗證 Primarina Aqua Jet base 0.0176、pair(Armarouge) **+0.1314**。
+  - `data/scripts/cts_move_prior.py`：28 維特徵聚合（18 屬性覆蓋＋phys/spec/status＋priority/Protect/spread/setup/pivot/heal＋平均威力/150）＋`foe_prior_features_from_state`。
+  - `build_bc_dataset.py`：新增 `foe_prior [N,2,28]`（meta `v1_cts_team_cond_28`）；重建 `data/datasets/bc_v1_mixed_prior.npz`（33,948 樣本、4.27MB）。
+  - `training/bc/train_bc.py`：`--prior-features`，`foe_prior_proj` (28→64→D) 加到敵方 active mon token；v29 進一步只在 CTS（is_ots=0）啟用、輸出層初始化 std 0.01。
+  - `eval_meta.py`／`deploy/inference/policy.py`／`review_replay.py`：偵測 ONNX 輸入 `foe_prior` 並由 state 計算餵入；修正 `--b-target-mode` choices 漏 `obs_blend`。
+- **實驗結果（33,948 樣本；val 253 replays／3,372 樣本：OTS 744／CTS 2,628）**：
+  - **v28**（prior OTS/CTS 全用）：best epoch5 action_loss 1.1085、acc 0.5531（CTS 0.5946／OTS 0.4099）、target 0.4944、value 0.5964。針對性子集 val：oppPrim 0.5563（v27 0.5504）、oppPair 0.5690（v27 0.5517，僅 33 筆）。meta 池 50 matchups（200 場/模式、雙側 obs_blend）：**CTS 44.5%（89–111）、OTS 46.5%（93–107）** → 劣於 v27。
+  - **v29**（CTS-only mask＋小初始化）：best epoch8 action_loss 1.1126、acc 0.5513（CTS 0.5934／OTS 0.4058）、value 0.5964；後期 epoch9 acc 0.562（CTS 0.6022／OTS 0.4230）。meta 池：**CTS 41.0%（82–116–2）、OTS 50.5%（101–99）** → CTS 仍顯著劣於 v27，OTS 中性。
+  - **決策**：不採用 prior features；**checkpoint 維持 v27**（meta vs v21 OTS 56.5%／CTS 50.5%，obs_blend search OTS 65%／CTS 61%）。
+- **檢討**：censored reveal 統計（只看到使用過的招式）＋ 13,454 pair delta 噪音大，直接注入敵方 token 可能干擾學習；模型可能已隱性學到物種先驗。未來 CTS belief 方向：PU auxiliary move-set prediction、搜尋層粒子 belief（只用可見資訊）、建立含 tech 的 CTS 評估池；不要直接用 OTS 頻率當 CTS prior。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **Commit**：`待填`（將連同 GitHub 推送一起提交）
+
+---
+
 ## 2026-12-21｜組隊工具 MVP `deploy/teambuilder/eval_team.py`（自訂隊伍對 meta pool 胜率）
 
 - **新增**：`deploy/teambuilder/eval_team.py`：

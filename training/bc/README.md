@@ -75,6 +75,11 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
     避免洩漏未揭示配置）；forward 新增選填 `move_damage` 輸入，衍生
     expected capped damage、overkill 飽和、KO 機率、log mean 傷害與 hit_pct
     （每敵方 active 5 項）餵入 move pointer head。v27 證實提升 OTS（見下）。
+  - `--prior-features`：需資料集含 `foe_prior [N,2,28]`（由
+    `data/scripts/build_cts_move_prior.py` 從 CTS reveal events 建團隊條件
+    招式先驗，OTS fallback 低權重）；forward 將 28 維特徵投影後加到敵方
+    active mon token（v29 起僅 CTS 啟用、小初始化）。v28/v29 實測未能提升
+    meta 池勝率（見下），預設關閉。
   - `--factorized-head`：動作頭加獨立 switch gate（`gate_head`，其 logit 作為
     switch 族在 10-way softmax 的偏移量），損失除原 10-way action CE 外另加
     move 族內 CE、switch 族內 CE、switch gate BCE（權重 `--move-aux-weight`/
@@ -283,6 +288,21 @@ python training/bc/train_bc.py \
     CTS 50%、v27 vs v25 OTS 51%／CTS **60%**；50 matchups 200 場 v27 vs v21
     **OTS 56.5%（113–87）**、**CTS 50.5%（101–99）** → OTS 穩定提升、CTS
     持平。**目前最佳 checkpoint＝v27**（`checkpoints/bc_v1_mixed/` 已更新）。
+- **CTS 團隊條件招式先驗實驗（v28/v29，負結果）**：
+  - `data/scripts/build_cts_move_prior.py` → `data/static/cts_move_prior_v1.json`
+    （1,950 場 CTS、3,900 側隊伍的 reveal events，179 物種、2,349 pair 增量；
+    例 Primarina Aqua Jet base 0.018、與 Armarouge 同隊 pair 增量 **+0.131**）。
+  - 特徵 `foe_prior [2,28]`（18 屬性覆蓋＋phys/spec/status＋priority/Protect/
+    spread/setup/pivot/heal＋平均威力）。
+  - **v28**（直接套 OTS/CTS）：best epoch5 acc 0.5531（CTS 0.5946／OTS 0.4099）、
+    action_loss 1.1085；目標子集 val 小升（對手含 Primarina 0.5563 vs v27
+    0.5504；Primarina+Armarouge 33 筆 0.5690 vs 0.5517），但 meta 池 50
+    matchups（200 場/模式）**CTS 44.5%、OTS 46.5%** → 劣於 v27。
+  - **v29**（prior 僅 CTS 啟用＋小初始化 std 0.01）：best epoch8 acc 0.5513
+    （CTS 0.5934／OTS 0.4058）；meta 池 **CTS 41.0%（82–116–2）、OTS
+    50.5%（101–99）** → 仍未改善。**不採用，checkpoint 維持 v27**；推測
+    censored reveal 統計＋噪音 pair delta 注入 token 反而干擾已學到的隱性
+    先驗，且現有 meta 池是 OTS 隊伍對 CTS tech 覆蓋不足。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：

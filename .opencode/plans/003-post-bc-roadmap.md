@@ -109,6 +109,16 @@
   OTS 66% → 推薦 OTS/CTS 統一目標重排，無洩漏、不依賴 C state。下一輪：
   正式推論模組移植（deploy/inference）、聯合動作搜尋、檢討／組隊工具；
   Phase 2.6 工具延後。
+- **CTS 團隊條件招式先驗實驗（v28/v29，負結果，2026-12-21）**：依使用者
+  指出的 CTS tech 現象（OTS 公開隊伍表下 Weakness Policy/Aqua Jet 等資訊差
+  套路較少；現有 CTS 統計 Primarina Aqua Jet 與 Armarouge 同隊 reveal 率
+  16.1% vs 整體 1.4%），建 `cts_move_prior_v1.json`（CTS reveal + 低權重
+  OTS fallback）並加 `foe_prior [2,28]` 特徵。v28 val acc 0.5531，但 meta
+  池 CTS 44.5%／OTS 46.5%；v29（CTS-only mask＋小初始化）CTS 41.0%／OTS
+  50.5% → 皆未勝 v27，**不採用**。教訓：censored reveal 統計＋13k pair
+  delta 噪音大；未來若重試 CTS belief，應做 PU auxiliary target／在搜尋層
+  用粒子 belief，並建立含 tech 的 CTS 專屬評估池，不再把先驗直接注入 token。
+  **目前 checkpoint 維持 v27 + obs_blend W=1.0**。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

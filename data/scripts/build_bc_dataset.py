@@ -62,6 +62,7 @@ import numpy as np  # noqa: E402
 
 import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
+import cts_move_prior as cts_prior  # noqa: E402
 from bindings import Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import (  # noqa: E402
     JOINT_MOVE, JOINT_SWITCH, OBS_FLOAT_DIM, OBS_ID_DIM)
@@ -106,6 +107,8 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
     ids, floats = sim.encode(st, perspective=perspective, is_ots=is_ots)
     # 傷害/命中預覽特徵 [2,4,2,5]：僅 OTS 計算（CTS 全 0 避免洩漏未揭示配置）
     move_damage = sim.move_damage_features(st, perspective, bool(is_ots))
+    # 敵方 active 團隊條件招式先驗 [2,28]（Team Preview 物種＋CTS reveal 統計）
+    foe_prior = cts_prior.foe_prior_features_from_state(st, perspective)
     mask = sim.legal_actions(st, perspective)
     raw_acts = rec["actions"][perspective]
     kind = [0, 0]
@@ -138,6 +141,7 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
         "ids": np.array(ids, dtype=np.int32, copy=True),
         "floats": np.array(floats, dtype=np.float32, copy=True),
         "move_damage": np.asarray(move_damage, dtype=np.float32),
+        "foe_prior": np.asarray(foe_prior, dtype=np.float32),
         "perspective": perspective,
         "turn": int(rec["turn"]),
         "action_kind": kind,
@@ -200,6 +204,13 @@ def _pack_rows(rows: list, replay_ids: list, replay_turns: list,
     else:
         out["move_damage"] = np.zeros((0, 2, 4, 2, 5), np.float32)
     assert out["move_damage"].shape == (n, 2, 4, 2, 5)
+    if n:
+        out["foe_prior"] = np.stack(
+            [r["foe_prior"] for r in rows]).astype(np.float32)
+    else:
+        out["foe_prior"] = np.zeros((0, 2, cts_prior.F_DIM),
+                                    dtype=np.float32)
+    assert out["foe_prior"].shape == (n, 2, cts_prior.F_DIM)
     for k, spec in _ARRAY_FIELDS.items():
         if isinstance(spec, tuple):
             dtype, width = spec
@@ -378,6 +389,7 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
         "obs_float_dim": OBS_FLOAT_DIM,
         "team_size": TEAM_SIZE,
         "move_damage": "v1_ots_only_c_preview",
+        "foe_prior": "v1_cts_team_cond_28",
     }
     npz = _pack_rows(rows_all, replay_ids, replay_turns, meta)
     stats["samples"] = int(npz["ids"].shape[0])

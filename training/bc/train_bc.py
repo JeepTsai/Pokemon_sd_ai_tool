@@ -150,6 +150,7 @@ class ModelConfig:
     switch_mlp: bool = False
     move_features: bool = False
     damage_features: bool = False
+    prior_features: bool = False
     factorized_head: bool = False
     switch_features: bool = False
 
@@ -383,6 +384,17 @@ class EntityTransformerPolicy(nn.Module):
             nn.GELU(),
             nn.Linear(cfg.d_model, 1),
         )
+        if cfg.prior_features:
+            self.foe_prior_proj = nn.Sequential(
+                nn.Linear(28, 64),
+                nn.GELU(),
+                nn.Linear(64, cfg.d_model),
+            )
+            # 小初始化，讓模型從 v27 等價行為開始漸進利用先驗（避免破壞表徵）
+            nn.init.normal_(self.foe_prior_proj[2].weight, std=0.01)
+            nn.init.zeros_(self.foe_prior_proj[2].bias)
+        else:
+            self.foe_prior_proj = None
 
     def _switch_candidate_features(
             self, mon_ids: torch.Tensor, ids_l: torch.Tensor,
@@ -483,7 +495,8 @@ class EntityTransformerPolicy(nn.Module):
     def forward(self, ids: torch.Tensor,
                 floats: torch.Tensor,
                 is_ots: Optional[torch.Tensor] = None,
-                move_damage: Optional[torch.Tensor] = None
+                move_damage: Optional[torch.Tensor] = None,
+                foe_prior: Optional[torch.Tensor] = None
                 ) -> Dict[str, torch.Tensor]:
         b = ids.shape[0]
         ids_l = ids.long()
@@ -501,6 +514,20 @@ class EntityTransformerPolicy(nn.Module):
         f = torch.clamp(f, -10.0, 10.0)
         f_feat = self.float_proj(f)                    # [B,12,32]
         mon_tokens = self.mon_in(torch.cat([id_feat, f_feat], dim=-1))
+        if self.foe_prior_proj is not None and foe_prior is not None:
+            # 團隊條件招式先驗只在 CTS（is_ots=0）啟用；OTS 全公開不需要
+            fp_in = foe_prior.float()
+            if is_ots is not None:
+                fp_in = fp_in * (is_ots.long() == 0).float().view(b, 1, 1)
+            pe = self.foe_prior_proj(fp_in)  # [B,2,D]
+            foe_apos = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, 12]  # [B,6]
+            m0 = (foe_apos == 0).unsqueeze(-1).float()
+            m1 = (foe_apos == 1).unsqueeze(-1).float()
+            add = m0 * pe[:, 0:1, :] + m1 * pe[:, 1:2, :]
+            mon_tokens = torch.cat([
+                mon_tokens[:, :TEAM_SIZE, :],
+                mon_tokens[:, TEAM_SIZE:2 * TEAM_SIZE, :] + add,
+            ], dim=1)
 
         # global token
         g_parts = [
@@ -708,7 +735,8 @@ def compute_loss_and_stats(
     回傳 (loss, stats)；stats 內 *_sum 為總和、*_n 為樣本數。
     """
     out = model(batch["ids"], batch["floats"], is_ots=batch.get("is_ots"),
-                move_damage=batch.get("move_damage"))
+                move_damage=batch.get("move_damage"),
+                foe_prior=batch.get("foe_prior"))
     kind = batch["action_kind"].long()                 # [B,2]
     is_move = kind == KIND_MOVE
     is_switch = kind == KIND_SWITCH
@@ -1027,6 +1055,17 @@ class BcDataset:
                 raise ValueError("move_damage 含 NaN/Inf")
             self.tensors["move_damage"] = torch.from_numpy(
                 np.ascontiguousarray(md))
+        # 敵方 active 團隊條件招式先驗（選填；舊資料集無此欄）
+        self.has_foe_prior = "foe_prior" in npz
+        if self.has_foe_prior:
+            fp = np.asarray(npz["foe_prior"], dtype=np.float32)
+            if fp.shape != (n, 2, 28):
+                raise ValueError(
+                    f"foe_prior shape 不符：{fp.shape} vs ({n},2,28)")
+            if n and not np.isfinite(fp).all():
+                raise ValueError("foe_prior 含 NaN/Inf")
+            self.tensors["foe_prior"] = torch.from_numpy(
+                np.ascontiguousarray(fp))
         # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
         h = hashlib.sha256()
         h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
@@ -1034,6 +1073,9 @@ class BcDataset:
         if self.has_move_damage:
             h.update(np.ascontiguousarray(
                 np.asarray(npz["move_damage"], dtype=np.float32)).tobytes())
+        if self.has_foe_prior:
+            h.update(np.ascontiguousarray(
+                np.asarray(npz["foe_prior"], dtype=np.float32)).tobytes())
         for _k in ("action_kind", "action_move_slot", "action_switch_idx",
                    "action_target_side", "action_target_slot",
                    "action_mega", "action_tera", "win", "perspective",
@@ -1057,6 +1099,9 @@ class BcDataset:
             batch[k] = v
         if self.has_move_damage:
             batch["move_damage"] = self.tensors["move_damage"][idx].to(
+                device=device, non_blocking=True).float()
+        if self.has_foe_prior:
+            batch["foe_prior"] = self.tensors["foe_prior"][idx].to(
                 device=device, non_blocking=True).float()
         return batch
 
@@ -1350,6 +1395,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--switch-features 需同時開啟 --pointer-head")
     if args.damage_features and not args.move_features:
         raise ValueError("--damage-features 需同時開啟 --move-features")
+    if args.prior_features and not args.pointer_head:
+        raise ValueError("--prior-features 需同時開啟 --pointer-head")
     if args.max_steps < 0:
         raise ValueError("--max-steps 必須 >= 0")
     if args.save_every_steps < 0:
@@ -1381,6 +1428,10 @@ def train(args: argparse.Namespace) -> int:
     if args.damage_features and not ds.has_move_damage:
         raise ValueError(
             "--damage-features 需要資料集含 move_damage 欄位"
+            "（用新版 build_bc_dataset.py 重建資料集）")
+    if args.prior_features and not ds.has_foe_prior:
+        raise ValueError(
+            "--prior-features 需要資料集含 foe_prior 欄位"
             "（用新版 build_bc_dataset.py 重建資料集）")
     # 每場 replay 的模式（1=OTS 0=CTS；若同場混合樣本標 -1）；供分層切分
     replay_modes: List[Optional[int]] = [None] * n_replays
@@ -1424,6 +1475,7 @@ def train(args: argparse.Namespace) -> int:
         mode_embed=args.mode_embed, pointer_head=args.pointer_head,
         switch_mlp=args.switch_mlp, move_features=args.move_features,
         damage_features=args.damage_features,
+        prior_features=args.prior_features,
         factorized_head=args.factorized_head,
         switch_features=args.switch_features)
     tcfg = TrainConfig(
@@ -1523,6 +1575,7 @@ def train(args: argparse.Namespace) -> int:
         "switch_weight": float(args.switch_weight),
         "move_features": bool(args.move_features),
         "damage_features": bool(args.damage_features),
+        "prior_features": bool(args.prior_features),
         "factorized_head": bool(args.factorized_head),
         "switch_features": bool(args.switch_features),
         "gate_weight": float(args.gate_weight),
@@ -1815,6 +1868,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="pointer head 招式候選加入 C 層精確傷害/命中預覽特徵"
                          "（move_damage，OTS 計算；需資料集含 move_damage）")
+    ap.add_argument("--prior-features", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="敵方 active mon token 加入 CTS 團隊條件招式先驗特徵"
+                         "（foe_prior [B,2,28]；需資料集含 foe_prior）")
     ap.add_argument("--factorized-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="因子化 switch gate＋move/族內 CE 輔助損失")

@@ -36,6 +36,7 @@ for p in (os.path.join(REPO, "data", "scripts"), REPO,
 
 import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
+import cts_move_prior as cts_prior  # noqa: E402
 import policy as polmod  # noqa: E402
 from bindings import Sim  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
@@ -186,13 +187,20 @@ def main(argv=None) -> int:
         tgt_acc = None
         val_acc = None
         md = None
+        fp = None
         for sess in sessions:
             sfeeds = feeds
-            if any(i.name == "move_damage" for i in sess.get_inputs()):
+            names = {i.name for i in sess.get_inputs()}
+            if "move_damage" in names:
                 if md is None:
                     md = sim.move_damage_features(st, side, bool(is_ots))
-                sfeeds = dict(feeds)
+                sfeeds = dict(sfeeds)
                 sfeeds["move_damage"] = md[None, ...]
+            if "foe_prior" in names:
+                if fp is None:
+                    fp = cts_prior.foe_prior_features_from_state(st, side)
+                sfeeds = dict(sfeeds)
+                sfeeds["foe_prior"] = fp[None, ...]
             outs = sess.run(None, sfeeds)
             a = outs[0][0].astype(np.float32)
             t = outs[1][0].astype(np.float32)
