@@ -31,8 +31,8 @@ from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
 from policy import (action_scores_with_heuristics,  # noqa: E402
-                    obs_switch_in_score, resolve_fakeout_collision,
-                    select_mega_slots)
+                    load_obs_tables, obs_switch_in_score,
+                    resolve_fakeout_collision, select_mega_slots)
 from team import choose_team_order  # noqa: E402
 
 SHOWDOWN_CHOOSABLE_TARGETS = {
@@ -161,6 +161,57 @@ def allowed_classes_from_request(request: dict, state, side: int, slot: int,
     return allowed, [moves[k] if k < 4 else 0 for k in range(4)]
 
 
+def fallback_choice_from_request(agent, request: dict):
+    """Mirror-fail safety fallback: pick strongest enabled damaging move from
+    the Showdown request JSON (do not send `default` -> random/first move)."""
+    names = agent.names
+    moves_tbl, _chart = load_obs_tables()
+    active = request.get("active") or []
+    parts = []
+    for slot in range(2):
+        act = active[slot] if slot < len(active) else None
+        if (not isinstance(act, dict) or act.get("commanding")
+                or act.get("reviving")):
+            parts.append("pass")
+            continue
+        best = None
+        first_status = None
+        for mv in act.get("moves") or []:
+            if not isinstance(mv, dict) or mv.get("disabled"):
+                continue
+            pp = mv.get("pp")
+            if pp is not None and int(pp) <= 0:
+                continue
+            mid_txt = pr.to_id(mv.get("id") or mv.get("move") or "")
+            mid = names.move_by_id.get(mid_txt)
+            tgt = mv.get("target") or ""
+            if first_status is None:
+                first_status = (mid_txt, tgt)
+            info = moves_tbl.get(mid) if mid else None
+            if not info:
+                continue
+            _mt, cat, bp, _acc = info
+            if cat == 2 or bp <= 0:
+                continue
+            # modest STAB preference
+            score = float(bp)
+            cand = (score, mid_txt, tgt)
+            if best is None or cand[0] > best[0]:
+                best = cand
+        pick = best or (
+            (0.0, first_status[0], first_status[1])
+            if first_status is not None else None)
+        if pick is None:
+            parts.append("pass")
+            continue
+        _sc, mid_txt, tgt = pick
+        if tgt in SHOWDOWN_CHOOSABLE_TARGETS:
+            parts.append(f"move {mid_txt} 1")
+        else:
+            parts.append(f"move {mid_txt}")
+    return ", ".join(parts)
+
+
 def mega_state_from_lines(lines, side_key: str):
     """Return (side_mega_used, set_of_mega_evolved_species_to_id).
 
@@ -209,8 +260,13 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         "is_ots": mir.get("is_ots"),
     }
     if not mir["ok"]:
-        info["source"] = "fallback"
-        return None, info
+        info["source"] = "fallback_req"
+        info["reason"] = "mirror_fail:" + str(info.get("sim_reason"))
+        ch = fallback_choice_from_request(agent, request)
+        if ch is None:
+            info["source"] = "fallback"
+            return None, info
+        return ch, info
     # 對手未同意 OTS → 改用 CTS 觀測模式（is_ots=False）
     policy.is_ots = bool(mir.get("is_ots", True))
     state = mir["state"]
@@ -231,9 +287,13 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
                     and not request["active"][s].get("reviving")]
     for s in active_slots:
         if not allowed_by_slot[s]:
-            info["source"] = "fallback"
+            info["source"] = "fallback_req"
             info["reason"] = f"slot{s}_no_allowed"
-            return None, info
+            ch = fallback_choice_from_request(agent, request)
+            if ch is None:
+                info["source"] = "fallback"
+                return None, info
+            return ch, info
     chosen = [None, None]
     for slot in range(2):
         allowed = allowed_by_slot[slot]

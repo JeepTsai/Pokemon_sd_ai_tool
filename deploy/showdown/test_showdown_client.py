@@ -39,8 +39,8 @@ from policy import (OnnxPolicy, load_move_targets,  # noqa: E402
 
 from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
-                   choose_team_preview, format_choice_from_actions,
-                   mega_state_from_lines)
+                   choose_team_preview, fallback_choice_from_request,
+                   format_choice_from_actions, mega_state_from_lines)
 from client import ShowdownClient  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
 from team import (StaticNames, assign_ev_spreads,  # noqa: E402
@@ -444,6 +444,28 @@ class ShowdownClientOfflineTest(unittest.TestCase):
                                           "test-mega-cap-2")
         self.assertIsNotNone(choice, msg=str(info))
         self.assertEqual(choice.count(" mega"), 0, msg=choice)
+
+    def test_mirror_fail_fallback_picks_enabled_move(self):
+        agent = self._agent(FakePolicy(), team_order=None)
+        req = {
+            "active": [
+                {"moves": [
+                    {"move": "Protect", "id": "protect", "pp": 10},
+                    {"move": "Hyper Voice", "id": "hypervoice", "pp": 10,
+                     "target": "allAdjacentFoes"},
+                ]},
+                {"moves": [
+                    {"move": "Protect", "id": "protect", "pp": 10},
+                    {"move": "Draco Meteor", "id": "dracometeor", "pp": 5,
+                     "target": "normal"},
+                ]},
+            ],
+            "side": {"id": "p1", "pokemon": []},
+        }
+        ch = fallback_choice_from_request(agent, req)
+        self.assertIsNotNone(ch)
+        self.assertIn("hypervoice", ch)
+        self.assertIn("dracometeor 1", ch)
 
     def test_single_mega_suffix_never_duplicated(self):
         mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-1",

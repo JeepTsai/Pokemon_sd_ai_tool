@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜fix5 結果 5W-7L＋mirror pivot fail 改 request-based fallback（不再 default）
+
+- **fix5（v34 + team382_raichu_fakeout，12 場）**：**5W-7L**；無 forceSwitch／team preview／error_retry 錯誤。audit 84 decisions，flags：action_diff 2、repeat_protect 2、default_decision 12（全來自同一場 mirror fail）。
+- **新 bug**：`2732418101` 對手 Grimmsnarl Parting Shot 中途 pivot 換入 Charizard，我方同回合 Dire Claw 擊殺 Charizard 後 Grimmsnarl 再入場；C mirror 無法表示 midway pivot 導致 `turn 6: replace_apply rc=-4 ... species='Grimmsnarl'`，mirror 從 t7 起 stopped，client 連續 12 次送 `default`。
+- **修正**：`agent.fallback_choice_from_request`：當 mirror fail 或 allowed 空時，直接從 Showdown request JSON 挑選可用最強攻擊招（有 target class 則指定對手 loc 1；無招才 pass），不再送 `default`；新增 unit test（16 tests OK）。這仍屬通用 client 防呆，不依賴特定隊伍。
+- **方向**：依使用者指示，team382 live 到此為 smoke；後續主線轉向跨隊伍驗證、通用 policy 訓練/評估，不再圍繞 team382 微調。
+- **變更檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜記錄通用化方向：任意隊伍的邏輯決策，不 overfit team382
 
 - 使用者明確要求：目標是「隨便給一隊，都能根據該隊伍與場面玩得有邏輯的模型」，不是只針對 team382 訓練/調參；訓練的是決策邏輯。
