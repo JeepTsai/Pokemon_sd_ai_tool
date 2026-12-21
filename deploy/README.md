@@ -25,5 +25,15 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 - `--a path1.onnx,path2.onnx`（`--b` 同）支援多模型 logits 平均集成；
   測 v21+v25 集成 vs v21：OTS 49%／CTS 50%，vs v25：OTS 56%／CTS 47%
   → 無明確增益，維持單一 v21。
+- **Phase 3 淺層搜尋（1-ply 目標重排；OTS）**：`--a-target-mode blend
+  --a-damage-weight W` 對顯式目標招在 `target_logits[rel] + W ×
+  damage_score` 上重排目標（`damage_score` 由 `sim_damage_preview` 精算：
+  hit × min(mean_dmg/hp,1) + 0.25×guaranteed_KO − 0.10×overkill 飽和；
+  `damage` 模式＝純傷害分數；非攻擊招/友方輔助招 fallback target head；
+  CTS 模式停用以避免洩漏未揭示配置）。
+  - 同模型 v27 對照（A 啟用 vs B 純 target head，OTS meta 池 50 matchups
+    ＝200 場）：weight 0.25→**63.0%**、0.5→58.5%、1.0→**66.5%**；
+    25 matchups：weight 0.5→73%、2.0→66%；純 `damage` 僅 22%（不採用）。
+    → 推薦 `blend` weight 1.0。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。

@@ -92,9 +92,16 @@
   acc 0.5555（CTS 0.5958／**OTS 0.4165**，v25 同 val OTS 0.3959）、action_loss
   1.1110（v25 1.1166）；meta 池 50 matchups v27 vs v21：**OTS 56.5%（113–87）**、
   CTS 50.5%（101–99）；v27 vs v25：OTS 51%／CTS 60%。**目前最佳 checkpoint＝
-  v27**。下一輪：Phase 3 淺層搜尋（top-k 聯合動作＋C 模擬器 1-ply 精算）、
-  更精確 OTS 傷害特徵（野性道具/特性等已含於 C 計算）、更多 meta 池測試；
-  Phase 2.6 工具延後。
+  v27**。
+- **Phase 3 淺層搜尋首個有效模式（2026-12-21）**：1-ply 目標重排（OTS）——
+  以 C `sim_damage_preview` 算每個顯式目標招候選的 `hit×min(dmg/hp,1)
+  +0.25×guaranteed_KO −0.10×overkill 飽和`，與模型 `target_logits` 混合
+  （`target_logit + W×damage_score`）重排目標。同模型 v27 對照（OTS meta 池
+  50 matchups＝200 場）：W=0.25→63.0%、W=0.5→58.5%、W=1.0→**66.5%**；
+  純 damage 僅 22%（棄用）。推薦 blend W=1.0，已加入 `deploy/eval/eval_meta.py`
+  （`--a-target-mode blend --a-damage-weight 1.0`）；待移植到正式推論端。
+  下一輪：把淺層搜尋擴展到 move 候選／聯合動作（須 ablation 證實增益）、
+  更多 meta 池測試；Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

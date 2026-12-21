@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Phase 3 淺層搜尋首個有效模式：OTS 1-ply 目標重排（C 傷害預覽 blend target logits）
+
+- **方法**：在 `deploy/eval/eval_meta.py` 新增 `--a/b-target-mode {model,damage,blend}` 與 `--a/b-damage-weight`。對顯式目標招，以 `sim_damage_preview` 算每個候選目標（同側/敵側 active）的 `damage_score = hit_pct/100 × min(dmg_mean/hp,1) + 0.25×guaranteed_KO − 0.10×overkill/(1+overkill)`；`blend` 以 `target_logits[rel] + W×damage_score` 取最大；`damage` 為純傷害分數；非攻擊招/友方輔助招（adjacentAlly/adjacentAllyOrSelf）fallback target head；CTS 停用（避免用真狀態洩漏未揭示配置）。
+- **結果（同模型 v27，A 啟用 vs B 純 model，OTS meta 池 437 隊，ONNX greedy）**：
+  - 25 matchups（100 場，seed 301）：`damage` **22%**（極端有害，棄用）；`blend` W=2.0 **66%**、W=0.5 **73%**。
+  - 50 matchups（200 場，seed 401）：W=0.25 **63.0%**（126–74）、W=0.5 **58.5%**（117–83）、W=1.0 **66.5%**（133–67）。
+  - 結論：模型 target head 是弱點（val target_acc ~0.49），用精確傷害預覽 1-ply 重排目標可在不重訓下大幅提升 OTS 勝率；推薦 `blend W=1.0`。純 damage 會亂打隊友/忽視策略，不可用。
+- **變更**：`deploy/eval/eval_meta.py`（target-mode 參數、`_damage_target_score`、`pick_target`/`choose_policy`/`run_game` 傳遞）、`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **待辦 / 風險**：目前為評估腳本內的策略，正式推論端（Showdown client/deploy inference）尚未建立，之後需移植；CTS 尚未有等價 search（需要只依揭露資訊的傷害估計）；可續試 move 候選重排/聯合動作需 ablation；meta 池 200 場結果仍建議後續以不同 seed 擴樣確認。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜v27 精確傷害/命中特徵（C `sim_damage_preview`）提升 OTS：meta 池 v27 vs v21 OTS 56.5%／CTS 50.5%，checkpoint 換 v27
 
 - **結果（Kernel 29 COMPLETE，33,948 樣本含 move_damage；val 253 replays／3,372 樣本：OTS 744／CTS 2,628）**：
