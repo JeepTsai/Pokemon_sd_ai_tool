@@ -209,3 +209,10 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
 - 使用者要求：模型要能「隨便給一隊」都依隊伍與場面做有邏輯的決策；訓練的是通用邏輯，不是特定隊伍劇本。
 - team382 只作 debug/smoke case；禁止 hardcode 隊伍物種/招式順序；單場敗因只能轉成一般狀態規則，且需在多隊/隨機 meta 隊伍/OTS-CTS/holdout 上回測，只對單隊有效的改動回退。
 - heuristic 僅限機制性防呆/明確 bug；勝率主線是 Entity-Transformer 通用 BC/RL。評估需分 archetype、跨隊伍，不可只看固定隊伍 live 勝率或單一平均值。
+
+
+## §12 通用化與戰術泛化是強制驗收指標（2026-12-22）
+
+- AGENTS.md 硬性鐵則 #7 + 「通用決策與戰術泛化驗收指標」：模型需對任意合法隊伍與戰術（含 ally 互打點火、Weakness Policy/Justified、主動擊殺卡場隊友換更快後排、Last Respects、Protect/switch 預測等）都能思考，不得用 whitelist/if 枚舉。
+- 所有合法目標/動作保留候選；heuristic 只作機制防呆；不得用 friendly-fire damage 鼓勵或硬禁 ally target。每版 policy 必須回報 fresh_human_replay_acc、cross_team_eval（分隊/holdout/OTS-CTS）、tactic_matrix_pass_rate、client_health、decision_audit_categories；commit 前跑 Generalization Checklist。
+- 收到使用者糾正或 bug：自行抽象成通用 scenario + OKF + test/訓練資料，不得只修單一例子或等使用者提醒。

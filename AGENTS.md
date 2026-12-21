@@ -73,6 +73,80 @@ docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
    測試基準以 `sim/tests/` 中的校準案例為準，誤差容忍 = 0（整數完全一致）。
 6. **燒錢前先審查**：任何送上雲端的訓練任務，先通過 code-reviewer subagent
    審查（OOM 風險、Checkpoint、學習率設定）。
+7. **通用決策與戰術泛化（強制指標）**：模型必須能對**任意合法隊伍**與**任意
+   合法戰術**做出有邏輯的決策，不可針對單一隊伍或單一例子硬编码；此為每次
+   交付的必檢指標，詳見下節「通用決策與戰術泛化驗收指標」。
+
+## 通用決策與戰術泛化驗收指標（強制；違反視同未達標）
+
+> 使用者不應再需要逐一提醒戰術；每次修 bug、收到回饋或改 policy，必須自行
+> 抽象成通用類別並通過以下指標，而不是補單一特例。
+
+1. **禁止單隊／特例過擬合**
+   - team382 等固定隊伍只作 debug / smoke case，不作唯一優化目標；禁止 hardcode
+     特定隊伍的物種、招式順序、預設先發或劇本。
+   - 任何改動若只在單一隊伍或單一局面改善，不得保留；必須在**多支隨機 meta
+     隊伍、holdout 隊伍、OTS 與 CTS** 上回測，且回報分隊伍／分 archetype 結果，
+     不能只看單一平均值或單隊 live 勝率。
+
+2. **禁止用枚舉特例取代通用邏輯**
+   - heuristic 只用於機制性防呆／非法動作防護（例如雙 Mega、trapped switch、
+     Armor Tail 判定、Protect 次數等）與明確 bug；**不得**用「if 這隻寶可夢／
+     這個道具／這個特性才允許」的 whitelist 取代戰術決策。
+   - 所有合法目標（包含 damaging move 的 ally target）必須保留在候選空間；
+     是否打隊友、打自己、守住、換人、Mega、太晶化，交由 model action/target/value
+     或一般搜尋評分決定；不可因為 heuristic 而把合法戰術硬禁用。
+   - 禁止用 friendly-fire damage score 鼓勵打隊友；也不可把「禁止打隊友」寫成
+     絕對規則（會破壞點火、WP、Justified、擊殺卡場隊友換更快後排、Last Respects
+     等所有可能戰術）。
+
+3. **必須覆蓋的戰術類別矩陣（每版 policy 都要有 scenario 測試或等價評估）**
+   - 隊友互打／自我觸發：Weakness Policy、Justified、Rattled、Stamina、Weak Armor、
+     Anger Point、Flash Fire、Well-Baked Body、Thermal Exchange、Water Absorb、
+     Storm Drain、Dry Skin、Water Compaction、Steam Engine、Volt Absorb、
+     Lightning Rod、Motor Drive、Sap Sipper、Rage Fist、Berserk/Anger Shell、
+     以及任何新出現的合理互動。
+   - 主動犧牲／卡場破局：擊殺較慢隊友換更快／priority／天氣或場地後排、重置
+     負面能力階級、避免被雙守住／Wide Guard 拖過順風或 Trick Room 回合、
+     Last Respects 等靠隊友倒下增幅、製造 2v1、讓替補安全進場。
+   - 對手預測：雙守住、Wide Guard／Quick Guard、Fake Out／priority 阻擋、
+     換人／pivot／trapper、紅線／吸引、Trick Room／Tailwind 結束時機、對手
+     鎖招／last move／可能 Protect 的分布。
+   - 隊友輔助與站位：Helping Hand／Instruct／Decorate／Coaching／Heal Pulse／
+     Life Dew／換特性換道具、範圍技與隊友免疫或吸收互動（地震＋飛行/Levitate、
+     Surf/Discharge＋吸收、Follow Me/Rage Powder 掩護）。
+   - 其他：速度線、優先度、天氣／場地、道具／特性連鎖、Mega/太晶時機、尾盤
+     1v1/2v1、PP stall、狀態與能力階級交換。
+
+4. **每版 policy 必須回報的量化指標（寫入 WORKLOG／gate／audit 報告）**
+   - `fresh_human_replay_acc`：未見過的 rating ≥1500 公開 replay，overall／OTS／CTS／
+     rating bucket 的 action top-1 與 target 決策類別統計。
+   - `cross_team_eval`：多支隨機／holdout 隊伍（不重複同一隊），OTS 與 CTS 的
+     winrate 與決策 audit；需列出各隊／archetype，不接受只報平均或只測一隊。
+   - `tactic_matrix_pass_rate`：上述戰術矩陣 scenario 測試通過率；新增例子要
+     抽象成 scenario 並加入測試或訓練資料，而不是 hardcode。
+   - `client_health`：invalid choice／error_retry／default fallback／mirror fail 次數
+     （正式 live 應為 0，fallback 僅作最後防線且需列原因）。
+   - `decision_audit_categories`：friendly fire、fakeout target、target suboptimal、
+     protect/switch/mega 決策偏差等分類次數與代表案例。
+   - 任一項退步需在 WORKLOG 說明原因與是否回退；只提升單隊 live 不視為有效提升。
+
+5. **模型／訓練／搜尋的責任**
+   - 觀測特徵需完整包含 ability/item/volatile/field/move history/速度線等；
+     透過多樣隊伍與 OTS/CTS 的人類 replay、selfplay、合成戰術場景訓練
+     action/target/value head（及需要時的輔助預測頭）；稀有但合理的戰術要用
+     scenario 資料或 value/1-ply/expectimax 評估，而不是 whitelist。
+   - 每次收到使用者糾正或抓到 bug：當下寫入對應 OKF、抽象成通用 scenario、
+     補 regression test／訓練資料，並在 WORKLOG 記錄已覆蓋的 broader cases；
+     **不得只修使用者舉的那一個例子，也不要等使用者再次提醒**。
+
+6. **Commit 前強制自檢（Generalization Checklist）**
+   - [ ] 沒有新增 team/species-specific 例外或 tactic whitelist？
+   - [ ] 所有合法目標／動作仍在候選空間，沒有硬禁用合理戰術？
+   - [ ] 已在多隊／holdout／OTS+CTS 與 tactic matrix 回報指標上驗證？
+   - [ ] 新增/修改的 heuristic 僅為機制防呆且有 cross-team 證據？
+   - [ ] WORKLOG／OKF／scenario test／audit 已更新？
+   任一項未滿足，不得宣稱完成或提交為正式 checkpoint。
 
 ## C 模擬器開發規範
 

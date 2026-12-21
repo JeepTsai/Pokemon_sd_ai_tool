@@ -105,3 +105,16 @@
 3. **heuristic 的邊界**：只用於機制性防呆與明確 bug（非法 choice、Armor Tail、Protect 次數、雙 Mega 等）；不再用 team-specific heuristic 堆 live 勝率。勝率主線是 Entity-Transformer policy 的通用決策能力。
 4. **訓練多樣性**：BC/RL 訓練資料需覆蓋多樣隊伍、OTS/CTS 與不同 rating；self-play 對手隊伍也要多樣。Entity-Transformer 的 ID/特徵設計維持全圖鑑 team-agnostic，不加入隊伍專屬特徵。
 5. **評估方式**：以跨隊伍／分 archetype 統計（策略決策偏差、失誤類別、跨隊勝率）為主；單隊 live 只作 sanity check；replay audit 需關注通用決策邏輯，而非單場結果。
+
+
+### 7.1 強制驗收指標（詳細條款見 AGENTS.md「通用決策與戰術泛化驗收指標」）
+
+- **禁止單隊／特例過擬合**：team382 僅 debug；任何改動需在多支隨機 meta 隊伍、holdout、OTS/CTS 回測並分隊回報，只提升單隊不保留。
+- **禁止枚舉特例取代邏輯**：heuristic 限機制防呆；所有合法目標/動作（含 ally-target 點火、Weakness Policy、Justified、卡場擊殺換更快後排、Last Respects 等）保留在候選空間，由 model target/action/value 或一般搜尋決定。
+- **每版 policy 必報指標**：
+  1. resh_human_replay_acc（未見過 rating≥1500 replay；overall/OTS/CTS/bucket）
+  2. cross_team_eval（多隊／holdout / archetype，OTS+CTS，分隊勝率與 audit）
+  3. 	actic_matrix_pass_rate（隊友互打、主動犧牲、對手 Protect/switch 預測、輔助、速度/天氣/道具連鎖等 scenario）
+  4. client_health（invalid choice/error_retry/default/mirror fail 應為 0）
+  5. decision_audit_categories（friendly fire/fakeout/target/protect/switch/mega 偏差）
+- **自檢**：commit 前按 AGENTS.md Generalization Checklist；收到回饋或 bug 時自行抽象成 scenario/OKF/training data，不等使用者再提醒。

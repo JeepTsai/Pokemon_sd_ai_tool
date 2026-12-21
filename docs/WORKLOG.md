@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜AGENTS.md 增列「通用決策與戰術泛化」強制驗收指標（硬性鐵則 #7）
+
+- 使用者要求：通用化／戰術泛化不能靠使用者一直提醒，必須列為必須 follow 的指標。
+- 已更新：
+  - `AGENTS.md`：新增硬性鐵則 #7 與「通用決策與戰術泛化驗收指標（強制；違反視同未達標）」整節，包含：
+    1. 禁止單隊／特例過擬合（team382 僅 debug；需多隊/holdout/OTS-CTS 分隊回報）
+    2. 禁止枚舉特例取代通用邏輯（heuristic 只作機制防呆；所有合法 target/action 保留；不得 hard ban ally 點火/擊殺卡場戰術）
+    3. 必須覆蓋的戰術類別矩陣（隊友互打自我觸發、主動犧牲/卡場、對手 Protect/switch 預測、隊友輔助、速度/天氣/道具連鎖等）
+    4. 每版 policy 必須回報的量化指標：`fresh_human_replay_acc`、`cross_team_eval`、`tactic_matrix_pass_rate`、`client_health`、`decision_audit_categories`
+    5. 模型/訓練/搜尋責任（完整特徵、多樣資料、scenario/value search；收到回饋自行抽象不得只修單一例子）
+    6. Commit 前 Generalization Checklist（未滿足不得宣稱完成/升正式 checkpoint）
+  - `docs/PLAN.md` 新增 §7.1 對應摘要；`.okf/lessons-process.md` 新增 §12。
+- 另外前一批 `policy._pick_target` 已停止 enumerate ally 條件，改由 model target head 決定所有合法目標（`6af6ccd`）。
+- **變更檔案**：`AGENTS.md`、`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜停止 enumerate ally 戰術：改由模型 target head 決定所有合法目標
 
 - 使用者指出：前面的點火/隊友擊殺只是舉例，不能只針對列舉條件打補丁；需想到更多可能性並由模型學邏輯。
