@@ -25,7 +25,7 @@
 - **文件**：更新 `.okf/map-sim-engine.md`（MonState 128/BattleState 1632/指紋/M3f 影響矩陣）、`.okf/map-data-pipeline.md` §7、`.okf/map-docs-authority.md` §5、`data/README.md`、`.opencode/plans/003-post-bc-roadmap.md` baseline、`sim/Makefile` 舊指紋註解、`bindings/README.md`。
 - **驗證**：parse 11 OK、replay_to_sim 18 OK、build_bc_dataset 6 OK；`py_compile` OK；repo_guard/check_worklog/git diff --check 見 commit 前檢查。未動 `.opencode/opencode.json`（既有使用者變更）。
 - **待辦 / 風險**：新 12176 樣本資料集待重新上傳 Kaggle 並以同超參數續訓/重訓；20 場 stopped 中部分為模擬器未支援機制（Illusion/Encore/Struggle/replace_apply rc 等）或 resync 邊界，維持 include-partial 收集；已知 C 非阻斷項待未來解禁 Paradox 等再補。
-- **Commit**：`待填`
+- **Commit**：`78377e0`。
 
 ---
 
