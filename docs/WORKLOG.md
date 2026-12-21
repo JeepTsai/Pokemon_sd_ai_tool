@@ -13,7 +13,7 @@
 - **meta 池 h2h（v25 vs v21，ONNX greedy，25 matchups＝100 games/模式，pool 437 隊）**：OTS **52%**（52–48）、CTS **43%**（43–57）→ 整體未優於 v21；維持 **v21 checkpoint**（`checkpoints/bc_v1_mixed/` 未覆蓋）。
 - **文件更新**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦 / 風險**：v21 仍是目前最佳（val overall 0.5662 舊 val、meta 池對 v17 OTS 60%）；下一輪方向：更精確傷害/命中特徵、更多 meta 池 matchups、搜尋層評估；Phase 2.6 工具延後。
-- **Commit**：`待填`
+- **Commit**：`12d2993`。
 
 ---
 
