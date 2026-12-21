@@ -343,15 +343,50 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
         mv_names = {pr.to_id(names.moves.get(int(x), ""))
                     for x in (m.get("moves") or []) if int(x) > 0}
         util = 0.0
-        if "protect" in mv_names:
+        if mv_names & {"protect", "detect", "spikyshield", "banefulbunker",
+                       "kingsshield", "obstruct", "silktrap",
+                       "burningbulwark"}:
             util += 0.25
         if "fakeout" in mv_names:
-            util += 0.30
-        if "tailwind" in mv_names or "trickroom" in mv_names:
+            util += 0.35
+        if mv_names & {"tailwind", "trickroom"}:
+            util += 0.15
+        if mv_names & {"followme", "ragepowder"}:
+            util += 0.25
+        if "helpinghand" in mv_names:
+            util += 0.08
+        if mv_names & {"swordsdance", "nastyplot", "calmmind", "dragondance",
+                       "bulkup", "quiverdance", "shellsmash", "curse"}:
             util += 0.10
-        base_score = 0.60 * off - 0.50 * dfn + bst / 600.0 \
-            + spe / 800.0 + util
-        lead_score = 0.35 * off + spe / 400.0 + util
+        if mv_names & {"uturn", "flipturn", "partingshot", "voltswitch"}:
+            util += 0.08
+        if mv_names & {"heatwave", "hypervoice", "rockslide", "dazzlinggleam",
+                       "blizzard", "dragonenergy", "earthquake", "surf",
+                       "discharge", "electroweb", "icywind", "makeitrain",
+                       "expandingforce", "muddywater", "eruption",
+                       "waterspout", "lavaplume", "sludgewave"}:
+            util += 0.12
+        it_name = pr.to_id(names.items.get(int(m.get("item_id", 0)), ""))
+        if (("ite" in it_name and "eviolite" not in it_name)
+                or it_name.endswith("ite")):
+            util += 0.45  # Mega stone = win condition，不因 BST 較低被板凳
+        if it_name.startswith("choice"):
+            util += 0.15
+        if it_name in ("assaultvest", "focussash", "leftovers", "sitrusberry"):
+            util += 0.06
+        ab_name = pr.to_id(names.abilities.get(int(m.get("ability_id", 0)),
+                                               ""))
+        if ab_name in ("intimidate", "drought", "drizzle", "sandstream",
+                       "snowwarning", "psychicsurge", "grassysurge",
+                       "electricsurge"):
+            util += 0.12
+        base_score = 0.40 * off - 0.35 * dfn + bst / 650.0 \
+            + spe / 900.0 + util
+        lead_score = 0.40 * off - 0.25 * dfn + spe / 400.0 + util
+        if "fakeout" in mv_names:
+            lead_score += 0.20
+        if mv_names & {"tailwind", "trickroom"}:
+            lead_score += 0.10
         scored.append((base_score, lead_score, i))
     scored.sort(key=lambda x: (-x[0], x[2]))
     chosen = scored[:max_choose]

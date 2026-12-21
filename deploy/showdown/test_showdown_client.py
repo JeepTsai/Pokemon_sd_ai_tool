@@ -364,6 +364,18 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertEqual(choose_team_preview(agent2, tp_req, lines),
                          "team 3142")
 
+    def test_team_preview_uses_poke_fallback(self):
+        agent = self._agent(FakePolicy(), team_order=None)
+        opp_species = [s["species"] for s in self.sets1]
+        lines = [f"|poke|p2|{sp}, L50|" for sp in opp_species]
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4,
+                  "side": {"id": "p1", "pokemon": []}}
+        choice = choose_team_preview(agent, tp_req, lines)
+        order = choose_team_order(self.pool[0], opp_species, 4,
+                                  self.names)
+        self.assertEqual(choice, "team " + "".join(str(i + 1)
+                                                     for i in order))
+
     def test_updatesearch_joins_new_battle_room_once(self):
         cli = object.__new__(ShowdownClient)
         cli.verbose = False

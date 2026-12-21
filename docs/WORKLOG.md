@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜全 446 隊評估找強隊＋team 382 天梯 3–7＋team preview 帶隊/先發強化
+
+- **全 446 隊 C-sim 初篩**（v34、SP infer、OTS、prior Mega、10 matchups×雙邊＝20 場/隊）：top team 154 95%、53/344/356/378 90%、61/161/195/368/417 85%；因每隊對手抽樣不同，另做共同 40 matchups×雙邊＝80 場/隊公平複評：**team 382 83.8%（67–13）**、team 195/379 77.5%（62–18）、team 132/322/368 75.0%（60–20）、team 61 73.8%、team 344 71.3%；team 0 與 team 62 僅 58.8%（47–33）。
+- **team 382 天梯（舊 preview heuristic）**：10 場單場迴圈 **3–7**（CTS 3–4、OTS 0–3；我方 rating 1066→1052 區間）；兩敗輸給 atri1435 的 Regidrago+Whimsicott（舊 heuristic 永遠帶 5243：Sneasler/Salamence 先發，Raichu 與 Basculegion 被板凳，且 Salamence 對 Regidrago Dragon Energy 弱點被打穿）。
+- **team preview 強化**：`deploy/showdown/team.py::choose_team_order`：
+  - Mega stone 權重 +0.45（避免低 BST 的 Mega 被板凳）、Choice +0.15、AV/Focus Sash/Leftovers/Sitrus +0.06、Intimidate/天氣/場地 +0.12。
+  - 招式 utility 增列 Protect 類、Fake Out、Tailwind/TR、Follow Me/Rage Powder、Helping Hand、setup、pivot、常見 spread 招；先發分加入 `-0.25*dfn`（防弱點先發）並調整 BST/速度權重。
+  - `deploy/showdown/agent.py::choose_team_preview`：OTS `|showteam|` 尚未到（CTS 或未接受 OTS）時 fallback 用 `|poke|` 對手物種名做屬性相剋帶隊/先發。
+  - 以 4 帶 2 的 C-sim（build 4-mon team、共同 60 matchups×雙邊＝120 場/隊）驗證：team 344 75.0%、team 379/17 71.7%、team 382 70.8%、team 195/132 66.7%、team 154 65.8%、team 62 57.5%、team 0 39.2%。
+- **驗證**：`deploy/showdown/test_showdown_client.py` 9 tests OK（新增 `test_team_preview_uses_poke_fallback`）。已背景啟動 team 344 的 8 場天梯（新 preview）。
+- **變更檔案**：`deploy/showdown/team.py`、`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：team 344 天梯結果待回報；需再觀察新 preview 對實際 rating 的影響；C-sim 對部分 Champions 機制（如 Wide Guard）未實作，仍可能影響實戰決策。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜PPO r5（prior Mega rollout）未過 gate（維持 v34）＋team 62 累計 6–9
 
 - **train_ppo 新選項**：`--mega-rule head|prior`（預設 head）；`prior` 在 rollout 合法 Mega＋出招時以 `mega_prior_prob(species_id, move_id) >= 0.5` 固定 Mega，當作環境（不計入 policy logprob/KL），與 eval/client 的 prior Mega 對齊。`ppo_bundle.zip` 加入 `deploy/inference/mega_prior.py`。

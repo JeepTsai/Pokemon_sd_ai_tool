@@ -391,6 +391,16 @@ def choose_team_preview(agent, request: dict, lines):
             for s in pr.unpack_showteam(packed):
                 opp_species.append(s.get("species", ""))
             break
+    if not opp_species:
+        # showteam 尚未到（CTS 或隊手未接受 OTS）時，至少用已公開的
+        # |poke| 物種名做屬性相剋的帶隊/先發判斷。
+        for line in lines:
+            if line.startswith(f"|poke|{opp_side}|"):
+                parts = line.split("|")
+                if len(parts) >= 4:
+                    sp = parts[3].split(",")[0].strip()
+                    if sp:
+                        opp_species.append(sp)
     order = choose_team_order(agent.our_team_dicts, opp_species,
                               max_choose, agent.names)
     return "team " + "".join(str(i + 1) for i in order)
