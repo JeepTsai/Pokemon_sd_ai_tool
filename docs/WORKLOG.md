@@ -11,7 +11,7 @@
 - **變更**：更新 `.opencode/plans/003-post-bc-roadmap.md`：明訂優先序（Phase 2.5 模型完善最高優先；Phase 2.6 ONNX/檢討/組隊配點工具延後、只在空檔做）；Phase 2.5 增列 OTS/CTS 差距診斷（模式條件輸入/過採樣/分模式 loss/adapter）、val 分模式分層、正則化超參 ablation（dropout/weight decay/epochs early stop）、輔助任務（有增益才加）、可重現胜率評估；明定模型完善 gate（OTS/CTS 分模式穩定改善＋胜率評估）後才進工具/Phase 3。
 - **現況提醒**：902 場／12176 樣本，best epoch 4 val_acc 0.5943（CTS 0.6734／OTS 0.2680），後期過擬合；OTS 為主要缺口。下一步先擴資料並做模式差距診斷與正則化實驗（GPU 訓練空檔才做工具）。
 - **驗證**：純計畫文件；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
-- **Commit**：`待填`
+- **Commit**：`5612333`。
 
 ---
 
