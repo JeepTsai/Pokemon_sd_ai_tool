@@ -12,7 +12,7 @@
   - 新增 `.opencode/plans/003-post-bc-roadmap.md`：定義產品目標、算力預算、現況 baseline；Phase 2.5（資料擴增至 800–1500 場、Ditto C 整合、BC 穩定化）、Phase 2.6（ONNX/本地推理、Replay 檢討報告、隊伍／EV／性格建議工具）、Phase 3 條件式（模型後 top-k 1–2 ply Expectimax＋矩陣賽局、視需要才加 CTS belief／NFSP/PSRO/LoRA）；列明評測指標、檔案地圖、明確暫緩清單與開放問題。
 - **驗證**：純規劃文件；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
 - **待辦 / 風險**：背景仍在跑 replay 增爬與 Ditto C 子代理；計畫屬 living document，交付後同步狀態行。下一步先完成 Phase 2.5 資料擴增與 BC 穩定化，再開 Phase 2.6 檢討／組隊工具。
-- **Commit**：`待填`
+- **Commit**：`a943be7`。
 
 ---
 
