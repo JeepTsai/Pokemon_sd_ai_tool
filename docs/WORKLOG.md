@@ -5,6 +5,32 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Phase 2：CTS（無 showteam）資料管線全線打通＋混合模式 BC 資料集（1442 樣本）＋分模式驗證指標
+
+- **目標**：完成 CTS（關表 BO1）資料管線：replay reveal 收集 → CTS 隊伍重建 → 每回合 `revealed_moves` 快照（供 `sim.encode(is_ots=False)` 遮蔽對手）→ BC 資料集 `is_ots` 欄位＋builder 自動判模式／雙視角增廣 → 訓練端分模式驗證指標；跑 95 場 CTS 統計並修正 reveal/resync 停損。
+- **變更**：
+  - `data/scripts/parse_replay.py`：新增 `reveal_events`（招式/道具/特性/太晶，附當下 active slot 物種與回合；active 物種由 switch/drag/replace/detailschange 維護）。揭露來源：`move`/`-prepare`/`-activate move:`/`-start move:`/`-singleturn move:`、`-ability`（Trace 取 `[from] ability: Trace`；Worry Seed 取 args[2] 原特性）、`-activate ability:`、`cant`/`-block`、通用 `[from] ability:`/`[from] item:`（owner=`[of]` 或事件目標）、`-enditem`/`-item`/`-mega`（石頭）、`-terastallize`。修正：保護類通用 volatile `Protect` 不當額外招式揭露；`-singleturn`/`-start` 的 `[of]` 為施加者/擁有者（Helping Hand/Yawn）；`|drag|`（Dragon Tail 等強制換人）歸 pivot 替換。
+  - `data/scripts/replay_to_sim.py`：移除 CTS 硬拒絕；新增 `build_cts_sets`（`poke`＋全場 reveal 建 6 隻 MonConfig；招式槽序=首次使用順序；未知性格→中性 Serious；Mega 形態特性不當基礎特性；未知欄位 0）、`RevealTracker`（依 `turn < t` 累積 bits0..3 招式/bit4 道具/bit5 特性/bit6 太晶）、`on_turn` 快照寫入 `state_before.revealed_moves` 並回傳 `reveal_masks`；`team_from_sets` 容忍空槽；`summarize_sim` 統計 `cts`/`no_team`。
+  - `data/scripts/build_bc_dataset.py`：新增 `is_ots` 陣列欄位、`--obs-mode auto|ots|cts|both`（auto 依 showteam 自動判；both 對 OTS 場次另產 CTS 遮罩增廣視角，預設關）、`collect_episode(obs_modes=...)`、`mode_samples`/`reveal` stats、meta `mode_counts`/`is_ots`（mixed/true/false）與 CTS 近似說明。
+  - `training/bc/train_bc.py`：`BcDataset` 讀 `is_ots`（舊資料集缺省時由 `meta.is_ots` 推斷）；`run_validation` 另輸出 `ots_*`/`cts_*` 分模式指標並寫入 `metrics.jsonl` 與 epoch log；checkpoint `data_meta` 記 `mode_samples`。
+  - 測試：`test_parse_replay.py`（+reveal_events 10 tests）、`test_replay_to_sim.py`（CTS 重建/遮罩時序/Mega 特性/none-team，14 tests）、`test_build_bc_dataset.py`（CTS 接受/`is_ots`/`obs_mode=both` 增廣/空資料集，5 tests）。
+  - 文件：`data/README.md`、`training/bc/README.md`、`.okf/map-data-pipeline.md` §7（含 CTS reveal 陷阱收斂）。
+- **驗證**：
+  - `python data/scripts/test_parse_replay.py` → Ran 10 tests OK。
+  - `python data/scripts/test_replay_to_sim.py` → Ran 14 tests OK。
+  - `python data/scripts/test_build_bc_dataset.py` → Ran 5 tests OK。
+  - 95 場 CTS `--hp-tolerance 100 --resync`：**ok=92/95、turns_simulated=672/683（98.4%）**、reveal unknown/overflow/conflict 全 0。停損 3 場：棄權開局前（0 回合）、Illusion/Zoroark（模擬器不支援，turn 1 停）、Encore 強制已失效 Fake Out（C 引擎 request 驗證 rc=-3，turn 4 停、收前 3 回合）。
+  - `build_bc_dataset.py` 全 102 場（7 OTS+95 CTS）`--include-partial`：`accepted_replays=100`、`turns_simulated=721/732`、`samples=1442`（OTS 98 + CTS 1344）、`skipped=2`；玩家動作 2345/2345 落於 `sim.legal_actions` 遮罩。
+  - `python -m py_compile`（parse_replay/replay_to_sim/build_bc_dataset/三測試/train_bc）→ OK（本機無 torch，不執行訓練）。
+  - `python data/scripts/repo_guard.py` PASS、`python data/scripts/check_worklog.py` PASS、`git diff --check` clean。未動 `sim/`（無需 c-sim-verifier）。
+- **待辦 / 風險**：
+  - CTS 近似（meta_json.approximations 已記）：未揭示欄位維持 0、性格中性、EV 全 0、己方視角以全場 reveal 近似、招式槽序=首次使用順序；C 引擎 `revealed_moves` 尚由管線逐回合設定，未事件驅動寫入。
+  - 已知模擬器限制：Illusion（1/95）、Encore 強制失效招 validation rc=-3（1/95）、開放前棄權（1/95）；C 引擎未支援機制清單仍見 OKF。
+  - raw 資料量仍少（CTS 95 場＋OTS 7 場、1442 樣本），建議先擴大 crawl 至 300–500 場再正式訓練；Kaggle 環境 Python 3.9 已就緒但需確認 torch>=2.2 wheels 相容（必要時升級雲端 Python 3.11 或調整版本）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-20｜Phase 2：BC 資料集 builder＋Entity-Transformer BC 訓練腳本（含 checkpoint 續訓）＋code-reviewer 複驗
 
 - **目標**：完成 Phase 2 冷啟動資料與訓練端：replay → C 模擬狀態 → `sim.encode` 特徵 → `bc_npz_v1` 訓練集；雲端 PyTorch BC 訓練腳本（鐵則 #3 checkpoint 續訓）；送出前過 code-reviewer（鐵則 #6）。

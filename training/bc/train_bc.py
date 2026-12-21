@@ -6,7 +6,9 @@
     ids int32[N,234]、floats float32[N,336]（C 層 sim.encode 唯一特徵源），
     動作標籤 action_kind/action_move_slot/action_switch_idx/
     action_target_side/action_target_slot/action_mega/action_tera、
-    合法遮罩 legal_move_mask/legal_switch_mask、視角相對 win、replay_idx。
+    合法遮罩 legal_move_mask/legal_switch_mask、視角相對 win、replay_idx、
+    is_ots（1=OTS 0=CTS；僅作分模式指標，不輸入網路；舊資料集缺省時由
+    meta.is_ots 推斷）。驗證指標除整體外另輸出 ots_* / cts_* 分模式指標。
 
 模型（Entity-Transformer）：
     - 12 個寶可夢 Entity Token（ally 6 + foe 6；全圖鑑 ID embedding＋
@@ -432,7 +434,7 @@ class BcDataset:
         "action_mega", "action_tera", "legal_move_mask",
         "legal_switch_mask", "win", "replay_idx", "perspective", "turn",
     )
-    # 每批只需搬到裝置的欄位（perspective/turn/replay_idx 僅後設）
+    # 每批只需搬到裝置的欄位（perspective/turn/replay_idx/is_ots 僅後設）
     _LOSS_FIELDS = (
         "ids", "floats", "action_kind", "action_move_slot",
         "action_switch_idx", "action_target_side", "action_target_slot",
@@ -493,6 +495,17 @@ class BcDataset:
                 raise ValueError(
                     f"欄位 {k!r} 樣本數不符：{arr.shape} vs {n}")
             self.tensors[k] = torch.from_numpy(np.ascontiguousarray(arr))
+        # is_ots（選填；舊資料集無此欄 → 依 meta.is_ots 推斷）
+        if "is_ots" in npz:
+            iso = np.asarray(npz["is_ots"], dtype=np.uint8)
+            if iso.shape != (n,):
+                raise ValueError(f"is_ots shape 不符：{iso.shape} vs ({n},)")
+        else:
+            default = 1 if meta.get("is_ots") is True else 0
+            iso = np.full((n,), default, dtype=np.uint8)
+        self.tensors["is_ots"] = torch.from_numpy(
+            np.ascontiguousarray(iso))
+        self.is_ots = self.tensors["is_ots"].numpy()
         self.replay_idx = self.tensors["replay_idx"].numpy().astype(np.int64)
 
     def get_batch(self, idx: torch.Tensor,
@@ -674,10 +687,10 @@ def _make_grad_scaler(enabled: bool):
 
 
 @torch.no_grad()
-def run_validation(model: EntityTransformerPolicy, ds: BcDataset,
-                   idx: torch.Tensor, device: torch.device,
-                   tcfg: TrainConfig, batch_size: int) -> Dict[str, float]:
-    model.eval()
+def _run_validation_subset(model: EntityTransformerPolicy, ds: BcDataset,
+                           idx: torch.Tensor, device: torch.device,
+                           tcfg: TrainConfig,
+                           batch_size: int) -> Dict[str, float]:
     acc: Dict[str, float] = {}
     nb = max(1, int(math.ceil(len(idx) / batch_size)))
     for bi in range(nb):
@@ -688,8 +701,29 @@ def run_validation(model: EntityTransformerPolicy, ds: BcDataset,
         loss, stats = compute_loss_and_stats(model, batch, tcfg)
         _merge_stats(acc, stats)
         _add_loss(acc, loss)
-    model.train()
     return _summarize_stats(acc)
+
+
+@torch.no_grad()
+def run_validation(model: EntityTransformerPolicy, ds: BcDataset,
+                   idx: torch.Tensor, device: torch.device,
+                   tcfg: TrainConfig, batch_size: int) -> Dict[str, float]:
+    model.eval()
+    out = _run_validation_subset(model, ds, idx, device, tcfg, batch_size)
+    if len(idx) and ds.is_ots is not None:
+        idx_np = idx.detach().cpu().numpy()
+        modes = ds.is_ots[idx_np]
+        for name, flag in (("ots", 1), ("cts", 0)):
+            sel_np = idx_np[modes == flag]
+            if len(sel_np) == 0:
+                continue
+            sel = torch.from_numpy(sel_np.astype(np.int64))
+            sub = _run_validation_subset(
+                model, ds, sel, device, tcfg, batch_size)
+            for k, v in sub.items():
+                out[f"{name}_{k}"] = v
+    model.train()
+    return out
 
 
 def _prune_periodic(out_dir: str, keep: int) -> None:
@@ -842,6 +876,10 @@ def train(args: argparse.Namespace) -> int:
         "dataset_format": meta.get("format"),
         "approximate": bool(meta.get("approximations")),
         "source_paths": meta.get("source_paths", []),
+        "mode_samples": {
+            "ots": int((ds.is_ots == 1).sum()),
+            "cts": int((ds.is_ots == 0).sum()),
+        },
     }
     args_meta = {
         "data": os.path.abspath(args.data),
@@ -1034,12 +1072,20 @@ def train(args: argparse.Namespace) -> int:
             "elapsed_sec": round(time.time() - t0, 3),
         }
         _log_metrics(args.out_dir, rec)
+        mode_note = ""
+        if n_val > 0:
+            for _m in ("ots", "cts"):
+                if f"{_m}_loss" in val_stats:
+                    mode_note += (f" val_{_m}_loss={val_stats[f'{_m}_loss']:.4f}"
+                                  f" val_{_m}_acc="
+                                  f"{val_stats[f'{_m}_action_acc']:.3f}")
         print(f"[bc] epoch={epoch} step={global_step} "
               f"train_loss={train_stats['loss']:.4f} "
               f"train_action_acc={train_stats['action_acc']:.3f}"
               + (f" val_loss={val_stats.get('loss', 0.0):.4f} "
                  f"val_action_acc={val_stats.get('action_acc', 0.0):.3f}"
                  if n_val > 0 else "")
+              + mode_note
               + f" lr={scheduler.get_last_lr()[0]:.2e} "
               + ("*" if improved else "")
               + f" ({time.time() - t0:.1f}s)", flush=True)

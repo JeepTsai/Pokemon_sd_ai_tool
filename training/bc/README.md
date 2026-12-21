@@ -6,7 +6,7 @@
 
 ## 資料集（`data/datasets/bc_v1.npz`）
 
-由 `data/scripts/build_bc_dataset.py` 自 OTS replay 產生（`bc_npz_v1`，
+由 `data/scripts/build_bc_dataset.py` 自 OTS/CTS replay 產生（`bc_npz_v1`，
 obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 
 | 欄位 | dtype / shape | 說明 |
@@ -22,13 +22,21 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 | `legal_move_mask` / `legal_switch_mask` | uint8[N,2] | `sim.legal_actions` 遮罩（bits 0..3 / 0..5） |
 | `legal_mega_mask` / `legal_tera_mask` | uint8[N] | 側層級合法旗標 |
 | `win` | int8[N] | 1 勝 / 0 負 / -1 未知（視角相對，取 log winner） |
+| `is_ots` | uint8[N] | 1=OTS 0=CTS（C 層 encode 遮罩模式；僅分模式指標，不輸入網路；舊資料集缺省由 meta.is_ots 推斷） |
 | `replay_idx` | int32[N] | 指到 `replay_ids` |
 | `replay_ids` / `replay_turns` | str[R] / int32[R] | 來源 replay 與重播回合數 |
 | `meta_json` | json | format、obs_schema_version=1、近似標記 `approximations` 等 |
 
-近似軌跡（不可當精確還原）：OTS EV 全 0、PRNG seed=crc32(replay_id)、resync
+近似軌跡（不可當精確還原）：OTS EV 全 0、CTS 性格中性／未揭示欄位 0／
+己方視角以全場 reveal 近似、PRNG seed=crc32(replay_id)、resync
 以 log HP% 對齊 active、pivot 換人近似、模擬器未支援機制。`meta_json`
 必含 `approximations` 供下游標註。
+
+混合模式：`build_bc_dataset.py --obs-mode auto` 依 replay 有無 showteam
+決定 `is_ots`（目前 Reg M-D 以 CTS 為主）；`both` 對 OTS 場次額外產生
+CTS 遮罩視角（增廣，預設關閉）。訓練端驗證除整體外另輸出 `ots_*` /
+`cts_*` 指標（`metrics.jsonl` 與 log 皆含），用來確認網路在兩種觀測模式
+都能決策。
 
 ## 模型（Entity-Transformer）
 
@@ -72,15 +80,15 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 pip install -r training/requirements-cloud.txt
 # 1) 先在本機產生資料集（不需 torch）：
 #    python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
-#        --out data/datasets/bc_v1.npz
+#        --out data/datasets/bc_v1_mixed.npz --include-partial
 # 2) 上傳 repo + npz 後於雲端啟動：
 python training/bc/train_bc.py \
-    --data data/datasets/bc_v1.npz \
+    --data data/datasets/bc_v1_mixed.npz \
     --out-dir checkpoints/bc_v1 \
     --epochs 20 --batch-size 256 --lr 3e-4 --warmup-steps 500
 # 斷點續訓：
 python training/bc/train_bc.py \
-    --data data/datasets/bc_v1.npz \
+    --data data/datasets/bc_v1_mixed.npz \
     --out-dir checkpoints/bc_v1 --resume latest
 ```
 

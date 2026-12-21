@@ -90,6 +90,50 @@ CTS_LOG = """|player|p1|Carol|1|1600
 |win|Dave
 """
 
+REVEAL_LOG = """|player|p1|Carol|1|1600
+|player|p2|Dave|2|1550
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|rated|
+|clearpoke
+|poke|p1|Garchomp, L50, M|
+|poke|p1|Incineroar, L50, M|
+|poke|p2|Kingambit, L50, F|
+|poke|p2|Floette, L50, F|
+|start
+|switch|p1a: Garchomp|Garchomp, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
+|switch|p2a: Kingambit|Kingambit, L50, F|100/100
+|switch|p2b: Floette|Floette, L50, F|100/100
+|-ability|p1b: Incineroar|Intimidate|boost
+|-block|p1a: Garchomp|ability: Flower Veil|[of] p2b: Floette
+|turn|1
+|move|p1a: Garchomp|Dragon Claw|p2a: Kingambit
+|-damage|p1a: Garchomp|90/100|[from] item: Life Orb
+|move|p2b: Floette|Helping Hand|p2a: Kingambit
+|-singleturn|p2a: Kingambit|Helping Hand|[of] p2b: Floette
+|detailschange|p2b: Floette|Floette-Mega, L50, F
+|-mega|p2b: Floette|Floette|Floettite
+|-ability|p2b: Floette|Fairy Aura
+|-fieldstart|move: Grassy Terrain|[from] ability: Grassy Surge|[of] p1b: Incineroar
+|move|p2a: Kingambit|Spiky Shield|p2a: Kingambit
+|-singleturn|p2a: Kingambit|move: Protect
+|-activate|p2a: Kingambit|move: Protect
+|move|p1b: Incineroar|Parting Shot|p2a: Kingambit
+|-enditem|p2a: Kingambit|Mental Herb
+|upkeep
+|turn|2
+|-terastallize|p1a: Garchomp|Steel
+|-ability|p2a: Kingambit|Defiant|Trace|[from] ability: Trace|[of] p1b: Incineroar
+|-ability|p2b: Floette|Insomnia|Flower Veil|[from] move: Worry Seed
+|drag|p2b: Floette|Floette, L50, F|100/100
+|move|p1a: Garchomp|Substitute|p1a: Garchomp
+|-start|p2b: Floette|move: Yawn|[of] p2a: Kingambit
+|-singleturn|p1b: Incineroar|Helping Hand|[of] p1a: Garchomp
+|upkeep
+|win|Carol
+"""
+
 
 class TestHelpers(unittest.TestCase):
     def test_to_id(self):
@@ -217,6 +261,71 @@ class TestParseLog(unittest.TestCase):
         acts = p["turns"][0]["actions"]
         self.assertEqual([(a["side"], a["move"]) for a in acts],
                          [("p1", "Earthquake"), ("p2", "Make It Rain")])
+
+    def test_reveal_events(self):
+        p = pr.parse_log(REVEAL_LOG)
+        evs = p["reveal_events"]
+
+        def find(kind, side, species, value):
+            return [e for e in evs
+                    if e["kind"] == kind and e["side"] == side
+                    and e["species"] == species and e["value"] == value]
+
+        # 一般 move / 特性 / 道具（[from] item 無 [of] → 擁有者=事件目標）
+        self.assertEqual(len(find("ability", "p1", "Incineroar",
+                                  "Intimidate")), 1)
+        self.assertEqual(evs[0]["turn"], 0)
+        self.assertEqual(len(find("ability", "p2", "Floette",
+                                  "Flower Veil")), 1)
+        self.assertEqual(len(find("move", "p1", "Garchomp",
+                                  "Dragon Claw")), 1)
+        self.assertEqual(len(find("item", "p1", "Garchomp", "Life Orb")), 1)
+        # -singleturn Helping Hand 的 [of] 為施放者（Floette），不是目標
+        self.assertEqual(len(find("move", "p2", "Floette",
+                                  "Helping Hand")), 2)
+        self.assertEqual(len([e for e in evs
+                              if e["species"] == "Kingambit"
+                              and e["value"] == "Helping Hand"]), 0)
+        # detailschange 後揭露歸 Mega 形態（species_id 相同）；
+        # Mega 石與 Mega 特性
+        self.assertEqual(len(find("item", "p2", "Floette-Mega",
+                                  "Floettite")), 1)
+        self.assertEqual(len(find("ability", "p2", "Floette-Mega",
+                                  "Fairy Aura")), 1)
+        # [from] ability 通用：owner = [of]
+        self.assertEqual(len(find("ability", "p1", "Incineroar",
+                                  "Grassy Surge")), 1)
+        # Spiky Shield 的通用 Protect volatile（-singleturn/-activate）不揭露
+        self.assertEqual(len([e for e in evs
+                              if e["value"] == "Protect"]), 0)
+        # -enditem
+        self.assertEqual(len(find("item", "p2", "Kingambit",
+                                  "Mental Herb")), 1)
+        # -terastallize（turn 2）
+        tera = find("tera", "p1", "Garchomp", "Steel")
+        self.assertEqual(len(tera), 1)
+        self.assertEqual(tera[0]["turn"], 2)
+        # Trace：原特性為 Trace（非 args[2] 複製到的特性）
+        trace = find("ability", "p2", "Kingambit", "Trace")
+        self.assertEqual(len(trace), 1)
+        self.assertEqual(len(find("ability", "p2", "Kingambit",
+                                  "Defiant")), 0)
+        # Worry Seed：args[2] 為原特性 Flower Veil（Mega 形態 species）
+        self.assertEqual(len(find("ability", "p2", "Floette-Mega",
+                                  "Flower Veil")), 1)
+        # -start move: Yawn 的 [of] 為招式擁有者 Kingambit
+        self.assertEqual(len(find("move", "p2", "Kingambit", "Yawn")), 1)
+        # -singleturn Helping Hand 的 [of] 為 Garchomp（非目標 Incineroar）
+        self.assertEqual(len(find("move", "p1", "Garchomp",
+                                  "Helping Hand")), 1)
+        self.assertEqual(len([e for e in evs
+                              if e["species"] == "Incineroar"
+                              and e["value"] == "Helping Hand"]), 0)
+        # drag（Dragon Tail 等強制換人）歸類 pivot 替換
+        drag_reps = [r for r in p["replacements"] if r.get("pivot")]
+        self.assertEqual(len(drag_reps), 1)
+        self.assertEqual(drag_reps[0]["species"], "Floette")
+        self.assertEqual(drag_reps[0]["after_turn"], 2)
 
     def test_noise_lines_ignored(self):
         p = pr.parse_log(

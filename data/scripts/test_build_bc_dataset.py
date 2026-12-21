@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """test_build_bc_dataset.py — build_bc_dataset.py 離線測試（不依賴網路/raw）
 
-使用合成 OTS log fixture（Sim(ruleset=False)）驗證：
+使用合成 OTS/CTS log fixture（Sim(ruleset=False)）驗證：
   - build_dataset 輸出欄位/shape/dtype、meta_json（近似標記、schema 版本）
-  - 每回合雙視角樣本數 = 2 × turns_simulated
+  - OTS 與 CTS（無 showteam）皆可重建；is_ots 欄位與 mode_counts
+  - 每回合雙視角樣本數 = 2 × turns_simulated（obs_mode=both 為 4×）
   - 動作標籤（move_slot / 視角相對 target / switch_team_idx）正確
   - 合法遮罩：玩家實際動作必落在 sim.legal_actions 遮罩內
-  - CTS 無 showteam 略過、include_partial（stopped 場次收已重播回合）
+  - no_team 略過、include_partial（stopped 場次收已重播回合）
   - 空資料集 shape 與 npz 讀寫 round-trip
 
 執行：python data/scripts/test_build_bc_dataset.py
@@ -122,17 +123,44 @@ CTS_LOG = """|player|p1|Carol|1|1600
 |rated|
 |clearpoke
 |poke|p1|Garchomp, L50, M|
+|poke|p1|Incineroar, L50, M|
 |poke|p2|Gholdengo, L50, G|
+|poke|p2|Rillaboom, L50, M|
 |start
 |switch|p1a: Garchomp|Garchomp, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
 |switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
 |turn|1
-|move|p1a: Garchomp|Earthquake|p2a: Gholdengo
-|-immune|p2a: Gholdengo
-|move|p2a: Gholdengo|Make It Rain|p1a: Garchomp
-|-damage|p1a: Garchomp|55/100
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|turn|2
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
 |upkeep
 |win|Dave
+"""
+
+NO_TEAM_LOG = """|player|p1|A|1|
+|player|p2|B|2|
+|gen|9
+|start
+|turn|1
+|upkeep
+|win|A
 """
 
 
@@ -164,38 +192,46 @@ class TestBuildBcDataset(unittest.TestCase):
         npz, stats = self._build(self.gz_path)
         self.assertEqual(stats["games"], 2)
         self.assertEqual(stats["ots"], 1)
-        self.assertEqual(stats["no_showteam"], 1)
-        self.assertEqual(stats["accepted_replays"], 1)
-        self.assertEqual(stats["turns_simulated"], 2)
-        self.assertEqual(stats["samples"], 4)
-        self.assertEqual(npz["ids"].shape, (4, OBS_ID_DIM))
+        self.assertEqual(stats["cts"], 1)
+        self.assertEqual(stats["no_team"], 0)
+        self.assertEqual(stats["accepted_replays"], 2)
+        self.assertEqual(stats["turns_simulated"], 4)
+        self.assertEqual(stats["samples"], 8)
+        self.assertEqual(stats["mode_samples"], {"ots": 4, "cts": 4})
+        self.assertEqual(npz["ids"].shape, (8, OBS_ID_DIM))
         self.assertEqual(npz["ids"].dtype, np.int32)
-        self.assertEqual(npz["floats"].shape, (4, OBS_FLOAT_DIM))
+        self.assertEqual(npz["floats"].shape, (8, OBS_FLOAT_DIM))
         self.assertEqual(npz["floats"].dtype, np.float32)
         for k, spec in bb._ARRAY_FIELDS.items():
             if isinstance(spec, tuple):
-                self.assertEqual(npz[k].shape, (4, spec[1]))
+                self.assertEqual(npz[k].shape, (8, spec[1]))
                 self.assertEqual(npz[k].dtype, spec[0])
             else:
-                self.assertEqual(npz[k].shape, (4,))
+                self.assertEqual(npz[k].shape, (8,))
                 self.assertEqual(npz[k].dtype, spec)
-        self.assertEqual(list(npz["replay_ids"]), ["bc-ots-1"])
-        self.assertEqual(list(npz["replay_turns"]), [2])
+        self.assertEqual(list(npz["replay_ids"]), ["bc-ots-1", "bc-cts-1"])
+        self.assertEqual(list(npz["replay_turns"]), [2, 2])
+        self.assertEqual(list(npz["is_ots"]), [1] * 4 + [0] * 4)
         meta = json.loads(str(npz["meta_json"]))
         self.assertEqual(meta["format"], bb.DATASET_FORMAT)
         self.assertEqual(meta["obs_schema_version"], bb.OBS_SCHEMA_VERSION)
-        self.assertEqual(meta["n_samples"], 4)
-        self.assertEqual(meta["n_replays"], 1)
+        self.assertEqual(meta["n_samples"], 8)
+        self.assertEqual(meta["n_replays"], 2)
         self.assertEqual(meta["obs_id_dim"], OBS_ID_DIM)
         self.assertEqual(meta["obs_float_dim"], OBS_FLOAT_DIM)
+        self.assertEqual(meta["obs_mode"], "auto")
+        self.assertEqual(meta["is_ots"], "mixed")
+        self.assertEqual(meta["mode_counts"], {"ots": 4, "cts": 4})
         self.assertTrue(meta["approximations"])
+        self.assertTrue(any("CTS" in s for s in meta["approximations"]))
         # 雙視角：每回合 2 列，perspective 交替 0/1
-        self.assertEqual(list(npz["perspective"]), [0, 1, 0, 1])
-        self.assertEqual(list(npz["turn"]), [1, 1, 2, 2])
-        # win 視角相對：p1 視角 win=1，p2 視角 win=0
-        self.assertEqual(list(npz["win"]), [1, 0, 1, 0])
+        self.assertEqual(list(npz["perspective"]), [0, 1, 0, 1, 0, 1, 0, 1])
+        self.assertEqual(list(npz["turn"]), [1, 1, 2, 2, 1, 1, 2, 2])
+        # win 視角相對：OTS p1 勝 [1,0,1,0]；CTS p2 勝 [0,1,0,1]
+        self.assertEqual(list(npz["win"]), [1, 0, 1, 0, 0, 1, 0, 1])
         # 觀測非全零（ids 與 floats 都有內容）
         self.assertGreater(int((npz["ids"][0] != 0).sum()), 0)
+        self.assertGreater(int((npz["ids"][4] != 0).sum()), 0)
         self.assertGreater(int((np.abs(npz["floats"][0]) > 1e-6).sum()), 0)
 
     def test_action_labels_and_legal_masks(self):
@@ -229,6 +265,15 @@ class TestBuildBcDataset(unittest.TestCase):
         # p1b Protect（slot 0）
         self.assertEqual(int(npz["action_kind"][2, 1]), JOINT_MOVE)
         self.assertEqual(int(npz["action_move_slot"][2, 1]), 0)
+        # CTS 樣本（rows 4..7）：四隻皆僅揭露 Protect（moves[0]）、無顯式目標
+        for i in range(4, 8):
+            for s in range(2):
+                self.assertEqual(int(npz["action_kind"][i, s]), JOINT_MOVE)
+                self.assertEqual(int(npz["action_move_slot"][i, s]), 0)
+                self.assertEqual(int(npz["action_target_side"][i, s]), 255)
+                self.assertEqual(int(npz["action_target_slot"][i, s]), 255)
+                self.assertEqual(int(npz["legal_move_mask"][i, s]), 1)
+                self.assertEqual(int(npz["legal_switch_mask"][i, s]), 0)
         # 玩家實際動作必落在合法遮罩內（非 NONE 的槽）
         n_checked = 0
         for i in range(len(npz["perspective"])):
@@ -246,7 +291,7 @@ class TestBuildBcDataset(unittest.TestCase):
                         int(npz["legal_switch_mask"][i, s]) & (1 << sw),
                         f"row {i} slot {s}: switch_idx {sw} not legal")
                     n_checked += 1
-        self.assertEqual(n_checked, 7)
+        self.assertEqual(n_checked, 15)
 
     def test_include_partial_collects_stopped_turns(self):
         path = os.path.join(self.td.name, "replays-partial.jsonl.gz")
@@ -274,21 +319,72 @@ class TestBuildBcDataset(unittest.TestCase):
     def test_empty_dataset_roundtrip(self):
         empty = os.path.join(self.td.name, "replays-empty.jsonl.gz")
         with gzip.open(empty, "wt", encoding="utf-8") as fp:
-            fp.write(json.dumps({"id": "bc-cts-only", "format": "fmt",
+            fp.write(json.dumps({"id": "bc-noteam", "format": "fmt",
                                  "formatid": "fmt", "rating": 1600,
-                                 "log": CTS_LOG}) + "\n")
+                                 "log": NO_TEAM_LOG}) + "\n")
         npz, stats = self._build(empty)
         self.assertEqual(stats["samples"], 0)
         self.assertEqual(stats["accepted_replays"], 0)
+        self.assertEqual(stats["no_team"], 1)
         out = os.path.join(self.td.name, "empty.npz")
         bb.save_dataset(npz, out)
         loaded = np.load(out, allow_pickle=False)
         self.assertEqual(loaded["ids"].shape, (0, OBS_ID_DIM))
         self.assertEqual(loaded["floats"].shape, (0, OBS_FLOAT_DIM))
         self.assertEqual(loaded["replay_ids"].shape, (0,))
+        self.assertEqual(loaded["is_ots"].shape, (0,))
         meta = json.loads(str(loaded["meta_json"]))
         self.assertEqual(meta["n_samples"], 0)
         self.assertEqual(meta["n_replays"], 0)
+        self.assertIsNone(meta["is_ots"])
+
+    def test_obs_mode_cts_only_and_both(self):
+        cts_path = os.path.join(self.td.name, "replays-cts.jsonl.gz")
+        with gzip.open(cts_path, "wt", encoding="utf-8") as fp:
+            fp.write(json.dumps({"id": "bc-cts-1", "format": "fmt",
+                                 "formatid": "fmt", "rating": 1600,
+                                 "log": CTS_LOG}) + "\n")
+        npz, stats = self._build(cts_path, obs_mode="auto")
+        self.assertEqual(stats["accepted_replays"], 1)
+        self.assertEqual(stats["samples"], 4)
+        self.assertEqual(stats["reveal"]["unknown_value"], 0)
+        self.assertEqual(stats["reveal"]["conflicts"], 0)
+        self.assertEqual(list(npz["is_ots"]), [0, 0, 0, 0])
+        meta = json.loads(str(npz["meta_json"]))
+        self.assertFalse(meta["is_ots"])
+        self.assertEqual(meta["mode_counts"], {"ots": 0, "cts": 4})
+
+        ots_path = os.path.join(self.td.name, "replays-ots.jsonl.gz")
+        with gzip.open(ots_path, "wt", encoding="utf-8") as fp:
+            fp.write(json.dumps({"id": "bc-ots-1", "format": "fmt",
+                                 "formatid": "fmt", "rating": 1700,
+                                 "log": OTS_FULL}) + "\n")
+        npz_b, stats_b = self._build(ots_path, obs_mode="both")
+        self.assertEqual(stats_b["accepted_replays"], 1)
+        self.assertEqual(stats_b["augmented_ots_replays"], 1)
+        self.assertEqual(stats_b["samples"], 8)
+        self.assertEqual(stats_b["mode_samples"], {"ots": 4, "cts": 4})
+        # 每回合每視角兩視角：p1 ots / p1 cts / p2 ots / p2 cts
+        self.assertEqual(list(npz_b["perspective"]),
+                         [0, 0, 1, 1, 0, 0, 1, 1])
+        self.assertEqual(list(npz_b["is_ots"]), [1, 0, 1, 0, 1, 0, 1, 0])
+        # 同決策點：OTS 視角見對手完整配置，CTS 視角遮罩對手（ids 不同）
+        self.assertFalse(np.array_equal(npz_b["ids"][0], npz_b["ids"][1]))
+        self.assertGreaterEqual(
+            int((npz_b["ids"][0] != 0).sum()),
+            int((npz_b["ids"][1] != 0).sum()))
+        self.assertGreater(
+            int((npz_b["ids"][0] != 0).sum()),
+            int((npz_b["ids"][1] != 0).sum()))
+        # 遮罩不影響動作標籤與合法遮罩
+        self.assertTrue(np.array_equal(npz_b["action_kind"][0],
+                                       npz_b["action_kind"][1]))
+        self.assertTrue(np.array_equal(npz_b["legal_move_mask"][0],
+                                       npz_b["legal_move_mask"][1]))
+        meta_b = json.loads(str(npz_b["meta_json"]))
+        self.assertEqual(meta_b["obs_mode"], "both")
+        self.assertEqual(meta_b["is_ots"], "mixed")
+        self.assertTrue(any("增廣" in s for s in meta_b["approximations"]))
 
 
 if __name__ == "__main__":

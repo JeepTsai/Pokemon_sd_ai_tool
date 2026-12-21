@@ -6,7 +6,8 @@
 賽季 mask 對測試招式/特性的限制）驗證：
   - 完整重播 + 擊倒替換（apply/commit、active slot 切換、HP 驗證）
   - HP 百分比交叉驗證（嚴格容差 → stopped；大容差 → 略過）
-  - CTS 無 showteam 略過、outcome_match 判定
+  - CTS 隊伍重建（poke＋log reveal）、逐回合 revealed_moves 快照時序、
+    outcome_match 判定、no_team 略過
   - MonConfig 建構（evs None → assume_evs、tera、nature、gender）
   - Mega 形態以 species_id 回查 team index
   - build_choice 目標映射（含 adjacentAlly 目標）
@@ -87,15 +88,33 @@ CTS_LOG = """|player|p1|Carol|1|1600
 |rated|
 |clearpoke
 |poke|p1|Garchomp, L50, M|
+|poke|p1|Incineroar, L50, M|
 |poke|p2|Gholdengo, L50, G|
+|poke|p2|Rillaboom, L50, M|
 |start
 |switch|p1a: Garchomp|Garchomp, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
 |switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
 |turn|1
-|move|p1a: Garchomp|Earthquake|p2a: Gholdengo
-|-immune|p2a: Gholdengo
-|move|p2a: Gholdengo|Make It Rain|p1a: Garchomp
-|-damage|p1a: Garchomp|55/100
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|turn|2
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
 |upkeep
 |win|Dave
 """
@@ -159,12 +178,69 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(rep2["status"], "ok")
         self.assertEqual(rep2["turns_simulated"], 1)
 
-    def test_cts_without_showteam_skipped(self):
-        parsed = make_parsed(CTS_LOG, rid="test-cts-1")
+    def test_no_team_replay_skipped(self):
+        parsed = make_parsed("|player|p1|A|1|\n|player|p2|B|2|\n|start\n",
+                             rid="test-noteam")
         rep = r2s.simulate_replay(parsed, self.sim, self.tables)
-        self.assertEqual(rep["status"], "no_showteam")
-        self.assertIn("showteam", rep["reason"])
+        self.assertEqual(rep["status"], "no_team")
+        self.assertIn("poke/showteam", rep["reason"])
         self.assertEqual(rep["turns_simulated"], 0)
+
+    def test_cts_rebuild_and_reveal_timing(self):
+        parsed = make_parsed(CTS_LOG, rid="test-cts-1")
+        seen = []
+        rep = r2s.simulate_replay(
+            parsed, self.sim, self.tables, hp_tolerance=100, resync=True,
+            on_turn=seen.append)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual(rep["mode"], "cts")
+        self.assertEqual(rep["turns_simulated"], 2)
+        rs = rep["reveal_stats"]
+        self.assertEqual(rs["moves"], 4)
+        self.assertEqual(rs["unknown_value"], 0)
+        self.assertEqual(rs["move_overflow"], 0)
+        self.assertEqual(rs["conflicts"], [])
+        self.assertEqual([r["turn"] for r in seen], [1, 2])
+        # 回合 1 決策前：尚無任何招式/特性/道具揭露 → 遮罩全 0
+        self.assertEqual(seen[0]["reveal_masks"],
+                         {"p1": [0] * 6, "p2": [0] * 6})
+        self.assertEqual(
+            [int(seen[0]["state_before"].revealed_moves[0][i])
+             for i in range(6)], [0] * 6)
+        # 回合 2 決策前：回合 1 四隻的 Protect 已揭露（bits0 → 各隊 idx 0,1）
+        exp = [1, 1, 0, 0, 0, 0]
+        self.assertEqual(seen[1]["reveal_masks"], {"p1": exp, "p2": exp})
+        for side_i in (0, 1):
+            self.assertEqual(
+                [int(seen[1]["state_before"].revealed_moves[side_i][i])
+                 for i in range(6)], exp)
+        # CTS 隊伍：Protect 為首招（moves[0]），未知性格＝中性 Serious
+        sets_by_side, _ = r2s.build_cts_sets(parsed, self.tables)
+        self.assertEqual(sets_by_side["p1"][0]["moves"], ["Protect"])
+        self.assertEqual(sets_by_side["p1"][0]["ability"], "")
+        cfg0 = r2s.mon_config_from_set(sets_by_side["p1"][0], self.tables)
+        self.assertEqual(cfg0.nature_id, self.tables.neutral_nature)
+        self.assertEqual(cfg0.moves[0], self.tables.move_id("Protect"))
+        self.assertEqual(cfg0.moves[1], 0)
+
+    def test_cts_build_skips_mega_ability(self):
+        log = CTS_LOG.replace(
+            "|move|p2b: Rillaboom|Protect|p2b: Rillaboom",
+            "|move|p2b: Rillaboom|Protect|p2b: Rillaboom").replace(
+            "|turn|1\n",
+            "|turn|1\n"
+            "|detailschange|p1a: Garchomp|Garchomp-Mega-Z, L50, M\n"
+            "|-mega|p1a: Garchomp|Garchomp|Garchompite Z\n"
+            "|-ability|p1a: Garchomp|Levitate\n"
+            "|-ability|p1b: Incineroar|Intimidate|boost\n")
+        parsed = make_parsed(log, rid="test-cts-mega")
+        sets_by_side, stats = r2s.build_cts_sets(parsed, self.tables)
+        # Mega 特性不可當基礎特性；基礎特性（Intimidate）保留
+        self.assertEqual(sets_by_side["p1"][0]["ability"], "")
+        self.assertEqual(sets_by_side["p1"][1]["ability"], "Intimidate")
+        self.assertEqual(sets_by_side["p1"][0]["item"], "Garchompite Z")
+        self.assertEqual(stats["conflicts"], [])
+        self.assertGreaterEqual(stats.get("mega_ability_skipped", 0), 1)
 
     def test_mon_config_from_set(self):
         base = {"species": "Pikachu", "item": "", "ability": "Static",
@@ -249,14 +325,16 @@ class TestReplayToSim(unittest.TestCase):
                 fp.write(json.dumps({"id": "cts-1", "format": "fmt",
                                      "formatid": "fmt", "rating": 1600,
                                      "log": CTS_LOG}) + "\n")
-            stats = r2s.summarize_sim([path], sim=self.sim)
+            stats = r2s.summarize_sim([path], sim=self.sim,
+                                      hp_tolerance=100, resync=True)
             self.assertEqual(stats["games"], 2)
             self.assertEqual(stats["ots"], 1)
-            self.assertEqual(stats["no_showteam"], 1)
-            self.assertEqual(stats["ok"], 1)
+            self.assertEqual(stats["cts"], 1)
+            self.assertEqual(stats["no_team"], 0)
+            self.assertEqual(stats["ok"], 2)
             self.assertEqual(stats["stopped"], 0)
-            self.assertEqual(stats["turns_simulated"], 2)
-            self.assertEqual(stats["turns_total"], 2)
+            self.assertEqual(stats["turns_simulated"], 4)
+            self.assertEqual(stats["turns_total"], 4)
 
     def test_parse_anim_fills_still_move_target(self):
         log = OTS_HEADER + """|turn|1

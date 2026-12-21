@@ -152,10 +152,18 @@ class StaticTables:
         self.natures = {}
         with io.open(dex_path, encoding="utf-8") as fp:
             dex = json.load(fp)
+        # Mega 形態名（Mega 進化後特性與基礎形態不同，CTS 重建隊伍只取
+        # 基礎形態特性；Mega 特性揭露僅用於 revealed_moves 遮罩）
+        self.mega_species = {
+            pr.to_id(sp.get("name", ""))
+            for sp in dex.get("species", [])
+            if sp.get("isMega") and sp.get("name")
+        }
         for idx, nat in enumerate(dex.get("natures", [])):
             for k in (pr.to_id(nat.get("id", "")), pr.to_id(nat.get("name", ""))):
                 if k:
                     self.natures.setdefault(k, idx)
+        self.neutral_nature = self.natures.get("serious", 0)
 
     def species_lookup(self, name: str):
         key = self.species.get(pr.to_id(name))
@@ -187,7 +195,8 @@ class StaticTables:
 
     def nature_id(self, name: str) -> int:
         if not name:
-            return 0
+            # CTS 無 showteam／未公開性格：以中性性格近似（Serious）。
+            return self.neutral_nature
         nid = self.natures.get(pr.to_id(name))
         if nid is None:
             raise KeyError(f"nature 查無：{name!r}")
@@ -233,13 +242,199 @@ def mon_config_from_set(s: dict, tables: StaticTables,
 
 def team_from_sets(sets: list, tables: StaticTables,
                    assume_evs=(0, 0, 0, 0, 0, 0)) -> list:
-    """showteam sets（最多 6）→ [MonConfig]*6；缺位補 species_id=0。"""
+    """showteam sets（最多 6）→ [MonConfig]*6；缺位/空槽補 species_id=0。"""
     out = []
     for s in sets[:TEAM_SIZE]:
+        if not s.get("species"):
+            out.append(MonConfig())
+            continue
         out.append(mon_config_from_set(s, tables, assume_evs))
     while len(out) < TEAM_SIZE:
         out.append(MonConfig())
     return out
+
+
+# revealed_moves 位元（sim/include/encode.h）：bits0..3 招式槽、bit4 道具、
+# bit5 特性、bit6 太晶。C 引擎尚未事件驅動寫入，BC 管線逐回合自設。
+REVEAL_MOVE_BITS = (0x01, 0x02, 0x04, 0x08)
+REVEAL_ITEM_BIT = 0x10
+REVEAL_ABILITY_BIT = 0x20
+REVEAL_TERA_BIT = 0x40
+
+
+def build_cts_sets(parsed: dict, tables: StaticTables,
+                   assume_evs=(0, 0, 0, 0, 0, 0)) -> tuple:
+    """CTS（無 showteam）隊伍重建：poke 物種＋log 全場 reveal。
+
+    回傳 (sets_by_side, stats)。近似（必須記入資料集 metadata）：
+      - 未使用過的招式、未觸發/未消耗的道具、未宣告的特性/太晶 → 未知
+        （維持空值 → MonConfig 0；不可當真值）。
+      - 招式槽順序 = log 首次出招順序（最多 4）；訓練標籤 move_slot 亦
+        依此順序，故同場內一致。
+      - 性格未知 → 中性（Serious）；EV/IV 未公開 → assume_evs / 31。
+    """
+    sets_by_side = {}
+    stats = {
+        "reveal_events": 0, "moves": 0, "abilities": 0, "items": 0,
+        "tera": 0, "unknown_species": 0, "unknown_value": 0,
+        "move_overflow": 0, "conflicts": [],
+    }
+    for side in ("p1", "p2"):
+        poke = parsed.get("poke", {}).get(side) or []
+        if not poke:
+            raise ValueError(f"{side} 無 poke 物種（非 OTS 且缺 team preview）")
+        sets = []
+        for p in poke[:TEAM_SIZE]:
+            species = p.get("species") or ""
+            sets.append({
+                "name": species,
+                "species": species,
+                "item": "",
+                "ability": "",
+                "moves": [],
+                "nature": "",
+                "evs": None,
+                "ivs": None,
+                "level": p.get("level") or 50,
+                "gender": p.get("gender"),
+                "tera_type": None,
+            })
+        while len(sets) < TEAM_SIZE:
+            sets.append({"name": "", "species": "", "item": "",
+                         "ability": "", "moves": [], "nature": "",
+                         "evs": None, "ivs": None, "level": 50,
+                         "gender": None, "tera_type": None})
+        sets_by_side[side] = sets
+
+    for ev in parsed.get("reveal_events", []):
+        side = ev.get("side")
+        if side not in sets_by_side:
+            continue
+        sets = sets_by_side[side]
+        idx = _team_index_for_species(ev.get("species", ""), sets, tables)
+        if idx is None or idx >= len(sets) or not sets[idx].get("species"):
+            stats["unknown_species"] += 1
+            continue
+        s = sets[idx]
+        kind = ev.get("kind")
+        value = ev.get("value") or ""
+        if not value:
+            continue
+        stats["reveal_events"] += 1
+        if kind == "move":
+            key = pr.to_id(value)
+            if any(pr.to_id(m) == key for m in s["moves"]):
+                continue
+            if len(s["moves"]) >= 4:
+                stats["move_overflow"] += 1
+                continue
+            try:
+                tables.move_id(value)
+            except KeyError:
+                stats["unknown_value"] += 1
+                continue
+            s["moves"].append(value)
+            stats["moves"] += 1
+        elif kind == "ability":
+            # Mega 形態特性（如 Floette-Mega Fairy Aura / Scovillain-Mega
+            # Spicy Spray）不可當基礎形態特性；模擬器 exec_mega 會自靜態
+            # 表切換特性。基礎形態特性若全場未觸發 → 維持空值（未知）。
+            if pr.to_id(ev.get("species", "")) in tables.mega_species:
+                stats.setdefault("mega_ability_skipped", 0)
+                stats["mega_ability_skipped"] += 1
+                continue
+            try:
+                tables.ability_id(value)
+            except KeyError:
+                stats["unknown_value"] += 1
+                continue
+            if not s["ability"]:
+                s["ability"] = value
+                stats["abilities"] += 1
+            elif pr.to_id(s["ability"]) != pr.to_id(value):
+                stats["conflicts"].append(
+                    f"{side} {s['species']}: ability "
+                    f"{s['ability']} vs {value}")
+        elif kind == "item":
+            try:
+                tables.item_id(value)
+            except KeyError:
+                stats["unknown_value"] += 1
+                continue
+            if not s["item"]:
+                s["item"] = value
+                stats["items"] += 1
+            elif pr.to_id(s["item"]) != pr.to_id(value):
+                stats["conflicts"].append(
+                    f"{side} {s['species']}: item {s['item']} vs {value}")
+        elif kind == "tera":
+            try:
+                tables.type_id(value)
+            except KeyError:
+                stats["unknown_value"] += 1
+                continue
+            if not s["tera_type"]:
+                s["tera_type"] = value
+                stats["tera"] += 1
+            elif pr.to_id(s["tera_type"]) != pr.to_id(value):
+                stats["conflicts"].append(
+                    f"{side} {s['species']}: tera {s['tera_type']} vs {value}")
+    return sets_by_side, stats
+
+
+class RevealTracker:
+    """依時間順序累積 reveal 位元（供 CTS 逐回合 revealed_moves 遮罩）。"""
+
+    def __init__(self, events: list, sets_by_side: dict,
+                 tables: StaticTables):
+        self.events = events or []
+        self.sets_by_side = sets_by_side
+        self.tables = tables
+        self.masks = {"p1": [0] * TEAM_SIZE, "p2": [0] * TEAM_SIZE}
+        self.pos = 0
+        self.warnings = []
+
+    def apply_before(self, turn_no: int) -> None:
+        """套用 turn < turn_no 的 reveal（決策點前的可見資訊）。"""
+        while (self.pos < len(self.events)
+               and int(self.events[self.pos].get("turn", 0)) < turn_no):
+            self._apply(self.events[self.pos])
+            self.pos += 1
+
+    def _apply(self, ev: dict) -> None:
+        side = ev.get("side")
+        if side not in self.masks:
+            return
+        sets = self.sets_by_side.get(side) or []
+        idx = _team_index_for_species(ev.get("species", ""), sets, self.tables)
+        if idx is None or idx >= len(sets):
+            self.warnings.append(
+                f"reveal species unresolved: {ev.get('species')!r}")
+            return
+        kind = ev.get("kind")
+        value = ev.get("value") or ""
+        if kind == "move":
+            key = pr.to_id(value)
+            slot = None
+            for k, m in enumerate(sets[idx].get("moves") or []):
+                if pr.to_id(m) == key:
+                    slot = k
+                    break
+            if slot is None:
+                self.warnings.append(
+                    f"reveal move not in set: {side} {ev.get('species')} "
+                    f"{value}")
+                return
+            self.masks[side][idx] |= REVEAL_MOVE_BITS[slot]
+        elif kind == "ability":
+            self.masks[side][idx] |= REVEAL_ABILITY_BIT
+        elif kind == "item":
+            self.masks[side][idx] |= REVEAL_ITEM_BIT
+        elif kind == "tera":
+            self.masks[side][idx] |= REVEAL_TERA_BIT
+
+    def snapshot(self) -> dict:
+        return {"p1": list(self.masks["p1"]), "p2": list(self.masks["p2"])}
 
 
 def _team_index_for_species(species_name: str, sets: list,
@@ -581,17 +776,32 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         "winner_log": parsed.get("winner"),
         "outcome_match": None,
         "warnings": [],
+        "mode": None,
+        "reveal_stats": None,
     }
-    if not parsed.get("ots") or not parsed.get("showteam", {}).get("p1"):
-        report["status"] = "no_showteam"
-        report["reason"] = "CTS or missing showteam"
-        return report
+    has_showteam = (bool(parsed.get("ots"))
+                    and bool(parsed.get("showteam", {}).get("p1"))
+                    and bool(parsed.get("showteam", {}).get("p2")))
+    if not has_showteam:
+        poke = parsed.get("poke", {})
+        if not (poke.get("p1") and poke.get("p2")):
+            report["status"] = "no_team"
+            report["reason"] = "missing poke/showteam"
+            return report
     try:
-        sets_by_side = {
-            "p1": [dict(s) for s in parsed["showteam"]["p1"]],
-            "p2": [dict(s) for s in parsed["showteam"]["p2"]],
-        }
-        apply_tera_overrides(parsed, sets_by_side, tables)
+        if has_showteam:
+            report["mode"] = "ots"
+            sets_by_side = {
+                "p1": [dict(s) for s in parsed["showteam"]["p1"]],
+                "p2": [dict(s) for s in parsed["showteam"]["p2"]],
+            }
+            apply_tera_overrides(parsed, sets_by_side, tables)
+            report["reveal_stats"] = {"source": "showteam"}
+        else:
+            report["mode"] = "cts"
+            sets_by_side, cts_stats = build_cts_sets(
+                parsed, tables, assume_evs)
+            report["reveal_stats"] = cts_stats
         team_a = team_from_sets(sets_by_side["p1"], tables, assume_evs)
         team_b = team_from_sets(sets_by_side["p2"], tables, assume_evs)
     except (KeyError, ValueError) as exc:
@@ -647,6 +857,9 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
     for ev in parsed.get("pre_turn_events", []):
         _apply_hp_event(log_hp, ev)
 
+    tracker = RevealTracker(parsed.get("reveal_events", []),
+                            sets_by_side, tables)
+
     for turn in turns_list:
         tno = turn.get("turn")
         if max_turns and report["turns_simulated"] >= max_turns:
@@ -662,6 +875,8 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             report["reason"] = (f"turn mismatch: sim turn={state.turn} "
                                 f"log turn={tno}")
             break
+        # 決策點前可見之 reveal 位元（前回合所有事件，含回合末/替換入場）
+        tracker.apply_before(int(tno))
         choice, errors, warnings = build_choice(turn, state, sets_by_side,
                                                 tables)
         report["warnings"].extend(warnings)
@@ -672,14 +887,20 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         rec = None
         if on_turn is not None:
             # 決策前觀測＋標籤（choice 可能被 step 就地清零非法欄位，先快照）
+            snap = _clone_struct(state)
+            for side_i, side_key in ((0, "p1"), (1, "p2")):
+                for ti_m in range(TEAM_SIZE):
+                    snap.revealed_moves[side_i][ti_m] = (
+                        tracker.masks[side_key][ti_m])
             rec = {
                 "turn": int(tno),
-                "state_before": _clone_struct(state),
+                "state_before": snap,
                 "choice": _clone_struct(choice),
                 "actions": [
                     [_snapshot_action(choice.act[s][k]) for k in range(2)]
                     for s in range(2)
                 ],
+                "reveal_masks": tracker.snapshot(),
             }
         rc = sim.step(state, choice)
         if rec is not None:
@@ -947,6 +1168,14 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         if int(state.phase) == 3:
             break
 
+    # reveal 追蹤警告（去重、上限 20 條，避免大量重複事件洗版）
+    seen_warn = set(report["warnings"])
+    for w in tracker.warnings:
+        if w not in seen_warn:
+            seen_warn.add(w)
+            report["warnings"].append(w)
+            if len(report["warnings"]) >= 20:
+                break
     if int(state.game_over) != 0:
         w = int(state.winner)
         report["winner_sim"] = "p1" if w == 0 else ("p2" if w == 1 else None)
@@ -976,7 +1205,7 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                   max_turns: int = 0, hp_tolerance: int = 0,
                   sim: Optional[Sim] = None, resync: bool = False) -> dict:
     stats = {
-        "games": 0, "ots": 0, "no_showteam": 0, "ok": 0, "stopped": 0,
+        "games": 0, "ots": 0, "cts": 0, "no_team": 0, "ok": 0, "stopped": 0,
         "turns_simulated": 0, "turns_total": 0, "reasons": {},
         "outcome_matches": 0, "outcome_mismatches": 0,
     }
@@ -989,10 +1218,13 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
             for rec in pr.iter_replay_records([path]):
                 stats["games"] += 1
                 parsed = pr.parse_replay_record(rec)
-                if not parsed["ots"]:
-                    stats["no_showteam"] += 1
+                if parsed.get("ots"):
+                    stats["ots"] += 1
+                elif parsed.get("poke", {}).get("p1"):
+                    stats["cts"] += 1
+                else:
+                    stats["no_team"] += 1
                     continue
-                stats["ots"] += 1
                 rep = simulate_replay(parsed, sim, tables, assume_evs,
                                       max_turns=max_turns,
                                       hp_tolerance=hp_tolerance,

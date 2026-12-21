@@ -170,6 +170,23 @@ def _split_line(line: str) -> Optional[list]:
     return line[1:].split("|")
 
 
+def _event_of(args: list) -> Optional[str]:
+    """回傳事件中的 `[of] p1a: X` ident（無則 None）。"""
+    for a in args:
+        if isinstance(a, str) and a.startswith("[of] "):
+            return a[5:]
+    return None
+
+
+def _event_from(args: list, tag: str) -> Optional[str]:
+    """回傳事件中的 `[from] <tag>: X` 值（無則 None）。"""
+    prefix = f"[from] {tag}: "
+    for a in args:
+        if isinstance(a, str) and a.startswith(prefix):
+            return a[len(prefix):]
+    return None
+
+
 def parse_log(log: str) -> dict:
     out = {
         "gen": None,
@@ -185,6 +202,7 @@ def parse_log(log: str) -> dict:
         "turns": [],
         "replacements": [],
         "pre_turn_events": [],
+        "reveal_events": [],
     }
     turn_entries = {}
     cur_turn = 0
@@ -193,6 +211,136 @@ def parse_log(log: str) -> dict:
     saw_move = False
     pending_move_act = None
     cur_events = out["pre_turn_events"]
+
+    # 揭露追蹤（CTS 資料源）：把 log 事件中的招式/道具/特性/太晶揭露依
+    # 「當下 active slot 的物種」歸戶，供 replay_to_sim 建 CTS 隊伍與
+    # 逐回合 revealed_moves 遮罩。active_species 由 switch/drag/replace/
+    # detailschange 維護（Mega 形態以 species_id 回查，見 replay_to_sim）。
+    active_species = {}
+
+    def _reveal(kind: str, ident: Optional[str], value: Optional[str]) -> None:
+        if not ident or not value:
+            return
+        d = parse_ident(ident)
+        if not d or not d.get("pos"):
+            return
+        species = active_species.get((d["side"], d["pos"]))
+        if not species:
+            return
+        out["reveal_events"].append({
+            "turn": cur_turn if started else 0,
+            "side": d["side"],
+            "species": species,
+            "kind": kind,
+            "value": value,
+        })
+
+    def _scan_reveal(ev: list) -> None:
+        """單一 parsed event → reveal_events（Showdown 揭露語意）。"""
+        if not ev:
+            return
+        cmd = ev[0]
+        args = ev[1:]
+        if not args:
+            return
+        if cmd in ("switch", "drag", "replace"):
+            d = parse_ident(args[0])
+            if d and d.get("pos") and len(args) > 1:
+                det = parse_details(args[1])
+                active_species[(d["side"], d["pos"])] = det["species"]
+            return
+        if cmd == "detailschange":
+            d = parse_ident(args[0])
+            if d and d.get("pos") and len(args) > 1:
+                det = parse_details(args[1])
+                active_species[(d["side"], d["pos"])] = det["species"]
+            return
+        if cmd == "move":
+            if len(args) >= 2:
+                _reveal("move", args[0], args[1])
+            return
+        if cmd == "-prepare":
+            if len(args) >= 2:
+                _reveal("move", args[0], args[1])
+            return
+        if cmd == "-activate":
+            # `-activate|p1a: X|move: Protect` / `ability: Commander` /
+            # `item: Focus Sash`（[of] 是搭檔或來源，不是擁有者）
+            if len(args) >= 2:
+                if args[1].startswith("move: "):
+                    mv = args[1][6:]
+                    # Protect 是保護類招式的通用 volatile 名（Spiky Shield/
+                    # King's Shield 等），不可當額外招式揭露
+                    if to_id(mv) != "protect":
+                        _reveal("move", args[0], mv)
+                elif args[1].startswith("ability: "):
+                    _reveal("ability", args[0], args[1][9:])
+                elif args[1].startswith("item: "):
+                    _reveal("item", args[0], args[1][6:])
+            return
+        if cmd == "-ability":
+            # 一般：args[1] = 擁有者能力。Trace 的 [from] ability: Trace
+            # 才是本身能力（args[1] 是複製到的新能力）；Worry Seed 等
+            # 改寫型則 args[2] 為原能力（args[1] 是新能力）。
+            if len(args) < 2:
+                return
+            from_ability = _event_from(args, "ability")
+            if from_ability:
+                ability = from_ability
+            elif _event_from(args, "move") and len(args) >= 3:
+                ability = args[2]
+            else:
+                ability = args[1]
+            _reveal("ability", args[0], ability)
+            return
+        if cmd == "-start":
+            if len(args) >= 2:
+                if args[1].startswith("ability: "):
+                    _reveal("ability", args[0], args[1][9:])
+                elif args[1].startswith("move: "):
+                    _reveal("move", _event_of(args) or args[0],
+                            args[1][6:])
+            return
+        if cmd == "-singleturn":
+            # `-singleturn|target|move: Protect`（[of] 為施加者，例 Helping
+            # Hand：`-singleturn|p2a: Gengar|Helping Hand|[of] p2b: 撒菱手`）
+            # "Protect" 是 Showdown 保護類招式的通用 volatile 名（Spiky
+            # Shield/King's Shield 等皆報 Protect），不是真的招式名；實際
+            # 招式已由 `|move|` 行揭露，不可把 Protect 記成額外招式。
+            if len(args) >= 2 and args[1]:
+                move = args[1][6:] if args[1].startswith("move: ") else args[1]
+                if to_id(move) != "protect":
+                    _reveal("move", _event_of(args) or args[0], move)
+            return
+        if cmd == "cant":
+            # `cant|p1b: Farigiraf|ability: Armor Tail|Fake Out|[of] 攻擊者`
+            if len(args) >= 2 and args[1].startswith("ability: "):
+                _reveal("ability", args[0], args[1][9:])
+            return
+        if cmd == "-block":
+            # `-block|p1a: Whimsicott|ability: Flower Veil|[of] 擁有者`
+            if len(args) >= 2 and args[1].startswith("ability: "):
+                _reveal("ability", _event_of(args) or args[0], args[1][9:])
+            return
+        if cmd == "-terastallize":
+            if len(args) >= 2:
+                _reveal("tera", args[0], args[1])
+            return
+        if cmd == "-mega":
+            # `-mega|p1a: Gengar|Gengar|Gengarite` → 道具（Mega 石）
+            if len(args) >= 3:
+                _reveal("item", args[0], args[2])
+            return
+        if cmd in ("-enditem", "-item"):
+            if len(args) >= 2:
+                _reveal("item", args[0], args[1])
+            return
+        item = _event_from(args, "item")
+        if item:
+            _reveal("item", _event_of(args) or args[0], item)
+        ability = _event_from(args, "ability")
+        if ability:
+            _reveal("ability", _event_of(args) or args[0], ability)
 
     def ensure_turn(n: int):
         ent = turn_entries.get(n)
@@ -290,8 +438,9 @@ def parse_log(log: str) -> dict:
             cur_events.append(ev)
         else:
             out["pre_turn_events"].append(ev)
+        _scan_reveal(ev)
 
-        if cmd == "switch":
+        if cmd in ("switch", "drag"):
             ident = parse_ident(args[0]) if args else None
             if not ident:
                 continue
@@ -309,6 +458,18 @@ def parse_log(log: str) -> dict:
                 "gender": details["gender"],
                 "hp": args[2] if len(args) > 2 else None,
             }
+            if cmd == "drag":
+                # Dragon Tail / Roar 等強制換人（非擊倒、非我方樞紐招式）：
+                # 以 pivot 替換近似（在該回合 step 後直接換 active）。
+                if cur_turn and started:
+                    rep = dict(sw)
+                    rep["kind"] = "replace"
+                    rep["after_turn"] = cur_turn
+                    rep["pivot"] = True
+                    if len(args) > 3 and args[3]:
+                        rep["from"] = args[3]
+                    out["replacements"].append(rep)
+                continue
             if not started or cur_turn == 0:
                 out["leads"].append(sw)
             elif (not saw_upkeep and not saw_move

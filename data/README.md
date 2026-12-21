@@ -32,10 +32,30 @@ python data/scripts/test_crawl_replays.py     # 離線單元測試（無網路�
 
 把原始 replay record 轉為結構化遊戲紀錄（dict/JSON）：players、poke、
 showteam（OTS packed team 解包）、leads、每回合 actions
-（move/switch/mega/tera/cant）＋原始 events、replacements、winner。
+（move/switch/mega/tera/cant）＋原始 events、replacements、winner、
+reveal_events（CTS 揭露：招式/道具/特性/太晶，附當下 active 物種與
+回合；見下）。
 判定：回合內 upkeep 前且尚無 move 之 switch = 主動換人；upkeep 後或
-move 後之 switch = 擊倒替換；`|turn|1` 前之 switch = leads。
+move 後之 switch = 擊倒替換；`|turn|1` 前之 switch = leads；`|drag|`
+（Dragon Tail/Roar 等強制換人）歸 pivot 替換。
 bo1 Reg M-D 為 CTS（多數無 showteam）、bo3 為 OTS。
+
+CTS reveal 收集語意（`reveal_events`，BC 管線用）：
+- 招式：`|move|`、`|-prepare|`（蓄力）、`|-activate|...|move: X`、
+  `|-start|...|move: X`、`|-singleturn|...|move: X`（`[of]` 為施加者，
+  例 Helping Hand）；`Protect` 是保護類招式通用 volatile 名
+  （Spiky Shield/King's Shield 皆報 Protect），一律不當額外招式。
+- 特性：`|-ability|IDENT|X`（Trace 取 `[from] ability: Trace`；Worry Seed
+  型 `[from] move:` 取 args[2] 原特性）、`|-activate|...|ability: X`、
+  `|-start|...|ability: X`、`cant`/`-block`、通用 `[from] ability: X`
+  （owner = `[of]` IDENT，無 `[of]` 則事件目標）。Mega 形態特性
+  （dex `isMega`）不可當基礎特性（模擬器 exec_mega 自靜態表切換）。
+- 道具：`[from] item: X`（owner `[of]`／事件目標）、`|-enditem|`、
+  `|-item|`、`|-mega|IDENT|Species|Item`（石頭）、
+  `|-activate|...|item: X`。
+- 太晶：`|-terastallize|IDENT|Type`。
+- active slot 物種由 `switch`/`drag`/`replace`/`detailschange` 維護；
+  Mega 形態以 species_id 回查基礎形態。
 
 ```
 python data/scripts/test_parse_replay.py      # 離線單元測試
@@ -62,11 +82,21 @@ showteam → `MonConfig`（OTS 能力點數 null 時用 `assume_evs` 全 0，
 的 target 類別顯式填 target_side/slot，其餘由 C 引擎自解）、擊倒替換 →
 `replace_apply` + `replace_commit`。每回合後以 replay log 的 HP 百分比
 （Champions floor 語意）交叉驗證模擬 active HP，不一致即停止該場並記
-reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 showteam）
-回傳 `status="no_showteam"` 略過。
+reason（避免 EV 未知或引擎機制缺口污染後續狀態）。
 
-已知近似：能力點數全 0、PRNG seed 由 replay_id 衍生、模擬器未支援機制
-（Commander、Weather Ball 動態屬性/威力等）→ 嚴格 `--hp-tolerance 0`
+**CTS 隊伍重建（2026-12-21）**：無 showteam 時以 `|poke|` 建 6 隻
+`MonConfig`（`build_cts_sets`），招式/道具/特性/太晶由 `reveal_events`
+全場重建：招式槽序 = 首次使用順序（最多 4）、未知性格＝中性 Serious、
+EV 用 `assume_evs`、IV 31、未知欄位維持 0。`RevealTracker` 在每回合
+決策前依 `turn < t` 的 reveal 位元寫入 `state_before.revealed_moves`
+（bits0..3 招式、bit4 道具、bit5 特性、bit6 太晶；C 引擎尚未事件驅動
+寫入），供 `sim.encode(..., is_ots=False)` 遮蔽對手。無 poke/showteam
+回 `status="no_team"`。
+
+已知近似：能力點數全 0、CTS 性格中性、CTS 未揭示欄位為 0、CTS 己方
+視角以全場 reveal 近似（log 未必揭露玩家全部配置）、PRNG seed 由
+replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disable
+選招、Weather Ball 動態屬性/威力等）→ 嚴格 `--hp-tolerance 0`
 下 7 場 OTS 皆於前 1–2 回合 hp mismatch 停損（EV 全 0 近似主導）。
 
 **BC 資料集重建模式（`--resync` + `on_turn`，2026-12-20）**：
@@ -86,29 +116,42 @@ reason（避免 EV 未知或引擎機制缺口污染後續狀態）。CTS（無 
 - 實測 102 場（7 OTS）：`--hp-tolerance 100 --resync` → **ok=7/7、
   turns_simulated=49/49**（空槽警告與 pivot/revive 警告記於 report
   warnings；winner_sim 近似不可靠，訓練標籤以 log winner 為準）。
+- 實測 95 場 CTS（2026-12-21）：`--hp-tolerance 100 --resync` →
+  **ok=92/95、turns_simulated=672/683（98.4%）**、reveal
+  unknown/overflow/conflict 全 0。3 場停損：1 場開局前棄權（0 回合）、
+  1 場 Illusion/Zoroark（模擬器不支援，turn 1 停）、1 場 Encore 強制
+  Fake Out 第二回合（C 引擎依 request 驗證回 rc=-3，turn 4 停，收前 3 回合）。
 
 ## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
 
-把 OTS replay 經 `parse_replay` → `replay_to_sim.simulate_replay(..., resync=True,
+把 OTS/CTS replay 經 `parse_replay` → `replay_to_sim.simulate_replay(..., resync=True,
 on_turn=...)` 重建為訓練集 `bc_npz_v1`：每回合每視角一列，觀測 = C 層
-`sim.encode`（`ids` int32[234] / `floats` float32[336]，schema 1；OTS
-`is_ots=1`），標籤 = log 實際動作（雙槽 kind/move_slot/switch_idx/視角相對
+`sim.encode`（`ids` int32[234] / `floats` float32[336]，schema 1），
+標籤 = log 實際動作（雙槽 kind/move_slot/switch_idx/視角相對
 target/mega/tera）＋ `sim.legal_actions` 合法遮罩＋log winner（視角相對
-win）。欄位契約與訓練端見 `training/bc/README.md`。
+win）＋ `is_ots`（1=OTS 0=CTS，僅後設供分模式指標，不輸入網路）。
+`--obs-mode auto|ots|cts|both`：auto 依 replay 有無 showteam 判模式；
+`both` 每決策點同時產出 OTS 與 CTS 遮罩視角（對 OTS 場次為增廣，預設
+關閉）。欄位契約與訓練端見 `training/bc/README.md`。
 
-近似軌跡（`meta_json.approximations` 必註明）：OTS EV 全 0、PRNG seed =
-crc32(replay_id)、resync 以 log HP% 對齊 active、pivot 換人近似、模擬器
-未支援機制。預設只收 `status=="ok"` 的完整重播；`--include-partial` 容許
-stopped 場次已成功 step 的回合。`--val-frac` 切分在訓練端以 replay 為單位。
+近似軌跡（`meta_json.approximations` 必註明）：OTS EV 全 0、CTS 性格
+中性/未揭示欄位 0/己方全場 reveal 近似、PRNG seed = crc32(replay_id)、
+resync 以 log HP% 對齊 active、pivot 換人近似、模擬器未支援機制。預設
+只收 `status=="ok"` 的完整重播；`--include-partial` 容許 stopped 場次
+已成功 step 的回合。`--val-frac` 切分在訓練端以 replay 為單位。
 
 ```
 python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
     --out data/datasets/bc_v1.npz --hp-tolerance 100
-python data/scripts/test_build_bc_dataset.py     # 4 tests 離線單元測試
+python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
+    --out data/datasets/bc_v1_mixed.npz --include-partial
+python data/scripts/test_build_bc_dataset.py     # 5 tests 離線單元測試
 ```
 
-實測 102 場（7 OTS）：`samples=98`（49 回合 × 2 視角）、`accepted_replays=7`、
-`skipped=0`；所有玩家動作均落在合法遮罩內（167/167）。
+實測 102 場（7 OTS + 95 CTS，2026-12-21）：`--include-partial` →
+`samples=1442`（OTS 98 + CTS 1344）、`accepted_replays=100`、`turns_simulated=721/732`
+（OTS 49/49、CTS 672/683）、`skipped=2`（棄權 0 回合、Illusion turn 1 停）、
+reveal unknown/overflow/conflict 全 0；玩家動作 2345/2345 落於合法遮罩。
 
 ## 效果層校準案例（`scripts/gen_multiturn_cases.mjs`，M3e）
 

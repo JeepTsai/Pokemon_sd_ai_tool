@@ -9,7 +9,10 @@ on_turn=…) → 每回合以 C 層 sim.encode（SIM_OBS_SCHEMA_VERSION=1）編�
 
 每個樣本 = 一回合中「某一方視角」的決策點：
     - 觀測：ids int32[234]、floats float32[336]（encode.h schema 1；
-      己方 = ally 在前、對手 foe 在後；OTS 模式 is_ots=1）。
+      己方 = ally 在前、對手 foe 在後；is_ots 欄位 = 1 表 OTS、0 表 CTS）。
+      觀測模式（--obs-mode）：auto（依 replay 有無 showteam 自動判 OTS/CTS）／
+      ots／cts／both（每決策點同時產出 OTS 與 CTS 遮罩視角；OTS 場次的 CTS
+      視角為增廣，預設關閉）。
     - 動作標籤（該方雙槽）：
         action_kind[s]      0=NONE 1=MOVE 2=SWITCH（JointAction.kind）
         action_move_slot    0..3（MOVE；否則 255）
@@ -20,12 +23,18 @@ on_turn=…) → 每回合以 C 層 sim.encode（SIM_OBS_SCHEMA_VERSION=1）編�
     - 合法遮罩（sim.legal_actions）：legal_move_mask[s]（bits0..3）、
       legal_switch_mask[s]（bits0..5）、legal_mega_mask、legal_tera_mask。
     - 後設：perspective、turn、win（1 勝 0 負 -1 未知，視角相對）、
-      replay_idx（指到 replay_ids）。
+      replay_idx（指到 replay_ids）、is_ots（1=OTS 0=CTS）。
+
+CTS 模式（無 showteam）：以 `|poke|` 建 6 隻 MonConfig，招式/道具/特性/
+太晶由 log reveal 事件重建（招式槽序 = 首次使用順序）；每回合決策前依
+「本回合前已 reveal」設定 state_before.revealed_moves（供 encode 對
+foe_cts 遮蔽；C 引擎尚未事件驅動寫入）。未公開性格→中性、EV 全 0 近似。
 
 近似（必記於 meta_json，不可當精確還原）：OTS EV 全 0（assume_evs）、
 PRNG seed=crc32(replay_id)、resync 以 log HP 對齊 active、pivot 換人近似、
-模擬器未支援機制（Commander 等）。預設只收 status=="ok" 的完整重播；
-`--include-partial` 容許 stopped 場次已成功重播的回合。
+CTS 未揭示欄位維持 0 與己方全場 reveal 近似、模擬器未支援機制（Commander
+等）。預設只收 status=="ok" 的完整重播；`--include-partial` 容許 stopped
+場次已成功重播的回合。
 
 CLI：
   python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
@@ -76,6 +85,7 @@ _ARRAY_FIELDS = {
     "legal_tera_mask": np.uint8,
     "win": np.int8,
     "replay_idx": np.int32,
+    "is_ots": np.uint8,
 }
 
 
@@ -139,16 +149,18 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
         "legal_tera_mask": int(mask.tera_mask),
         "win": win,
         "replay_idx": replay_idx,
+        "is_ots": 1 if is_ots else 0,
     }
 
 
 def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0), hp_tolerance: int = 100,
-                    is_ots: bool = True) -> tuple:
+                    obs_modes=(True,)) -> tuple:
     """單一 replay → (rows: list[dict], report: dict)。
 
     使用 resync=True 的近似重建；只收 step rc==0 的回合。winner 標籤取
-    log winner（模擬 winner 近似不可靠）。"""
+    log winner（模擬 winner 近似不可靠）。obs_modes 可含多個 is_ots
+    （例如 (True, False) 同時產生 OTS 與 CTS 遮罩視角）。"""
     winner = parsed.get("winner")
     winner_side = 0 if winner == "p1" else (1 if winner == "p2" else -1)
     rows = []
@@ -157,8 +169,9 @@ def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
         if int(rec.get("rc", 0)) != 0:
             return
         for persp in (0, 1):
-            rows.append(_row_from_turn(rec, sim, persp, is_ots,
-                                       winner_side, 0))
+            for is_ots in obs_modes:
+                rows.append(_row_from_turn(rec, sim, persp, is_ots,
+                                           winner_side, 0))
 
     report = r2s.simulate_replay(
         parsed, sim, tables, assume_evs=assume_evs,
@@ -202,12 +215,31 @@ def _pack_rows(rows: list, replay_ids: list, replay_turns: list,
     return out
 
 
+def _obs_modes_for(parsed: dict, obs_mode: str) -> tuple:
+    """每場 replay 要產生的觀測模式（is_ots bool tuple）。"""
+    base = bool(parsed.get("ots"))
+    if obs_mode == "auto":
+        return (base,)
+    if obs_mode == "ots":
+        return (True,)
+    if obs_mode == "cts":
+        return (False,)
+    if obs_mode == "both":
+        return (True, False)
+    raise ValueError(f"obs_mode 不合法：{obs_mode!r}")
+
+
 def build_dataset(paths: list, sim: Optional[Sim] = None,
                   assume_evs=(0, 0, 0, 0, 0, 0), hp_tolerance: int = 100,
-                  is_ots: bool = True, max_replays: int = 0,
+                  obs_mode: str = "auto", max_replays: int = 0,
                   include_partial: bool = False,
                   min_turns: int = 1) -> tuple:
-    """解析全部輸入 → (npz dict, stats dict)。"""
+    """解析全部輸入 → (npz dict, stats dict)。
+
+    obs_mode：auto（OTS 場→is_ots=True、CTS 場→False）／ots／cts／
+    both（每決策點同時產出 OTS 與 CTS 遮罩視角）。"""
+    if obs_mode not in ("auto", "ots", "cts", "both"):
+        raise ValueError(f"obs_mode 不合法：{obs_mode!r}")
     tables = r2s.StaticTables()
     own_sim = sim is None
     if own_sim:
@@ -216,9 +248,13 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     replay_ids = []
     replay_turns = []
     stats = {
-        "games": 0, "ots": 0, "no_showteam": 0, "skipped": 0,
+        "games": 0, "ots": 0, "cts": 0, "no_team": 0, "skipped": 0,
         "accepted_replays": 0, "samples": 0, "turns_simulated": 0,
-        "turns_total": 0, "reasons": {},
+        "turns_total": 0, "reasons": {}, "obs_mode": obs_mode,
+        "mode_samples": {"ots": 0, "cts": 0},
+        "augmented_ots_replays": 0,
+        "reveal": {"unknown_species": 0, "unknown_value": 0,
+                   "move_overflow": 0, "conflicts": 0},
     }
     try:
         for path in paths:
@@ -227,14 +263,31 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                     break
                 stats["games"] += 1
                 parsed = pr.parse_replay_record(rec)
-                if not parsed.get("ots") or \
-                        not parsed.get("showteam", {}).get("p1"):
-                    stats["no_showteam"] += 1
+                has_showteam = (bool(parsed.get("ots"))
+                                and bool(parsed.get("showteam", {}).get("p1"))
+                                and bool(parsed.get("showteam", {}).get("p2")))
+                poke = parsed.get("poke", {})
+                has_poke = bool(poke.get("p1")) and bool(poke.get("p2"))
+                if not has_showteam and not has_poke:
+                    stats["no_team"] += 1
                     continue
-                stats["ots"] += 1
+                if parsed.get("ots"):
+                    stats["ots"] += 1
+                else:
+                    stats["cts"] += 1
+                modes = _obs_modes_for(parsed, obs_mode)
+                if parsed.get("ots") and False in modes:
+                    stats["augmented_ots_replays"] += 1
                 rows, rep = collect_episode(
                     parsed, sim, tables, assume_evs=assume_evs,
-                    hp_tolerance=hp_tolerance, is_ots=is_ots)
+                    hp_tolerance=hp_tolerance, obs_modes=modes)
+                rs = rep.get("reveal_stats")
+                if isinstance(rs, dict):
+                    for k in stats["reveal"]:
+                        v = rs.get(k, 0)
+                        if isinstance(v, list):
+                            v = len(v)
+                        stats["reveal"][k] += int(v)
                 stats["turns_simulated"] += rep["turns_simulated"]
                 stats["turns_total"] += rep["turns_total"]
                 ok = (rep["status"] == "ok"
@@ -260,21 +313,47 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     finally:
         if own_sim:
             sim.shutdown()
+    n_ots = sum(1 for r in rows_all if int(r["is_ots"]) == 1)
+    n_cts = len(rows_all) - n_ots
+    stats["mode_samples"] = {"ots": n_ots, "cts": n_cts}
+    approximations = [
+        "OTS showteam evs/ivs 未公開 → assume_evs（預設全 0）",
+        "PRNG seed = crc32(replay_id)（非實機亂數）",
+        "resync=True：以 log HP% 對齊 active hp、log 驅動擊倒/替換",
+        "pivot 換人（Flip Turn/U-turn 等）近似直接換 active",
+        "winner 標籤取 log winner；模擬 winner 近似不可靠",
+    ]
+    if stats["cts"] or n_cts:
+        approximations += [
+            "CTS 無 showteam：招式/道具/特性/太晶由 log reveal 重建"
+            "（未使用/未觸發欄位維持 0；性格中性、EV 全 0 近似）",
+            "CTS 己方視角：己方配置以全場 reveal 近似（log 未必揭露"
+            "玩家全部配置）",
+            "CTS 對手視角：revealed_moves 依當回合前 log reveal 遮罩"
+            "（C 引擎尚未事件驅動寫入，由管線逐回合設定）",
+        ]
+    if stats["augmented_ots_replays"]:
+        approximations.append(
+            "含 OTS 場次之 CTS 遮罩增廣視角（reveal 時序與未揭露欄位近似）")
+    if n_ots and n_cts:
+        is_ots_meta = "mixed"
+    elif n_ots:
+        is_ots_meta = True
+    elif n_cts:
+        is_ots_meta = False
+    else:
+        is_ots_meta = None
     meta = {
         "format": DATASET_FORMAT,
         "obs_schema_version": OBS_SCHEMA_VERSION,
         "created_unix": int(time.time()),
-        "is_ots": bool(is_ots),
+        "obs_mode": obs_mode,
+        "is_ots": is_ots_meta,
+        "mode_counts": {"ots": int(n_ots), "cts": int(n_cts)},
         "assume_evs": [int(x) for x in assume_evs],
         "hp_tolerance": int(hp_tolerance),
         "source_paths": [os.path.basename(str(p)) for p in paths],
-        "approximations": [
-            "OTS evs/ivs 未公開 → assume_evs（預設全 0）",
-            "PRNG seed = crc32(replay_id)（非實機亂數）",
-            "resync=True：以 log HP% 對齊 active hp、log 驅動擊倒/替換",
-            "pivot 換人（Flip Turn/U-turn 等）近似直接換 active",
-            "winner 標籤取 log winner；模擬 winner 近似不可靠",
-        ],
+        "approximations": approximations,
         "obs_id_dim": OBS_ID_DIM,
         "obs_float_dim": OBS_FLOAT_DIM,
         "team_size": TEAM_SIZE,
@@ -300,6 +379,10 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--hp-tolerance", type=int, default=100,
                     help="HP 百分比容差（resync 模式預設 100＝必對齊）")
     ap.add_argument("--assume-evs", default="0,0,0,0,0,0")
+    ap.add_argument("--obs-mode", default="auto",
+                    choices=("auto", "ots", "cts", "both"),
+                    help="auto=依 replay 是否 OTS 選 is_ots；ots/cts/both="
+                         "強制或雙視角（both 對 OTS 場次另產 CTS 遮罩增廣）")
     ap.add_argument("--max-replays", type=int, default=0)
     ap.add_argument("--min-turns", type=int, default=1)
     ap.add_argument("--include-partial", action="store_true",
@@ -313,8 +396,8 @@ def main(argv: Optional[list] = None) -> int:
         ap.error("--assume-evs 須為 6 個逗號分隔整數")
     npz, stats = build_dataset(
         args.paths, assume_evs=assume_evs, hp_tolerance=args.hp_tolerance,
-        max_replays=args.max_replays, include_partial=args.include_partial,
-        min_turns=args.min_turns)
+        obs_mode=args.obs_mode, max_replays=args.max_replays,
+        include_partial=args.include_partial, min_turns=args.min_turns)
     save_dataset(npz, args.out)
     print("[bc] " + json.dumps(stats, ensure_ascii=False, sort_keys=True))
     print(f"[bc] wrote {args.out} samples={npz['ids'].shape[0]} "

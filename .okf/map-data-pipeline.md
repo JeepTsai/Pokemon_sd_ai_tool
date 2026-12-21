@@ -101,3 +101,22 @@ header → 重跑校準產生器 → make test）。
   2 slot query）、合法遮罩、replay 分組 train/val、定時原子 checkpoint
   含 optimizer/scheduler/scaler/RNG state 與 `--resume latest` 斷點續訓。
   本機只准 `py_compile`；雲端送出前必過 code-reviewer。
+- CTS（無 showteam）支援（2026-12-21）：`parse_replay` 收集 `reveal_events`
+  （招式/道具/特性/太晶，附當下 active 物種與回合），`replay_to_sim.
+  build_cts_sets` 以 `poke` + 全場 reveal 建 6 隻 `MonConfig`（招式槽序 =
+  首次使用順序；未知性格 Serious、EV `assume_evs`、未揭示欄位 0），
+  `RevealTracker` 每回合決策前依 `turn < t` 寫入 `state_before.
+  revealed_moves`（bits0..3 招式、bit4 道具、bit5 特性、bit6 太晶），
+  `sim.encode(..., is_ots=False)` 遮蔽 foe。資料集新增 `is_ots` 欄與
+  `--obs-mode auto|ots|cts|both`（both = OTS 場次另產 CTS 遮罩增廣，預設
+  關）；訓練端驗證另輸出 `ots_*`/`cts_*` 分模式指標。
+- CTS reveal 陷阱（修 bug 收斂）：`Protect` 是保護類招式通用 volatile 名
+  （Spiky Shield/King's Shield 的 `-singleturn`/`-activate` 也報 Protect）
+  → 不可當額外招式揭露；`-singleturn`/`-start` 的 `[of]` 是施加者/擁有者
+  （Helping Hand、Yawn），不是 args[0] 目標；Mega 形態特性（dex `isMega`）
+  不可當基礎特性（模擬器 `exec_mega` 自表切換）；`|drag|`（強制換人）歸
+  pivot 替換；Illusion/Zoroark 物種變形與 Encore 強制已失效招（C 引擎
+  request 驗證回 rc=-3）屬模擬器未支援限制，已記入 meta approximations。
+- 實測 2026-12-21：95 場 CTS `--resync` → ok=92/95、turns=672/683
+  （98.4%）；全 102 場（7 OTS + 95 CTS）`--include-partial` →
+  samples=1442（OTS 98 + CTS 1344）、合法動作 2345/2345。
