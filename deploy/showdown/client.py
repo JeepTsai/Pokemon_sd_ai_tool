@@ -154,6 +154,15 @@ class BattleSession:
                     continue
                 if req.get("wait"):
                     continue
+                if (req.get("teamPreview")
+                        and not self.client.team_order_debug):
+                    # Wait briefly for |showteam| lines (OTS) before choosing;
+                    # otherwise the first preview request arrives before the
+                    # server emits opponent team sheets and we fall back to
+                    # |poke| typing-only preview.
+                    asyncio.create_task(
+                        self._deferred_team_preview(req))
+                    continue
                 self._on_request(req)
             elif line.startswith("|error|"):
                 self._on_error(line)
@@ -170,6 +179,24 @@ class BattleSession:
                 self.ended = True
                 self.result = "draw"
                 self.client.on_battle_end(self)
+
+    async def _deferred_team_preview(self, req):
+        our_sid = (req.get("side") or {}).get("id") or "p1"
+        opp_sid = "p2" if our_sid == "p1" else "p1"
+        wait_s = float(getattr(self.client, "preview_ots_wait", 5.0))
+        deadline = time.monotonic() + max(0.0, wait_s)
+        rejected_msg = "An opponent has already rejected open team sheets"
+        while time.monotonic() < deadline and not self.ended:
+            has_opp_sets = any(
+                ln.startswith(f"|showteam|{opp_sid}|") for ln in self.lines)
+            if has_opp_sets:
+                break
+            if any(rejected_msg in ln for ln in self.lines):
+                break
+            await asyncio.sleep(0.05)
+        if self.ended:
+            return
+        self._on_request(req)
 
     # ---- request 處理 -------------------------------------------------
     def _agent_side(self, req) -> int:
@@ -299,7 +326,7 @@ class ShowdownClient:
                  websocket_url: str = WEBSOCKET_URL,
                  search_timeout: float = 300.0, verbose: bool = True,
                  dry_run: bool = False, team_order=None,
-                 format_title: str = ""):
+                 format_title: str = "", preview_ots_wait: float = 5.0):
         self.agent = agent
         self.packed_team = packed_team
         self.format_id = format_id
@@ -313,6 +340,7 @@ class ShowdownClient:
         self.dry_run = dry_run
         self.team_order_debug = team_order
         self.format_title = format_title or format_id
+        self.preview_ots_wait = float(preview_ots_wait)
         self.model_label = getattr(agent.policy, "label", None) or \
             ",".join(getattr(agent.policy, "onnx_paths", []) or [])
         self.ws = None

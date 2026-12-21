@@ -442,9 +442,12 @@ def choose_force_switch(request: dict, agent=None, lines=None,
                 pick = ri
                 break
         if pick is None:
-            if parts:
-                break
-            return None
+            if not parts:
+                return None
+            # Doubles: both active fainted but only one bench mon left.
+            # Showdown expects one action per switchFlag slot -> use pass.
+            parts.append("pass")
+            continue
         used.add(pick)
         parts.append(f"switch {pick + 1}")
     if not parts:

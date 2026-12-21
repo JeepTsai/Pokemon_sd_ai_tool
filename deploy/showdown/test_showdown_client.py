@@ -350,6 +350,21 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertEqual(choose_force_switch(req), "switch 3")
         req["forceSwitch"] = [True, True]
         self.assertEqual(choose_force_switch(req), "switch 3, switch 5")
+        # Both active fainted, only one living bench -> switch X, pass
+        req_one = {
+            "forceSwitch": [True, True],
+            "side": {"id": "p1", "pokemon": [
+                {"ident": "p1: A", "details": "A, L50", "active": True,
+                 "condition": "0 fnt"},
+                {"ident": "p1: B", "details": "B, L50", "active": True,
+                 "condition": "0 fnt"},
+                {"ident": "p1: C", "details": "C, L50", "active": False,
+                 "condition": "80/100"},
+                {"ident": "p1: D", "details": "D, L50", "active": False,
+                 "condition": "0 fnt"},
+            ]},
+        }
+        self.assertEqual(choose_force_switch(req_one), "switch 3, pass")
         req2 = dict(req)
         req2["forceSwitch"] = [False, True]
         self.assertEqual(choose_force_switch(req2), "switch 3")

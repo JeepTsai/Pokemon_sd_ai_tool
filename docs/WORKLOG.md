@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Live fix3 3W-9L 除錯：forceSwitch `pass` 修正＋team preview 等待 OTS showteam
+
+- **live fix3（v34 + team382_raichu_fakeout，12 場）**：**3W-9L**（audit 66 decisions、mirror fail 1、error_retry 2）。整體表現仍不理想；本批暴露兩個 client 流程 bug：
+  1. **forceSwitch 雙倒但只剩 1 隻後備**：`choose_force_switch` 回單一 `switch X`，Showdown 要求 `[switchFlag, switchFlag]` 每槽一個動作 → `[Invalid choice] Incomplete choice: switch 4 - missing other pokemon`；修成不足時補 `"pass"` → `switch X, pass`，並加 unit test。
+  2. **Team preview request 早於 `|showteam|`**：Showdown 在 `|request|teamPreview` 時尚未送出 OTS `|showteam|`，`choose_team_preview` 當下只看到 `|poke|`，整批 live 實際都走 species-only fallback，沒有用到新的 Aerilate/OTS preview（例如對 HospitalityCheck 仍選 Sneasler+Rillaboom lead）。修成 `BattleSession._deferred_team_preview`：收到 teamPreview 先等最多 5 秒（`preview_ots_wait`），收到對手 showteam 或 OTS rejected 就立即 CHOOSE；無 OTS 才 fallback。線下重放同一場用完整 showteam 應選 Raichu + Sneasler。
+- **自動化**：每小時 watcher `aut_2996651340017oZ5F61jNUuTov` 首次手動下載 118 筆 >=1500 replay（`showteam=0`，目前公開 replay 全 CTS）；每 6 小時分析 subagent `aut_29968a52e001wgNjKoWUdK0Rrw`，用新增 `audit_recent_replays.py` 抽最新高分 replay→NPZ→human audit。
+- **驗證**：`test_showdown_client.py` 15 tests OK（新增 `switch 3, pass` 測試）；`audit_replays.py`／`audit_human_replays.py`／`audit_recent_replays.py`／`watch_replays.py` 已實測可跑；fix3 batch 已用 audit script 跑完 66 decisions（舊 Fake Out 錯誤已不再大量出現）。
+- **變更檔案**：`deploy/showdown/{client,agent,test_showdown_client}.py`、`data/scripts/{audit_replays,audit_human_replays,watch_replays,audit_recent_replays}.py`、`deploy/inference/policy.py`（allowed_team_indices）、`.okf/{map-data-pipeline,oracle-notes}.md`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：需再跑乾淨 live batch 驗證 deferred preview + forceSwitch 修正後勝率；公開高 rating replay 全 CTS，OTS 對局需靠天梯/訓練資料；6 小時 audit subagent 下次 06:21。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-22｜6 小時高分 replay 分析 subagent 排程（automation）
 
 - 新增 `data/scripts/audit_recent_replays.py`：從 `replay_index.sqlite` 撈最近
@@ -22,7 +35,7 @@
     統計與優先問題；下次 06:21（Asia/Taipei）。
 - 待辦：live fix3 batch 結果回填；新下載 partial replay 需注意 build_bc_dataset
   的 `--include-partial` 可能略影響樣本統計。
-- **Commit**：（本 commit）
+- **Commit**：6a5410e（本批）
 
 ---
 
