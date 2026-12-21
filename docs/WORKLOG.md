@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜6h replay audit automation 恢復＋補跑 06:21 漏掉的一輪
+
+- 事件：`high-elo-replay-audit-subagent-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`）於 06:21 執行失敗（"The creating session's location is no longer in its project"）被暫停；已用 automation resume 重新啟用，下次 12:21（每 6 小時，到期 12/29）。
+- 手動補跑 `data/scripts/audit_recent_replays.py --since-hours 6 --min-rating 1500 --max-replays 150 --onnx bc_v34.onnx`：
+  - 新下載 346 場（1500–1738；3 場 has_showteam），抽 150 場、接受 149 場 → 2,224 samples（CTS 2,212 / OTS 12）。
+  - v34 action acc：all 0.5643、CTS 0.5666、OTS 0.1579（OTS 僅 ~19 samples，不具代表性）；1450-1599 0.5633、1600-1699 0.5663、>=1700 0.5481（n=66）。
+  - 人類行為：Protect 433（12.6%）、repeat-protect 24、Switch 404（11.7%）、Fake Out 138；Fake Out heuristic target mismatch 60/138 = 43.5%（例：rating 1738/1700/1656 等）。
+  - 報告：`C:\Users\jepk0\AppData\Local\Temp\opencode\replay_audit_6h\20261222_062154\human_audit.md`。
+- 觀察：新下載高分 replay 仍幾乎全 CTS；Fake Out mismatch 高但可能部分為同分目標/heuristic 定義，後續需抽樣判別真錯誤或加入 Fake Out target 訓練/audit 改進。
+- **變更檔案**：`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v36 通用訓練＋rare_tactic_eval＋tactic_matrix 24 scenario 基線
 
 - 重建 BC 資料：`data/scripts/build_bc_dataset.py` 全量 2747 場 replay（含新抓 199 場 rating>=1500、--obs-mode both、--infer-stat-points）→ `data/datasets/bc_v2_mixed_aux_sp.npz`：2,692 replays、44,780 samples（OTS 7,988 / CTS 36,792）；ally-target explicit 僅 225 slots（ally damaging 80）。
