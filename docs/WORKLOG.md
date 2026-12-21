@@ -19,7 +19,7 @@
 - **決策**：**升 PPO iter60 為 v32 checkpoint**。`checkpoints/bc_v1_mixed/` 備份 `best_v31.pt`/`latest_v31.pt`（12,033,401B），`best.pt`/`latest.pt` 更新為 PPO iter60（11,740,119B）；ONNX 在 temp `kaggle_export/output_ppo2/bc_v32.onnx`（4,227,375B，輸入 ids/floats/is_ots/move_damage，輸出含 foe_move）。
 - **變更檔案**：`training/selfplay/train_ppo.py`（新）、`deploy/eval/gate.py`（新）、`deploy/eval/eval_cts_tech.py`、`.opencode/plans/004-self-play-rl.md`。
 - **待辦 / 風險**：PPO rollout/評估仍未啟用 mega/tera；未跑 PPO checkpoint 的 human val（PPO 僅吃自對戰資料，強度以 gate 為準）；下步可做 league（對手池含 v31/歷史 checkpoint）、critic 校準，或寫 Showdown WebSocket client 做真實天梯驗證與資料回流。
-- **Commit**：<待填>。
+- **Commit**：`8e2207d`。
 
 ---
 
