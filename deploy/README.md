@@ -32,7 +32,8 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   `damage` 模式＝純傷害分數；非攻擊招/友方輔助招 fallback target head；
   CTS 模式停用以避免洩漏未揭示配置）。
   - 同模型 v27 對照（A 啟用 vs B 純 target head，OTS meta 池 50 matchups
-    ＝200 場）：weight 0.25→**63.0%**、0.5→58.5%、1.0→**66.5%**；
+    ＝200 場）：weight 0.25→**63.0%**、0.5→58.5%、1.0→**66.5%**（seed 401）、
+    1.0 另 seed 402→**59.5%**（119–79–2；兩 seed 合計 252/400＝**63.0%**）；
     25 matchups：weight 0.5→73%、2.0→66%；純 `damage` 僅 22%（不採用）。
     → 推薦 `blend` weight 1.0。
 

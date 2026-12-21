@@ -97,7 +97,8 @@
   以 C `sim_damage_preview` 算每個顯式目標招候選的 `hit×min(dmg/hp,1)
   +0.25×guaranteed_KO −0.10×overkill 飽和`，與模型 `target_logits` 混合
   （`target_logit + W×damage_score`）重排目標。同模型 v27 對照（OTS meta 池
-  50 matchups＝200 場）：W=0.25→63.0%、W=0.5→58.5%、W=1.0→**66.5%**；
+  50 matchups＝200 場）：W=0.25→63.0%、W=0.5→58.5%、W=1.0→**66.5%**
+  （seed 401；seed 402 另驗 59.5%，兩 seed 合計 252/400＝**63.0%**）；
   純 damage 僅 22%（棄用）。推薦 blend W=1.0，已加入 `deploy/eval/eval_meta.py`
   （`--a-target-mode blend --a-damage-weight 1.0`）；待移植到正式推論端。
   下一輪：把淺層搜尋擴展到 move 候選／聯合動作（須 ablation 證實增益）、
