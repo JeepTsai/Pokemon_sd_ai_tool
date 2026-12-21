@@ -15,7 +15,7 @@
 - **判讀**：client/預覽/錯誤處理 bug 已排除；目前仍是模型決策品質與人類 meta 適應問題（累計新 policy live 批次：5-5、3-9、5-7，樣本小且對手不同，勝率仍未達升級線）。
 - **待辦**：用 6 小時 subagent 的新高分 replay audit 找決策偏差；分析 fix4 敗場（AgentCho 多次、HospitalityCheck、MelvinBot 等）；評估 v35 / 重新訓練或更強 policy。
 - **變更檔案**：僅 WORKLOG（本輪測試無 code 變更）。
-- **Commit**：（本 commit backfill）
+- **Commit**：`cc5605f`（本批）
 
 ---
 
