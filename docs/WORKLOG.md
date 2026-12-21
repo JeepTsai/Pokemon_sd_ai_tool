@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜首次真實 Reg M-D 天梯對局（MDBotVGC 0–1）＋Champions Stat Points 修正
+
+- **帳號決定**：註冊 Showdown 帳號 **MDBotVGC**（via `https://pokemonshowdown.com/api/register`，驗證 `/api/login` assertion OK）；密碼產生存於 gitignored `.env.showdown`（`.env.*` 已 ignore；**不進 git、不寫日誌**）。`deploy/showdown/play.py` 於環境變數未設時自動讀 `.env.showdown`；新增 `--guest` 供本地測試。
+- **重大發現（Champions Stat Points）**：Reg M-D 規則不是主線 EV（252/510），而是 Champions Stat Points（每項 ≤32、總 66）；Showdown packed `evs` 欄位與 C 模擬器 `statcalc.c` 都直接當點數（HP=base+點+75、其他=base+點+20）。先前 meta pool EV=0 與初次 `assign_ev_spreads` 用 252 都被 master 伺服器 `/vtm` 拒絕（`>32 Stat Points`、`508 EVs`）。已修正 `deploy/showdown/team.py`：`assign_ev_spreads()` 產生合法 32 主攻/32 速/2 HP（或慢速 32 HP/32 主攻/2 防）；team0/1 通過 `/vtm gen9championsvgc2026regmd`。
+- **鏡像**：`mirror.py` 我方一律以實際提交配置（含 Stat Points）覆寫；OTS showteam 隱藏 SP，對我方/對手用 species/nature 推估 32/32/2（`_default_spread_for_set`），使 C 實算能力值貼近實戰。注意離線 v32 訓練/評估資料當時以 SP=0 近似，實戰 SP>0 存在分佈偏移（待 v33 SP-aware 重訓）。
+- **本地驗證**：7 unit tests OK；本地 master 雙 guest（`--guest`，prior + Stat Points）完整對局跑通且鏡像覆寫正常；replay_to_sim/parse tests 19/11 OK（前次）。
+- **首次真實天梯（`data/raw/showdown_live/live_first.jsonl`，gitignored）**：
+  - 對手 `Lux Prima` 拒絕 OTS（log 無 `|showteam|`）→ 自動切 CTS fallback：我方完整配置覆寫＋`is_ots=False`；全程 9 個決策 `sim_ok=True`、`sim_source=model`（驗證 CTS fallback 在真實伺服器可用）。
+  - Mega prior 正常：t1 `move hypervoice mega`（Mega Salamence）；t2–t6 正常出招、2 次 `forceSwitch` 正常；6 回合後落敗（winner Lux Prima），帳號 elo 1000（0W–1L）。
+  - 記錄含完整 replay log（199 行）與 bot decisions；`.gitignore` 新增 `data/raw/showdown_live/`。
+- **變更檔案**：`.gitignore`、`deploy/showdown/{team,mirror,play}.py`、`deploy/showdown/README.md`、`.opencode/plans/005-showdown-live-client.md`。
+- **待辦 / 分析**：
+  1. SP-aware 重訓 v33：離線資料/PPO/AWR 的 showteam SP 應以推估配點而非 0（或至少評估 SP 分佈偏移），並加入 action-conditioned Mega head。
+  2. 檢討首敗 replay（隊伍/首發 heuristic、CTS 重建精度、Stat Points 分佈）；再跑多場天梯收集真實 replay 回流 `build_bc_dataset`。
+  3. team preview heuristic 目前只用 BST/屬剋/功能招，後續可用 policy value 或 meta lead 統計改善；可考慮自組 SP/招式更佳的 meta 隊伍。
+- **Commit**：<待填>。
+
+---
+
 ## 2026-12-21｜Showdown WebSocket client＋Mega 時機修正（招式條件 prior，非 always）：本地實戰跑通；v32 prior 仍勝 v31
 
 - **背景／發現**：Reg M-D 屬 Open Team Sheets（Showdown `Open Team Sheets` 需雙方 `/acceptopenteamsheets` 才有 `|showteam|`）；200 場 replay 中 189 場用 Mega。原 PPO r2／eval／client 全強制 `mega=0`，v32 的 mega head 校準漂移（thr0 recall v31 20.8% → v32 11.2%）；但 `always Mega` 會錯過保留 Mega 時機（人類可 Mega 且出招時 71.6% 選 Mega；不 Mega 最大宗為 Protect 679/1434、Detect、Spiky Shield 等保護招，亦含保留威嚇/避雷針/天氣/氣象球情境）。

@@ -101,6 +101,13 @@ class StaticNames:
             dex = json.load(fp)
         self.natures = [str(n.get("name") or n.get("id") or "")
                         for n in dex.get("natures", [])]
+        _stat_idx = {"atk": 1, "def": 2, "spa": 3, "spd": 4, "spe": 5}
+        self.nature_mods = []
+        for nat in dex.get("natures", []):
+            self.nature_mods.append((
+                _stat_idx.get(pr.to_id(nat.get("plus") or ""), -1),
+                _stat_idx.get(pr.to_id(nat.get("minus") or ""), -1),
+            ))
         # type_chart[def][atk]
         chart = [[1.0] * 19 for _ in range(19)]
         mp = {0: 1.0, 1: 2.0, 2: 0.5, 3: 0.0}
@@ -140,6 +147,50 @@ class StaticNames:
     def species_name_of_cfg(self, cfg) -> str:
         return self.species.get((int(cfg.species_id),
                                  int(cfg.forme_id)), "")
+
+
+def assign_ev_spreads(team_dicts, names: StaticNames) -> list[dict]:
+    """為 meta 隊伍產生合法的 Champions Stat Points 配點（0..32/項、總 66）。
+
+    注意 Reg M-D 是 Champions 規則：MonConfig `evs`／Showdown packed `evs` 欄位
+    存的是 Stat Points（C 模擬器 statcalc.c：HP=base+點+75、其他=base+點+20），
+    不是主線 EV（/4）。總點數 66：
+    - 速度 base>=70 且具攻擊力：32 主攻（依性格修正後 atk/spa）＋32 Spe＋2 HP
+    - 其餘：32 HP＋32 主攻＋2 較高防禦
+    """
+    out = []
+    for m in team_dicts:
+        d = dict(m)
+        key = (int(d["species_id"]), int(d.get("forme_id", 0)))
+        _types, bs = names.species_info.get(key, ((), (50,) * 6))
+        if len(bs) < 6:
+            bs = (50,) * 6
+        nid = int(d.get("nature_id", 0))
+        plus, minus = ((names.nature_mods[nid]
+                        if 0 <= nid < len(names.nature_mods)
+                        else (-1, -1)))
+        def _nat(stat_i):
+            if stat_i == plus:
+                return 1.1
+            if stat_i == minus:
+                return 0.9
+            return 1.0
+        atk_score = bs[1] * _nat(1)
+        spa_score = bs[3] * _nat(3)
+        off_stat = 1 if atk_score >= spa_score else 3
+        evs = [0, 0, 0, 0, 0, 0]
+        if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
+            evs[off_stat] = 32
+            evs[5] = 32
+            evs[0] = 2
+        else:
+            evs[0] = 32
+            evs[off_stat] = 32
+            evs[2 if bs[2] >= bs[4] else 4] = 2
+        d["evs"] = evs
+        d["ivs"] = [31] * 6
+        out.append(d)
+    return out
 
 
 def meta_team_to_sets(team_dicts, names: StaticNames) -> list[dict]:

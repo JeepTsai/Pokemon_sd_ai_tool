@@ -71,7 +71,13 @@
 
 ## 5. 已知限制
 
-- 隊伍使用 meta pool EV=0 近似（OTS 未公開 EV），與離線 eval 一致。
+- **Stat Points（2026-12-21 發現）**：Champions Reg M-D 不是主線 EV/4，而是
+  Stat Points（每項 ≤32、總 66；C statcalc 直接加法）。client 出戰以
+  `assign_ev_spreads`（32 主攻/32 速/2 HP，或 32 HP/32 主攻/2 防）合法配點；
+  鏡像我方覆寫實際配置、對手 OTS 隱藏 SP 以 species/nature 推估同型配點。
+  離線 v32 資料/評估當時誤以 SP=0 近似，實戰有分佈偏移，待 v33 SP-aware 重訓。
+- 帳號 `MDBotVGC` 已註冊（密碼在 gitignored `.env.showdown`，勿提交）；
+  `play.py` 自動讀取 `.env.showdown`；`--guest` 供本地測試。
 - 對手拒絕 OTS 時的 CTS 鏡像：對手僅能用目前已揭露招式，未揭露為近似；
   我方完整配置已覆寫。
 - 本地整合測試：`ps_master` config `noipchecks=true` 讓同 IP 兩 bot 配對；

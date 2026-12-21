@@ -15,6 +15,7 @@ sim/staticdb_corrupt_test.bin
 
 # --- data/raw 爬蟲產物（可重抓，不進版控）---
 data/raw/replays/
+data/raw/showdown_live/
 data/raw/replay_index.sqlite
 
 # --- 產生之訓練資料集 / checkpoint（可由腳本重建，不進版控）---

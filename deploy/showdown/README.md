@@ -7,13 +7,17 @@ Reg M-D（`gen9championsvgc2026regmd`）天梯，並把每場完整協定 log �
 ## 流程
 
 1. **連線／登入**：`wss://sim3.psim.us/showdown/websocket`。設定環境變數
-   `PS_USERNAME`、`PS_PASSWORD`（註冊帳號）；收到 `|challstr|` 後 POST
-   `https://play.pokemonshowdown.com/api/login` 取得 assertion 並送
-   `|/trn USER,0,ASSERTION`。未設定帳密時以 Guest 連線（僅供本地/除錯）。
+   `PS_USERNAME`、`PS_PASSWORD`（或放在 gitignored 的 `.env.showdown`，
+   `play.py` 於環境變數未設時自動讀取，本次已建立帳號 `MDBotVGC`）；
+   收到 `|challstr|` 後 POST `https://play.pokemonshowdown.com/api/login`
+   取得 assertion 並送 `|/trn USER,0,ASSERTION`。未設定帳密或加 `--guest`
+   時以 Guest 連線（僅供本地/除錯）。
 2. **隊伍**：`data/static/meta_teams_ots.json`（`--team-index N`）或
-   `--team-json`（6 隻 MonConfig dict JSON）→ `team_to_packed()` 轉 packed
-   team 由 `|/utm PACKED` 設定，再 `|/search gen9championsvgc2026regmd`。
-   `|/vtm` 已在本地 Showdown master 驗證 team0/team1 皆為合法 Reg M-D 隊伍。
+   `--team-json`（6 隻 MonConfig dict JSON）→ `assign_ev_spreads()` 先產生
+   Champions 合法 Stat Points（每項 ≤32、總 66；32 主攻／32 速／2 HP 等）
+   → `team_to_packed()` 轉 packed team 由 `|/utm PACKED` 設定，再
+   `|/search gen9championsvgc2026regmd`。`|/vtm` 已在本地 Showdown master
+   驗證 team0/team1（含 Stat Points）皆為合法 Reg M-D 隊伍。
 3. **Team Preview**：收到 `|teampreview|` / `teamPreview` request 時送
    `{room}|/acceptopenteamsheets` 請求 OTS（官方 Reg M-D 為 Open Team Sheets；
    需雙方同意才會有 `|showteam|` 行）。選 4 帶 2 由 `choose_team_order()`
@@ -75,5 +79,11 @@ python deploy/showdown/play.py `
 
 - 對手拒絕 OTS 時切 CTS 重建：我方以完整已知配置覆寫，對手用 poke＋目前
   已揭露招式組隊（`is_ots=False`）；未揭露資訊為近似，與 CTS 訓練資料同管線。
-- 隊伍採 meta pool 的 EV 全 0 近似（OTS showteam 未公開 EV），與離線評估一致。
+  首次真實天梯對局即遇到對手拒絕 OTS，CTS fallback 全程 `sim_ok=True`。
+- **Stat Points**：Reg M-D（Champions）用 Stat Points（每項 ≤32、總 66），
+  C 模擬器 `statcalc.c` 直接將 MonConfig.evs 當點數（HP=base+點+75、其他=
+  base+點+20）。client 我方出戰採用 `assign_ev_spreads` 的 32/32/2；鏡像我方
+  覆寫實際配置，對手 OTS showteam 隱藏 SP 以 species/nature 推估 32/32/2。
+  ⚠ 離線 v32 訓練/評估資料當時以 SP=0 近似（OTS 未公開），實戰 SP>0 有分佈
+  偏移，待 v33 以 SP-aware 資料重訓。
 - Tera：Reg M-D 實戰無太晶（200 場 replay 中 0 次），client 目前不宣告 tera。

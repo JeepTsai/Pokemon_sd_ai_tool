@@ -36,7 +36,22 @@ for _p in (REPO, HERE, os.path.join(REPO, "data", "scripts"),
 from bindings import Sim  # noqa: E402
 from client import LiveAgent, ShowdownClient, WEBSOCKET_URL  # noqa: E402
 from policy import OnnxPolicy  # noqa: E402
-from team import StaticNames, meta_team_to_sets, team_to_packed  # noqa: E402
+from team import (StaticNames, assign_ev_spreads,  # noqa: E402
+                  meta_team_to_sets, team_to_packed)
+
+
+def _load_env_file(path: str) -> None:
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8-sig") as fp:
+        for raw in fp:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
 import replay_to_sim as r2s  # noqa: E402
 
 
@@ -55,6 +70,8 @@ def main(argv=None) -> int:
                     help="團隊預覽覆寫，如 1234（前二先發）")
     ap.add_argument("--username", default=os.environ.get("PS_USERNAME"))
     ap.add_argument("--password", default=os.environ.get("PS_PASSWORD"))
+    ap.add_argument("--guest", action="store_true",
+                    help="強制以 Guest 連線（忽略 .env.showdown；本地測試用）")
     ap.add_argument("--games", type=int, default=1)
     ap.add_argument("--out", default=None,
                     help="輸出 JSONL 路徑（預設 data/raw/showdown_live/live_<ts>.jsonl）")
@@ -80,6 +97,13 @@ def main(argv=None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
+    if args.guest:
+        args.username = None
+        args.password = None
+    elif not args.username or not args.password:
+        _load_env_file(os.path.join(REPO, ".env.showdown"))
+        args.username = args.username or os.environ.get("PS_USERNAME")
+        args.password = args.password or os.environ.get("PS_PASSWORD")
 
     if args.team_json:
         with open(args.team_json, encoding="utf-8") as fp:
@@ -96,6 +120,8 @@ def main(argv=None) -> int:
         raise SystemExit("team JSON 必須是 6 隻 MonConfig 的 list")
 
     names = StaticNames()
+    # 天梯隊伍用合法 EV 配點（meta pool EV=0 僅為 OTS 未公開近似）
+    team_data = assign_ev_spreads(team_data, names)
     packed = team_to_packed(team_data, names)
     our_sets = meta_team_to_sets(team_data, names)
     order = None

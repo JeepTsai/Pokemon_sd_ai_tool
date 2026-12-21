@@ -25,6 +25,39 @@ for _p in (REPO, os.path.join(REPO, "data", "scripts")):
 import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
 
+
+def _default_spread_for_set(s: dict, tables):
+    """OTS showteam 隱藏 Stat Points：用 species/nature 推估標準 32/32/2。"""
+    try:
+        key = tables.species_lookup(s.get("species", ""))
+    except KeyError:
+        return [0, 0, 0, 0, 0, 0]
+    _tps, bs = tables.species_info.get(key, ((), (50,) * 6))
+    if len(bs) < 6:
+        bs = (50,) * 6
+    nid = tables.neutral_nature
+    if s.get("nature"):
+        try:
+            nid = tables.nature_id(s["nature"])
+        except KeyError:
+            nid = tables.neutral_nature
+    plus, minus = tables.nature_mods.get(nid, (-1, -1))
+
+    def _nat(i):
+        return 1.1 if i == plus else (0.9 if i == minus else 1.0)
+
+    off = 1 if bs[1] * _nat(1) >= bs[3] * _nat(3) else 3
+    evs = [0, 0, 0, 0, 0, 0]
+    if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
+        evs[off] = 32
+        evs[5] = 32
+        evs[0] = 2
+    else:
+        evs[0] = 32
+        evs[off] = 32
+        evs[2 if bs[2] >= bs[4] else 4] = 2
+    return evs
+
 # 不進 replay log（live battle 專用或介面訊息）
 _SKIP_PREFIXES = (
     "|request|", "|error|", "|init|", "|title|", "|updatesearch|",
@@ -77,13 +110,24 @@ def build_mirror_state(sim, tables: r2s.StaticTables, battle_id: str,
         parsed.get("ots")
         and parsed.get("showteam", {}).get("p1")
         and parsed.get("showteam", {}).get("p2"))
+    # OTS showteam 隱藏 Stat Points（evs=null）：以 species/nature 推估標準
+    # 32/32/2 配點，讓我方鏡像（及對手近似）貼近實戰能力值（C statcalc 直接
+    # 讀 Stat Points 加法，而非主線 EV/4）。
+    if has_showteam:
+        for side_key, sets in parsed.get("showteam", {}).items():
+            for s in sets:
+                if not s.get("evs"):
+                    s["evs"] = _default_spread_for_set(s, tables)
+                    s["ivs"] = [31] * 6
     turns = list(parsed.get("turns") or [])
     while turns and not turns[-1].get("actions") and not turns[-1].get("events"):
         turns.pop()
     parsed["turns"] = turns
     seed = zlib.crc32(str(battle_id).encode("utf-8")) & 0xFFFFFFFF
+    # 我方以實際提交的完整配置覆寫（含 EV/IV）：OTS showteam 不公開 EV，
+    # client 提交的是 assign_ev_spreads 後的隊伍；CTS 亦需我方全招式已知。
     sets_override = None
-    if (not has_showteam) and cts_our_sets and our_side_key:
+    if cts_our_sets and our_side_key:
         sets_override = {our_side_key: cts_our_sets}
     report = r2s.simulate_replay(
         parsed, sim, tables, assume_evs=(0, 0, 0, 0, 0, 0),
