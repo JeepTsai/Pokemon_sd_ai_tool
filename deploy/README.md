@@ -20,6 +20,18 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 - 推薦設定：v27 ONNX + `is_ots` 依對局模式 + `target_mode="obs_blend"`、
   `damage_weight=1.0`（meta 池對純 target head：OTS 65%／CTS 61%）。
 
+## 對局檢討 CLI（Phase 2.6 MVP；`deploy/analyze/review_replay.py`）
+
+- 用法：`python deploy/analyze/review_replay.py <replay.json|jsonl.gz>
+  --onnx deploy/onnx/reg_md_v27.onnx --perspective p1 [--replay-id ID]
+  [--is-ots auto|1|0] [--max-turns N] [--out report.md]`
+- 流程：`parse_replay` → `replay_to_sim.simulate_replay(resync, EV0 近似)`
+  → 每回合 `sim.encode` → v27 ONNX（curated 多模型平均）→ 計算實際動作機率/
+  排名、模型 top-k 替代動作、C `sim_damage_preview` 傷害/命中預覽與
+  `obs_blend` 搜尋建議 → 輸出 Markdown（摘要、逐回合表、依差異排序關鍵回合）。
+- 已測：OTS 與 CTS replay 皆可產生報告（`status=ok`、10–12 回合）；CTS 報告
+  標註未揭示欄位近似、傷害預覽僅供參考。
+
 ## 胜率評估（Phase 2.5）
 
 - 隊伍池：`python data/scripts/build_meta_team_pool.py` 從 `data/raw/replays/*.gz`

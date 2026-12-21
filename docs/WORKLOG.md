@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜對局檢討 CLI MVP `deploy/analyze/review_replay.py`（OTS/CTS replay 實測可產出報告）
+
+- **新增**：`deploy/analyze/review_replay.py`：
+  - 讀取 Showdown replay（.json／.jsonl.gz，可指定 `--replay-id`）→ `parse_replay` → `replay_to_sim.simulate_replay(resync=True, EV0 近似)` 取得逐回合 `state_before`；
+  - 每回合以 `sim.encode(perspective, is_ots)`（推論時同樣偵測 `move_damage` 輸入並由 `sim.move_damage_features` 餵入 v27 ONNX）算 action/target/value logits，依 `sim.legal_actions` 遮罩算實際動作機率與排名；
+  - 列出模型 top-k 替代動作（招式名/換入寶可夢 HP%、C `sim_damage_preview` 傷害區間與命中率）；另呼叫 `OnnxPolicy(target_mode="obs_blend", W=1.0)` 產生搜尋建議；
+  - Markdown 報告：摘要（評估回合/槽數、平均實際動作機率、低於門檻數）、逐回合表、依差異分排序前 8 關鍵回合（含實際動作、模型首選、替代動作與傷害）；
+  - CLI 參數：`--perspective p1|p2`、`--is-ots auto|1|0`、`--top-k`、`--flag-prob`、`--max-turns`、`--out`。
+- **驗證**：
+  - OTS replay（bo3-00000 首場，p1，max-turns 2）：status=ok turns=9/9；turn1 S0 實際 switch→Indeedee-F 機率 0.015 vs 模型 Tailwind 0.398；Expanding Force 預覽 Charizard 69–82 (45–53% HP, hit 100%)、Incineroar immune；搜尋建議 Tailwind/Endure。
+  - CTS replay（regmd-00000 首場，p2，max-turns 2）：status=ok turns=12/12；平均實際動作機率 0.593、無低機率槽；報告標註 CTS 未揭示欄位近似與傷害預覽僅供參考。
+  - `py_compile`/AST OK。
+- **文件**：`deploy/README.md` 新增對局檢討 CLI 章節。
+- **待辦**：報告目前用重建狀態近似（EV0/CTS 未揭示）；可接實際隊伍配置或加入圖表；組隊／配點工具仍待做；Showdown client 可接 `OnnxPolicy`。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜正式推論策略模組 `deploy/inference/policy.py`（v27＋obs_blend，與 eval 策略 parity 驗證）
 
 - **新增**：`deploy/inference/policy.py` — `OnnxPolicy` 類封裝：
