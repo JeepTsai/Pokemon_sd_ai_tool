@@ -5,6 +5,30 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v36 通用訓練＋rare_tactic_eval＋tactic_matrix 24 scenario 基線
+
+- 重建 BC 資料：`data/scripts/build_bc_dataset.py` 全量 2747 場 replay（含新抓 199 場 rating>=1500、--obs-mode both、--infer-stat-points）→ `data/datasets/bc_v2_mixed_aux_sp.npz`：2,692 replays、44,780 samples（OTS 7,988 / CTS 36,792）；ally-target explicit 僅 225 slots（ally damaging 80）。
+- 稀有樣本 12x oversampling → `data/datasets/bc_v2_mixed_aux_sp_rare.npz`（47,255 samples，meta 標 `v36_rare_oversample`），上傳 Kaggle dataset `jeeptsai/pokemon-sd-bc-mixed-v1`。
+- v36 訓練（Kaggle `jeeptsai/pokemon-vgc-v36-bc`）：init `v35_best.pt`、lr 3e-5、3 epochs、batch 128、KL-to-v35 0.3、checkpoint 正常；best.pt 匯出 `output_v36/v36.onnx`（4,227,375B）。
+- fresh_human_replay_acc（未見過 120 場 rating>=1500 replay、1,722 samples、OTS/CTS 分開）：
+  - v34：all 0.5798 / OTS 0.4595 / CTS 0.5814
+  - v35：all 0.6051 / OTS 0.5405 / CTS 0.6059（>=1700 0.6227）
+  - v36：all 0.6021 / OTS 0.4324 / CTS 0.6045（>=1700 0.6236）
+  - v36 OTS 退步約 -10.8pp，暫不升正式 checkpoint（維持 v34）；需針對 OTS 視角再確認或調整訓練混合。
+- rare_tactic_recall（`data/scripts/rare_tactic_eval.py`，bc_v2 44780 samples、rare ally-target slots 225/damaging 80）：
+  - v34：action_acc 0.5091 / rare_action 0.3867 / rare_target 0.0044 / dmg_target 0.0000
+  - v35：0.5280 / 0.4133 / 0.1111 / 0.0000
+  - v36：0.5367 / 0.5378 / 0.5200 / 0.2750（rare action/target 明顯改善，但 dmg target 仍低）
+- tactic_matrix_pass_rate（新增 `data/scripts/tactic_matrix.py`，24 個 C-sim 決策 scenario、OTS）：v34 9/24 (37.5%)、v35 10/24 (41.7%)、v36 10/24 (41.7%)。
+  - 分項：v36 ally_trigger 0/7（WP Aqua Jet、Justified、Storm Drain、Water Absorb、Lightning Rod、Flash Fire、Thermal Exchange 全失敗）、ally_support 0/2、protect_switch 1/4、opponent_prediction 1/2、field_tempo 2/3、fake_out 3/3、ally_sacrifice 2/2、ally_immune 1/1。
+  - 已確認 scenario 必須使用 Reg M-D mask 合法道具（Safety Goggles/Pixie Plate/Loaded Dice 在測資中不合法，已改 Lum Berry/Fairy Feather/Life Orb）；合法配置全數通過。
+- watcher 最新一輪下載 52 場（全為 showteam=0 CTS；不重複既有索引）。
+- 下一步：建立 rare ally-trigger / 卡場 / Protect 預測的 scenario 訓練資料或合成資料並重訓 v37；補 cross_team_eval（多隊 holdout、OTS/CTS 分隊）與 decision_audit_categories；不把單一 replay acc 當唯一 gate。
+- **變更檔案**：`data/scripts/rare_tactic_eval.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜Top 500 標準：稀有戰術不可忽略，新增 rare_tactic_recall 指標
 
 - 使用者強調：即使少數情況才遇到，只要是正常高手人類會用的操作，AI 比人類聰明就不該忽略；不要用省事方式做，目標 Top 500。

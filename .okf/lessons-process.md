@@ -219,3 +219,7 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
 
 - **Top 500 標準／稀有不等於可忽略**：低頻但高手會用的戰術（點火/WP、主動犧牲換位、雙守住破局、Last Respects、Protect/switch 預測等）必須進 tactic matrix、training data、
 are_tactic_recall 指標；不得以「很少遇到」或省事 fallback 忽略，也不得被整體 action_acc 平均掩蓋。
+
+- **tactic_matrix \u57fa\u7dda\uff08v34/v35/v36\uff0cOTS\uff09**\uff1aMEMORIZE 24 scenario \u6709\u6548\uff0c\u4f46 ally-trigger \uff08WP Aqua Jet\u3001Justified\u3001Storm Drain\u3001Water Absorb\u3001Lightning Rod\u3001Flash Fire\u3001Thermal Exchange\uff09\u5728\u4e09\u7248\u90fd\u662f 0/7\uff1b
+are_tactic_eval.py \u7684\u771f\u5be6 replay rare-target recall v36 \u5df2\u5347\u5230 0.52\uff08v35 0.11\uff09\u4f46 zero-shot \u5408\u6210\u5834\u666f\u4ecd\u5168\u6ec5\u3002\u4ee3\u8868\u8a13\u7df4\u8cc7\u6599\u4e0d\u53ea\u5f97\u91cd\u91cf oversample\uff0c\u9084\u8981\u88dc synthetic scenario/value \u8cc7\u6599\u6216\u63a8\u8ad6\u7aef\u641c\u5c0b\uff1b\u6b64\u5916 scenario team \u5fc5\u9808\u5151 Reg M-D mask \u6a21\u64ec\u5408\u6cd5\u9053\u5177\uff08Safety Goggles/Pixie Plate/Loaded Dice \u5728 mask \u4e0d\u5408\u6cd5\uff09\u3002
+- **v36 OTS \u9000\u6b65\u9a57\u8b49**\uff1afresh unseen replay OTS acc v36 0.4324 vs v35 0.5405\uff08CTS 0.6045 vs 0.6059\uff09\uff1b\u96d6\u7136 rare recall \u5927\u5e45\u6539\u5584\uff0c\u4f46\u5728 OTS \u9000\u6b65\u89e3\u6c7a\u524d\u4e0d\u5347\u70ba\u6b63\u5f0f checkpoint\uff0c\u4e5f\u4e0d\u53ea\u770b\u55ae\u4e00\u5e73\u5747\u3002

@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""rare_tactic_eval.py — rare-tactic recall metric on BC NPZ samples.
+
+Currently measures human-labelled ally-target explicit moves (點火 / WP /
+ally sacrifice etc.): action top-1 recall, target top-1 recall on those slots,
+and overall action top-1 for context.
+
+Usage:
+  python data/scripts/rare_tactic_eval.py --npz data/datasets/bc_v1_mixed_aux_sp.npz \
+    --onnx C:/.../bc_v34.onnx C:/.../v35.onnx
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+import numpy as np
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                    os.pardir, os.pardir))
+for _p in (REPO, os.path.join(REPO, "deploy", "inference")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from policy import load_move_targets, load_obs_tables  # noqa: E402
+
+
+def ally_target_slots(z):
+    ids = z["ids"]
+    ak = z["action_kind"]
+    ams = z["action_move_slot"]
+    ats = z["action_target_side"]
+    atsl = z["action_target_slot"]
+    mt = load_move_targets()
+    moves, _ = load_obs_tables()
+    rare = []  # (sample_i, slot, move_is_damaging, rel_target)
+    for sl in range(2):
+        for i in range(len(ids)):
+            if int(ak[i, sl]) != 1 or int(ats[i, sl]) != 0:
+                continue
+            m = -1
+            for k in range(6):
+                if int(ids[i, k * 17 + 12]) == sl:
+                    m = k
+                    break
+            if m < 0:
+                continue
+            mid = int(ids[i, m * 17 + 5 + int(ams[i, sl])])
+            cls = mt.get(mid, "")
+            if cls not in ("normal", "any", "adjacentfoe"):
+                continue
+            info = moves.get(mid)
+            dmg = bool(info and info[1] != 2 and info[2] > 0)
+            tsl = int(atsl[i, sl])
+            rel = (0 if tsl == 0 else 1)
+            rare.append((i, sl, dmg, rel, int(ams[i, sl])))
+    return rare
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--npz", required=True)
+    ap.add_argument("--onnx", nargs="+", required=True)
+    args = ap.parse_args(argv)
+    import onnxruntime as ort
+    z = np.load(args.npz)
+    ids = z["ids"].astype(np.int64)
+    floats = z["floats"].astype(np.float32)
+    is_ots = z["is_ots"].astype(np.int64)
+    md = z["move_damage"].astype(np.float32)
+    ak = z["action_kind"]
+    ams = z["action_move_slot"]
+    asi = z["action_switch_idx"]
+    lmove = z["legal_move_mask"]
+    lsw = z["legal_switch_mask"]
+    N = len(ids)
+    rare = ally_target_slots(z)
+    # Build legal mask and labels
+    legal = np.zeros((N, 2, 10), dtype=bool)
+    for sl in range(2):
+        for c in range(4):
+            legal[:, sl, c] = ((lmove[:, sl] >> c) & 1) != 0
+        for c in range(6):
+            legal[:, sl, 4 + c] = ((lsw[:, sl] >> c) & 1) != 0
+    label = np.where(
+        ak == 1, ams,
+        np.where(ak == 2, 4 + asi, 0)).astype(np.int64)
+    print("[rare] samples=%d rare_ally_slots=%d (damaging=%d)" % (
+        N, len(rare), sum(1 for x in rare if x[2])))
+    for path in args.onnx:
+        sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+        pred = np.zeros((N, 2), dtype=np.int64)
+        tgt = np.zeros((N, 2, 4), dtype=np.float32)
+        for s in range(0, N, 1024):
+            sl = slice(s, min(N, s + 1024))
+            feeds = {"ids": ids[sl], "floats": floats[sl],
+                     "is_ots": is_ots[sl], "move_damage": md[sl]}
+            outs = sess.run(None, feeds)
+            act = outs[0]
+            pred[sl] = np.where(legal[sl], act, -1e9).argmax(-1)
+            tgt[sl] = outs[1]
+        ok = np.zeros(N, dtype=np.float64)
+        tot = 0
+        for sl in range(2):
+            valid = ak[:, sl] != 0
+            ok[sl] = 0
+            tot += int(valid.sum())
+        oks = 0
+        for sl in range(2):
+            valid = ak[:, sl] != 0
+            oks += int(((pred[:, sl] == label[:, sl]) & valid).sum())
+        acc = oks / max(1, tot)
+        # rare action + target recall
+        rare_act = rare_tgt = rare_act_dmg = rare_tgt_dmg = 0
+        dmg_cnt = 0
+        for i, sl, dmg, rel, ams_i in rare:
+            a_ok = int(pred[i, sl] == int(ams_i))
+            t_ok = int(np.argmax(tgt[i, sl]) == rel)
+            rare_act += a_ok
+            rare_tgt += t_ok
+            if dmg:
+                dmg_cnt += 1
+                rare_act_dmg += a_ok
+                rare_tgt_dmg += t_ok
+        nr = max(1, len(rare))
+        print("[rare] %s: action_acc=%.4f rare_action_recall=%.4f "
+              "rare_target_recall=%.4f dmg_target_recall=%.4f "
+              "(rare_n=%d dmg_n=%d)" % (
+                  os.path.basename(path), acc, rare_act / nr,
+                  rare_tgt / nr, rare_tgt_dmg / max(1, dmg_cnt),
+                  len(rare), dmg_cnt))
+
+
+if __name__ == "__main__":
+    main()
