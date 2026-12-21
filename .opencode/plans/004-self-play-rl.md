@@ -79,6 +79,25 @@
 - 依此吞吐：本機單核只適合 smoke、不做大規模 rollout；Kaggle GPU 用 PyTorch
   批次 policy（或 ONNX 批次）預計可顯著提高 games/sec，Stage 3.1 先雲端量測。
 
+## 6.1 Stage 3.1 實作（2026-12-21）
+
+- **自對戰資料**（v30 ONNX＋obs_blend；tech 15%）：
+  - OTS 600 場：12,694 rows（30.7s、19.5 games/sec）
+  - CTS 600 場：20,116 rows（44.8s、13.4 games/sec）
+  - 勝方列（win==1）：OTS 6,347＋CTS 10,058＝16,405 rows。
+- **合併資料** `training/selfplay/build_awr_dataset.py` → `data/datasets/awr_v1.npz`：
+  human `bc_v1_mixed_aux.npz` 33,948＋self-play 勝方 16,405＝**50,353 樣本**；
+  自對戰列 `aux_mask=0`（只算 policy/target/value BC，不算 aux move loss），
+  `foe_prior/foe_move_label` 補 0；`val_frac=0`（評估改用 offline meta/tech gate）。
+- **訓練擴充**（`training/bc/train_bc.py`）：`--init-from`（只載權重初始化，非
+  resume）、`--ref-ckpt`＋`--kl-coef`（masked legal action 分佈 KL(ref||model)）、
+  `aux_mask` 支援。
+- **Kaggle Stage 3.1 Kernel**（`jeeptsai/pokemon-vgc-awr-v1`）：從 v30 初始化、
+  lr 1e-4、epochs 4、KL coef 0.5、batch 128、`--ots-repeat 2`；checkpoint 每
+  50 步/每 epoch；輸出 `/kaggle/working/checkpoints/awr_v1/`。
+- **驗收**：匯出 ONNX 後跑 OTS/CTS meta 池 vs v30（50 matchups）、
+  `eval_cts_tech.py`、human val 指標；未過 Promotion gate 不替換 v30。
+
 ## 7. 下一步具體工作（順序）
 
 1. `gen_selfplay.py` smoke＋本地吞吐 benchmark（1/多 worker），記錄 games/sec、

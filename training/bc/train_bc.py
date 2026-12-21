@@ -258,6 +258,7 @@ class TrainConfig:
     gate_weight: float = 0.5
     aux_move_weight: float = 0.2
     aux_neg_weight: float = 0.05
+    kl_coef: float = 0.0
 
 
 def _safe_ids(x: torch.Tensor, vocab: int) -> torch.Tensor:
@@ -749,7 +750,9 @@ class EntityTransformerPolicy(nn.Module):
 
 def compute_loss_and_stats(
         model: EntityTransformerPolicy, batch: Dict[str, torch.Tensor],
-        tcfg: TrainConfig) -> Tuple[torch.Tensor, Dict[str, float]]:
+        tcfg: TrainConfig,
+        ref_model: Optional[EntityTransformerPolicy] = None
+        ) -> Tuple[torch.Tensor, Dict[str, float]]:
     """因子化 BC 損失＋累計計數（供 epoch 加權平均）。
 
     回傳 (loss, stats)；stats 內 *_sum 為總和、*_n 為樣本數。
@@ -905,6 +908,8 @@ def compute_loss_and_stats(
         act0 = ((foe_apos == 0) & (foe_sp != 0)).any(dim=1).float()
         act1 = ((foe_apos == 1) & (foe_sp != 0)).any(dim=1).float()
         active = torch.stack([act0, act1], dim=1)      # [B,2]
+        if batch.get("aux_mask") is not None:
+            active = active * batch["aux_mask"].float().unsqueeze(-1)
         is_ots_b = batch.get("is_ots")
         if is_ots_b is None:
             is_ots_b = torch.ones(b_, dtype=torch.long,
@@ -923,6 +928,21 @@ def compute_loss_and_stats(
         aux_move_loss = ((bce * w * active.unsqueeze(-1)).sum()
                          / (active.sum() * vdim).clamp(min=1.0))
         loss = loss + tcfg.aux_move_weight * aux_move_loss
+    kl_loss = None
+    if tcfg.kl_coef > 0.0 and ref_model is not None:
+        with torch.no_grad():
+            ref_out = ref_model(
+                batch["ids"], batch["floats"],
+                is_ots=batch.get("is_ots"),
+                move_damage=batch.get("move_damage"),
+                foe_prior=batch.get("foe_prior"))
+        ref_masked = ref_out["action"].float().masked_fill(
+            ~safe_bits, float("-inf"))
+        ref_logp = torch.log_softmax(ref_masked, dim=-1)
+        kl = (ref_logp.exp() * (ref_logp - logp)).sum(dim=-1)
+        kl_loss = ((kl * slot_valid.float()).sum()
+                   / slot_valid.sum().clamp(min=1))
+        loss = loss + tcfg.kl_coef * kl_loss
 
     with torch.no_grad():
         pred_action = masked_action.argmax(dim=-1)
@@ -993,6 +1013,11 @@ def compute_loss_and_stats(
                 "aux_pos_n": int(aux_pos_n),
                 "aux_hit_n": int(aux_hit_n),
             })
+        if kl_loss is not None:
+            stats.update({
+                "kl_loss_sum": (float(kl_loss.detach()) * int(action_n)),
+                "kl_n": int(action_n),
+            })
     return loss, stats
 
 
@@ -1022,6 +1047,7 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "switch_aux_loss": _div("switch_aux_loss_sum", "gate_n"),
         "aux_move_loss": _div("aux_move_loss_sum", "action_n"),
         "aux_pos_top5": _div("aux_hit_n", "aux_pos_n"),
+        "kl_loss": _div("kl_loss_sum", "kl_n"),
         "n_slots": acc.get("action_n", 0.0),
         "none_slot_rate": _div("slot_none_n", "slot_total_n"),
         "illegal_slot_rate": _div("slot_illegal_n", "slot_total_n"),
@@ -1145,6 +1171,15 @@ class BcDataset:
                     f"foe_move_label shape 不符：{fl.shape} vs ({n},2,128)")
             self.tensors["foe_move_label"] = torch.from_numpy(
                 np.ascontiguousarray(fl))
+            if "aux_mask" in npz:
+                am = np.asarray(npz["aux_mask"], dtype=np.uint8)
+                if am.shape != (n,):
+                    raise ValueError(
+                        f"aux_mask shape 不符：{am.shape} vs ({n},)")
+            else:
+                am = np.ones((n,), dtype=np.uint8)
+            self.tensors["aux_mask"] = torch.from_numpy(
+                np.ascontiguousarray(am))
         # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
         h = hashlib.sha256()
         h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
@@ -1187,6 +1222,8 @@ class BcDataset:
                 device=device, non_blocking=True).float()
         if self.has_aux_labels:
             batch["foe_move_label"] = self.tensors["foe_move_label"][idx].to(
+                device=device, non_blocking=True)
+            batch["aux_mask"] = self.tensors["aux_mask"][idx].to(
                 device=device, non_blocking=True)
         return batch
 
@@ -1470,7 +1507,7 @@ def train(args: argparse.Namespace) -> int:
     for _name in ("weight_decay", "target_weight", "mega_weight",
                   "tera_weight", "value_weight", "switch_weight",
                   "move_aux_weight", "switch_aux_weight", "gate_weight",
-                  "aux_move_weight", "aux_neg_weight"):
+                  "aux_move_weight", "aux_neg_weight", "kl_coef"):
         if getattr(args, _name) < 0:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
@@ -1580,8 +1617,37 @@ def train(args: argparse.Namespace) -> int:
         switch_aux_weight=args.switch_aux_weight,
         gate_weight=args.gate_weight,
         aux_move_weight=args.aux_move_weight,
-        aux_neg_weight=args.aux_neg_weight)
+        aux_neg_weight=args.aux_neg_weight,
+        kl_coef=args.kl_coef)
     model = EntityTransformerPolicy(mcfg).to(device)
+    if args.init_from:
+        _init_ck = load_checkpoint(args.init_from)
+        _init_mcfg = ModelConfig(**_init_ck["model_config"])
+        if dataclasses.asdict(_init_mcfg) != dataclasses.asdict(mcfg):
+            raise ValueError(
+                "init_from model_config 與目前 args 不一致："
+                f"{dataclasses.asdict(_init_mcfg)} vs "
+                f"{dataclasses.asdict(mcfg)}")
+        model.load_state_dict(_init_ck["model"])
+        print(f"[bc] init model weights from {args.init_from}",
+              flush=True)
+    ref_model = None
+    if float(args.kl_coef) > 0.0:
+        _ref_path = args.ref_ckpt or args.init_from
+        if not _ref_path:
+            raise ValueError("--kl-coef > 0 需要 --ref-ckpt 或 --init-from")
+        _ref_ck = load_checkpoint(_ref_path)
+        _ref_mcfg = ModelConfig(**_ref_ck["model_config"])
+        if dataclasses.asdict(_ref_mcfg) != dataclasses.asdict(mcfg):
+            raise ValueError(
+                "ref_ckpt model_config 與目前 args 不一致")
+        ref_model = EntityTransformerPolicy(mcfg).to(device)
+        ref_model.load_state_dict(_ref_ck["model"])
+        ref_model.eval()
+        for _p in ref_model.parameters():
+            _p.requires_grad_(False)
+        print(f"[bc] KL ref model from {_ref_path} coef={args.kl_coef}",
+              flush=True)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"[bc] model params={n_params} config={dataclasses.asdict(mcfg)}",
           flush=True)
@@ -1675,6 +1741,9 @@ def train(args: argparse.Namespace) -> int:
         "gate_weight": float(args.gate_weight),
         "move_aux_weight": float(args.move_aux_weight),
         "switch_aux_weight": float(args.switch_aux_weight),
+        "init_from": args.init_from,
+        "ref_ckpt": args.ref_ckpt,
+        "kl_coef": float(args.kl_coef),
     }
 
     start_epoch = 0
@@ -1770,9 +1839,11 @@ def train(args: argparse.Namespace) -> int:
             batch = ds.get_batch(sub_idx, device)
             if use_amp:
                 with _autocast_ctx(True):
-                    loss, stats = compute_loss_and_stats(model, batch, tcfg)
+                    loss, stats = compute_loss_and_stats(
+                        model, batch, tcfg, ref_model=ref_model)
             else:
-                loss, stats = compute_loss_and_stats(model, batch, tcfg)
+                loss, stats = compute_loss_and_stats(
+                    model, batch, tcfg, ref_model=ref_model)
             if not torch.isfinite(loss):
                 raise FloatingPointError(
                     f"non-finite loss at epoch={epoch} batch={bi} "
@@ -1970,6 +2041,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="PU auxiliary 對手 active 招式 multi-label head"
                          "（128 詞彙；需資料集含 foe_move_label）")
+    ap.add_argument("--init-from", default=None,
+                    help="只載入 checkpoint 模型權重作為初始化（非 resume）")
+    ap.add_argument("--ref-ckpt", default=None,
+                    help="KL 正則參考模型 checkpoint（預設同 --init-from）")
+    ap.add_argument("--kl-coef", type=float, default=0.0,
+                    help="action 分佈 KL(ref||model) 係數（需 --ref-ckpt）")
     ap.add_argument("--factorized-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="因子化 switch gate＋move/族內 CE 輔助損失")

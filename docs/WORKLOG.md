@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Stage 3.1 啟動：v30 自對戰資料 50,353 樣本（勝方過濾）＋KL-to-v30 訓練（Kaggle AWR kernel）
+
+- **自對戰資料**（`training/selfplay/gen_selfplay.py`，v30 ONNX＋obs_blend，meta pool＋tech 15%）：
+  - OTS 600 場：12,694 rows（30.7s、19.5 games/sec）；CTS 600 場：20,116 rows（44.8s、13.4 games/sec）；勝方列（win==1）合計 16,405。
+- **合併腳本** `training/selfplay/build_awr_dataset.py` → `data/datasets/awr_v1.npz`：human aux 33,948＋self-play 勝方 16,405＝**50,353 樣本**；self-play 列 `aux_mask=0`（忽略 aux move loss）、缺欄補 0；`replay_idx` 分來源。
+- **訓練腳本擴充**（`training/bc/train_bc.py`）：
+  - `--init-from`：只載 checkpoint 權重初始化（非 resume，模型 config 必須一致）；
+  - `--ref-ckpt`／`--kl-coef`：凍結參考模型，對合法動作分佈加 KL(ref||model)；
+  - `aux_mask`：BcDataset 支援 [N]；aux move loss 與 aux 指標只計 aux_mask=1 的人類樣本；
+  - `compute_loss_and_stats` 新增 ref_model 與 kl_loss 統計。
+- **Kaggle Stage 3.1**：新 kernel `jeeptsai/pokemon-vgc-awr-v1`（temp `kaggle_awr/`）從 v30 初始化、lr 1e-4、epochs 4、`--ots-repeat 2`、`--kl-coef 0.5`、`--val-frac 0`、每 50 步/epoch checkpoint；dataset 更新為 `awr_v1.npz`＋`ref_v30.pt`＋新版 `train_bc.py`。背景執行中。
+- **下一步**：AWR kernel 完成後匯出 ONNX，跑 OTS/CTS meta 池 vs v30（50 matchups）＋`eval_cts_tech.py`＋human val，過 Promotion gate 才替換 v30；未過則記錄負結果並調整 KL/資料比重/獎勵加權。
+- **文件**：`.opencode/plans/004-self-play-rl.md` Section 6.1。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Phase 3 自我對戰設計文件＋`gen_selfplay.py` smoke／本地吞吐 benchmark
 
 - **設計文件**：`.opencode/plans/004-self-play-rl.md`（BC-initialized self-play：Stage 3.0 rollout 產生器→3.1 AWR/過濾式 BC+KLD→3.2 PPO/league；隊伍池 meta+CTS tech；CTS 隱藏觀測；checkpoint/雲端規範；Promotion gate；next steps）。
