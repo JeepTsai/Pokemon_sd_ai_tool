@@ -19,7 +19,7 @@
   - `docs/PLAN.md` 新增 §7.1 對應摘要；`.okf/lessons-process.md` 新增 §12。
 - 另外前一批 `policy._pick_target` 已停止 enumerate ally 條件，改由 model target head 決定所有合法目標（`6af6ccd`）。
 - **變更檔案**：`AGENTS.md`、`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`09242cd`（本批）
 
 ---
 
