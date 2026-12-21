@@ -15,7 +15,7 @@
   - 與 C-preview blend 相比：OTS 相近（65% vs 63% 合計）、額外支援 CTS 且不需 C state → 可作 OTS/CTS 統一策略。
 - **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦**：把 v27 ONNX + obs_blend 移植成正式 `deploy/inference` 模組／Showdown client 可用；可續試聯合動作搜尋；Phase 2.6 工具（replay 檢討／組隊配點）延後。
-- **Commit**：`待填`
+- **Commit**：`985ce61`。
 
 ---
 
