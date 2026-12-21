@@ -29,7 +29,7 @@
 - **待辦 / 風險**：
   - Kaggle 上傳更新後資料集（`bc_v1_mixed.npz` 4648 樣本＋新版 `train_bc.py`），跑 smoke 20 步 → resume 60 步驗證 GPU/AMP/checkpoint 續訓；正式訓練視資料量再擴 crawl。
   - 1 筆非法動作標籤屬 resync pivot/板凳 HP 邊界近似，已在訓練端遮罩並記錄；5 場 partial 停止多為模擬器機制缺口（Encore 選招驗證、replace_apply rc=-4、resync 無替換等）。
-- **Commit**：`待填`
+- **Commit**：`766936f`。
 
 ---
 
