@@ -26,7 +26,7 @@
   - 殘留非阻斷 N 級（記入待辦）：N2 HitProtect/bypass（Unseen Fist/Piercing Drill/Feint breaksProtect 尚未建模）、N3 尚無 generator oracle guard 案例與 `Sld` dump side_turn_flags、N4 `sim_damage_preview` 不計 guard（與不計 Protect 一致）、N1 殘留（Prankster/Gale Wings/Triage 未檢查特性被抑制如 Neutralizing Gas）。
 - **變更檔案**：`data/scripts/build_static_db.py`、`data/static/staticdb.bin`、`data/static/manifest.json`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.okf/{lessons-coding-c,map-sim-engine,oracle-notes}.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：live client 已用新 sim.dll（舊 background team382 8 場 loop 剩餘 2 場中止；已收 6 場 2–4）；若要讓 policy 學會利用 guard 時機，需用新 staticdb/sim 重跑 BC/selfplay 或 SP-aware PPO；N2 bypass 與 N3 generator 案例列後續。
-- **Commit**：待回填。
+- **Commit**：`e161157`。
 
 ---
 
