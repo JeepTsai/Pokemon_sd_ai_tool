@@ -14,6 +14,8 @@
 | `src/damage.c` | 傷害公式（getDamage/modifyModify 1:1） | **純函式**：不得改動任何輸入狀態；4096 定點；roll_idx = 15 - random(16) 鏡像 |
 | `src/effects.c` | 傷害相關 hook（特性/道具/場地倍率） | 依 staticdb `event_mask` 快速跳過；**fast-path 修改 = B11 事故區** |
 | `src/turn.c` | 回合引擎（佇列/排序/執行/residual）＋M3e 入場事件/道具觸發 | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區）；`battle_start()` = Showdown `start` 開局（lead SwitchIn/特性/場地/Update/endTurn），`sim_reset` 已呼叫 |
+| `src/api.c` | C API 邊界：`sim_reset`/`sim_step`/`sim_legal_actions`/`replace_apply/commit`/`sim_rollout_batch`/`sim_encode*`（含參數界檢、執行緒私有狀態） | `api.h` 是 `bindings/sim.py` ctypes 鏡像契約；`sim_rollout_batch` 指紋 = `test_api` 釘死值；改 API/結構佈局必同步 bindings `_assert_abis()`＋指紋 |
+| `src/encode.c`（`include/encode.h`） | 觀測編碼 schema 1：ids[234]／floats[336]（M4） | **OTS vs CTS 唯一遮罩真相源**：`is_ots=1` 照實（對手不寫 pp）；`is_ots=0` 對 `foe_cts` 依 `revealed_moves` bits0..3 招式/bit4 道具/bit5 特性/bit6 太晶閘控；`cts_mon_visible` = active／fainted／reveal!=0；己方不遮罩（`is_ally`）。schema 變更 → `OBS_SCHEMA_VERSION`＋訓練端 `MON_ID_SPECS`/維度＋重產資料集 |
 
 ## §2 依賴方向（改動傳播）
 
@@ -75,3 +77,14 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
   `build_damage_input`/`mon_build_damage_input`（解析層）。
 - 實作註解必帶：dist 函式+行號、複驗員編號（「複驗員 B4」）、
   champions 覆寫說明。無註解的行為改動會被複驗員要求補。
+
+## §7 Python bindings 與 encode/API 快速定位（2026-12-21 補）
+
+| 項目 | 檔案 | 契約／測試 |
+|---|---|---|
+| Python ↔ C 綁定 | `bindings/sim.py`（`Sim`/`MonConfig`/`JointChoice`/`encode`/`legal_actions`/`rollout_batch`） | import 即 `_assert_abis()`：13 結構 size 鎖（MonConfig 32B、MonState 112B、BattleState 1440B、EncodedObservation 2280B）；`bindings/test_bindings.py`（`make test-bindings`） |
+| 綁定說明 | `bindings/README.md` | ctypes 零拷貝 structured dtype；`Teams.A/B` 與 `sim/tests/api_teams.h` 逐 byte 相同；256 場 rollout 聚合指紋 `0x6B9D425E`（M3e-b2） |
+| C API／rollout | `sim/include/api.h`、`sim/src/api.c`、`sim/tests/test_api.c` | 無狀態 step；`replace_apply/commit`；批次 OpenMP rollout |
+| 觀測編碼 | `sim/include/encode.h`、`sim/src/encode.c`、`sim/tests/test_encode.c` | schema 1；訓練端 `training/bc/train_bc.py` 的 `OBS_ID_DIM=234`/`OBS_FLOAT_DIM=336`/`MON_ID_SPECS` 必須同步 |
+| 觀測遮蔽管線（暫代） | `data/scripts/replay_to_sim.py`（`RevealTracker` 逐回合寫 `state.revealed_moves`）、`data/scripts/build_bc_dataset.py`（`is_ots`） | C 引擎尚未事件驅動寫入 `revealed_moves`；變更 encode 遮罩契約需同步兩端並重跑 `test_encode`/`test_build_bc_dataset` |
+| 編譯入口 | `sim/Makefile`（`dll`/`test`/`test-bindings`/`sanitize-trap`）、`sim/bench/bench_throughput.c` | 改 `sim/` 後依 AGENTS 跑 c-sim-verifier（minitest/校準/吞吐） |

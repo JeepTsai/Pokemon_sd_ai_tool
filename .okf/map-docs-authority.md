@@ -51,14 +51,15 @@
   修正動作可排隊但**記錄不得等**（漂移不記 = 下個 agent 踩坑）。
 - **交接/中斷**：WORKLOG 條目寫清「做到哪、下一步、未提交變更」。
 
-## §5 未開工區域的邊界（2026-12 現狀）
+## §5 區域現況與邊界（2026-12-21 修訂；原「未開工區域」表已隨 Phase 2 實作更新）
 
-| 區域 | 狀態 | 邊界規則 |
+| 區域 | 狀態（2026-12-21） | 邊界規則 |
 |---|---|---|
-| `bindings/` | 未建 | C ABI 尺寸變更（如 M3d-1 VolatileCounters 擴充）需在 WORKLOG 記「bindings 未建前之尾部擴充」；一旦 bindings 建立，尾部擴充改走版本化 |
-| `training/` | 規劃中 | 鐵則 #2：本機禁訓練；上雲前 code-reviewer 審（AGENTS） |
-| `deploy/` | 未建 | — |
+| `bindings/` | **已建（M4-d）**：`sim.py`（13 結構 ctypes 鏡像＋`_assert_abis()`）、`test_bindings.py`、`README.md` | C ABI 尺寸/欄位變更必同步 `bindings/sim.py` `_assert_abis()`、`sim/tests/api_teams.h` 與 rollout 指紋 `0x6B9D425E`；詳 `map-sim-engine.md` §7。2026-12-21 前原表「未建」為過期狀態 |
+| `training/` | **部分已建**：`training/bc/train_bc.py`（Entity-Transformer BC，checkpoint/resume）＋`training/bc/README.md`＋`requirements-cloud.txt`；`selfplay/`、`lora/` 仍規劃中 | 鐵則 #2 本機禁訓練（只准 `py_compile`）；上雲前 code-reviewer 審（鐵則 #6）；checkpoint 續訓必備（鐵則 #3）；雲端流程見 `training/bc/README.md` 與 `map-data-pipeline.md` §7 |
+| `deploy/` | **僅 README 藍圖**（`onnx/`、`inference/`、`showdown/`、`expectimax/` 尚無程式） | 實作時新增對應 OKF map 並同步 `index.md` |
 | Reg M-D 賽季資料 | 靜態層已含 ruleset_reg_md | 全圖鑑預留制（鐵則 #1）：任何「賽季限定編號」改動 = 禁止 |
+| Replay/BC 資料管線 | **已建（Phase 2）**：`parse_replay.py`、`replay_to_sim.py`、`build_bc_dataset.py`、`crawl_replays.py` 及各自測試 | 檔案定位見 `map-data-pipeline.md` §8；近似軌跡必記 `meta_json.approximations`；reveal 陷阱見 §7 |
 
 ## §6 文件衛生鐵則（事故驅動，全部真實發生）
 

@@ -120,3 +120,17 @@ header → 重跑校準產生器 → make test）。
 - 實測 2026-12-21：95 場 CTS `--resync` → ok=92/95、turns=672/683
   （98.4%）；全 102 場（7 OTS + 95 CTS）`--include-partial` →
   samples=1442（OTS 98 + CTS 1344）、合法動作 2345/2345。
+
+## §8 檔案快速定位（data/scripts → 職責 → 測試／文件，2026-12-21 補）
+
+| 你要找／要改 | 主要檔案 | 測試／權威文件 |
+|---|---|---|
+| 靜態表生成鏈（dex→staticdb→registry_ids） | `data/scripts/extract_showdown_dex.mjs`、`build_static_db.py`、`gen_registry_header.py` | §1–§3；`sim/tests/test_staticdb.c`；`data/README.md` |
+| 校準案例產生器 | `gen_calibration_cases.mjs`、`gen_turn_cases.mjs`、`gen_multiturn_cases.mjs` | §4–§5；`lessons-calibration.md`；`sim/tests/cases/*.txt` |
+| Replay 爬蟲 | `data/scripts/crawl_replays.py` | `data/scripts/test_crawl_replays.py`；`data/README.md` Replay 爬蟲節；索引 `data/raw/replay_index.sqlite`、分塊 `data/raw/replays/*.jsonl.gz` |
+| Replay log 解析（actions/reveal/leads/replacements） | `data/scripts/parse_replay.py` | `data/scripts/test_parse_replay.py`；`data/README.md` Replay 解析器節（含 reveal_events 語意） |
+| Replay → C 模擬器狀態（OTS/CTS 隊伍、resync、on_turn、revealed_moves 快照） | `data/scripts/replay_to_sim.py` | `data/scripts/test_replay_to_sim.py`；§7；`data/README.md` Replay→C 節 |
+| BC 資料集 npz（`bc_npz_v1`、`is_ots`、`--obs-mode`） | `data/scripts/build_bc_dataset.py` | `data/scripts/test_build_bc_dataset.py`；§7；`training/bc/README.md` |
+| BC 訓練腳本（Entity-Transformer、checkpoint/resume、分模式驗證） | `training/bc/train_bc.py`、`training/bc/README.md`、`training/requirements-cloud.txt` | 本機只 `py_compile`；上雲前 code-reviewer（鐵則 #6）；`training/README.md` |
+| 流程防呆工具 | `data/scripts/worklog_prepend.py`、`check_worklog.py`、`repo_guard.py` | `lessons-process.md`；commit/WORKLOG 紀律（AGENTS） |
+| 綁定層／部署（非 data/） | `bindings/sim.py`＋`bindings/test_bindings.py`；`deploy/README.md`（僅藍圖，尚無程式） | `map-sim-engine.md` §7；`map-docs-authority.md` §5 |

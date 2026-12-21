@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜OKF 覆蓋稽核：補齊 Phase 2（bindings／Replay-BC 管線／訓練／deploy 現況）與檔案快速定位
+
+- **背景**：檢查 OKF 是否涵蓋目前已開發項目、能否依 index 快速定位檔案。結論：C 引擎/校準/生成鏈/Oracle/流程教訓覆蓋完整，但 Phase 2 新增區塊有缺口或過時狀態（`map-docs-authority` §5 仍寫 bindings 未建、training 規劃中；index 無 Replay/BC/訓練/bindings 路由；`map-sim-engine` §1 漏列 `api.c`/`encode.c` 與觀測遮罩契約；`map-data-pipeline` 無 scripts 完整定位表）。
+- **變更（僅 OKF，append/狀態更新，不改歷史語意）**：
+  - `.okf/index.md`：速查表新增 Python bindings/encode、Replay-BC 管線、雲端訓練、deploy 藍圖路由，並更新對應章節行數提示。
+  - `.okf/map-sim-engine.md`：§1 翻譯單元補 `src/api.c`、`src/encode.c`（含 obs schema 1 與 CTS `revealed_moves` 遮罩契約）；新增 §7「Python bindings 與 encode/API 快速定位」表（bindings/sim.py、test_bindings、api/encode 標頭與測試、`RevealTracker` 暫代管線、Makefile）。
+  - `.okf/map-data-pipeline.md`：新增 §8「檔案快速定位（data/scripts → 職責 → 測試／文件）」表，涵蓋爬蟲、解析、模擬重建、BC 資料集、訓練腳本、流程工具、bindings/deploy 交叉參照。
+  - `.okf/map-docs-authority.md` §5：更新 2026-12-21 現況（bindings 已建 M4-d、training/bc 已建但 selfplay/lora 規劃中、deploy 僅 README 藍圖、Replay/BC 管線已建），保留原狀態過期之修訂註記與邊界規則。
+- **驗證**：`python data/scripts/repo_guard.py` PASS、`python data/scripts/check_worklog.py` PASS、`git diff --check` clean。純文件變更，未動程式碼。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Phase 2：CTS（無 showteam）資料管線全線打通＋混合模式 BC 資料集（1442 樣本）＋分模式驗證指標
 
 - **目標**：完成 CTS（關表 BO1）資料管線：replay reveal 收集 → CTS 隊伍重建 → 每回合 `revealed_moves` 快照（供 `sim.encode(is_ots=False)` 遮蔽對手）→ BC 資料集 `is_ots` 欄位＋builder 自動判模式／雙視角增廣 → 訓練端分模式驗證指標；跑 95 場 CTS 統計並修正 reveal/resync 停損。

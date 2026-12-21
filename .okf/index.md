@@ -18,12 +18,16 @@
 
 | 你要做的事 | 只讀這些（行數） |
 |---|---|
-| 動 C 引擎（`sim/src/*.c`、`include/*.h`） | `lessons-coding-c.md`（~70）＋ `map-sim-engine.md`（~75） |
+| 動 C 引擎（`sim/src/*.c`、`include/*.h`） | `lessons-coding-c.md`（~70）＋ `map-sim-engine.md`（~110；§1 翻譯單元含 api/encode、§7 bindings/encode 定位） |
+| 動 Python bindings / encode 觀測遮蔽 / C API | `map-sim-engine.md` §1/§3/§7（~110）＋ `bindings/README.md`（~40） |
 | 寫校準案例 / 動案例產生器 | `lessons-calibration.md`（~70）（格式契約另查 `map-data-pipeline.md` §4） |
-| 動 `data/static/`、`data/raw/`、生成鏈 | `map-data-pipeline.md`（~95） |
+| 動 `data/static/`、`data/raw/`、生成鏈 | `map-data-pipeline.md` §1–§6（~95） |
+| 動 Replay／BC 資料管線（`parse_replay`、`replay_to_sim`、`build_bc_dataset`、`crawl_replays`） | `map-data-pipeline.md` §7–§8（~140；檔案快速定位表）＋ `data/README.md` 對應章節 |
+| 動雲端訓練／checkpoint／Kaggle（`training/bc/`） | `map-data-pipeline.md` §7（~140）＋ `training/bc/README.md`（~120）；上雲前必過 code-reviewer |
 | 查 Showdown 引擎行為 / 對照 Oracle | `oracle-notes.md`（~100） |
 | 有背景 agent 正在跑 / 交接 subagent | `lessons-process.md`（~90） |
-| 寫文件、兩處說法不一致 | `map-docs-authority.md`（~70） |
+| 寫文件、兩處說法不一致 | `map-docs-authority.md`（~75） |
+| 動 `deploy/`／ONNX／Showdown 客戶端（目前僅 README 藍圖） | `map-docs-authority.md` §5（~75）＋ `deploy/README.md` |
 | 任何任務的進度確認 | `docs/WORKLOG.md` 最新 1–2 則 |
 
 > 用法口訣：**lessons-\* = 別再犯（歷史錯誤）；map-\* = 別改錯（功能樹契約）；
