@@ -23,7 +23,7 @@
 - **失敗排查紀錄**：Kaggle kernel 腳本含中文導致 CLI cp950 解碼失敗（改純 ASCII 後 push 成功）；dataset version `ready` 後立即 push export kernel 曾掛到舊版（重 push 後成功）；`train_bc.py` partial init 的 `_cur_cfg_d` 作用域 bug 已修並重跑（詳 `.okf/lessons-process.md` §9）。
 - **變更檔案**：`data/scripts/{replay_to_sim,build_bc_dataset}.py`、`training/bc/train_bc.py`、`training/selfplay/gen_selfplay.py`、`deploy/inference/policy.py`、`deploy/eval/{eval_meta,eval_cts_tech,gate}.py`、`deploy/showdown/{agent,play,test_showdown_client}.py`、`.opencode/plans/004-self-play-rl.md`、`deploy/showdown/README.md`、`.okf/lessons-process.md`。
 - **待辦 / 風險**：SP-aware PPO/league 需同步更新 `train_ppo.py` 隊伍池（目前仍讀 meta pool evs=0）與 Mega 行為策略；v32 訓練資料仍為 SP=0 近似；真實天梯僅 0W–1L，需多場收集 replay 與分析首敗。
-- **Commit**：待回填。
+- **Commit**：`accee65`。
 
 ---
 
