@@ -98,13 +98,22 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
         "floats": floats.astype(np.float32)[None, :],
         "is_ots": np.array([1 if is_ots else 0], dtype=np.int64),
     }
-    outs = sess.run(None, feeds)
-    act_logits = outs[0][0]
+    # sess 可為單一 session 或 session list（多模型 logits 平均集成）
+    sess_list = sess if isinstance(sess, (list, tuple)) else [sess]
+    act_acc = None
+    tgt_acc = None
+    for s in sess_list:
+        outs = s.run(None, feeds)
+        a = outs[0][0].astype(np.float32)
+        t = outs[1][0].astype(np.float32)
+        act_acc = a if act_acc is None else act_acc + a
+        tgt_acc = t if tgt_acc is None else tgt_acc + t
+    act_logits = act_acc / len(sess_list)
+    tgt_logits = tgt_acc / len(sess_list)
     if switch_bias:
         act_logits = act_logits + np.array(
             [0.0, 0.0, 0.0, 0.0, switch_bias, switch_bias, switch_bias,
              switch_bias, switch_bias, switch_bias], dtype=act_logits.dtype)
-    tgt_logits = outs[1][0]
     mask = sim.legal_actions(st, side)
     acts = []
     for slot in range(2):
@@ -268,9 +277,10 @@ def _team_sig(team_dicts):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--a", required=True, help="model A ONNX")
+    ap.add_argument("--a", required=True,
+                    help="model A ONNX；逗號分隔多檔＝logits 平均集成")
     ap.add_argument("--b", default=None,
-                    help="model B ONNX（省略＝合法隨機 baseline）")
+                    help="model B ONNX（逗號分隔＝集成；省略＝合法隨機）")
     ap.add_argument("--pool", default=os.path.join(
         REPO, "data", "static", "meta_teams_ots.json"))
     ap.add_argument("--matchups", type=int, default=30)
@@ -296,9 +306,12 @@ def main():
     cfgs = [team_to_cfgs(t) for t in pool]
     print(f"[eval_meta] pool teams={len(pool)} matchups={args.matchups} "
           f"ots={args.ots}", flush=True)
-    sa = ort.InferenceSession(args.a, providers=["CPUExecutionProvider"])
-    sb = (ort.InferenceSession(args.b, providers=["CPUExecutionProvider"])
-          if args.b else None)
+    sa = [ort.InferenceSession(p.strip(),
+                               providers=["CPUExecutionProvider"])
+          for p in args.a.split(",") if p.strip()]
+    sb = ([ort.InferenceSession(p.strip(),
+                                providers=["CPUExecutionProvider"])
+           for p in args.b.split(",") if p.strip()] if args.b else None)
     mt = load_move_targets()
     rng = np.random.RandomState(args.seed)
     a_wins = b_wins = draws = 0

@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜v21+v25 ONNX 集成評估（無明確增益）；eval_meta 新增多模型平均
+
+- **背景**：v25 在新 crawl OTS 乾淨 held-out 表現較好（0.4545 vs v21 0.4221），測試 v21+v25 兩模型 action/target logits 平均集成能否提升胜率。
+- **變更**：`deploy/eval/eval_meta.py` 的 `--a`/`--b` 改支援逗號分隔多個 ONNX（逐模型推論後 logits 平均），用於集成評估；`deploy/README.md` 記錄用法與結果。
+- **結果（meta pool 437 隊，25 matchups＝100 games/模式，ONNX greedy）**：
+  - 集成 vs v21：OTS **49%**（49–51）、CTS **50%**（50–50）。
+  - 集成 vs v25：OTS **56%**（56–44）、CTS **47%**（47–53）。
+  - 結論：無明確增益（抽樣誤差內），維持單一 v21 checkpoint；不新增集成部署。
+- **驗證**：eval_meta 集成路徑執行正常（4×100 games）；無模型/資料變更。
+- **待辦 / 風險**：meta 池 100 games 模式秒差 ±10%，後續若要偵測小增益需提高 matchups 數或做多 seed 重複；目前 v21 為最佳（val overall 0.5662、meta 池 vs v17 OTS 60%）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜v25（新 33,948 資料集）與 v26（both 增廣 42,004）未優於 v21；維持 v21 checkpoint
 
 - **v25（v21 設定＋`bc_v1_mixed.npz` 33,948 樣本，Kernel 27 COMPLETE）**：val 253 replays／3,372 樣本（OTS 744／CTS 2,628）；best epoch7 action_loss 1.1166、acc **0.5516**（CTS 0.5967／OTS 0.3959）、target 0.5031、value 0.5979、switch recall 0.204／precision 0.571；後期 epoch19 acc 0.5594（CTS 0.6060／OTS 0.3984）。val 集因新增 OTS replay 與舊 v21 val 不同，不能直接比 action_acc。
