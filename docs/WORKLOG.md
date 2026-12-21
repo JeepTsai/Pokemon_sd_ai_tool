@@ -15,7 +15,7 @@
 - **建議順序**：P0 已修；下一步若要修模擬器差異，優先 P1 Wide Guard/Quick Guard（需 `build_static_db.py` + `turn.c` 散開招防護/回合末清除 + 測試 + c-sim-verifier，再重訓才發揮 policy 效果）；resync revive 先觀察不追。
 - **變更檔案**：`data/scripts/replay_to_sim.py`、`data/scripts/test_replay_to_sim.py`、`data/README.md`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：team 382（新 preview）8 場天梯背景進行中；Wide Guard 未修前對散開招戰術仍有偏差；Top 500 門檻約 rating 1690，目前帳號約 1000–1100，主要瓶頸仍是決策強度。
-- **Commit**：待回填。
+- **Commit**：`34a60c5`。
 
 ---
 
