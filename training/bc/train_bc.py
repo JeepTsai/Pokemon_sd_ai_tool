@@ -299,7 +299,9 @@ class EntityTransformerPolicy(nn.Module):
             q = self.action_query(slot_out)             # [B,2,32]
             scale = 32.0 ** 0.5
             move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
-            ally_tokens = mon_tokens[:, :TEAM_SIZE, :]  # [B,6,D]
+            # 換人候選必須用 encoder 後的 ally 6 隻 token（含全場上下文），
+            # 不是 raw mon_tokens；先前用 raw token 令 switch acc 幾乎為 0。
+            ally_tokens = tokens[:, :TEAM_SIZE, :]      # [B,6,D]（encoder 後）
             sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
             switch_logits = torch.einsum(
                 "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]

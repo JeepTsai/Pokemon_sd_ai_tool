@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜錯誤型態分析＋pointer switch token 修正（v13）＋評估比較
+
+- **錯誤分析（v11 ONNX 重跑 val，slot n=4136）**：整體 action_acc 0.5169（top2 0.774／top3 0.898／top5 0.983）；move_acc OTS 0.391／CTS 0.627；**switch_acc OTS 0.008／CTS 0.125**（模型預測 switch 僅 2%）→ 換人行為幾乎沒學到；target_acc OTS 0.515／CTS 0.490；value_acc OTS 0.466／CTS 0.624；mega 正例 7%、tera 0%。
+- **修正**：`training/bc/train_bc.py` pointer head 換人候選改用 encoder 後 `tokens[:, :6]`（原本誤用 encoder 前 raw `mon_tokens`）。
+- **v13（25,262 樣本，v11 超參＋switch 修正）**：best epoch4 val loss **1.9112**、action_acc 0.5077（CTS 0.5576／OTS **0.3444**）、target_acc 0.5191、value_acc 0.5980；ONNX 驗證 switch_acc OTS 0.008→0.074、CTS 0.125→0.123（move_acc 略降，整體 acc 與 v11 持平）；h2h v13 vs v11：OTS 15–15、CTS 15–15（各 30 場）持平。保留 v11 checkpoint 為現行 baseline，後續重訓沿用 switch 修正。
+- **文件更新**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **待辦**：改善 switch 極低（switch class weight / MLP scorer）、正式化評估（meta 隊伍池、更多對手）、OTS→CTS 增廣/輔助任務；工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜模型胜率評估打通（ONNX 匯出＋C sim/onnxruntime）；v11 vs v10/v12 head-to-head
 
 - **背景**：Phase 2.5 gate 需要可重現胜率評估（不能只看 action_acc）；在等待空檔建最小評估路徑：Kaggle CPU kernel 將 checkpoint 匯出 ONNX（輸入 ids/floats/is_ots，輸出 action/target/mega/tera/value；v11/v10/v12 皆有），本機 `bindings.Sim`＋onnxruntime CPU 跑完整雙打（Teams.A/B 固定隊、擊倒替換、合法遮罩、greedy policy）。

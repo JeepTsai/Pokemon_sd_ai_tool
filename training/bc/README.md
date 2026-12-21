@@ -174,6 +174,16 @@ python training/bc/train_bc.py \
     （合計 33–27，55%）；v11 vs v12 → OTS 17–13、CTS 19–11（合計 36–24，60%）。
     小樣本且僅固定兩隊，但方向與 val 一致（v11 優於 v10/v12）。
   - ONNX 由 Kaggle export kernel 產生，本機評估腳本為暫存（正式化列入 Phase 2.5）。
+- **錯誤型態分析（v11 ONNX on val，n slots=4136）**：整體 action_acc 0.5169
+  （top2 0.774／top3 0.898／top5 0.983）；move_acc OTS 0.391／CTS 0.627，
+  但 **switch_acc 僅 OTS 0.008／CTS 0.125**（模型預測 switch 僅 2%）；target_acc
+  OTS 0.515／CTS 0.490，value_acc OTS 0.466／CTS 0.624。
+- **v13 修正**：pointer head 換人候選改用 encoder 後的 ally mon tokens（原用 raw
+  tokens 與 query 不對稱）。Kaggle v13：best epoch4 val loss **1.9112**、acc 0.5077
+  （CTS 0.5576／OTS **0.3444**）、target_acc 0.5191、value_acc 0.5980；
+  ONNX 驗證 switch_acc OTS 0.008→0.074（CTS 0.125→0.123）；h2h v13 vs v11 兩模式
+  各 15–15（30 場）持平。v11 仍保留為目前 checkpoint（action_acc 最高），
+  後續重訓沿用 switch token 修正。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

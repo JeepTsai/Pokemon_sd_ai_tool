@@ -47,8 +47,11 @@
   acc 0.5169（CTS 0.5702／OTS **0.3423**）、value_acc 0.5879；v12 加大模型未優於 v11。
 - 最小胜率評估已打通（ONNX 匯出＋本機 C sim/onnxruntime）：v11 vs 合法隨機 baseline
   60/60 全勝（sanity）；h2h 小樣本 v11 對 v10 55%（33–27）、對 v12 60%（36–24），
-  與 val 方向一致。正式化評估腳本、擴大對手多樣性與更多隊伍為 Phase 2.5 下一步。
-  Phase 2.6 使用者工具依指示延後至模型穩定後或等資料/GPU 空檔。
+  與 val 方向一致。錯誤分析顯示 switch_acc 極低（v11 OTS 0.8%／CTS 12.5%）、
+  預測 switch 僅 2%；v13 改 pointer switch 用 encoder 後 ally tokens（val loss 1.9112／
+  OTS acc 0.3444、switch OTS acc 0.074，h2h vs v11 持平）。下一輪優先改善
+  switch 極低問題（switch class weight / MLP scorer）與正式化評估（meta 隊伍池、
+  更多對手），再評估 OTS→CTS 增廣／輔助任務；Phase 2.6 使用者工具延後。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）
