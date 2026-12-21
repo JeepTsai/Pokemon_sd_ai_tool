@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Top 500 標準：稀有戰術不可忽略，新增 rare_tactic_recall 指標
+
+- 使用者強調：即使少數情況才遇到，只要是正常高手人類會用的操作，AI 比人類聰明就不該忽略；不要用省事方式做，目標 Top 500。
+- 更新文件：
+  - `AGENTS.md` 通用化驗收指標 §3 追加「稀有不等於可忽略」：低頻但高手會用的戰術必須進 scenario 測試、訓練資料與 rare-tactic recall 指標，不得以「很少遇到」或省事 fallback 省略。
+  - §4 新增量化指標 `rare_tactic_recall`（點火/WP、主動犧牲換位、雙守住/Wide Guard 破局、Last Respects、Protect/switch 預測等辨識與選招通過率；不得被整體 action_acc 平均掩蓋）。
+  - `docs/PLAN.md` §7.1、`.okf/lessons-process.md` §12 同步。
+- 下一步方針：不靠枚舉式 heuristic；稀有戰術以 scenario/training data/aux target-value 學習＋推論端 value/1-ply/expectimax search 覆蓋，模型需在 tactic matrix 與 rare_tactic_recall 上達標才算 Top 500 候選。
+- **變更檔案**：`AGENTS.md`、`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜AGENTS.md 增列「通用決策與戰術泛化」強制驗收指標（硬性鐵則 #7）
 
 - 使用者要求：通用化／戰術泛化不能靠使用者一直提醒，必須列為必須 follow 的指標。

@@ -117,6 +117,10 @@ docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
      Surf/Discharge＋吸收、Follow Me/Rage Powder 掩護）。
    - 其他：速度線、優先度、天氣／場地、道具／特性連鎖、Mega/太晶時機、尾盤
      1v1/2v1、PP stall、狀態與能力階級交換。
+   - **稀有不等於可忽略**：上述戰術即使低頻，只要人類高手會用就必須列入
+     scenario 測試、訓練資料與 rare-tactic recall 指標；不得以「很少遇到」或
+     「省事 fallback」省略。Top 500 標準是所有高手級合理操作都要能想到，
+     不能只覆蓋常見 meta 平均值。
 
 4. **每版 policy 必須回報的量化指標（寫入 WORKLOG／gate／audit 報告）**
    - `fresh_human_replay_acc`：未見過的 rating ≥1500 公開 replay，overall／OTS／CTS／
@@ -125,6 +129,9 @@ docs/       專案文件（PLAN.md 為總藍圖，WORKLOG.md 為工作日誌）
      winrate 與決策 audit；需列出各隊／archetype，不接受只報平均或只測一隊。
    - `tactic_matrix_pass_rate`：上述戰術矩陣 scenario 測試通過率；新增例子要
      抽象成 scenario 並加入測試或訓練資料，而不是 hardcode。
+   - `rare_tactic_recall`：低頻但合理戰術（點火／WP、主動犧牲換位、雙守住/
+     Wide Guard 破局、Last Respects、保護/換人預測等）的辨識與選招通過率；
+     不得被整體 action_acc 平均值掩蓋，低分需列出具體 case 與修正計畫。
    - `client_health`：invalid choice／error_retry／default fallback／mirror fail 次數
      （正式 live 應為 0，fallback 僅作最後防線且需列原因）。
    - `decision_audit_categories`：friendly fire、fakeout target、target suboptimal、
