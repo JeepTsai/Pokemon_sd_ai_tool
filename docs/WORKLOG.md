@@ -14,7 +14,7 @@
 - **驗證**：`test_showdown_client.py` 15 tests OK（新增 `switch 3, pass` 測試）；`audit_replays.py`／`audit_human_replays.py`／`audit_recent_replays.py`／`watch_replays.py` 已實測可跑；fix3 batch 已用 audit script 跑完 66 decisions（舊 Fake Out 錯誤已不再大量出現）。
 - **變更檔案**：`deploy/showdown/{client,agent,test_showdown_client}.py`、`data/scripts/{audit_replays,audit_human_replays,watch_replays,audit_recent_replays}.py`、`deploy/inference/policy.py`（allowed_team_indices）、`.okf/{map-data-pipeline,oracle-notes}.md`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：需再跑乾淨 live batch 驗證 deferred preview + forceSwitch 修正後勝率；公開高 rating replay 全 CTS，OTS 對局需靠天梯/訓練資料；6 小時 audit subagent 下次 06:21。
-- **Commit**：（本 commit）
+- **Commit**：cc6f273（本批）
 
 ---
 
