@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Phase 3 自我對戰設計文件＋`gen_selfplay.py` smoke／本地吞吐 benchmark
+
+- **設計文件**：`.opencode/plans/004-self-play-rl.md`（BC-initialized self-play：Stage 3.0 rollout 產生器→3.1 AWR/過濾式 BC+KLD→3.2 PPO/league；隊伍池 meta+CTS tech；CTS 隱藏觀測；checkpoint/雲端規範；Promotion gate；next steps）。
+- **新增** `training/selfplay/gen_selfplay.py`：
+  - 以 v30 ONNX + `obs_blend` 自對戰，隊伍自 meta pool（437 隊）＋`--tech-prob` 混入 `cts_tech_teams_v1.json`，隨機首發；
+  - `--out` 輸出 `bc_npz_v1` 相容資料（ids/floats/move_damage/action/legal/win/replay_idx/replay_ids/meta_json，逐回合雙視角）；`--workers N` 支援 multiprocessing；
+  - KO 替換沿用 eval 隨機板凳慣例；v30 `foe_move` 輔助輸出不在 rollout 使用（Stage 3.1 可加 belief）。
+- **驗證**：
+  - smoke：OTS 2 場 21 回合／42 rows（0.85s）、CTS 2 場 25 回合／50 rows（0.71s），npz 欄位形狀/dtype/win 分佈正常；
+  - 本地吞吐（v30 ONNX、obs_blend、tech 15%）：OTS 40 場 warm 單 process **15.1 games/sec**（167 turns/sec、~11 turns/game）；4 process **14.9 games/sec**（CPU ONNX 執行緒已吃滿，多 process 無增益）。
+- **下一步**：依 promo gate 在 Kaggle GPU 做 Stage 3.1（先量測 PyTorch/ONNX 批次自對戰吞吐，再實作 AWR/filtered-BC+KLD 訓練/checkpoint）。
+- **文件**：`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜PU auxiliary move-set prediction（v30）完成；1~3 循環收尾，checkpoint 換 v30
 
 - **資料／模型**：

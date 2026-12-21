@@ -1,0 +1,88 @@
+# 004 — Phase 3 自我對戰／RL 設計（BC-initialized Self-Play）
+
+> 狀態：2026-12-21 規劃；在 v30（BC + obs_blend）offline gate 通過後啟動。
+> 權威：行為真相在程式碼；進度在 `docs/WORKLOG.md`；架構背景見 `003-post-bc-roadmap.md`。
+
+## 1. 目標與前提
+
+- **目標**：以 v30 checkpoint 為初始策略，在 C 模擬器上做自我對戰／RL，顯著超越 v30 在
+  OTS meta 池與 CTS tech 池的胜率，最終才上天梯。
+- **前提（已完成）**：
+  - C 模擬器 `sim_step` 確定性、8T 約 58k 場/秒（隨機策略）；
+  - v30 ONNX + `obs_blend` target rerank 可在本地 CPU 跑完整對局；
+  - offline gates：`deploy/eval/eval_meta.py`（OTS/CTS meta 池 437 隊）、
+    `deploy/eval/eval_cts_tech.py`（CTS tech 3 scenarios）；
+  - 模型 v30 含 CTS PU auxiliary move head（`foe_move` 輸出，top5 hit 0.84，
+    團隊條件訊號弱但可作為 belief 正則）。
+
+## 2. 演算法路線（先簡後繁）
+
+### Stage 3.0 — 自我對戰資料產生＋吞吐量量測（本次先做）
+- `training/selfplay/gen_selfplay.py`：以目前 ONNX policy（obs_blend）自對戰，
+  隊伍池＝`meta_teams_ots.json`（437 隊）＋ `cts_tech_teams_v1.json`
+  （以 `--tech-prob` 混合），隨機首發，記錄每回合雙視角決策（與 `bc_npz_v1`
+  相容）與結果。
+- 目的：驗證自我對戰 rollout 正確性、可用吞吐量、資料格式。
+
+### Stage 3.1 — AWR / 過濾式 BC（穩定 warm-up）
+- 由 Stage 3.0 產生自我對戰資料（當前 policy 或混合 v30）；以終局 win 作 reward，
+  僅保留勝方決策或依 advantage（win − value_head(state)）加權的 BC 損失，
+  加上對 v30 的 KL 正則化（或混入原本人類 BC 資料）。
+- 先驗證「資料→重訓→offline gate」迴圈能帶來可重現增益且不崩壞。
+
+### Stage 3.2 — 線上 PPO / League（視 3.1 增益決定）
+- 在雲端 GPU（Kaggle T4 優先；不足才 Vast.ai 5–10 USD 小額，任務後 destroy）
+  以 PyTorch Entity-Transformer 直接推論批次化 rollout；累積 trajectory
+  （obs、動作、old logprob、reward、value）；PPO clip + KL-to-BC（v30）
+  + value BCE；每 N 場更新；保留 BC 資料混採避免遺忘。
+- **League 對手池**：current policy（同權重）、冷凍 v30、歷史 checkpoints、
+  少量此前人類 BC policy；每場重新抽隊伍/首發與戰術 tech 機率。
+- **CTS 隱藏資訊**：obs 依 `sim.encode(..., is_ots=0)` 遮蔽；隊伍 pool 混入
+  CTS tech 隊；aux move head 維持 PU 監督，未來可作 belief 特徵輸入搜尋。
+
+## 3. 資料格式（自我對戰 rollout）
+
+與 `bc_npz_v1` 相容（可由 `training/bc/train_bc.py` 的 `BcDataset` 讀取）：
+- 欄位：`ids/floats/move_damage`、`action_kind/action_move_slot/action_switch_idx/
+  action_target_side/slot/action_mega/tera`、`legal_move_mask/legal_switch_mask/
+  legal_mega_mask/legal_tera_mask`、`win`（視角相對）、`perspective/turn/
+  replay_idx/is_ots/replay_ids/replay_turns/meta_json`。
+- `action_*` 為 policy 實際選出的動作（perspective-relative）；RL 階段另存
+  `action_prob`/old logprob（Stage 3.2 再擴充）。
+- 替換（擊倒後）沿用 eval 慣例：隨機板凳；正式 RL 可另模擬 replacement request。
+
+## 4. Cloud 訓練與 Checkpoint（鐵則 #3/#4）
+
+- 訓練只在 Kaggle / Vast.ai GPU，不本機訓練；本機僅 generator smoke/benchmark
+  與 ONNX 推論。
+- 每個訓練 job 必寫 checkpoint（model/optimizer/scheduler/RNG/global_step）、
+  可 `--resume latest`；Vast.ai 事後下載 .onnx/checkpoint 後 destroy instance。
+- 先以每輪 5–15 分鐘 Kaggle session 驗證吞吐與收斂，再決定放大。
+
+## 5. Promotion gate（不滿足不替換 v30）
+
+新 checkpoint 必須同時：
+1. OTS meta 池 50 matchups（200 場）vs v30 ≥55% 且非單一 seed 運氣；
+2. CTS meta 池 50 matchups（200 場）vs v30 ≥50%；
+3. `eval_cts_tech.py` 三 scenario 不劣於 v30（尤其 tech_wp_aj）；
+4. val 分模式 action_acc/target/value 不崩壞（或 BC 混採維持）。
+通過才更新 `checkpoints/bc_v1_mixed/` 並匯出 ONNX；失敗保留 v30。
+
+## 6. 本地 Smoke / 吞吐量量測（2026-12-21）
+
+- `training/selfplay/gen_selfplay.py`（v30 ONNX + obs_blend、meta 池＋tech 15%）：
+  - OTS 40 場（warm）單 process：**15.1 games/sec**（167 turns/sec、~11 turns/game），
+    4 processes 約 **14.9 games/sec**（本地 CPU ONNX 內部執行緒已吃滿，多 process
+    無增益；雲端需 GPU/PyTorch 批次化才可放大）。
+  - smoke 資料：OTS 2 場／42 rows、CTS 2 場／50 rows；`bc_npz_v1` 相容欄位
+    （ids/floats/move_damage/action/legal/win/replay_idx 等）寫出並檢查形狀。
+- 依此吞吐：本機單核只適合 smoke、不做大規模 rollout；Kaggle GPU 用 PyTorch
+  批次 policy（或 ONNX 批次）預計可顯著提高 games/sec，Stage 3.1 先雲端量測。
+
+## 7. 下一步具體工作（順序）
+
+1. `gen_selfplay.py` smoke＋本地吞吐 benchmark（1/多 worker），記錄 games/sec、
+   decisions/sec、每局回合數；確認資料可由 `BcDataset` 載入。
+2. 雲端 Stage 3.1（AWR/filtered BC+KLD）訓練腳本與 checkpoint。
+3. 若 3.1 有增益 → Stage 3.2 PPO/league；若無 → 檢討 reward/value 與
+   search/belief，再決定是否寫 Showdown WebSocket client。
