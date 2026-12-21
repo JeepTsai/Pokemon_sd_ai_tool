@@ -21,7 +21,7 @@
   - v7 `--pointer-head`：best epoch6 val loss **1.8750**、acc **0.5334**（CTS 0.5732／OTS **0.3033**）、target_acc 0.5044、value_acc 0.6445 → 明顯優於 baseline；後期仍過擬合（val loss 回升至 2.14），取 best.pt。
 - **驗證**：test_parse_replay 11 OK、test_replay_to_sim 18 OK、test_build_bc_dataset 6 OK；`py_compile` 全 OK。資料集重建 stats 如上。
 - **待辦 / 風險**：以 1,600 場／21,404 樣本＋pointer head 重訓（下一輪），再加正則化（dropout/wd/early stop）與 pointer+mode/ots-repeat 組合；目前仍只有 action acc/value 等 proxy，胜率評估待補；Phase 2.6 工具暫緩。
-- **Commit**：`待填`
+- **Commit**：`413718c`。
 
 ---
 
