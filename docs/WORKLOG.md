@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜client 防卡死（/timer on＋idle timeout）＋team 62 天梯 3–2（rating 1016→1101）
+
+- **天梯穩定性修正**：team 62 首次 5 場 run 在第 2 場新房間（`battle-...-4610`）卡住後 timeout（1 小時）；`client.py` 追加：
+  - 新 `BattleSession` 建立時送 `/timer on`（避免對手 team preview／回合 AFK）。
+  - 追蹤 `BattleSession.last_activity`，240 秒無任何 room 訊息即印 `[client] battle idle timeout` 並以 exit 2 中止。
+  - README 建議長時間爬分用外部迴圈每次 `--games 1`（同 JSONL append），避免跨場房間殘留。
+- **team 62 天梯結果（v34 + prior，`data/raw/showdown_live/live_v34_team62.jsonl`）**：
+  - 5 場 **3–2**：勝 S4mmmmmmmmm 1034、Jamievink 1082、5c0tty（評分 None）；敗 SeikaIjichiPA 1129、SeikaIjichiPA 1169（同對手兩場）。
+  - 我方 rating 1016 → 第 5 場前 1101（+85；第 5 場對 1169 落敗後約 1088）；全部決策 `sim_ok=True`、`source=model`。
+  - team 0 v34 先前 2–3（`live_v34_run2`）＋run1 0–1；team 62 實戰明顯較佳且對高 rating 對手才有敗場，已啟動外部迴圈再跑 10 場 team 62（背景中）。
+- **驗證**：`py_compile deploy/showdown/client.py` OK；`data/raw/showdown_live/live_v34_team62.jsonl` 5 筆完整 replay＋bot decisions；舊 8 tests OK（本次無新增測試，timer 行為於實戰驗證）。
+- **變更檔案**：`deploy/showdown/client.py`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：再累積 10 場 team 62 評分與 replay；達更高 rating 後需更強對策（team preview/先發、更多 SP-aware PPO league 或實戰 replay 回流）；對局中若遇對手長時間無回應由 idle timeout 保護。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜PPO r4 複驗失敗（維持 v34）＋天梯多場房間 `/join` 修正＋v34 天梯初測（2–4）
 
 - **SP-aware PPO r4（負結果）**：`kaggle_ppo_v34` 從 v34（`ppo3_i50.pt`）初始化，同一配方 60 iter×512 games（`--mega 0 --stat-points infer`）；iter60 KL 0.0937、entropy 0.6453、value_loss 0.4574、`mega_used=0`。初篩 `ppo4_i60.onnx` vs v34（50/10）：OTS 52.5%（105–95）／CTS 57.5%（115–85）／tech 50.0%（30–30）PASS；但三組大規模複驗（100/20）全 FAIL：seed777 50.5／55.2／50.0、seed2024 46.3／48.2／41.7、seed31415 46.5／51.0／45.8 → **不升 v35，維持 v34**。

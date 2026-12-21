@@ -106,12 +106,14 @@ class BattleSession:
         self.last_choice = None
         self.error_retries = 0
         self.start_time = time.time()
+        self.last_activity = time.time()
         self.turn = 0
         self.request_count = 0
         self.ots_requested = False
 
     # ---- 訊息入口 -----------------------------------------------------
     def feed_lines(self, lines):
+        self.last_activity = time.time()
         for line in lines:
             if not line:
                 continue
@@ -413,6 +415,15 @@ class ShowdownClient:
                         await self.send("|/cancelsearch")
                         return 2
                     timeout = max(1.0, self.search_timeout - elapsed)
+                if self.cur_battle is not None:
+                    idle = time.time() - self.cur_battle.last_activity
+                    if idle > 240.0:
+                        print(f"[client] battle idle timeout ({idle:.0f}s) "
+                              f"room={self.cur_battle.room_id}", flush=True)
+                        return 2
+                    idle_left = max(1.0, 240.0 - idle)
+                    timeout = (idle_left if timeout is None
+                               else min(timeout, idle_left))
                 try:
                     msg = await asyncio.wait_for(ws.recv(), timeout=timeout)
                 except asyncio.TimeoutError:
@@ -520,6 +531,8 @@ class ShowdownClient:
                 self.cur_battle = BattleSession(room_id, self)
                 if self.search_started is not None:
                     self.search_started = None
+                # 啟動計時器，避免對手在 team preview/回合中 AFK 造成卡住
+                self.send_room_cmd(room_id, "/timer on")
             else:
                 return
         sess = self.cur_battle

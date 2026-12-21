@@ -65,6 +65,22 @@ python deploy/showdown/play.py `
 （預設）、`--damage-weight 1.0`、`--search-timeout 300`、`--ws-url`（本地
 測試用 `ws://localhost:8001/showdown/websocket`）、`--quiet`。
 
+## 多場天梯執行
+
+- `play.py --games N` 會連續搜尋並打完 N 場；client 收到 `|updatesearch|`
+  新 `battle-*` 房間時會顯式 `/join`，進房後自動送 `/timer on`，240 秒
+  無活動會中止（避免對手 AFK／房間卡住）。
+- 長時間爬分建議外部迴圈每場一個 process（`--games 1`，JSONL 以 append
+  寫入同一檔），完全避免跨場房間狀態；`deploy/showdown/README.md` 範例：
+  ```powershell
+  for ($i=1; $i -le 10; $i++) {
+    python deploy/showdown/play.py --onnx "...\bc_v34.onnx" `
+      --team-index 62 --games 1 --mega-mode prior `
+      --out data/raw/showdown_live/live_v34_team62.jsonl
+    Start-Sleep -Seconds 3
+  }
+  ```
+
 ## 本地整合測試（不需外網帳號）
 
 1. `git clone https://github.com/smogon/pokemon-showdown`（master 含 Reg M-D），
