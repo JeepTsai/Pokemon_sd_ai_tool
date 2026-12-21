@@ -15,7 +15,7 @@
   - **決策：不採用，維持 v31 checkpoint**。推測 self-play 勝方過擬合自身 policy 分佈＋與 human BC 分佈偏離，val 指標（尤其 value/target）未能反映實際對局強度。
 - **文件更新**：`.opencode/plans/004-self-play-rl.md`、`training/bc/README.md`。
 - **下一步**：不要再用同配方勝方 BC 迭代；改進方向：advantage 加權/AWR with value baseline、提高 KL 或混入舊 v30 自對戰資料、或進 Stage 3.2 PPO/league（on-policy，多 checkpoint 對手池）；socket 仍待離線 gate 全部通過後再做。
-- **Commit**：`待填`
+- **Commit**：`0532aea`。
 
 ---
 
