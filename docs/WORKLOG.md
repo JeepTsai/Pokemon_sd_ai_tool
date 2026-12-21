@@ -21,7 +21,7 @@
   - `checkpoints/bc_v1_mixed/best.pt`/`latest.pt`/`metrics.jsonl` 已更新為 v17。
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新有效模式與 ablation。
 - **待辦 / 風險**：需以 ONNX 重跑 v17 的胜率/錯誤分析確認增益；目標感知特徵若要重試需更精確傷害公式（含能力值/道具/特性/護盾等）；考慮正式化評估、更多資料與後續輔助任務；工具延後。
-- **Commit**：`待填`
+- **Commit**：`3a4d4de`。
 
 ---
 
