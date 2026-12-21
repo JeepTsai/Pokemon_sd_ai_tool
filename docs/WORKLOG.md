@@ -18,7 +18,7 @@
 - **live 狀態**：上一批 12 場 loop 因中途修改規則已終止（不採用混合結果）；commit 後重跑乾淨 batch 再回填結果。
 - **變更檔案**：`deploy/showdown/{team,mirror,agent,client,test_showdown_client,README}.py`（README 為 `.md`）、`deploy/inference/policy.py`、`deploy/eval/eval_meta.py`、`.okf/oracle-notes.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：新批 live 勝率驗證；Predict opponent Protect/switch 仍需後續處理（目前僅 Fake Out 目標與 forceSwitch 預測啟發式）。
-- **Commit**：（本 commit）
+- **Commit**：`2060767`（本批；乾淨 live batch 結果待後續條目回填）
 
 ---
 
