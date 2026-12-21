@@ -18,7 +18,7 @@
   - `policy.action_scores_with_heuristics`（agent/policy/eval 共用）：換人 action 若 `obs_switch_in_score < 0` 給 0.8 倍軟罰（不硬禁）；Fake Out 在對手 active 有 Armor Tail 或全部敵方目標 flinch-immune 時 −3 logit。
 - **驗證**：`test_showdown_client.py` 15 OK；離線預覽回放 4 場 Snow 敗場均改帶 Heatran；`py_compile` OK。
 - **待辦**：新 live batch 驗證；MelvinBot sun/CTS fallback Heat Wave 風險、opponent Protect 預測待處理。
-- **Commit**：（本 commit）
+- **Commit**：276f1ea（本批）
 
 ---
 
