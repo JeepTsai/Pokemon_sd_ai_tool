@@ -662,7 +662,7 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertNotEqual(set(chosen[:2]), {"Sneasler", "Rillaboom"})
 
 
-    def test_damaging_move_never_targets_ally(self):
+    def test_ally_target_not_driven_by_damage_but_remains_legal(self):
         mir = build_mirror_state(self.sim, self.tables, "test-ally-dmg",
                                  self._base_lines())
         self.assertTrue(mir["ok"], msg=str(mir["report"]))
@@ -689,11 +689,19 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         if chosen is None:
             self.skipTest("no damaging target move on slot0")
         k, mid = chosen
-        tlog = np.array([100.0, 100.0, 0.0, 0.0], dtype=np.float32)
+        # Equal target logits: ally must not win via damage heuristic
+        tlog = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
         ts, tsl = pol._pick_target(
             self.sim, state, 0, 0, k, mid, tlog,
             np.random.RandomState(0), ids, floats)
-        self.assertEqual(ts, 1, msg="damaging move targeted ally side")
+        self.assertEqual(ts, 1, msg="ally won without target-logit support")
+        # But intentional ally-target tactic remains legal when target head
+        # strongly prefers the ally (e.g. 點火 / sacrifice line).
+        tlog_ally = np.array([10.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        ts2, tsl2 = pol._pick_target(
+            self.sim, state, 0, 0, k, mid, tlog_ally,
+            np.random.RandomState(0), ids, floats)
+        self.assertEqual(ts2, 0, msg="ally target was hard-banned")
 
 
 if __name__ == "__main__":

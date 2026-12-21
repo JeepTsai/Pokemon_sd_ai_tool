@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜停止 enumerate ally 戰術：改由模型 target head 決定所有合法目標
+
+- 使用者指出：前面的點火/隊友擊殺只是舉例，不能只針對列舉條件打補丁；需想到更多可能性並由模型學邏輯。
+- 已移除 `policy._pick_target` 裡 Weakness Policy/ability 清單與 faster-bench sacrifice 的硬性條件；改為：
+  - 所有合法目標（含 normal/any damaging move 的 ally）都保留在候選中。
+  - ally 目標不再得到 damage score（避免 Indeedee Psychic 打自己 Sneasler 的誤傷），改用 model target logit − 0.25 小 prior；只要 target head 判斷值得（點火、WP、Justified、擊殺卡場隊友換更快後排、Last Respects 等任何戰術）仍可選。
+  - 對手目標維持 logit + damage_weight × damage score；ally-only/ foe-only target class 語義保留。
+- Regression test 更新：target logits 相同時不因傷害分數選 ally；target head 強烈偏好 ally 時 ally 仍為合法目標。
+- 驗證：`test_showdown_client.py` 17 OK。
+- **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜ally-target 追加「卡場／隊友擊殺換更快後排」戰術
 
 - 使用者補充：例如順風剩 1 回合，A/B 都比對手快但會被雙守住卡場，後排有更快的 C；可讓 A 打範圍、B 打 A，若 A 被守住也被 B 擊殺讓 C 上場，避免被雙守住後 2v1。

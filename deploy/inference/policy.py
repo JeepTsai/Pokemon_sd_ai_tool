@@ -777,63 +777,6 @@ def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
         acts[1]["target_slot"] = int(tsl)
 
 
-_ALLY_TRIGGER_ABILITY_IDS = None
-
-
-def _obs_has_faster_bench(ids, floats, perspective, ally_global_idx):
-    """Whether our bench has a living, strictly faster teammate than ally."""
-    if ally_global_idx < 0:
-        return False
-    ally_spe = float(floats[ally_global_idx * 28 + 7])
-    for k in range(6):
-        if k == ally_global_idx:
-            continue
-        base = k * 17
-        fb = k * 28
-        if int(ids[base]) == 0:
-            continue
-        if float(floats[fb + 0]) <= 0.0:
-            continue
-        # ally side active positions are encoded 0/1; bench is -1.
-        if int(ids[base + 12]) in (0, 1):
-            continue
-        if float(floats[fb + 7]) > ally_spe:
-            return True
-    return False
-
-
-def _ally_trigger_ability_ids():
-    """Ability IDs that benefit from being hit by an ally's attack (點火/
-    Weakness Policy-like tactics). Values are sets of move type indices, or
-    special strings 'any' (any damaging hit), 'phys' (physical hit)."""
-    global _ALLY_TRIGGER_ABILITY_IDS
-    if _ALLY_TRIGGER_ABILITY_IDS is not None:
-        return _ALLY_TRIGGER_ABILITY_IDS
-    wanted = {
-        # Fire-type triggers (Flash Fire / Well-Baked Body / Thermal Exchange)
-        "flashfire": {1}, "wellbakedbody": {1}, "thermalexchange": {1},
-        # Water triggers
-        "waterabsorb": {2}, "stormdrain": {2}, "dryskin": {2},
-        "watercompaction": {2}, "steamengine": {1, 2},
-        # Electric triggers
-        "voltabsorb": {3}, "lightningrod": {3}, "motordrive": {3},
-        # Grass trigger
-        "sapsipper": {4},
-        # Dark / Bug / Ghost triggers
-        "justified": {15}, "rattled": {11, 13, 15},
-        # Defense/Speed boosts on any/physical hit
-        "stamina": "any", "weakarmor": "phys",
-    }
-    out = {}
-    tbl = load_static_tables()
-    for aid_s, name in (tbl.get("abilities") or {}).items():
-        key = str(name or "").lower().replace(" ", "").replace("-", "")
-        if key in wanted:
-            out[int(aid_s)] = wanted[key]
-    _ALLY_TRIGGER_ABILITY_IDS = out
-    return out
-
-
 class OnnxPolicy:
     """ONNX greedy + 可選 1-ply obs_blend 目標重排（OTS/CTS 通用）。"""
 
@@ -875,13 +818,11 @@ class OnnxPolicy:
                  (1 - side, 0, 2), (1 - side, 1, 3)]
         moves_tbl, _chart = load_obs_tables()
         minfo = moves_tbl.get(int(move_id))
-        mtype = minfo[0] if minfo is not None else 0
         mcat = minfo[1] if minfo is not None else 2
         mbp = minfo[2] if minfo is not None else 0.0
         damaging = (mcat != 2 and mbp > 0.0)
         ally_only = cls in ("adjacentally", "adjacentallyorself")
         foe_only = cls in ("adjacentfoe",)
-        trig_abil = _ally_trigger_ability_ids()
         valid = []
         for ts, tslot, rel in cands:
             if ally_only and ts != side:
@@ -891,36 +832,11 @@ class OnnxPolicy:
             ti = int(st.active_slots[ts][tslot])
             if ti < 0 or int(st.mons[ts][ti].hp) <= 0:
                 continue
-            if ts == side and damaging:
-                # 點火/觸發 tactics: allow ally-targeted damaging move only
-                # when it can beneficially trigger ally ability/item.
-                if int(move_id) == FAKE_OUT_MOVE_ID:
-                    continue
-                tm = _obs_active_index(ids, side, side, tslot)
-                if tm < 0:
-                    continue
-                ab_id = int(ids[tm * 17 + 2])
-                item_id = int(ids[tm * 17 + 3])
-                eff = obs_type_eff(ids, side, side, tslot, mtype)
-                allowed_ally = False
-                if item_id == 266 and eff > 1.0:      # Weakness Policy
-                    allowed_ally = True
-                rule = trig_abil.get(ab_id)
-                if rule == "any" or (rule == "phys" and mcat == 0):
-                    allowed_ally = True
-                elif isinstance(rule, set) and mtype in rule:
-                    allowed_ally = True
-                # 卡場/換人戰術：ally 被這招 guaranteed KO，且後排有更快
-                # 的活著隊友可接替（例如順風尾回合 / 雙守住破局）。
-                if not allowed_ally:
-                    ds_ally = obs_damage_target_score(
-                        ids, floats, side, slot, move_slot, side, tslot)
-                    if (ds_ally is not None and ds_ally >= 1.15
-                            and _obs_has_faster_bench(ids, floats,
-                                                      side, tm)):
-                        allowed_ally = True
-                if not allowed_ally:
-                    continue
+            # General principle: keep ALL legal targets (including ally for
+            # normal/any damaging moves) so learned/rare tactics (Weakness
+            # Policy, Justified, ally sacrifice to bring faster bench, etc.)
+            # remain possible.  We only avoid rewarding friendly damage via
+            # the damage heuristic below.
             valid.append((rel, ts, tslot))
         if not valid:
             return 0xFF, 0xFF
@@ -957,10 +873,10 @@ class OnnxPolicy:
                                  + 2.0 * threat + ko_bonus + 0.35 * ds)
                     scored.append((score, rel, ts, tslot))
                 elif ts == side:
-                    # Ally target: trigger (點火/WP) or deliberate sacrifice to
-                    # bring a faster bench mon.  Reward target-logit choice
-                    # + small tactic bonus, never reward ally damage itself.
-                    scored.append((float(target_logits[rel]) + 0.35,
+                    # Ally target: never reward damage dealt to ally; rely on
+                    # the learned target head (small prior against accidental
+                    # friendly fire), so any beneficial tactic can emerge.
+                    scored.append((float(target_logits[rel]) - 0.25,
                                    rel, ts, tslot))
                 else:
                     scored.append((float(target_logits[rel])
