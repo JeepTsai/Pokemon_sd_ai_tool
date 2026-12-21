@@ -18,7 +18,7 @@
 - **驗證**：`py_compile deploy/showdown/client.py` OK；`data/raw/showdown_live/live_v34_team62.jsonl` 5 筆完整 replay＋bot decisions；舊 8 tests OK（本次無新增測試，timer 行為於實戰驗證）。
 - **變更檔案**：`deploy/showdown/client.py`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：再累積 10 場 team 62 評分與 replay；達更高 rating 後需更強對策（team preview/先發、更多 SP-aware PPO league 或實戰 replay 回流）；對局中若遇對手長時間無回應由 idle timeout 保護。
-- **Commit**：待回填。
+- **Commit**：`95525e7`。
 
 ---
 
