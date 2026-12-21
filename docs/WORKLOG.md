@@ -14,7 +14,7 @@
   - 結論：模型 target head 是弱點（val target_acc ~0.49），用精確傷害預覽 1-ply 重排目標可在不重訓下大幅提升 OTS 勝率；推薦 `blend W=1.0`。純 damage 會亂打隊友/忽視策略，不可用。
 - **變更**：`deploy/eval/eval_meta.py`（target-mode 參數、`_damage_target_score`、`pick_target`/`choose_policy`/`run_game` 傳遞）、`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦 / 風險**：目前為評估腳本內的策略，正式推論端（Showdown client/deploy inference）尚未建立，之後需移植；CTS 尚未有等價 search（需要只依揭露資訊的傷害估計）；可續試 move 候選重排/聯合動作需 ablation；meta 池 200 場結果仍建議後續以不同 seed 擴樣確認。
-- **Commit**：`待填`
+- **Commit**：`3b268f9`。
 
 ---
 
