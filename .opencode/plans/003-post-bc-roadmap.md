@@ -119,6 +119,16 @@
   delta 噪音大；未來若重試 CTS belief，應做 PU auxiliary target／在搜尋層
   用粒子 belief，並建立含 tech 的 CTS 專屬評估池，不再把先驗直接注入 token。
   **目前 checkpoint 維持 v27 + obs_blend W=1.0**。
+- **CTS 評估＋belief＋搜尋循環（2026-12-21，1~3）**：
+  1. CTS tech 評估池 `data/static/cts_tech_teams_v1.json`（tech_wp_aj／
+     control_no_aj／tech_wp_aj_av）＋ `deploy/eval/eval_cts_tech.py`（每
+     scenario 胜率與 Aqua Jet 使用計數）。
+  2. PU auxiliary move head（`--aux-move-head`，128 詞彙
+     `cts_move_vocab_v1.json`；OTS showteam 完整標籤、CTS reveal 正例 +
+     neg weight 0.05）；v30 訓練結果見 WORKLOG。
+  3. 1-ply 聯合動作＋C sim step＋value head 搜尋（`eval_joint_search.py`）：
+     無正則化 33–41% 明顯有害；prior-weight 0.15 三 seed 合計 53%（無增益）
+     → 不採用，維持 obs_blend。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

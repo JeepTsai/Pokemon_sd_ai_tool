@@ -193,7 +193,9 @@ class OnnxPolicy:
     """ONNX greedy + 可選 1-ply obs_blend 目標重排（OTS/CTS 通用）。"""
 
     def __init__(self, onnx_paths, is_ots=True, target_mode="obs_blend",
-                 damage_weight=1.0, switch_bias=0.0, greedy=True):
+                 damage_weight=1.0, switch_bias=0.0, greedy=True,
+                 joint_search=False, joint_top_k=2, joint_chance=1,
+                 joint_prior_weight=0.0):
         import onnxruntime as ort
         if isinstance(onnx_paths, str):
             onnx_paths = [onnx_paths]
@@ -206,6 +208,10 @@ class OnnxPolicy:
         self.damage_weight = float(damage_weight)
         self.switch_bias = float(switch_bias)
         self.greedy = bool(greedy)
+        self.joint_search = bool(joint_search)
+        self.joint_top_k = int(joint_top_k)
+        self.joint_chance = int(joint_chance)
+        self.joint_prior_weight = float(joint_prior_weight)
         self.move_targets = load_move_targets()
 
     def _pick_target(self, sim, st, side, slot, move_slot, move_id,
@@ -245,7 +251,7 @@ class OnnxPolicy:
             best = valid[int(rng.choice(len(valid), p=probs))]
         return best[1], best[2]
 
-    def choose_actions(self, sim, st, side, rng):
+    def _forward(self, sim, st, side):
         ids, floats = sim.encode(st, perspective=side,
                                  is_ots=self.is_ots)
         feeds = {
@@ -255,6 +261,7 @@ class OnnxPolicy:
         }
         act_acc = None
         tgt_acc = None
+        val_acc = None
         md = None
         fp = None
         for sess in self.sessions:
@@ -274,15 +281,174 @@ class OnnxPolicy:
             outs = sess.run(None, sfeeds)
             a = outs[0][0].astype(np.float32)
             t = outs[1][0].astype(np.float32)
+            v = float(outs[4][0]) if np.ndim(outs[4]) > 0 else float(outs[4])
             act_acc = a if act_acc is None else act_acc + a
             tgt_acc = t if tgt_acc is None else tgt_acc + t
+            val_acc = v if val_acc is None else val_acc + v
         act_logits = act_acc / len(self.sessions)
         tgt_logits = tgt_acc / len(self.sessions)
+        val_logit = val_acc / len(self.sessions)
         if self.switch_bias:
             act_logits = act_logits + np.array(
                 [0.0, 0.0, 0.0, 0.0, self.switch_bias, self.switch_bias,
                  self.switch_bias, self.switch_bias, self.switch_bias,
                  self.switch_bias], dtype=act_logits.dtype)
+        return act_logits, tgt_logits, val_logit, ids, floats
+
+    def _action_for_class(self, sim, st, side, slot, cls, tgt_logits, rng,
+                          ids, floats):
+        ti = int(st.active_slots[side][slot])
+        act = {"kind": JOINT_NONE, "move_slot": 0,
+               "target_side": 0xFF, "target_slot": 0xFF,
+               "mega": 0, "tera": 0, "switch_team_idx": 0}
+        if ti < 0:
+            return act
+        if cls < 4:
+            act["kind"] = JOINT_MOVE
+            act["move_slot"] = int(cls)
+            mid = mon_move_id(st.mons[side][ti], int(cls))
+            ts, tslot = self._pick_target(
+                sim, st, side, slot, int(cls), mid, tgt_logits[slot],
+                rng, ids, floats)
+            act["target_side"] = ts
+            act["target_slot"] = tslot
+        else:
+            act["kind"] = JOINT_SWITCH
+            act["switch_team_idx"] = int(cls) - 4
+        return act
+
+    def _candidate_joint(self, sim, st, side, act_logits, tgt_logits,
+                         ids, floats, rng, top_k):
+        mask = sim.legal_actions(st, side)
+        pass_act = {"kind": JOINT_NONE, "move_slot": 0,
+                    "target_side": 0xFF, "target_slot": 0xFF,
+                    "mega": 0, "tera": 0, "switch_team_idx": 0}
+        per_slot = []
+        for slot in range(2):
+            ti = int(st.active_slots[side][slot])
+            lc = legal_classes(mask, slot)
+            if ti < 0 or not lc:
+                per_slot.append([(None, 0.0, 0.0, dict(pass_act))])
+                continue
+            vals = np.array([float(act_logits[slot, c]) for c in lc],
+                            dtype=np.float64)
+            vals = vals - vals.max()
+            lse = float(np.log(np.exp(vals).sum()))
+            logp = {c: float(v - lse) for c, v in zip(lc, vals)}
+            ranked = sorted(lc, key=lambda c: float(act_logits[slot, c]),
+                            reverse=True)[:max(1, top_k)]
+            per_slot.append([(c, float(act_logits[slot, c]), logp[c],
+                              self._action_for_class(
+                                  sim, st, side, slot, c, tgt_logits, rng,
+                                  ids, floats)) for c in ranked])
+        out = []
+        all_pairs = []
+        for c0, l0, lp0, a0 in per_slot[0]:
+            for c1, l1, lp1, a1 in per_slot[1]:
+                pair = (l0 + l1, lp0 + lp1, [a0, a1])
+                all_pairs.append(pair)
+                if (c0 is not None and c0 >= 4 and
+                        c1 is not None and c1 >= 4 and c0 == c1):
+                    continue
+                out.append(pair)
+        if not out:
+            out = all_pairs
+        out.sort(key=lambda x: -x[0])
+        return [(x[1], x[2]) for x in out]
+
+    def _choice_actions_into(self, choice, acts_by_side):
+        for side in (0, 1):
+            for slot in (0, 1):
+                a = acts_by_side[side][slot]
+                ja = choice.act[side][slot]
+                ja.kind = int(a["kind"])
+                ja.move_slot = int(a["move_slot"])
+                ja.target_side = int(a["target_side"])
+                ja.target_slot = int(a["target_slot"])
+                ja.mega = int(a["mega"])
+                ja.tera = int(a["tera"])
+                ja.switch_team_idx = int(a["switch_team_idx"])
+
+    def _resolve_faints(self, sim, st2):
+        reps = []
+        for sd in (0, 1):
+            a0 = int(st2.active_slots[sd][0])
+            a1 = int(st2.active_slots[sd][1])
+            for slot in (0, 1):
+                ti = int(st2.active_slots[sd][slot])
+                if ti < 0:
+                    continue
+                mon = st2.mons[sd][ti]
+                if int(mon.hp) == 0 or ((int(mon.volatile_flags) >> 63) & 1):
+                    bench = [t for t in range(6)
+                             if t not in (a0, a1)
+                             and int(st2.mons[sd][t].cfg.species_id) != 0
+                             and int(st2.mons[sd][t].hp) > 0]
+                    if bench:
+                        best = max(bench, key=lambda t: int(
+                            st2.mons[sd][t].hp))
+                        reps.append((sd, slot, best))
+        applied = False
+        for sd, slot, idx in reps:
+            if sim.replace_apply(st2, sd, slot, idx) == 0:
+                applied = True
+        if applied:
+            sim.replace_commit(st2)
+
+    def _step_value(self, sim, st, side, own_acts, opp_acts, rng, k):
+        from bindings.sim import BattleState, JointChoice, JOINT_NONE
+        st2 = BattleState.from_buffer_copy(bytes(st))
+        if k > 0:
+            m = (0x9E3779B97F4A7C15 * (k + 1)) & 0xFFFFFFFFFFFFFFFF
+            st2.rng.raw[0] ^= m
+            st2.rng.raw[1] ^= m ^ 0xA5A5A5A5A5A5A5A5
+        acts = {side: own_acts, 1 - side: opp_acts}
+        ch = JointChoice()
+        self._choice_actions_into(ch, acts)
+        rc = sim.step(st2, ch)
+        if rc != 0:
+            return None
+        if int(st2.game_over) != 0:
+            return 1.0 if int(st2.winner) == int(side) else 0.0
+        self._resolve_faints(sim, st2)
+        _, _, vlogit, _, _ = self._forward(sim, st2, side)
+        try:
+            return 1.0 / (1.0 + float(np.exp(-vlogit)))
+        except Exception:
+            return 0.5
+
+    def choose_actions(self, sim, st, side, rng):
+        act_logits, tgt_logits, _, ids, floats = self._forward(sim, st, side)
+        if self.joint_search and self.is_ots and self.greedy:
+            # top-k 我方聯合動作；對手以模型 greedy + obs_blend 預測
+            cands = self._candidate_joint(
+                sim, st, side, act_logits, tgt_logits, ids, floats, rng,
+                self.joint_top_k)
+            opp = 1 - side
+            oa, ot, _, oids, ofloats = self._forward(sim, st, opp)
+            opp_cands = self._candidate_joint(
+                sim, st, opp, oa, ot, oids, ofloats, rng, 1)
+            opp_pair = opp_cands[0][1]
+            best_pair = None
+            best_val = -1e9
+            for ci, (lp, pair) in enumerate(cands):
+                vals = []
+                for k in range(max(1, self.joint_chance)):
+                    v = self._step_value(sim, st, side, pair, opp_pair,
+                                         rng, k)
+                    if v is not None:
+                        vals.append(v)
+                if not vals:
+                    continue
+                vmu = float(np.mean(vals))
+                # 以 value 為主，可選 action log-prob 正則化避免亂偏離模型
+                score = (vmu + self.joint_prior_weight * lp) * 100.0 \
+                    - ci * 1e-3
+                if score > best_val:
+                    best_val = score
+                    best_pair = pair
+            if best_pair is not None:
+                return best_pair
         mask = sim.legal_actions(st, side)
         acts = []
         for slot in range(2):
@@ -301,17 +467,6 @@ class OnnxPolicy:
                 p = np.exp(logits - logits.max())
                 p /= p.sum()
                 chosen = lc[int(rng.choice(len(lc), p=p))]
-            if chosen < 4:
-                act["kind"] = JOINT_MOVE
-                act["move_slot"] = chosen
-                mid = mon_move_id(st.mons[side][ti], chosen)
-                ts, tslot = self._pick_target(
-                    sim, st, side, slot, chosen, mid, tgt_logits[slot],
-                    rng, ids, floats)
-                act["target_side"] = ts
-                act["target_slot"] = tslot
-            else:
-                act["kind"] = JOINT_SWITCH
-                act["switch_team_idx"] = chosen - 4
-            acts.append(act)
+            acts.append(self._action_for_class(
+                sim, st, side, slot, chosen, tgt_logits, rng, ids, floats))
         return acts

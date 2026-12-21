@@ -56,6 +56,20 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   胜率與 Aqua Jet 使用次數（驗證 tech 實際被執行）。
 - 已測：v27 vs v27、3 matchups/scenario（18 場）跑通（Aqua Jet 計數 4/5）。
 
+## 1-ply 聯合動作搜尋 ablation（`deploy/eval/eval_joint_search.py`）
+
+- `OnnxPolicy(joint_search=True, joint_top_k=K, joint_chance=C,
+  joint_prior_weight=W)`：OTS 下取我方每槽 top-K 動作組合（含 obs_blend 目標），
+  對手以模型 greedy 預測；對每個候選 clone BattleState（KO 後補替換）→
+  `sim.step` → 模型 value head 評估勝率，並以 `W×action_logp` 正則化取最高。
+- 結果（v27 同模型對照純 obs_blend，OTS meta 池，50 matchups＝100 場/組）：
+  - 無正則化：top-K=2/chance1 **37%**、chance2 **41%**、top-K=3 **33%**
+    （value head 對 post-step 狀態外推不準，明顯有害）。
+  - 正則化 `--prior-weight 0.15`：seed901 59%（100 場）、seed801 49%、
+    seed902 51% → 合計 159/300＝53%（無顯著增益）。
+  - 結論：1-ply joint value-head 搜尋未達 gain gate，維持預設
+    `joint_search=False`（OTS 仍用 obs_blend；CTS 也不啟用）。
+
 ## 胜率評估（Phase 2.5）
 
 - 隊伍池：`python data/scripts/build_meta_team_pool.py` 從 `data/raw/replays/*.gz`
