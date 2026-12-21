@@ -18,7 +18,7 @@
 - **Kaggle Stage 3.1**：新 kernel `jeeptsai/pokemon-vgc-awr-v1`（temp `kaggle_awr/`）從 v30 初始化、lr 1e-4、epochs 4、`--ots-repeat 2`、`--kl-coef 0.5`、`--val-frac 0`、每 50 步/epoch checkpoint；dataset 更新為 `awr_v1.npz`＋`ref_v30.pt`＋新版 `train_bc.py`。背景執行中。
 - **下一步**：AWR kernel 完成後匯出 ONNX，跑 OTS/CTS meta 池 vs v30（50 matchups）＋`eval_cts_tech.py`＋human val，過 Promotion gate 才替換 v30；未過則記錄負結果並調整 KL/資料比重/獎勵加權。
 - **文件**：`.opencode/plans/004-self-play-rl.md` Section 6.1。
-- **Commit**：`待填`
+- **Commit**：`446f41f`。
 
 ---
 
