@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜統一 obs_blend 目標重排（只用 encode 可見資訊）：CTS 61.0%／OTS 65.0%（各 200 場）
+
+- **動機**：C `sim_damage_preview` 版 target blend 在 OTS 有效（63%），但 CTS 若用真狀態會洩漏未揭示配置；改以「只用 `sim.encode` 的 ids/floats（CTS 已遮罩）＋moves.csv／showdown_dex type chart」估計目標傷害分數（atk/def 能力值與階級、STAB、屬性相剋、命中率、overkill 飽和與 KO 獎勵），與 `target_logits` 混合。
+- **變更（`deploy/eval/eval_meta.py`）**：新增 `_load_obs_tables`、`_stage_mult`、`_obs_active_index`、`_obs_damage_target_score` 與 `target_mode="obs_blend"`（OTS/CTS 皆啟用；非攻擊招/友方輔助招 fallback target head）。
+- **結果（同模型 v27，A 啟用 obs_blend W=1.0 vs B 純 model，meta 池 437 隊，ONNX greedy）**：
+  - CTS 25 matchups（100 場，seed 602）：**59%**（59–41）；50 matchups（200 場，seed 702）：**61.0%**（122–78）。
+  - OTS 25 matchups（100 場，seed 601）：**66%**（66–34）；50 matchups（200 場，seed 701）：**65.0%**（130–70）。
+  - 與 C-preview blend 相比：OTS 相近（65% vs 63% 合計）、額外支援 CTS 且不需 C state → 可作 OTS/CTS 統一策略。
+- **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **待辦**：把 v27 ONNX + obs_blend 移植成正式 `deploy/inference` 模組／Showdown client 可用；可續試聯合動作搜尋；Phase 2.6 工具（replay 檢討／組隊配點）延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜move 候選 1-ply 傷害重排 ablation：無增益（維持 target 重排）
 
 - **方法**：`deploy/eval/eval_meta.py` 加 `--a/b-action-weight`：OTS 下對合法 move 候選 `action_logit + W×best_target_damage_score`（取最佳敵方 active 目標的 C 傷害分數；switch/非攻擊招式不加分），兩側都啟用 target blend W=1.0 作為共同基礎。

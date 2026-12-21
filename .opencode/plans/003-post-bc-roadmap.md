@@ -102,8 +102,12 @@
   純 damage 僅 22%（棄用）。推薦 blend W=1.0，已加入 `deploy/eval/eval_meta.py`
   （`--a-target-mode blend --a-damage-weight 1.0`）；待移植到正式推論端。
   move 候選重排 ablation（`--a-action-weight` 0.05/0.1/0.2/0.5）：51/47/53/49%
-  → 無增益（v27 damage features 已涵蓋），維持 action weight 0。下一輪：
-  CTS 觀察值版目標重排（不洩漏未揭示配置）、聯合動作搜尋、正式推論端移植；
+  → 無增益（v27 damage features 已涵蓋），維持 action weight 0。
+  **統一 obs_blend（只依 encode 可見觀測，OTS/CTS 通用）**：`--target-mode
+  obs_blend --damage-weight 1.0`，同模型 v27 對照 50 matchups（200 場）：
+  **CTS 61.0%（122–78）**、**OTS 65.0%（130–70）**；25 matchups 初測 CTS 59%／
+  OTS 66% → 推薦 OTS/CTS 統一目標重排，無洩漏、不依賴 C state。下一輪：
+  正式推論模組移植（deploy/inference）、聯合動作搜尋、檢討／組隊工具；
   Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 

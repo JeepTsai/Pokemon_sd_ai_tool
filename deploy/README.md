@@ -40,5 +40,12 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     blend W=1.0 下，A 再加 `action_logit + W×best_target_damage_score`；
     W=0.05/0.1/0.2/0.5 → 51%/47%/53%/49%（25 matchups，seed 501）→
     無增益（v27 已有 damage features，move 選擇已足夠），維持 action weight 0。
+  - **統一 obs_blend（只用 encode 可見觀測；OTS/CTS 皆可用）**：
+    `--a-target-mode obs_blend --a-damage-weight 1.0` 以 ids/floats（CTS 已遮罩）
+    + moves.csv/typechart 估每目標傷害分數（不讀未揭示對手配置）混合
+    target_logits。同模型 v27 對照（50 matchups＝200 場）：
+    **CTS 61.0%（122–78，seed 702）**、**OTS 65.0%（130–70，seed 701）**；
+    25 matchups 初測 CTS 59%／OTS 66%。→ 推薦作為 OTS/CTS 統一目標重排策略
+    （不需要 C state / 無洩漏；正式推論端可直接移植）。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。

@@ -47,6 +47,125 @@ def load_move_targets():
     return out
 
 
+_TYPE_NAMES = [
+    "normal", "fire", "water", "electric", "grass", "ice", "fighting",
+    "poison", "ground", "flying", "psychic", "bug", "rock", "ghost",
+    "dragon", "dark", "steel", "fairy", "stellar",
+]
+_OBS_TABLES = None
+
+
+def _load_obs_tables():
+    """moves.csv + showdown_dex type chart（供 CTS 觀察值版傷害估計）。"""
+    global _OBS_TABLES
+    if _OBS_TABLES is not None:
+        return _OBS_TABLES
+    tidx = {n: i for i, n in enumerate(_TYPE_NAMES)}
+    moves = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row["move_id"])
+            except Exception:
+                continue
+            cat = (row.get("category") or "").strip().lower()
+            category = 0 if cat == "physical" else (
+                1 if cat == "special" else 2)
+            try:
+                bp = float(row.get("base_power") or 0)
+            except ValueError:
+                bp = 0.0
+            try:
+                acc = float(row.get("accuracy") or 0)
+            except ValueError:
+                acc = 0.0
+            moves[mid] = (
+                tidx.get((row.get("type") or "").strip().lower(), 19),
+                category, bp, acc)
+    chart = np.ones((21, 21), dtype=np.float32)
+    dex_path = os.path.join(REPO, "data", "raw", "showdown_dex.json")
+    with open(dex_path, encoding="utf-8") as fp:
+        data = json.load(fp)
+    mp = {0: 1.0, 1: 2.0, 2: 0.5, 3: 0.0}
+    tids = {str(t.get("name", "")).lower(): int(t.get("id", i))
+            for i, t in enumerate(data.get("types", []))}
+    for def_t, row in (data.get("type_chart") or {}).items():
+        di = tids.get(def_t.lower(), tidx.get(def_t.lower()))
+        if di is None:
+            continue
+        for atk_t, v in row.items():
+            ai = tids.get(atk_t.lower(), tidx.get(atk_t.lower()))
+            if ai is None:
+                continue
+            chart[di, ai] = mp.get(int(v), 1.0)
+    _OBS_TABLES = (moves, chart)
+    return _OBS_TABLES
+
+
+def _stage_mult(boost):
+    b = max(-6, min(6, int(boost)))
+    return (2.0 + b) / 2.0 if b >= 0 else 2.0 / (2.0 - b)
+
+
+def _obs_active_index(ids, side, tside, tslot):
+    base = 0 if tside == side else 6
+    for m in range(6):
+        idx = (base + m) * 17
+        if int(ids[idx + 12]) == tslot:
+            return base + m
+    return -1
+
+
+def _obs_damage_target_score(ids, floats, side, slot, move_slot,
+                             tside, tslot):
+    """只用 encode 觀測（CTS 遮罩後）估目標傷害分數；不洩漏未揭示配置。"""
+    moves, chart = _load_obs_tables()
+    am = _obs_active_index(ids, side, side, slot)
+    tm = _obs_active_index(ids, side, tside, tslot)
+    if am < 0 or tm < 0:
+        return None
+    mid = int(ids[am * 17 + 5 + move_slot])
+    if mid <= 0 or mid not in moves:
+        return None
+    mtype, cat, bp, acc = moves[mid]
+    if cat == 2 or bp <= 0:
+        return None
+    tbase = tm * 28
+    hp_ratio = float(floats[tbase + 0])
+    max_hp = float(floats[tbase + 1])
+    hp = max(1.0, hp_ratio * max_hp)
+    if hp_ratio <= 0.0:
+        return None
+    t0 = int(ids[tm * 17 + 15])
+    t1 = int(ids[tm * 17 + 16])
+    eff = 1.0
+    if 0 <= t0 < 19:
+        eff *= float(chart[t0, mtype])
+    if 0 <= t1 < 19:
+        eff *= float(chart[t1, mtype])
+    if eff == 0.0:
+        return 0.0
+    a0 = int(ids[am * 17 + 15])
+    a1 = int(ids[am * 17 + 16])
+    stab = 1.5 if mtype in (a0, a1) else 1.0
+    abase = am * 28
+    if cat == 0:
+        atk = float(floats[abase + 3]) * _stage_mult(floats[abase + 8])
+        df = float(floats[tbase + 4]) * _stage_mult(floats[tbase + 9])
+    else:
+        atk = float(floats[abase + 5]) * _stage_mult(floats[abase + 10])
+        df = float(floats[tbase + 6]) * _stage_mult(floats[tbase + 11])
+    df = max(1.0, df)
+    dmg = ((22.0 * bp * atk / df) / 50.0 + 2.0) * stab * eff
+    hit = 1.0 if acc <= 0 else min(acc, 100.0) / 100.0
+    frac = dmg / hp
+    capped = min(frac, 1.0)
+    over = max(frac - 1.0, 0.0)
+    guaranteed = 1.0 if frac >= 1.0 else 0.0
+    return hit * (capped + 0.25 * guaranteed) - 0.10 * (over / (1.0 + over))
+
+
 def mon_move_id(mon, slot):
     if int(mon.transformed):
         return int(mon.trans_moves[slot])
@@ -88,7 +207,8 @@ def _damage_target_score(sim, st, side, slot, move_slot, ts, tslot):
 
 def pick_target(sim, st, side, slot, move_slot, move_id, target_logits,
                 move_targets, rng, greedy=True, is_ots=True,
-                target_mode="model", damage_weight=2.0):
+                target_mode="model", damage_weight=2.0,
+                obs_ids=None, obs_floats=None):
     cls = move_targets.get(move_id, "")
     if cls not in EXPLICIT_TARGET_CLASSES:
         return 0xFF, 0xFF
@@ -101,18 +221,24 @@ def pick_target(sim, st, side, slot, move_slot, move_id, target_logits,
             valid.append((rel, ts, tslot))
     if not valid:
         return 0xFF, 0xFF
-    if greedy and target_mode != "model" and is_ots and \
+    use_c = target_mode in ("damage", "blend") and is_ots
+    use_obs = target_mode == "obs_blend" and obs_ids is not None
+    if greedy and (use_c or use_obs) and \
             cls not in ("adjacentally", "adjacentallyorself"):
         scored = []
         for rel, ts, tslot in valid:
-            ds = _damage_target_score(sim, st, side, slot, move_slot,
-                                      ts, tslot)
+            if use_c:
+                ds = _damage_target_score(sim, st, side, slot, move_slot,
+                                          ts, tslot)
+            else:
+                ds = _obs_damage_target_score(
+                    obs_ids, obs_floats, side, slot, move_slot, ts, tslot)
             if ds is None:
                 scored = []
                 break
             if target_mode == "damage":
                 score = ds
-            else:   # blend
+            else:   # blend / obs_blend
                 score = float(target_logits[rel]) + damage_weight * ds
             scored.append((score, rel, ts, tslot))
         if scored:
@@ -216,7 +342,8 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
             ts, tslot = pick_target(
                 sim, st, side, slot, chosen, mid, tgt_logits[slot],
                 move_targets, rng, greedy, is_ots=is_ots,
-                target_mode=target_mode, damage_weight=damage_weight)
+                target_mode=target_mode, damage_weight=damage_weight,
+                obs_ids=ids, obs_floats=floats)
             act["target_side"] = ts
             act["target_slot"] = tslot
         else:
@@ -377,9 +504,10 @@ def main():
     ap.add_argument("--b-bias", type=float, default=0.0,
                     help="model B switch logits 加值")
     ap.add_argument("--a-target-mode", default="model",
-                    choices=("model", "damage", "blend"),
-                    help="A 的目標選擇：model=target_head；damage=1-ply "
-                         "C damage_preview；blend=logit+w*damage（OTS only）")
+                    choices=("model", "damage", "blend", "obs_blend"),
+                    help="A 的目標選擇：model=target_head；damage/blend=1-ply "
+                         "C damage_preview（OTS）；obs_blend=只用 encode "
+                         "可見資訊估傷害（OTS/CTS 皆可用）")
     ap.add_argument("--b-target-mode", default="model",
                     choices=("model", "damage", "blend"))
     ap.add_argument("--a-damage-weight", type=float, default=2.0)
