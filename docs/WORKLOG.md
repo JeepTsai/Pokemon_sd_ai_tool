@@ -17,7 +17,7 @@
 - **驗證**：三個 script `py_compile` OK；`audit_replays.py` 在 10 場舊 live log 跑出 65 audited decisions／無 mirror_fail；`audit_human_replays.py` 抽 3000 samples rating≥1500 正常；`watch_replays.py` 小量測試下載 1 筆新高分 replay，重跑可正確 dedupe。
 - **變更檔案**：`data/scripts/{audit_replays,audit_human_replays,watch_replays}.py`、`deploy/inference/policy.py`（allowed_team_indices 參數）、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：live fix3 batch 結果待回填；新下載 replay 需定期重建 NPZ / 用新 chunk 跑 audit_human_replays（目前 v34 數字含既有資料集偏差）。
-- **Commit**：（本 commit）
+- **Commit**：`c4bf403`（本批；watcher automation `aut_2996651340017oZ5F61jNUuTov` 每小時執行）
 
 ---
 
