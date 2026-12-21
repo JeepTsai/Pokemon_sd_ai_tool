@@ -348,10 +348,24 @@ def build_cts_sets(parsed: dict, tables: StaticTables,
             except KeyError:
                 stats["unknown_value"] += 1
                 continue
+            v_id = pr.to_id(value)
+            cur_id = pr.to_id(s["ability"]) if s["ability"] else ""
+            # Trace 會複製對手特性並在後續事件（如 Surge 場地 [from]
+            # ability: X [of] Gardevoir）被觀察到；Trace 本身才是基礎
+            # 特性，複製到的新特性不可當衝突/覆寫。若 Trace 晚到而先
+            # 看到複製特性，則以 Trace 為準修正。
+            if cur_id == "trace" and v_id != "trace":
+                stats["trace_copied_skipped"] = (
+                    stats.get("trace_copied_skipped", 0) + 1)
+                continue
+            if v_id == "trace" and cur_id and cur_id != "trace":
+                s["ability"] = value
+                stats["trace_late_fix"] = stats.get("trace_late_fix", 0) + 1
+                continue
             if not s["ability"]:
                 s["ability"] = value
                 stats["abilities"] += 1
-            elif pr.to_id(s["ability"]) != pr.to_id(value):
+            elif cur_id != v_id:
                 stats["conflicts"].append(
                     f"{side} {s['species']}: ability "
                     f"{s['ability']} vs {value}")

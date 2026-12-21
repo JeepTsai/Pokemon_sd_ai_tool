@@ -48,10 +48,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import hashlib
 import json
 import math
 import os
 import random
+import shutil
 import sys
 import time
 from dataclasses import dataclass
@@ -502,11 +504,29 @@ class BcDataset:
                 raise ValueError(f"is_ots shape 不符：{iso.shape} vs ({n},)")
         else:
             default = 1 if meta.get("is_ots") is True else 0
+            if default == 0 and "is_ots" not in meta:
+                print("[bc] WARN dataset missing is_ots/meta.is_ots; "
+                      "treating all samples as CTS for mode metrics",
+                      flush=True)
             iso = np.full((n,), default, dtype=np.uint8)
         self.tensors["is_ots"] = torch.from_numpy(
             np.ascontiguousarray(iso))
         self.is_ots = self.tensors["is_ots"].numpy()
         self.replay_idx = self.tensors["replay_idx"].numpy().astype(np.int64)
+        # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
+        h = hashlib.sha256()
+        h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
+        h.update(np.ascontiguousarray(floats, dtype=np.float32).tobytes())
+        for _k in ("action_kind", "action_move_slot", "action_switch_idx",
+                   "action_target_side", "action_target_slot",
+                   "action_mega", "action_tera", "win", "perspective",
+                   "turn", "is_ots"):
+            h.update(np.ascontiguousarray(
+                np.asarray(npz[_k] if _k != "is_ots" else iso,
+                           dtype=np.int64)).tobytes())
+        h.update(np.asarray(npz["replay_ids"]).astype(str).tobytes())
+        h.update(np.asarray(npz["replay_turns"], dtype=np.int64).tobytes())
+        self.fingerprint = h.hexdigest()
 
     def get_batch(self, idx: torch.Tensor,
                   device: torch.device) -> Dict[str, torch.Tensor]:
@@ -594,7 +614,17 @@ def _restore_rng(state: Dict[str, object], use_cuda: bool) -> None:
     if "torch" in state:
         torch.set_rng_state(state["torch"])  # type: ignore[arg-type]
     if use_cuda and torch.cuda.is_available() and "cuda" in state:
-        torch.cuda.set_rng_state_all(state["cuda"])  # type: ignore[arg-type]
+        # 跨 Kaggle session 可能 GPU 數（1 vs 2）或 CUDA/torch 版本不同；
+        # RNG state 只用於 dropout 復現，best-effort 還原，失敗不應中斷續訓。
+        try:
+            n_dev = int(torch.cuda.device_count())
+            for i, st in enumerate(list(state["cuda"])):
+                if i >= n_dev:
+                    break
+                torch.cuda.set_rng_state(st, i)
+        except Exception as exc:  # noqa: BLE001
+            print("[bc] WARN restore cuda rng failed (ignored): "
+                  f"{exc}", flush=True)
 
 
 def _atomic_save(obj: dict, path: str) -> None:
@@ -876,6 +906,8 @@ def train(args: argparse.Namespace) -> int:
         "dataset_format": meta.get("format"),
         "approximate": bool(meta.get("approximations")),
         "source_paths": meta.get("source_paths", []),
+        "obs_mode": meta.get("obs_mode"),
+        "dataset_fingerprint": ds.fingerprint,
         "mode_samples": {
             "ots": int((ds.is_ots == 1).sum()),
             "cts": int((ds.is_ots == 0).sum()),
@@ -908,7 +940,22 @@ def train(args: argparse.Namespace) -> int:
     if resume_path:
         if not os.path.isfile(resume_path):
             raise FileNotFoundError(f"resume checkpoint 不存在：{resume_path}")
+        # best.pt 可能只存在於 checkpoint 來源目錄（跨 session 搬 latest.pt
+        # 時漏搬 best.pt）→ 補複製，避免新目錄永遠沒有 best.pt。
+        best_dst = os.path.join(args.out_dir, "best.pt")
+        if not os.path.isfile(best_dst):
+            best_src = os.path.join(
+                os.path.dirname(os.path.abspath(resume_path)), "best.pt")
+            if (os.path.isfile(best_src)
+                    and os.path.abspath(best_src) != os.path.abspath(best_dst)):
+                os.makedirs(args.out_dir, exist_ok=True)
+                shutil.copy2(best_src, best_dst)
+                print(f"[bc] copied best.pt from {best_src}", flush=True)
         ckpt = load_checkpoint(resume_path)
+        ck_tv = ckpt.get("torch_version")
+        if ck_tv and ck_tv != torch.__version__:
+            print(f"[bc] WARN resume torch version differs: "
+                  f"ckpt={ck_tv} now={torch.__version__}", flush=True)
         ck_mcfg = ModelConfig(**ckpt["model_config"])
         if dataclasses.asdict(ck_mcfg) != dataclasses.asdict(mcfg):
             raise ValueError(
@@ -918,7 +965,8 @@ def train(args: argparse.Namespace) -> int:
         ck_data = ckpt.get("data_meta") or {}
         for _key in ("n_samples", "n_replays", "n_train", "n_val",
                      "train_replays", "val_replays", "seed", "val_frac",
-                     "batch_size"):
+                     "batch_size", "dataset_fingerprint", "mode_samples",
+                     "obs_mode"):
             if _key in ck_data and ck_data[_key] != data_meta[_key]:
                 raise ValueError(
                     "resume 資料集/切分參數不符（" + _key + "）："
@@ -951,10 +999,12 @@ def train(args: argparse.Namespace) -> int:
     model.train()
     for epoch in range(start_epoch, args.epochs):
         # 每 epoch 資料排列由 (seed, epoch) 決定性生成 → 斷點續訓可從
-        # batches_done 精確跳過已訓練批次（同 epoch 同順序）
-        gen = torch.Generator()
-        gen.manual_seed((args.seed * 1000003 + epoch) & 0x7FFFFFFF)
-        perm = torch.randperm(n_train, generator=gen)
+        # batches_done 精確跳過已訓練批次（同 epoch 同順序）。用 numpy
+        # RandomState 而非 torch.randperm：跨 torch 版本排列穩定。
+        rng_ep = np.random.RandomState(
+            (args.seed * 1000003 + epoch) & 0x7FFFFFFF)
+        perm = torch.from_numpy(
+            rng_ep.permutation(n_train).astype(np.int64))
         skip_batches = start_batch if epoch == start_epoch else 0
         if skip_batches > batches_per_epoch:
             raise ValueError(
@@ -1036,6 +1086,9 @@ def train(args: argparse.Namespace) -> int:
         if n_val > 0:
             val_stats = run_validation(
                 model, ds, val_idx, device, tcfg, args.batch_size)
+            v_modes = ds.is_ots[val_idx.detach().cpu().numpy()]
+            val_stats["val_ots_n"] = int((v_modes == 1).sum())
+            val_stats["val_cts_n"] = int((v_modes == 0).sum())
         monitor = val_stats.get("loss", train_stats["loss"]) if n_val > 0 \
             else train_stats["loss"]
         improved = monitor < best_val
@@ -1079,6 +1132,9 @@ def train(args: argparse.Namespace) -> int:
                     mode_note += (f" val_{_m}_loss={val_stats[f'{_m}_loss']:.4f}"
                                   f" val_{_m}_acc="
                                   f"{val_stats[f'{_m}_action_acc']:.3f}")
+            mode_note += (f" val_n(ots/cts)="
+                          f"{val_stats.get('val_ots_n', 0)}/"
+                          f"{val_stats.get('val_cts_n', 0)}")
         print(f"[bc] epoch={epoch} step={global_step} "
               f"train_loss={train_stats['loss']:.4f} "
               f"train_action_acc={train_stats['action_acc']:.3f}"

@@ -32,11 +32,11 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 以 log HP% 對齊 active、pivot 換人近似、模擬器未支援機制。`meta_json`
 必含 `approximations` 供下游標註。
 
-混合模式：`build_bc_dataset.py --obs-mode auto` 依 replay 有無 showteam
-決定 `is_ots`（目前 Reg M-D 以 CTS 為主）；`both` 對 OTS 場次額外產生
-CTS 遮罩視角（增廣，預設關閉）。訓練端驗證除整體外另輸出 `ots_*` /
-`cts_*` 指標（`metrics.jsonl` 與 log 皆含），用來確認網路在兩種觀測模式
-都能決策。
+混合模式：`build_bc_dataset.py --obs-mode auto` 依雙方是否都有 showteam
+決定 `is_ots`（目前 Reg M-D 以 CTS 為主）；`both` 只對真正 OTS 場次額外
+產生 CTS 遮罩視角（增廣，預設關閉；CTS 場次不會反向產生假 OTS 視角）。
+訓練端驗證除整體外另輸出 `ots_*` / `cts_*` 指標與 `val_ots_n`/`val_cts_n`
+（`metrics.jsonl` 與 log 皆含），用來確認網路在兩種觀測模式都能決策。
 
 ## 模型（Entity-Transformer）
 
@@ -68,11 +68,21 @@ CTS 遮罩視角（增廣，預設關閉）。訓練端驗證除整體外另輸�
   （`--keep-periodic` 保留最近 2 個）與 `best.pt`。
 - checkpoint 內容：model / optimizer / scheduler / GradScaler state、
   python/numpy/torch/cuda RNG state、epoch、batches_done、global_step、
-  best_val、model_config、train_config、data_meta、args。
+  best_val、model_config / train_config / data_meta（含
+  `dataset_fingerprint`、`mode_samples`、`obs_mode`）/ args。
 - `--resume latest`（或指定路徑）還原全部狀態；同 epoch 資料排列由
-  `(seed, epoch)` 決定性生成並依 `batches_done` 跳過已訓練批次。中斷後
-  重跑同一指令即可續訓。
-- `metrics.jsonl` 逐 epoch 追加 train/val 指標。
+  `(seed, epoch)` 以 numpy RandomState 決定性生成（跨 torch 版本穩定），
+  依 `batches_done` 跳過已訓練批次。中斷後重跑同一指令即可續訓。
+- Resume 保護：資料集指紋、切分（replay 集合/seed/val_frac/batch_size）、
+  模式樣本數、模型架構不符即報錯；`train_config`/`total_steps` 變更警告。
+  CUDA RNG 還原因 GPU 數或 torch 版本不同失敗時只警告不中斷；resume
+  來源目錄有 `best.pt` 而 out-dir 沒有時會自動補複製。
+- `metrics.jsonl` 逐 epoch 追加 train/val 指標（含分模式 `ots_*`/`cts_*`）。
+- 跨 Kaggle session 續訓：保留 `/kaggle/working/checkpoints/...` 的
+  `latest.pt`、`best.pt`、`metrics.jsonl`（可用 `kaggle kernels output`
+  下載或存版本輸出），上傳成私有 Kaggle Dataset 掛到 `/kaggle/input/`；
+  下次啟動把三者複製進新的 out-dir 再 `--resume latest`。必須使用同一份
+  資料集 npz 與相同 `--seed/--val-frac/--batch-size`，並盡量選同款加速器。
 
 ## 雲端用法（Kaggle / Colab / Vast.ai）
 
@@ -81,16 +91,26 @@ pip install -r training/requirements-cloud.txt
 # 1) 先在本機產生資料集（不需 torch）：
 #    python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \
 #        --out data/datasets/bc_v1_mixed.npz --include-partial
-# 2) 上傳 repo + npz 後於雲端啟動：
+# 2) 上傳 repo + npz 後於雲端啟動（煙霧測試：存檔間隔 10 步、先跑 20 步）：
 python training/bc/train_bc.py \
     --data data/datasets/bc_v1_mixed.npz \
     --out-dir checkpoints/bc_v1 \
-    --epochs 20 --batch-size 256 --lr 3e-4 --warmup-steps 500
-# 斷點續訓：
+    --epochs 20 --batch-size 128 --lr 3e-4 --warmup-steps 50 \
+    --val-frac 0.1 --save-every-steps 10 --max-steps 20
+# 3) 斷點續訓（相同超參與 split；max-steps 可逐步加，如 20 -> 60）：
 python training/bc/train_bc.py \
     --data data/datasets/bc_v1_mixed.npz \
-    --out-dir checkpoints/bc_v1 --resume latest
+    --out-dir checkpoints/bc_v1 --epochs 20 --batch-size 128 --lr 3e-4 \
+    --warmup-steps 50 --val-frac 0.1 --save-every-steps 10 --max-steps 60 \
+    --resume latest
+# 4) 正式訓練可拿掉 --max-steps（同組超參數直接續訓）；若要改超參/資料集，
+#    請換新的 --out-dir（resume 會擋不一致的 split/資料集）。
 ```
+
+小資料集（約 1.4k–4.5k 樣本）學習率/步數建議：batch 64–128、epochs 20–40
+（330–880 optimizer steps）、lr 3e-4、warmup 由程式自動上限 total_steps
+10%；batch 256 需把 epochs 拉到 40–60 才有足夠更新步數。驗證集有
+`val_ots_n`/`val_cts_n`，若某模式樣本為 0 該模式指標會缺席。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

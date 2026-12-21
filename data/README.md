@@ -41,21 +41,26 @@ move 後之 switch = 擊倒替換；`|turn|1` 前之 switch = leads；`|drag|`
 bo1 Reg M-D 為 CTS（多數無 showteam）、bo3 為 OTS。
 
 CTS reveal 收集語意（`reveal_events`，BC 管線用）：
-- 招式：`|move|`、`|-prepare|`（蓄力）、`|-activate|...|move: X`、
-  `|-start|...|move: X`、`|-singleturn|...|move: X`（`[of]` 為施加者，
-  例 Helping Hand）；`Protect` 是保護類招式通用 volatile 名
-  （Spiky Shield/King's Shield 皆報 Protect），一律不當額外招式。
+- 招式：只從 `|move|`、`|-prepare|`（蓄力）收集。`-activate`／`-start`／
+  `-singleturn` 的 `move: X` 是 volatile／場地／效果名（Magma Storm 陷阱、
+  Psychic Terrain 免疫、通用的 Protect、Psychic Noise 的 Heal Block），
+  常不屬於 args[0] 也不一定是招式，一律不當招式揭露。
 - 特性：`|-ability|IDENT|X`（Trace 取 `[from] ability: Trace`；Worry Seed
   型 `[from] move:` 取 args[2] 原特性）、`|-activate|...|ability: X`、
   `|-start|...|ability: X`、`cant`/`-block`、通用 `[from] ability: X`
-  （owner = `[of]` IDENT，無 `[of]` 則事件目標）。Mega 形態特性
-  （dex `isMega`）不可當基礎特性（模擬器 exec_mega 自靜態表切換）。
+  （owner = `[of]` IDENT，無 `[of]` 則事件目標；`-start`/`cant`/`-block`
+  /`-item` 等分支處理專屬欄位後仍會 fallthrough 掃 `[from]`）。Mega 形態
+  特性（dex `isMega`）不可當基礎特性（模擬器 exec_mega 自靜態表切換）；
+  Trace 複製到的特性（後續場地/事件再以 `[from] ability:` 出現）不覆寫
+  Trace 也不記 conflict。
 - 道具：`[from] item: X`（owner `[of]`／事件目標）、`|-enditem|`、
   `|-item|`、`|-mega|IDENT|Species|Item`（石頭）、
   `|-activate|...|item: X`。
 - 太晶：`|-terastallize|IDENT|Type`。
 - active slot 物種由 `switch`/`drag`/`replace`/`detailschange` 維護；
-  Mega 形態以 species_id 回查基礎形態。
+  Mega 形態以 species_id 回查基礎形態。Illusion（Zoroark）破功的
+  `|replace|IDENT|真物種` 會把該槽來源（lead/switch/replacement）species
+  改寫為真物種，並把進場以來歸戶到假冒者的 reveal 全部改歸戶真物種。
 
 ```
 python data/scripts/test_parse_replay.py      # 離線單元測試
@@ -121,6 +126,11 @@ replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disa
   unknown/overflow/conflict 全 0。3 場停損：1 場開局前棄權（0 回合）、
   1 場 Illusion/Zoroark（模擬器不支援，turn 1 停）、1 場 Encore 強制
   Fake Out 第二回合（C 引擎依 request 驗證回 rc=-3，turn 4 停，收前 3 回合）。
+- 第二批 crawl 後（2026-12-21，共 352 場可解析＝332 CTS + 20 OTS）：
+  修正 Illusion `|replace|` 回溯歸戶、招式只收 `|move|`/`|-prepare|`、
+  Trace 複製特性不覆寫後，reveal unknown/overflow/conflict 全 0；
+  `--resync` 全量 **ok=346/352、turns_simulated=2324/2354（98.7%）**，
+  5 場 stopped（各保留部分回合）＋1 場開局前棄權（0 回合）。
 
 ## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
 
@@ -152,6 +162,13 @@ python data/scripts/test_build_bc_dataset.py     # 5 tests 離線單元測試
 `samples=1442`（OTS 98 + CTS 1344）、`accepted_replays=100`、`turns_simulated=721/732`
 （OTS 49/49、CTS 672/683）、`skipped=2`（棄權 0 回合、Illusion turn 1 停）、
 reveal unknown/overflow/conflict 全 0；玩家動作 2345/2345 落於合法遮罩。
+
+實測 352 場（20 OTS + 332 CTS，2026-12-21 第二批 crawl）：`--include-partial` →
+`samples=4648`（OTS 252 + CTS 4396）、`accepted_replays=351`、
+`turns_simulated=2324/2354`（98.7%）、`skipped=1`（開局前棄權）；嚴格完整
+（不含 partial）accepted=346。reveal unknown/overflow/conflict 全 0；玩家動作
+7405/7406 落於合法遮罩（1 筆為 resync pivot/板凳 HP 邊界，訓練端 `in_legal`
+自動排除該槽損失）。
 
 ## 效果層校準案例（`scripts/gen_multiturn_cases.mjs`，M3e）
 

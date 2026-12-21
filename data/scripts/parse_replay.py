@@ -217,6 +217,16 @@ def parse_log(log: str) -> dict:
     # 逐回合 revealed_moves 遮罩。active_species 由 switch/drag/replace/
     # detailschange 維護（Mega 形態以 species_id 回查，見 replay_to_sim）。
     active_species = {}
+    # 每個 slot 目前 active 來源紀錄（leads / switch action / replacement）
+    # 與該來源開始後的 reveal_events 索引；Illusion 的 `|replace|` 揭露
+    # 真實物種時，把整段揭露改歸戶到真實物種並改寫來源 species。
+    active_src = {}
+    slot_reveal_idx = {}
+
+    def _set_active_slot(key: tuple, species: str, src: dict) -> None:
+        active_species[key] = species
+        active_src[key] = src
+        slot_reveal_idx[key] = []
 
     def _reveal(kind: str, ident: Optional[str], value: Optional[str]) -> None:
         if not ident or not value:
@@ -224,7 +234,8 @@ def parse_log(log: str) -> dict:
         d = parse_ident(ident)
         if not d or not d.get("pos"):
             return
-        species = active_species.get((d["side"], d["pos"]))
+        key = (d["side"], d["pos"])
+        species = active_species.get(key)
         if not species:
             return
         out["reveal_events"].append({
@@ -234,46 +245,38 @@ def parse_log(log: str) -> dict:
             "kind": kind,
             "value": value,
         })
+        slot_reveal_idx.setdefault(key, []).append(
+            len(out["reveal_events"]) - 1)
 
     def _scan_reveal(ev: list) -> None:
-        """單一 parsed event → reveal_events（Showdown 揭露語意）。"""
+        """單一 parsed event → reveal_events（Showdown 揭露語意）。
+
+        招式只從 `|move|` 與 `|-prepare|` 收集：`-activate/-start/
+        -singleturn` 的 `move: X` 是 volatile/場地/效果名（Magma Storm
+        陷阱、Psychic Terrain 免疫、通用的 Protect、Psychic Noise 的
+        Heal Block），常不屬於 args[0] 也不一定是招式，略過避免誤記。
+        """
         if not ev:
             return
         cmd = ev[0]
         args = ev[1:]
         if not args:
             return
-        if cmd in ("switch", "drag", "replace"):
+        if cmd in ("switch", "drag", "replace", "detailschange"):
             d = parse_ident(args[0])
             if d and d.get("pos") and len(args) > 1:
                 det = parse_details(args[1])
                 active_species[(d["side"], d["pos"])] = det["species"]
             return
-        if cmd == "detailschange":
-            d = parse_ident(args[0])
-            if d and d.get("pos") and len(args) > 1:
-                det = parse_details(args[1])
-                active_species[(d["side"], d["pos"])] = det["species"]
-            return
-        if cmd == "move":
-            if len(args) >= 2:
-                _reveal("move", args[0], args[1])
-            return
-        if cmd == "-prepare":
+        if cmd == "move" or cmd == "-prepare":
             if len(args) >= 2:
                 _reveal("move", args[0], args[1])
             return
         if cmd == "-activate":
-            # `-activate|p1a: X|move: Protect` / `ability: Commander` /
-            # `item: Focus Sash`（[of] 是搭檔或來源，不是擁有者）
+            # `ability: Commander` / `item: Focus Sash`（[of] 是搭檔或來源，
+            # 不是擁有者）；move: 見上方註解，不揭露。
             if len(args) >= 2:
-                if args[1].startswith("move: "):
-                    mv = args[1][6:]
-                    # Protect 是保護類招式的通用 volatile 名（Spiky Shield/
-                    # King's Shield 等），不可當額外招式揭露
-                    if to_id(mv) != "protect":
-                        _reveal("move", args[0], mv)
-                elif args[1].startswith("ability: "):
+                if args[1].startswith("ability: "):
                     _reveal("ability", args[0], args[1][9:])
                 elif args[1].startswith("item: "):
                     _reveal("item", args[0], args[1][6:])
@@ -293,35 +296,6 @@ def parse_log(log: str) -> dict:
                 ability = args[1]
             _reveal("ability", args[0], ability)
             return
-        if cmd == "-start":
-            if len(args) >= 2:
-                if args[1].startswith("ability: "):
-                    _reveal("ability", args[0], args[1][9:])
-                elif args[1].startswith("move: "):
-                    _reveal("move", _event_of(args) or args[0],
-                            args[1][6:])
-            return
-        if cmd == "-singleturn":
-            # `-singleturn|target|move: Protect`（[of] 為施加者，例 Helping
-            # Hand：`-singleturn|p2a: Gengar|Helping Hand|[of] p2b: 撒菱手`）
-            # "Protect" 是 Showdown 保護類招式的通用 volatile 名（Spiky
-            # Shield/King's Shield 等皆報 Protect），不是真的招式名；實際
-            # 招式已由 `|move|` 行揭露，不可把 Protect 記成額外招式。
-            if len(args) >= 2 and args[1]:
-                move = args[1][6:] if args[1].startswith("move: ") else args[1]
-                if to_id(move) != "protect":
-                    _reveal("move", _event_of(args) or args[0], move)
-            return
-        if cmd == "cant":
-            # `cant|p1b: Farigiraf|ability: Armor Tail|Fake Out|[of] 攻擊者`
-            if len(args) >= 2 and args[1].startswith("ability: "):
-                _reveal("ability", args[0], args[1][9:])
-            return
-        if cmd == "-block":
-            # `-block|p1a: Whimsicott|ability: Flower Veil|[of] 擁有者`
-            if len(args) >= 2 and args[1].startswith("ability: "):
-                _reveal("ability", _event_of(args) or args[0], args[1][9:])
-            return
         if cmd == "-terastallize":
             if len(args) >= 2:
                 _reveal("tera", args[0], args[1])
@@ -331,10 +305,22 @@ def parse_log(log: str) -> dict:
             if len(args) >= 3:
                 _reveal("item", args[0], args[2])
             return
-        if cmd in ("-enditem", "-item"):
+        # ---- 以下事件可能同時帶 [from] ability/item，先處理專屬欄位再
+        #     fallthrough 到通用 [from] 掃描（不可提早 return 漏記）----
+        if cmd == "-start":
+            if len(args) >= 2 and args[1].startswith("ability: "):
+                _reveal("ability", args[0], args[1][9:])
+        elif cmd == "cant":
+            # `cant|p1b: Farigiraf|ability: Armor Tail|Fake Out|[of] 攻擊者`
+            if len(args) >= 2 and args[1].startswith("ability: "):
+                _reveal("ability", args[0], args[1][9:])
+        elif cmd == "-block":
+            # `-block|p1a: Whimsicott|ability: Flower Veil|[of] 擁有者`
+            if len(args) >= 2 and args[1].startswith("ability: "):
+                _reveal("ability", _event_of(args) or args[0], args[1][9:])
+        elif cmd in ("-enditem", "-item"):
             if len(args) >= 2:
                 _reveal("item", args[0], args[1])
-            return
         item = _event_from(args, "item")
         if item:
             _reveal("item", _event_of(args) or args[0], item)
@@ -469,14 +455,20 @@ def parse_log(log: str) -> dict:
                     if len(args) > 3 and args[3]:
                         rep["from"] = args[3]
                     out["replacements"].append(rep)
+                    _set_active_slot((ident["side"], ident["pos"]),
+                                     details["species"], rep)
                 continue
             if not started or cur_turn == 0:
                 out["leads"].append(sw)
+                _set_active_slot((ident["side"], ident["pos"]),
+                                 details["species"], sw)
             elif (not saw_upkeep and not saw_move
                   and cur_turn in turn_entries):
                 act = dict(sw)
                 act["kind"] = "switch"
                 turn_entries[cur_turn]["actions"].append(act)
+                _set_active_slot((ident["side"], ident["pos"]),
+                                 details["species"], act)
             else:
                 rep = dict(sw)
                 rep["kind"] = "replace"
@@ -489,6 +481,30 @@ def parse_log(log: str) -> dict:
                 if len(args) > 3 and args[3]:
                     rep["from"] = args[3]
                 out["replacements"].append(rep)
+                _set_active_slot((ident["side"], ident["pos"]),
+                                 details["species"], rep)
+            continue
+
+        if cmd == "replace":
+            # Showdown Illusion 破功：`|replace|p1a: Zoroark|Zoroark-Hisui,...`
+            # 槽位真實物種其實一直是 details 物種（先前 switch/lead 記錄顯示
+            # 的是被冒充者）。把該槽來源紀錄 species 改寫為真實物種，並把
+            # 自上次進場以來歸戶到假冒者名下的 reveal 全部改歸戶真實物種。
+            ident = parse_ident(args[0]) if args else None
+            details = parse_details(args[1]) if len(args) > 1 else \
+                parse_details("")
+            if ident and ident.get("pos") and details["species"]:
+                key = (ident["side"], ident["pos"])
+                real_sp = details["species"]
+                for idx in slot_reveal_idx.get(key, []):
+                    out["reveal_events"][idx]["species"] = real_sp
+                slot_reveal_idx[key] = []
+                src = active_src.get(key)
+                if src is not None:
+                    src["species"] = real_sp
+                    if len(args) > 1:
+                        src["details"] = args[1]
+                active_species[key] = real_sp
             continue
 
         if not cur_turn:

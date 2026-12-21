@@ -353,6 +353,12 @@ class TestBuildBcDataset(unittest.TestCase):
         meta = json.loads(str(npz["meta_json"]))
         self.assertFalse(meta["is_ots"])
         self.assertEqual(meta["mode_counts"], {"ots": 0, "cts": 4})
+        # N1：CTS replay + both 不可產生假 OTS 視角（只產 CTS 列）
+        npz_cb, stats_cb = self._build(cts_path, obs_mode="both")
+        self.assertEqual(stats_cb["samples"], 4)
+        self.assertEqual(stats_cb["mode_samples"], {"ots": 0, "cts": 4})
+        self.assertEqual(stats_cb["augmented_ots_replays"], 0)
+        self.assertEqual(list(npz_cb["is_ots"]), [0, 0, 0, 0])
 
         ots_path = os.path.join(self.td.name, "replays-ots.jsonl.gz")
         with gzip.open(ots_path, "wt", encoding="utf-8") as fp:

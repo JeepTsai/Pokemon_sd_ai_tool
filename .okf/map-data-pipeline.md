@@ -120,6 +120,24 @@ header → 重跑校準產生器 → make test）。
 - 實測 2026-12-21：95 場 CTS `--resync` → ok=92/95、turns=672/683
   （98.4%）；全 102 場（7 OTS + 95 CTS）`--include-partial` →
   samples=1442（OTS 98 + CTS 1344）、合法動作 2345/2345。
+- 第二批 crawl（2026-12-21，+250 場含 13 OTS）：全 raw 可解析 352 場
+  （332 CTS + 20 OTS）→ `--include-partial` samples=4648（OTS 252 + CTS
+  4396）、accepted=351、turns=2324/2354（98.7%）、reveal 0/0/0；嚴格完整
+  accepted=346。修 bug 收斂：
+  - Illusion `|replace|IDENT|真物種`：把該槽 lead/switch/replacement 來源
+    species 改寫為真物種，並把進場以來歸戶假冒者的 reveal 全部回溯改歸戶
+    （否則假冒者吃招→Move overflow、真物種招式 not in cfg、道具 conflict）。
+  - 招式只從 `|move|`/`|-prepare|` 收；`-activate/-start/-singleturn` 的
+    `move:` 是 volatile/場地/效果名（Magma Storm 陷阱、Psychic Terrain
+    免疫、通用 Protect、Psychic Noise 的 Heal Block），曾把 Indeedee 的
+    Magma Storm / Metagross 的 Psychic Terrain 誤記成招式造成 overflow。
+  - Trace 複製特性（課後 `[from] ability: X [of] Gardevoir`）不可覆寫
+    Trace 或記 conflict；`-start/-item` 等分支處理專屬欄位後仍須
+    fallthrough 通用 `[from] ability/item`（Cursed Body/Frisk 曾漏記）。
+  - `--obs-mode both` 只對真正 OTS 場次加產 CTS 視角，CTS 場次不可產假
+    OTS 視角；訓練 resume 加資料集指紋/模式樣本檢查、cuda RNG best-effort
+    （跨 GPU 數/torch 版本）、numpy RandomState 排列（跨 torch 穩定）、
+    `best.pt` 自動補複製、is_ots fallback 警告。詳 WORKLOG 2026-12-21 條目。
 
 ## §8 檔案快速定位（data/scripts → 職責 → 測試／文件，2026-12-21 補）
 

@@ -215,9 +215,20 @@ def _pack_rows(rows: list, replay_ids: list, replay_turns: list,
     return out
 
 
+def _has_showteam(parsed: dict) -> bool:
+    """雙方皆公開 showteam 才算 OTS（與 replay_to_sim 判定一致）。"""
+    return (bool(parsed.get("ots"))
+            and bool(parsed.get("showteam", {}).get("p1"))
+            and bool(parsed.get("showteam", {}).get("p2")))
+
+
 def _obs_modes_for(parsed: dict, obs_mode: str) -> tuple:
-    """每場 replay 要產生的觀測模式（is_ots bool tuple）。"""
-    base = bool(parsed.get("ots"))
+    """每場 replay 要產生的觀測模式（is_ots bool tuple）。
+
+    both 只對真正 OTS 場次加產 CTS 遮罩視角；CTS 場次無完整配置，
+    不可反過來產假 OTS 視角（N1）。
+    """
+    base = _has_showteam(parsed)
     if obs_mode == "auto":
         return (base,)
     if obs_mode == "ots":
@@ -225,7 +236,7 @@ def _obs_modes_for(parsed: dict, obs_mode: str) -> tuple:
     if obs_mode == "cts":
         return (False,)
     if obs_mode == "both":
-        return (True, False)
+        return (True, False) if base else (False,)
     raise ValueError(f"obs_mode 不合法：{obs_mode!r}")
 
 
@@ -263,20 +274,18 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                     break
                 stats["games"] += 1
                 parsed = pr.parse_replay_record(rec)
-                has_showteam = (bool(parsed.get("ots"))
-                                and bool(parsed.get("showteam", {}).get("p1"))
-                                and bool(parsed.get("showteam", {}).get("p2")))
+                has_showteam = _has_showteam(parsed)
                 poke = parsed.get("poke", {})
                 has_poke = bool(poke.get("p1")) and bool(poke.get("p2"))
                 if not has_showteam and not has_poke:
                     stats["no_team"] += 1
                     continue
-                if parsed.get("ots"):
+                if has_showteam:
                     stats["ots"] += 1
                 else:
                     stats["cts"] += 1
                 modes = _obs_modes_for(parsed, obs_mode)
-                if parsed.get("ots") and False in modes:
+                if has_showteam and False in modes:
                     stats["augmented_ots_replays"] += 1
                 rows, rep = collect_episode(
                     parsed, sim, tables, assume_evs=assume_evs,

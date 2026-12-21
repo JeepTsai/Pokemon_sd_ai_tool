@@ -129,7 +129,33 @@ REVEAL_LOG = """|player|p1|Carol|1|1600
 |drag|p2b: Floette|Floette, L50, F|100/100
 |move|p1a: Garchomp|Substitute|p1a: Garchomp
 |-start|p2b: Floette|move: Yawn|[of] p2a: Kingambit
+|-start|p2b: Floette|Disable|High Horsepower|[from] ability: Cursed Body|[of] p2a: Kingambit
 |-singleturn|p1b: Incineroar|Helping Hand|[of] p1a: Garchomp
+|-activate|p2a: Kingambit|move: Magma Storm|[of] p1a: Garchomp
+|-start|p2a: Kingambit|move: Heal Block
+|upkeep
+|win|Carol
+"""
+
+ILLUSION_LOG = """|player|p1|Carol|1|1600
+|player|p2|Dave|2|1550
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|clearpoke
+|poke|p1|Audino, L50, M|
+|poke|p1|Zoroark-Hisui, L50, M|
+|poke|p2|Gholdengo, L50, G|
+|start
+|switch|p1a: Audino|Audino, L50, M|100/100
+|switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|turn|1
+|move|p1a: Audino|Taunt|p2a: Gholdengo
+|-enditem|p1a: Audino|Focus Sash
+|replace|p1a: Zoroark|Zoroark-Hisui, L50, M
+|-end|p1a: Zoroark|Illusion
+|move|p1a: Zoroark|Will-O-Wisp|p2a: Gholdengo
+|turn|2
+|move|p1a: Zoroark|Taunt|p2a: Gholdengo
 |upkeep
 |win|Carol
 """
@@ -280,9 +306,10 @@ class TestParseLog(unittest.TestCase):
         self.assertEqual(len(find("move", "p1", "Garchomp",
                                   "Dragon Claw")), 1)
         self.assertEqual(len(find("item", "p1", "Garchomp", "Life Orb")), 1)
-        # -singleturn Helping Hand 的 [of] 為施放者（Floette），不是目標
+        # 招式只從 |move| / |-prepare| 收集：-singleturn/-start/-activate
+        # 的 move: 是 volatile/效果名，不可當額外招式揭露
         self.assertEqual(len(find("move", "p2", "Floette",
-                                  "Helping Hand")), 2)
+                                  "Helping Hand")), 1)
         self.assertEqual(len([e for e in evs
                               if e["species"] == "Kingambit"
                               and e["value"] == "Helping Hand"]), 0)
@@ -313,19 +340,41 @@ class TestParseLog(unittest.TestCase):
         # Worry Seed：args[2] 為原特性 Flower Veil（Mega 形態 species）
         self.assertEqual(len(find("ability", "p2", "Floette-Mega",
                                   "Flower Veil")), 1)
-        # -start move: Yawn 的 [of] 為招式擁有者 Kingambit
-        self.assertEqual(len(find("move", "p2", "Kingambit", "Yawn")), 1)
-        # -singleturn Helping Hand 的 [of] 為 Garchomp（非目標 Incineroar）
+        # -start/-singleturn/-activate 的 move: 不再當招式揭露（Yawn/
+        # Helping Hand/Magma Storm/Heal Block 皆非 args[0] 的招式）
+        self.assertEqual(len(find("move", "p2", "Kingambit", "Yawn")), 0)
         self.assertEqual(len(find("move", "p1", "Garchomp",
-                                  "Helping Hand")), 1)
-        self.assertEqual(len([e for e in evs
-                              if e["species"] == "Incineroar"
-                              and e["value"] == "Helping Hand"]), 0)
+                                  "Helping Hand")), 0)
+        self.assertEqual(len(find("move", "p2", "Kingambit",
+                                  "Magma Storm")), 0)
+        self.assertEqual(len(find("move", "p2", "Kingambit",
+                                  "Heal Block")), 0)
+        # -start 早退不可漏掉 [from] ability: Cursed Body（owner=[of]）
+        cursed = find("ability", "p2", "Kingambit", "Cursed Body")
+        self.assertEqual(len(cursed), 1)
+        self.assertEqual(cursed[0]["turn"], 2)
         # drag（Dragon Tail 等強制換人）歸類 pivot 替換
         drag_reps = [r for r in p["replacements"] if r.get("pivot")]
         self.assertEqual(len(drag_reps), 1)
         self.assertEqual(drag_reps[0]["species"], "Floette")
         self.assertEqual(drag_reps[0]["after_turn"], 2)
+
+    def test_illusion_replace_reattributes(self):
+        p = pr.parse_log(ILLUSION_LOG)
+        # lead 顯示 Audino，但 replace 後來源紀錄改寫為真實物種 Zoroark-Hisui
+        self.assertEqual(p["leads"][0]["species"], "Zoroark-Hisui")
+        evs = p["reveal_events"]
+        # 假冒期間的招式與道具全部改歸戶 Zoroark-Hisui
+        z_vals = {(e["kind"], e["value"]) for e in evs
+                  if e["species"] == "Zoroark-Hisui"}
+        self.assertIn(("move", "Taunt"), z_vals)
+        self.assertIn(("move", "Will-O-Wisp"), z_vals)
+        self.assertIn(("item", "Focus Sash"), z_vals)
+        self.assertEqual([e for e in evs if e["species"] == "Audino"], [])
+        # replace 不是擊倒/換人（不新增 replacements）
+        self.assertEqual(p["replacements"], [])
+        self.assertEqual(len(p["turns"]), 2)
+        self.assertEqual(len(p["turns"][0]["actions"]), 2)
 
     def test_noise_lines_ignored(self):
         p = pr.parse_log(

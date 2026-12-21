@@ -5,6 +5,34 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜第二波 crawl（352 場）＋code-reviewer 修正（B1/N 級）＋Illusion/Trace/reveal 精修＋BC 資料集 4648 樣本
+
+- **背景**：增量 crawl 下載 250 場（含 13 OTS），全 raw 可解析 352 場（332 CTS + 20 OTS），擴充後暴露出 Illusion/Zoroark、Trace 複製特性、volatile move 誤揭露與 OTS/CTS mixed 邊界；code-reviewer（free deepseek）審查本次 CTS 管線與雲端訓練，回報 1 阻斷 B1＋多項 N 級建議。
+- **變更**：
+  - `data/scripts/parse_replay.py`：
+    - 招式 reveal 只從 `|move|`/`|-prepare|` 收集；移除 `-activate`/`-start`/`-singleturn` 的 `move:` 揭露（Magma Storm 陷阱/Psychic Terrain 免疫/通用 Protect/Psychic Noise 的 Heal Block 曾被誤記成招式造成 overflow）。
+    - `-start`/`cant`/`-block`/`-enditem`/`-item` 分支不再早退，處理專屬欄位後 fallthrough 通用 `[from] ability/item`（補回 Cursed Body/Frisk 漏記）。
+    - Illusion `|replace|IDENT|真物種`：改寫該槽 lead/switch/replacement 來源 species 為真物種，回溯把進場以來歸戶假冒者的 reveal 改歸戶；replace 不新增 replacement。
+  - `data/scripts/replay_to_sim.py`：`build_cts_sets` 遇 Trace 已確立時忽略複製到的特性（不記 conflict）；Trace 晚到時以 Trace 為準修正。
+  - `data/scripts/build_bc_dataset.py`：`_has_showteam` 統一判定 OTS/CTS；`--obs-mode both` 對 CTS 場次只產 CTS 視角（修 review N1 假 OTS 樣本）；meta/stats 使用同一判定。
+  - `training/bc/train_bc.py`：
+    - **B1**：`_restore_rng` CUDA 還原包 try/except 並依目前 device_count best-effort（跨 Kaggle 1↔2 GPU/torch 版本不崩潰）；resume 比對 torch_version 不符印警告。
+    - resume 增加 `dataset_fingerprint`（ids/floats/action/win/perspective/turn/replay_ids 等 sha256）、`mode_samples`、`obs_mode` 比對；resume 來源目錄有 `best.pt` 而 out-dir 沒有時自動補複製（N6）。
+    - `is_ots` fallback 時若連 meta 都缺印 WARN（N7）；epoch 排列改用 numpy RandomState（跨 torch 版本穩定，N4）；驗證加 `val_ots_n`/`val_cts_n`（N3）並在 log 顯示。
+  - 測試：`test_parse_replay.py`（+Illusion/Cursed Body/volatile move 回歸，11 tests）；`test_replay_to_sim.py`（+Trace 不 conflict、Illusion replace 模擬，16 tests）；`test_build_bc_dataset.py`（+CTS+both 只產 CTS 回歸，5 tests）。
+  - 文件：`data/README.md`、`training/bc/README.md`（煙霧/resume 指令、跨 session 搬 checkpoint、超參建議、cross-session 保護）、`.okf/map-data-pipeline.md` §7。
+- **驗證**：
+  - 352 場全量 `--hp-tolerance 100 --resync`：reveal unknown/overflow/conflict 全 0；`ok=346/352`、`turns=2324/2354（98.7%）`，5 場 stopped（保留部分回合）＋1 場開局前棄權（0 回合）。
+  - `build_bc_dataset.py --include-partial`：`accepted_replays=351`、`samples=4648`（OTS 252 + CTS 4396）、`skipped=1`；玩家動作 7405/7406 落在合法遮罩（1 筆 resync pivot/板凳 HP 邊界，訓練端以 `in_legal` 排除該槽損失）。
+  - 測試：parse 11 OK、replay_to_sim 16 OK、build_bc_dataset 5 OK；`py_compile` 全 OK（本機無 torch）。
+  - repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **待辦 / 風險**：
+  - Kaggle 上傳更新後資料集（`bc_v1_mixed.npz` 4648 樣本＋新版 `train_bc.py`），跑 smoke 20 步 → resume 60 步驗證 GPU/AMP/checkpoint 續訓；正式訓練視資料量再擴 crawl。
+  - 1 筆非法動作標籤屬 resync pivot/板凳 HP 邊界近似，已在訓練端遮罩並記錄；5 場 partial 停止多為模擬器機制缺口（Encore 選招驗證、replace_apply rc=-4、resync 無替換等）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜OKF 覆蓋稽核：補齊 Phase 2（bindings／Replay-BC 管線／訓練／deploy 現況）與檔案快速定位
 
 - **背景**：檢查 OKF 是否涵蓋目前已開發項目、能否依 index 快速定位檔案。結論：C 引擎/校準/生成鏈/Oracle/流程教訓覆蓋完整，但 Phase 2 新增區塊有缺口或過時狀態（`map-docs-authority` §5 仍寫 bindings 未建、training 規劃中；index 無 Replay/BC/訓練/bindings 路由；`map-sim-engine` §1 漏列 `api.c`/`encode.c` 與觀測遮罩契約；`map-data-pipeline` 無 scripts 完整定位表）。

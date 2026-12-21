@@ -223,6 +223,75 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(cfg0.moves[0], self.tables.move_id("Protect"))
         self.assertEqual(cfg0.moves[1], 0)
 
+    def test_cts_trace_copied_ability_no_conflict(self):
+        log = CTS_LOG.replace(
+            "|turn|1\n",
+            "|turn|1\n"
+            "|-ability|p2a: Gholdengo|Prankster|Trace|[from] ability: Trace|"
+            "[of] p1a: Garchomp\n"
+            "|-fieldstart|move: Grassy Terrain|[from] ability: Prankster|"
+            "[of] p2a: Gholdengo\n")
+        parsed = make_parsed(log, rid="test-cts-trace")
+        sets_by_side, stats = r2s.build_cts_sets(parsed, self.tables)
+        self.assertEqual(sets_by_side["p2"][0]["ability"], "Trace")
+        self.assertEqual(stats["conflicts"], [])
+        self.assertGreaterEqual(stats.get("trace_copied_skipped", 0), 1)
+
+    def test_cts_illusion_replace_simulates(self):
+        log = """|player|p1|Carol|1|1600
+|player|p2|Dave|2|1550
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|clearpoke
+|poke|p1|Audino, L50, M|
+|poke|p1|Zoroark-Hisui, L50, M|
+|poke|p1|Incineroar, L50, M|
+|poke|p2|Gholdengo, L50, G|
+|poke|p2|Rillaboom, L50, M|
+|start
+|switch|p1a: Audino|Audino, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
+|switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
+|turn|1
+|move|p1a: Audino|Will-O-Wisp|p2a: Gholdengo
+|-enditem|p1a: Audino|Focus Sash
+|replace|p1a: Zoroark|Zoroark-Hisui, L50, M
+|-end|p1a: Zoroark|Illusion
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|turn|2
+|move|p1a: Zoroark|Taunt|p2a: Gholdengo
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|win|Dave
+"""
+        parsed = make_parsed(log, rid="test-cts-illusion")
+        sets_by_side, stats = r2s.build_cts_sets(parsed, self.tables)
+        self.assertEqual(sets_by_side["p1"][0]["moves"], [])
+        self.assertEqual(sets_by_side["p1"][1]["moves"],
+                         ["Will-O-Wisp", "Taunt"])
+        self.assertEqual(sets_by_side["p1"][1]["item"], "Focus Sash")
+        self.assertEqual(stats["conflicts"], [])
+        rep = r2s.simulate_replay(
+            parsed, self.sim, self.tables, hp_tolerance=100, resync=True,
+            keep_state=True)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual(rep["turns_simulated"], 2)
+        st = rep["state"]
+        # lead 已改寫為 Zoroark-Hisui（p1 team idx 1），不是假冒的 Audino(0)
+        self.assertEqual(int(st.active_slots[0][0]), 1)
+
     def test_cts_build_skips_mega_ability(self):
         log = CTS_LOG.replace(
             "|move|p2b: Rillaboom|Protect|p2b: Rillaboom",
