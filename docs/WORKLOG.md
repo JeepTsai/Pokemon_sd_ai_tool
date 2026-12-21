@@ -12,7 +12,7 @@
 - **v13（25,262 樣本，v11 超參＋switch 修正）**：best epoch4 val loss **1.9112**、action_acc 0.5077（CTS 0.5576／OTS **0.3444**）、target_acc 0.5191、value_acc 0.5980；ONNX 驗證 switch_acc OTS 0.008→0.074、CTS 0.125→0.123（move_acc 略降，整體 acc 與 v11 持平）；h2h v13 vs v11：OTS 15–15、CTS 15–15（各 30 場）持平。保留 v11 checkpoint 為現行 baseline，後續重訓沿用 switch 修正。
 - **文件更新**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦**：改善 switch 極低（switch class weight / MLP scorer）、正式化評估（meta 隊伍池、更多對手）、OTS→CTS 增廣/輔助任務；工具延後。
-- **Commit**：`待填`
+- **Commit**：`4448c1c`。
 
 ---
 
