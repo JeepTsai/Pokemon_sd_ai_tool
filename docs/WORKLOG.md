@@ -16,7 +16,7 @@
   - **結論**：1-ply 聯合動作＋value head 搜尋（含正則化）無明確增益、未加正則化反而有害（value head 對 post-step/KO 狀態外推不準、噪音大）；不列入預設，維持 `joint_search=False`，OTS/CTS 皆用 `obs_blend` W=1.0。
 - **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦**：若未來重試搜尋，需更強的價值評估（如 C rollout 自我對弈 value 或 2-ply）而非目前 BC value head；CTS 粒子 belief 仍未完成（item 2 另以 PU auxiliary head 嘗試中）。
-- **Commit**：`待填`
+- **Commit**：`3bd2fc9`。
 
 ---
 
