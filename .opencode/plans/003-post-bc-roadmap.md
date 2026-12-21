@@ -71,9 +71,12 @@
   0.571／recall 0.278。目前最佳 checkpoint＝v21；專案 val loss 含 gate/aux
   項不能與 v20 直接比。v21 ONNX val：OTS switch acc 0.146（v17 0.066）、
   CTS 0.185（v17 0.159），預測 switch 4.6%（真實 11.6%）；h2h v21 vs v17
-  固定兩隊 greedy 各 40 場皆 20–20（尚分不出強度差異）。下一輪：消融
-  factorized 與 switch features 貢獻、正式化評估（meta 隊伍池/更多對手）、
-  精確傷害/命中特徵；Phase 2.6 工具延後。
+  固定兩隊 greedy 各 40 場皆 20–20（尚分不出強度差異）。消融：v22 僅
+  switch-features 最佳 acc 0.5605（OTS 0.3968）／switch recall 0.134、
+  precision 0.856；v23 僅 factorized 最佳 acc 0.5587／switch recall 0.219、
+  precision 0.508；兩者合用 v21 最佳（acc 0.5662／recall 0.231）。下一輪：
+  switch 召回率仍低（預測 4.7% vs 真實 11.6%）可試 gate 加權／輸出 bias；
+  正式化評估（meta 隊伍池/更多對手）、精確傷害/命中特徵；Phase 2.6 延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

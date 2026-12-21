@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜switch 元件消融 v22（僅換人特徵）／v23（僅因子化 head）：兩者合用 v21 最佳
+
+- **背景**：v21（`--factorized-head --switch-features`）val 全面提升且 switch recall 0.231／precision 0.566；需確認貢獻來源，於同一 32,038 樣本／val 跑單項消融。
+- **結果（Kaggle Kernel 24/25 COMPLETE；同 val 238 replays／3,174 樣本）**：
+  - v22（`--move-features --switch-features`，無 factorized）：best epoch3 val loss 1.8337、action_acc **0.5605**（CTS 0.5950／OTS **0.3968**）、target_acc 0.4761、value_acc 0.6200、switch recall **0.1339**／precision **0.8556**；後期 epoch16 acc 0.577、recall 0.242／precision 0.647、epoch14 acc 0.575。action_loss 1.0703（v20 1.0637）。
+  - v23（`--move-features --factorized-head`，無 switch features）：best epoch7 action_loss 1.0891、action_acc **0.5587**（CTS 0.5946／OTS 0.3890）、target_acc 0.4856、value_acc 0.6014、switch recall **0.2191**／precision 0.5081；後期 epoch12 acc 0.568、epoch13 recall 0.264。gate_loss 0.3314、gate_acc 0.8869。
+  - 對照 v20（v17 設定）：acc 0.5581（0.5946／0.3856）、value 0.6141；v21 兩者合用：acc **0.5662**（CTS **0.6015**／OTS **0.3991**）、target 0.4941、value **0.6232**、recall 0.231／precision 0.566。
+- **結論**：factorized head 主要拉高 switch recall（0.219）；switch features 提升 OTS 準確率、switch precision 與後期 CTS 上限（epoch16 acc 0.577）；兩者合用最佳，維持 v21 為最佳 checkpoint。
+- **觀察 / 風險**：v21 預測 switch 僅 4.7%（真實 11.6%），OTS switch acc 0.146／CTS 0.185 仍低；gate_acc 0.887 幾乎等於 move 先驗（0.884）→ gate 尚未有效區分何時該換，可試 gate pos_weight／switch 輸出 bias／更多 OTS 資料。固定 Teams.A/B 的 h2h 尚無區分力，需正式化 meta 隊伍池評估。
+- **變更檔案**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`docs/WORKLOG.md`（無程式碼變更）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜資料擴增至 2,400 場／32,038 樣本＋因子化 switch head 與換人候選特徵（v21）
 
 - **背景**：v17 ONNX 錯誤分析顯示 switch acc 仍極低（OTS 0.066／CTS 0.159，預測 switch 約 2%）；使用者追問「替換問題有方向嗎」。方向：因子化 switch/move head＋換人候選特徵對稱於招式特徵。

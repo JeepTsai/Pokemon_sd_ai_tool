@@ -238,6 +238,13 @@ python training/bc/train_bc.py \
   預測 switch 佔 4.6%（235/5085，真實 11.6%），較 v17 的 ~2% 大幅提高。
   h2h v21 vs v17（Teams.A/B、greedy）：OTS 20–20、CTS 20–20（各 40 場）
   → 固定兩隊的 h2h 尚分不出差異，但 val 與錯誤分析明確改善。
+  - **消融（同資料集／val）**：v22 僅 `--switch-features`：best epoch3 acc
+    0.5605（CTS 0.5950／OTS **0.3968**）、switch recall 0.134／precision 0.856
+    （後期 epoch16 acc 0.577、recall 0.242）；v23 僅 `--factorized-head`：
+    best epoch7 acc 0.5587（CTS 0.5946／OTS 0.3890）、switch recall **0.219**／
+    precision 0.508、value_acc 0.6014。結論：factorized head 主要拉高 switch
+    recall（0.219 vs 0.134），switch features 主要提升 OTS 與精度／後期 CTS
+    上限，兩者合用（v21）整體最佳，保留 v21 為 checkpoint。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；
