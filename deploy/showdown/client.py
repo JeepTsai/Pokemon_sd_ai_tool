@@ -202,7 +202,8 @@ class BattleSession:
             if self.client.team_order_debug:
                 info["team_order"] = self.client.team_order_debug
         elif req.get("forceSwitch"):
-            choice = choose_force_switch(req)
+            choice = choose_force_switch(
+                req, agent=agent, lines=self.lines, battle_id=self.battle_id)
             source = "force_switch"
             info = {"turn": self.turn, "req": "forceSwitch",
                     "forceSwitch": req.get("forceSwitch")}

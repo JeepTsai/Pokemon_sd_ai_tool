@@ -39,7 +39,8 @@ from policy import (OnnxPolicy, load_move_targets,  # noqa: E402
 
 from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
-                   choose_team_preview, format_choice_from_actions)
+                   choose_team_preview, format_choice_from_actions,
+                   mega_state_from_lines)
 from client import ShowdownClient  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
 from team import (StaticNames, assign_ev_spreads,  # noqa: E402
@@ -399,6 +400,36 @@ class ShowdownClientOfflineTest(unittest.TestCase):
                                 "|/join battle-gen9-def"])
 
 
+    def test_mega_state_tracks_already_mega_evolved(self):
+        lines = [
+            "|-mega|p1a: Raichu|Raichu|Raichunite Y",
+            "|-mega|p2b: Salamence|Salamence|Salamencite",
+        ]
+        used, done = mega_state_from_lines(lines, "p1")
+        self.assertTrue(used)
+        self.assertEqual(done, {"raichu"})
+        used2, done2 = mega_state_from_lines(lines[:1], "p2")
+        self.assertFalse(used2)
+        self.assertEqual(done2, set())
+        # After our side megad, a second request must not emit another mega
+        # even if request still advertises canMegaEvo on another slot.
+        mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-2",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        req["active"][0]["canMegaEvo"] = True
+        req["active"][1]["canMegaEvo"] = True
+        base_lines = self._base_lines()
+        sp0 = self.sets0[0]["species"]
+        used_lines = base_lines[:-1] + [
+            f"|-mega|p1a: {sp0}|{sp0}|Tyranitarite", "|turn|1"]
+        agent = self._agent(FakePolicy(cls0=0, cls1=0,
+                                       mega_mode="always"))
+        choice, info = choose_move_choice(agent, req, used_lines,
+                                          "test-mega-cap-2")
+        self.assertIsNotNone(choice, msg=str(info))
+        self.assertEqual(choice.count(" mega"), 0, msg=choice)
+
     def test_single_mega_suffix_never_duplicated(self):
         mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-1",
                                  self._base_lines())
@@ -563,6 +594,35 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertEqual(acts[0]["target_slot"], 0)
         self.assertEqual((acts[1]["target_side"], acts[1]["target_slot"]),
                          (1, 1))
+
+
+    def test_preview_aerilate_salamence_avoids_grass_lead(self):
+        with open(os.path.join(REPO, "data", "static", "custom_teams",
+                               "team382_raichu_fakeout.json"),
+                  encoding="utf-8") as fp:
+            custom = json.load(fp)
+        opp = (
+            "Salamence||Salamencite|Intimidate|Protect,Tailwind,DracoMeteor,"
+            "HyperVoice|Modest||F|||50|]Incineroar||SitrusBerry|Intimidate|"
+            "FakeOut,PartingShot,FlareBlitz,Taunt|Careful||F|||50|]"
+            "Rillaboom||LifeOrb|GrassySurge|FakeOut,GrassyGlide,WoodHammer,"
+            "HighHorsepower|Adamant||F|||50|]Basculegion||FocusSash|"
+            "Adaptability|Protect,AquaJet,LastRespects,Liquidation|Adamant||"
+            "M|||50|]Sneasler||WhiteHerb|Unburden|Protect,FakeOut,DireClaw,"
+            "CloseCombat|Jolly||M|||50|]Floette-Eternal||Floettite|"
+            "FlowerVeil|Moonblast,DrainingKiss,CalmMind,Protect|Modest||"
+            "F|||50|")
+        opp_sets = pr.unpack_showteam(opp)
+        team = assign_ev_spreads(custom, self.names)
+        order = choose_team_order(
+            team, [x["species"] for x in opp_sets], 4, self.names,
+            opp_sets=opp_sets)
+        chosen = [self.names.species.get((int(team[i]["species_id"]),
+                                          int(team[i].get("forme_id", 0))))
+                  for i in order]
+        self.assertIn("Rillaboom", chosen)
+        self.assertIn("Raichu", chosen[:2])
+        self.assertNotEqual(set(chosen[:2]), {"Sneasler", "Rillaboom"})
 
 
 if __name__ == "__main__":

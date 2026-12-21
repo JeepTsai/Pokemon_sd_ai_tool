@@ -26,37 +26,86 @@ import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
 
 
+_MOVE_ATTACK = None
+
+
+def _load_move_attack_table():
+    global _MOVE_ATTACK
+    if _MOVE_ATTACK is not None:
+        return _MOVE_ATTACK
+    import csv
+    out = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            nm = row.get("moveid") or row.get("name") or ""
+            k = pr.to_id(nm)
+            if not k:
+                continue
+            cat = (row.get("category") or "").strip().lower()
+            cat_i = 0 if cat == "physical" else (1 if cat == "special" else 2)
+            try:
+                bp = float(row.get("base_power") or 0)
+            except ValueError:
+                bp = 0.0
+            out[k] = (cat_i, bp)
+    _MOVE_ATTACK = out
+    return out
+
+
 def _default_spread_for_set(s: dict, tables):
-    """OTS showteam 隱藏 Stat Points：用 species/nature 推估標準 32/32/2。"""
-    try:
-        key = tables.species_lookup(s.get("species", ""))
-    except KeyError:
-        return [0, 0, 0, 0, 0, 0]
-    _tps, bs = tables.species_info.get(key, ((), (50,) * 6))
-    if len(bs) < 6:
-        bs = (50,) * 6
-    nid = tables.neutral_nature
-    if s.get("nature"):
+    """OTS showteam does not reveal Stat Points; estimate 32/32/2 spread
+    from species/nature AND actual physical/special moves (so special
+    Salamence gets SpA 32 even though base Atk 135 > SpA 110)."""
+    if True:
         try:
-            nid = tables.nature_id(s["nature"])
+            key = tables.species_lookup(s.get("species", ""))
         except KeyError:
-            nid = tables.neutral_nature
-    plus, minus = tables.nature_mods.get(nid, (-1, -1))
+            return [0, 0, 0, 0, 0, 0]
+        _tps, bs = tables.species_info.get(key, ((), (50,) * 6))
+        if len(bs) < 6:
+            bs = (50,) * 6
+        nid = tables.neutral_nature
+        if s.get("nature"):
+            try:
+                nid = tables.nature_id(s["nature"])
+            except KeyError:
+                nid = tables.neutral_nature
+        plus, minus = tables.nature_mods.get(nid, (-1, -1))
 
-    def _nat(i):
-        return 1.1 if i == plus else (0.9 if i == minus else 1.0)
+        def _nat(i):
+            return 1.1 if i == plus else (0.9 if i == minus else 1.0)
 
-    off = 1 if bs[1] * _nat(1) >= bs[3] * _nat(3) else 3
-    evs = [0, 0, 0, 0, 0, 0]
-    if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
-        evs[off] = 32
-        evs[5] = 32
-        evs[0] = 2
-    else:
-        evs[0] = 32
-        evs[off] = 32
-        evs[2 if bs[2] >= bs[4] else 4] = 2
-    return evs
+        phys_bp = 0.0
+        spec_bp = 0.0
+        mt = _load_move_attack_table()
+        for nm in (s.get("moves") or []):
+            info = mt.get(pr.to_id(nm))
+            if not info:
+                continue
+            cat_i, bp = info
+            if cat_i == 2 or bp < 40.0:
+                continue
+            if cat_i == 0:
+                phys_bp += bp
+            elif cat_i == 1:
+                spec_bp += bp
+        if phys_bp > spec_bp:
+            off = 1
+        elif spec_bp > phys_bp:
+            off = 3
+        else:
+            off = 1 if bs[1] * _nat(1) >= bs[3] * _nat(3) else 3
+        evs = [0, 0, 0, 0, 0, 0]
+        if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
+            evs[off] = 32
+            evs[5] = 32
+            evs[0] = 2
+        else:
+            evs[0] = 32
+            evs[off] = 32
+            evs[2 if bs[2] >= bs[4] else 4] = 2
+        return evs
 
 # 不進 replay log（live battle 專用或介面訊息）
 _SKIP_PREFIXES = (

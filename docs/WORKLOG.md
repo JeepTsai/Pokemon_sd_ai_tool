@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Live 第一輪 5-5＋使用者回饋修正（Mega 紀錄／Aerilate 先發／不硬擋連續 Protect／forceSwitch 預測）
+
+- **第一輪新 policy 天梯（v34 + team382_raichu_fakeout，10 場）**：**5-5**（rating 約 1057→1125）；無 `error_retry`／無雙 Mega Invalid choice；OTS 對 Salamence+Incineroar 已用新 Fake Out 威脅目標與 Raichu-Mega-Y。敗場主要為 Froslass Snow Blizzard 壓制、Staraptor 保護猜拳、Archaludon/Charizard sun 等。
+- **使用者回饋修正**：
+  - **雙 Mega 手允許，但需記錄誰 Mega 過**：新增 `agent.mega_state_from_lines()` 解析我方 `|-mega|`，記錄 `mega_used` 與已 Mega species；之後即使 request 仍給 canMegaEvo 也不再送 mega；team preview 未排除雙 Mega 持有者。
+  - **Team preview 計入對手 Mega 特性**：由 megaStone→mega species→ability 推導 -ate 特性，Salamence Aerilate Hyper Voice 以 Flying 1.2x 計入；先發風險加入 >2x 強招與高 BP spread；原本 Salamence+Incineroar 對局先發改 **Raichu + Sneasler**（Rillaboom 仍帶入後備），不再是 Sneasler + Rillaboom 被 Hyper Voice 打穿；新增 regression test。
+  - **連續 Protect 不硬性排除**：依使用者指出成功率為前次 1/3，若 1/3 仍為最高期望值可選；移除 agent/policy/eval_meta 的 protect_streak>0 硬過濾。
+  - **forceSwitch 不絕對避開 4x 弱點**：`policy.obs_switch_in_score` 改混合「對手對我方能站場 active 的最佳招打換入者（70%）＋worst-case（30%）」、速度差與攻防分；獎勵預測對手打出剋制我方場上招、被後備抵抗且換入後速度更快的 play，不再只因 4x 缺點就一律排除。
+  - **mirror OTS SP 估計修正**：`_default_spread_for_set` 改用招式物理/特殊決定攻擊 SP（修正 Modest 特攻 Salamence 被估 Atk32/SpA0、實際特攻更低）。
+- **驗證**：`deploy/showdown/test_showdown_client.py` 15 tests OK（新增 Aerilate Salamence preview 先發 regression、mega record 等）；`py_compile` OK。C 模擬器本輪未動（延續 `a9dc4c6` 已驗證之 test_api 126 PASS／rollout 指紋 6a1b5e42）。
+- **live 狀態**：上一批 12 場 loop 因中途修改規則已終止（不採用混合結果）；commit 後重跑乾淨 batch 再回填結果。
+- **變更檔案**：`deploy/showdown/{team,mirror,agent,client,test_showdown_client,README}.py`（README 為 `.md`）、`deploy/inference/policy.py`、`deploy/eval/eval_meta.py`、`.okf/oracle-notes.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：新批 live 勝率驗證；Predict opponent Protect/switch 仍需後續處理（目前僅 Fake Out 目標與 forceSwitch 預測啟發式）。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-21｜Live 雙 Mega 無效 choice 修正／Mega 保留／Fake Out 威脅目標／team preview OTS＋Rillaboom 開場＋EV 修正／C Liquid Voice B 級修正
 
 - **背景（使用者對 team382 敗戰 replay 的回饋）**：

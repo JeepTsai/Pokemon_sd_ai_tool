@@ -151,11 +151,16 @@ class StaticNames:
 
 _MOVE_INFO = None
 _MEGA_STONE_ITEMS = None
+_MEGA_STONE_MAP = None
+_SPECIES_ABILITIES = None
 _MOVE_CAT = {"physical": 0, "special": 1, "status": 2}
+_ATE_ABILITY = {
+    "aerilate": 9, "pixilate": 17, "refrigerate": 5, "galvanize": 3,
+}
 
 
 def _load_move_info() -> dict:
-    """moves.csv -> {move_id: (category:int, base_power:float, type_idx:int)}."""
+    """moves.csv -> {move_id: (cat:int, base_power:float, type_idx:int, spread:int)}."""
     global _MOVE_INFO
     if _MOVE_INFO is not None:
         return _MOVE_INFO
@@ -173,7 +178,9 @@ def _load_move_info() -> dict:
             except ValueError:
                 bp = 0.0
             tidx = _TYPE_IDX.get((row.get("type") or "").strip().lower(), 18)
-            out[mid] = (cat, bp, tidx)
+            tgt = (row.get("target") or "").strip()
+            spread = 1 if tgt in ("allAdjacentFoes", "allAdjacent") else 0
+            out[mid] = (cat, bp, tidx, spread)
     _MOVE_INFO = out
     return out
 
@@ -194,6 +201,69 @@ def _load_mega_stone_items() -> set:
                 except (TypeError, ValueError):
                     pass
     _MEGA_STONE_ITEMS = out
+    return out
+
+
+def _load_mega_stone_map() -> dict:
+    """items.csv -> {to_id(itemid/name): mega species name}."""
+    global _MEGA_STONE_MAP
+    if _MEGA_STONE_MAP is not None:
+        return _MEGA_STONE_MAP
+    out = {}
+    path = os.path.join(REPO, "data", "static", "items.csv")
+    with io.open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            ms = (row.get("megaStone") or "").strip()
+            if not ms or ms in ("{}", "null"):
+                continue
+            try:
+                stones = json.loads(ms)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(stones, dict) and stones:
+                mega = str(next(iter(stones.values())))
+                for key in (row.get("itemid"), row.get("name")):
+                    k = pr.to_id(key or "")
+                    if k:
+                        out[k] = mega
+    _MEGA_STONE_MAP = out
+    return out
+
+
+def _load_species_abilities() -> dict:
+    """species.csv -> {(species_id, forme_id): tuple(ability_id_name)}."""
+    global _SPECIES_ABILITIES
+    if _SPECIES_ABILITIES is not None:
+        return _SPECIES_ABILITIES
+    out = {}
+    path = os.path.join(REPO, "data", "static", "species.csv")
+    with io.open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                key = (int(row["species_id"]), int(row["forme_id"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            ids_l = []
+            for x in (row.get("abilities") or "").split("/"):
+                try:
+                    aid = int(x)
+                except ValueError:
+                    continue
+                if aid > 0:
+                    ids_l.append(aid)
+            out[key] = tuple(ids_l)
+    # convert ability ids to to_id names using abilities.csv directly
+    ab_by_id = {}
+    path = os.path.join(REPO, "data", "static", "abilities.csv")
+    with io.open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                ab_by_id[int(row["ability_id"])] = pr.to_id(row.get("name") or "")
+            except (KeyError, TypeError, ValueError):
+                pass
+    for key, ids in list(out.items()):
+        out[key] = tuple(ab_by_id.get(int(a), "") for a in ids)
+    _SPECIES_ABILITIES = out
     return out
 
 
@@ -237,7 +307,7 @@ def assign_ev_spreads(team_dicts, names: StaticNames) -> list[dict]:
             info = move_info.get(mid)
             if not info:
                 continue
-            cat, bp, _tid = info
+            cat, bp, _tid, _sp = info
             if cat == 2 or bp < 40.0:
                 continue
             if cat == 0:
@@ -393,7 +463,25 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
             tps = list(names.species_info.get(key, ((), ()))[0] or ())
             if not tps:
                 continue
-            mv_list = []
+            item_key = pr.to_id(st.get("item_id") or st.get("item") or "")
+            mega_name = _load_mega_stone_map().get(item_key)
+            ab_names = []
+            kidx = None
+            if mega_name:
+                kidx = names.lookup_species_name(mega_name)
+                if kidx is not None:
+                    ab_names = list(_load_species_abilities().get(kidx, ()))
+            if not ab_names:
+                ab_name = pr.to_id(st.get("ability_id")
+                                   or st.get("ability") or "")
+                if ab_name:
+                    ab_names = [ab_name]
+            ate_ab = None
+            for an in ab_names:
+                if an in _ATE_ABILITY:
+                    ate_ab = an
+                    break
+            raw_moves = []
             for mid in (st.get("move_ids") or []):
                 try:
                     mid = int(mid)
@@ -401,17 +489,26 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                     continue
                 info = move_info.get(mid)
                 if info and info[0] != 2 and info[1] > 0:
-                    mv_list.append(info)
-            if not mv_list:
+                    raw_moves.append(info)
+            if not raw_moves:
                 for nm in (st.get("moves") or []):
                     mid = names.move_by_id.get(pr.to_id(nm))
                     info = move_info.get(mid) if mid else None
                     if info and info[0] != 2 and info[1] > 0:
-                        mv_list.append(info)
-            if not mv_list:
+                        raw_moves.append(info)
+            if not raw_moves:
                 for t in tps:
-                    mv_list.append((1, 80.0, int(t)))
-            opp_profiles.append({"types": tps, "moves": mv_list})
+                    raw_moves.append((1, 80.0, int(t), 0))
+            mv_list = []
+            for cat, bp, mt, sp in raw_moves:
+                if ate_ab is not None and mt == 0:
+                    mt = _ATE_ABILITY[ate_ab]
+                    bp = bp * 1.2
+                mv_list.append((cat, bp, mt, sp))
+            opp_profiles.append({
+                "types": tps, "moves": mv_list,
+                "mega_ability": ate_ab or (ab_names[0] if ab_names else ""),
+            })
     else:
         for nm in opp_species_names or []:
             key = names.lookup_species_name(nm)
@@ -477,7 +574,7 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                 omoves = op["moves"]
                 if mv_list:
                     best = 0.0
-                    for cat, bp, mt in mv_list:
+                    for cat, bp, mt, _sp in mv_list:
                         e = _eff(otps, mt)
                         if e <= 0.0:
                             continue
@@ -491,7 +588,7 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
                     off += best
                 if omoves:
                     worst = 0.0
-                    for cat, bp, mt in omoves:
+                    for cat, bp, mt, _sp in omoves:
                         e = _eff(tps or [0], mt)
                         worst = max(worst, e * (bp / 100.0))
                     dfn += worst
@@ -626,11 +723,21 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
         if opp_profiles:
             for op in opp_profiles:
                 m = 0.0
-                for cat, bp, mt in op["moves"]:
+                severe = False
+                spread_hit = False
+                for cat, bp, mt, sp in op["moves"]:
                     e = _eff(profiles[p["i"]]["types"] or [0], mt)
                     m = max(m, e * (bp / 100.0))
+                    if e >= 2.0 and bp >= 80.0:
+                        severe = True
+                    if sp and e >= 1.0 and bp >= 100.0:
+                        spread_hit = True
                 if m > 1.5:
                     lead_risk += 0.05 * (m - 1.5)
+                if severe:
+                    lead_risk += 0.20
+                if spread_hit:
+                    lead_risk += 0.15
         p["lead_total"] -= lead_risk
         if "fakeout" in mv_names:
             p["lead_total"] += 0.20

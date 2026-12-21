@@ -141,3 +141,20 @@ python deploy/showdown/play.py `
 - **Raichu 配招 variant**：`data/static/custom_teams/team382_raichu_fakeout.json`
   為 team 382 把 Raichu 的 Substitute 換成 Fake Out（使用者建議；Encore
   為替代選項），用 `play.py --team-json` 載入。
+
+## Live 修正二（2026-12-22，使用者回饋）
+
+- **連續 Protect 不硬性排除**：連續使用成功率為前次 1/3；若 1/3 仍是最高
+  期望值就應可選，因此移除 protect_streak>0 的硬過濾（模型仍可見 streak）。
+- **forceSwitch 不絕對迴避 4x 弱點**：obs_switch_in_score 改混合「對手對
+  我方仍存活 active 的最佳招打換入者的傷害（70%）＋ worst-case（30%）」、
+  速度差與攻防分數；獎勵預測對手打出剋制我方場上招、被後場抵抗且換入後
+  速度更快的 play。
+- **team preview 計入對手 Mega 特性**：Salamence 的 Aerilate Hyper Voice
+  視為 Flying 1.2x（>2x 弱點/強力 spread 提高先發風險）；原 Salamence +
+  Incineroar 對局先發改 Raichu + Sneasler（Rillaboom 仍帶入隊中後備），
+  不再 Sneasler + Rillaboom 同時先發被 Hyper Voice 打穿。
+- **Mega 紀錄**：mega_state_from_lines 解析我方 |-mega|，每場最多一次
+  並記錄已 Mega species；選雙 Mega 手仍允許，只是不能再二次 Mega。
+- **mirror OTS SP 估計**：_default_spread_for_set 依招式物理/特殊估算，
+  修正 Modest 特攻 Salamence 被低估（Atk32/SpA0 → SpA32）。

@@ -307,6 +307,172 @@ def obs_target_threat_score(ids, floats, perspective, as_, aslot):
     return best
 
 
+_PROTECT_IDS = None
+
+
+def load_protect_move_ids():
+    """IDs of Protect-family moves (consecutive use fails/gambles)."""
+    global _PROTECT_IDS
+    if _PROTECT_IDS is not None:
+        return _PROTECT_IDS
+    wanted = {
+        "protect", "detect", "spikyshield", "banefulbunker", "kingsshield",
+        "obstruct", "silktrap", "burningbulwark",
+    }
+    out = set()
+    with open(os.path.join(REPO, "data", "static", "moves.csv"),
+              encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            nm = (row.get("name") or "").lower().replace(" ", "").replace("-", "")
+            if nm in wanted:
+                try:
+                    out.add(int(row["move_id"]))
+                except (TypeError, ValueError):
+                    pass
+    _PROTECT_IDS = out
+    return out
+
+
+def _obs_dmg_frac(moves, chart, mid, att_stats, att_types, att_abil,
+                  def_stats, def_types, def_hp):
+    if mid <= 0 or mid not in moves:
+        return 0.0
+    mtype, cat, bp, acc = moves[mid]
+    if cat == 2 or bp <= 0:
+        return 0.0
+    if att_abil == ABILITY_AERILATE and mtype == 0:
+        mtype = 9
+        bp = bp * 1.2
+    eff = 1.0
+    for dt in def_types:
+        if 0 <= dt < chart.shape[0]:
+            eff *= float(chart[dt, mtype])
+    if eff == 0.0:
+        return 0.0
+    stab = 1.5 if mtype in att_types else 1.0
+    atk = att_stats[1] if cat == 0 else att_stats[3]
+    df = def_stats[2] if cat == 0 else def_stats[4]
+    df = max(1.0, df)
+    hit = 1.0
+    if att_abil != ABILITY_NO_GUARD and acc > 0:
+        hit = min(acc, 100.0) / 100.0
+    dmg = ((22.0 * bp * atk / df) / 50.0 + 2.0) * stab * eff
+    frac = dmg / max(1.0, def_hp)
+    capped = min(frac, 1.0)
+    over = max(frac - 1.0, 0.0)
+    guaranteed = 1.0 if frac >= 1.0 else 0.0
+    return hit * (capped + 0.25 * guaranteed) - 0.10 * (over / (1.0 + over))
+
+
+def obs_switch_in_score(ids, floats, perspective, team_idx):
+    """Heuristic value of switching in bench team_idx.
+
+    Instead of rejecting any 4x-weak switch-in absolutely, combine:
+      - our offensive pressure vs opponent active slots,
+      - opponent's *likely* move (the move that best hits our currently
+        remaining active mon, if any) evaluated against the switch-in,
+      - a smaller worst-case threat term (unlikely coverage move),
+      - speed edge vs opponent active mons.
+    This rewards predicting e.g. opponent clicks the move that threatens our
+    current active into a backline resist while moving first.
+    """
+    if team_idx < 0 or team_idx >= 6:
+        return -1e9
+    moves, chart = load_obs_tables()
+    base = team_idx * 17
+    fb = team_idx * 28
+    if int(ids[base]) == 0:
+        return -1e9
+    c_stats = [float(floats[fb + 2 + k]) for k in range(6)]
+    c_types = [int(ids[base + 15]), int(ids[base + 16])]
+    c_types = [t for t in c_types if 0 <= t < 19]
+    c_moves = [int(ids[base + 5 + k]) for k in range(4)]
+    c_abil = int(ids[base + 2])
+    c_hp = max(1.0, float(floats[fb + 1]))
+    # Our currently active, still-alive mons (inference for opponent's likely
+    # move; at forceSwitch a fainted slot is hp 0 and skipped).
+    ally_actives = []
+    for slot in (0, 1):
+        ai = _obs_active_index(ids, perspective, perspective, slot)
+        if ai < 0 or int(ids[ai * 17]) == 0:
+            continue
+        if float(floats[ai * 28 + 0]) <= 0.0:
+            continue
+        ab = ai * 17
+        afb = ai * 28
+        ally_actives.append({
+            "stats": [float(floats[afb + 2 + k]) for k in range(6)],
+            "types": [int(ids[ab + 15]), int(ids[ab + 16])],
+            "hp": max(1.0, float(floats[afb + 1])),
+        })
+    total_off = 0.0
+    total_thr = 0.0
+    total_speed = 0.0
+    n = 0
+    for oslot in (0, 1):
+        oi = _obs_active_index(ids, perspective, 1 - perspective, oslot)
+        if oi < 0:
+            continue
+        ob = oi * 17
+        ofb = oi * 28
+        if int(ids[ob]) == 0 or float(floats[ofb + 0]) <= 0.0:
+            continue
+        o_types = [int(ids[ob + 15]), int(ids[ob + 16])]
+        o_types = [t for t in o_types if 0 <= t < 19]
+        o_stats = [float(floats[ofb + 2 + k]) for k in range(6)]
+        o_hp = max(1.0, float(floats[ofb + 1]))
+        o_abil = int(ids[ob + 2])
+        o_moves = [int(ids[ob + 5 + k]) for k in range(4)]
+        off = 0.0
+        for mid in c_moves:
+            off = max(off, _obs_dmg_frac(
+                moves, chart, mid, c_stats, c_types, c_abil,
+                o_stats, o_types, o_hp))
+        worst_thr = 0.0
+        for mid in o_moves:
+            worst_thr = max(worst_thr, _obs_dmg_frac(
+                moves, chart, mid, o_stats, o_types, o_abil,
+                c_stats, c_types, c_hp))
+        # Opponent's likely move = best move against our remaining active mon.
+        likely_thr = worst_thr
+        if ally_actives:
+            best_ally_dmg = -1.0
+            likely_mid = None
+            for mid in o_moves:
+                if mid <= 0 or mid not in moves:
+                    continue
+                dmax = 0.0
+                for ally in ally_actives:
+                    d = _obs_dmg_frac(
+                        moves, chart, mid, o_stats, o_types, o_abil,
+                        ally["stats"], ally["types"], ally["hp"])
+                    if d > dmax:
+                        dmax = d
+                if dmax > best_ally_dmg:
+                    best_ally_dmg = dmax
+                    likely_mid = mid
+            if likely_mid is not None:
+                likely_thr = _obs_dmg_frac(
+                    moves, chart, likely_mid, o_stats, o_types, o_abil,
+                    c_stats, c_types, c_hp)
+        thr_mix = 0.70 * likely_thr + 0.30 * worst_thr
+        if c_stats[5] > o_stats[5]:
+            speed_edge = 1.0
+        elif c_stats[5] < o_stats[5]:
+            speed_edge = -1.0
+        else:
+            speed_edge = 0.0
+        total_off += off
+        total_thr += thr_mix
+        total_speed += speed_edge
+        n += 1
+    if n == 0:
+        return 0.0
+    hp_ratio = float(floats[fb + 0])
+    return (0.60 * (total_off / n) - 0.75 * (total_thr / n)
+            + 0.15 * (total_speed / n) + 0.10 * hp_ratio)
+
+
 def _est_mega_stats(cur_stats, cur_base, mega_base, evs):
     out = list(cur_stats)
     for k in range(1, 6):

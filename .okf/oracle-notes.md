@@ -564,3 +564,18 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - **`|error|An opponent has already rejected open team sheets.`** 不是
   choice 錯誤，不可送 `default`；`too late to make a different move` 也不可
   再重送。
+
+
+## §6e 使用回饋：Live 推論修正（2026-12-22）
+
+- **連續 Protect**：Showdown 連續保護成功率為前一次 1/3；1/3 若仍是最高
+  期望值可以選，不可寫死過濾 protect_streak>0（模型已有 streak 特徵）。
+- **雙 Mega 手**：隊伍可帶兩隻 Mega 石持有者，只是一場只能 Mega 一次；
+  client 以 |-mega| 記錄 mega_used 與已 Mega species，之後即使 request
+  仍廣告 canMegaEvo 也不得再輸出 mega。
+- **對手 Mega 特性**：OTS showteam 只列基礎特性；Salamence-Mega 的 Aerilate
+  會把 Hyper Voice (Normal 90) 轉 Flying 1.2x，對 Sneasler/Rillaboom 都是
+  2x 強力 spread；team preview 必須用 mega stone→mega form ability 換算。
+- **換人預測**：不可只以 worst-case 4x 弱點排除換入；應看對手對我方能站場
+  active 的 likely move（若被後備抵抗）＋換入後速度差與攻防，混合少量
+  worst-case。forceSwitch 用 encoded obs（OTS/CTS 安全）估這三項。

@@ -30,8 +30,8 @@ import parse_replay as pr  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
-from policy import (resolve_fakeout_collision,  # noqa: E402
-                    select_mega_slots)
+from policy import (obs_switch_in_score,  # noqa: E402
+                    resolve_fakeout_collision, select_mega_slots)
 from team import choose_team_order  # noqa: E402
 
 SHOWDOWN_CHOOSABLE_TARGETS = {
@@ -160,6 +160,31 @@ def allowed_classes_from_request(request: dict, state, side: int, slot: int,
     return allowed, [moves[k] if k < 4 else 0 for k in range(4)]
 
 
+def mega_state_from_lines(lines, side_key: str):
+    """Return (side_mega_used, set_of_mega_evolved_species_to_id).
+
+    Showdown allows only one Mega Evolution per battle side.  Record every
+    |-mega| line for our side (e.g. |-mega|p2a: Raichu|Raichu|Raichunite Y)
+    so later turns never attempt a second Mega even if a request still offers
+    canMegaEvo for another Mega-stone holder on the bench/active slot.
+    """
+    used = False
+    done = set()
+    prefix = f"|-mega|{side_key}"
+    for ln in (lines or []):
+        if not ln.startswith(prefix):
+            continue
+        used = True
+        parts = ln.split("|")
+        ident = parts[2] if len(parts) > 2 else ""
+        spn = ident.split(": ", 1)[1] if ": " in ident else (
+            parts[3] if len(parts) > 3 else "")
+        k = pr.to_id(spn)
+        if k:
+            done.add(k)
+    return used, done
+
+
 def choose_move_choice(agent, request: dict, lines, battle_id: str):
     """回傳 (choice_str_or_None, info_dict)。"""
     sim = agent.sim
@@ -241,14 +266,25 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         policy, sim, state, side, acts, tgt_logits, rng, ids, floats)
     # Mega: decide at most ONE slot via shared helper (prior/smart gate keeps
     # the mega stone for a clearly better teammate, e.g. Raichu-Mega-Y).
+    side_key = "p1" if side == 0 else "p2"
+    mega_used, mega_done_species = mega_state_from_lines(lines, side_key)
+    try:
+        agent.mega_used_species = set(mega_done_species)
+    except Exception:
+        pass
     eligible = set()
     classes = []
     for slot in range(2):
         cls = chosen[slot]
         classes.append(int(cls) if cls is not None else None)
-        if (cls is not None and cls < 4
+        if (not mega_used and cls is not None and cls < 4
                 and request_mega_event(request, slot) is not None
                 and getattr(policy, "mega_mode", "off") != "off"):
+            ti_m = int(state.active_slots[side][slot])
+            if ti_m >= 0:
+                sp_nm = pr.to_id(names.name_of_cfg(state.mons[side][ti_m].cfg))
+                if sp_nm in mega_done_species:
+                    continue
             eligible.add(slot)
     l2r_b, _ = map_team_indices_to_request(request, state, side, names)
     brought = set(int(k) for k in l2r_b.keys())
@@ -344,10 +380,40 @@ def format_choice_from_actions(agent, state, request, acts,
     return ", ".join(parts), None
 
 
-def choose_force_switch(request: dict):
-    """擊倒替換：選 request.side.pokemon 中非 active 且存活、HP% 最高者。"""
+def choose_force_switch(request: dict, agent=None, lines=None,
+                        battle_id: str | None = None):
+    """擊倒替換：存活板凳中挑選最佳登場者。
+
+    無狀態時沿用 HP% 最高 fallback；live 有 agent/state 時以
+    obs_switch_in_score（對對手 active 的攻防 + HP）挑選，避免把 4x 弱點
+    的 Salamence 換進 Blizzard 之類的自殺替換。
+    """
     fs = request.get("forceSwitch") or []
     entries = _request_side_entries(request)
+    r2l = {}
+    use_state = (agent is not None and lines is not None
+                 and battle_id is not None)
+    state = None
+    side = 0
+    ids = floats = None
+    if use_state:
+        try:
+            side = int(agent.side)
+            mir = build_mirror_state(
+                agent.sim, agent.tables, battle_id, lines,
+                cts_our_sets=getattr(agent, "our_sets", None),
+                our_side_key="p1" if side == 0 else "p2")
+            if mir.get("ok"):
+                state = mir["state"]
+                l2r, r2l = map_team_indices_to_request(
+                    request, state, side, agent.names)
+                ids, floats = agent.sim.encode(
+                    state, perspective=side,
+                    is_ots=bool(mir.get("is_ots", True)))
+            else:
+                state = None
+        except Exception:
+            state = None
     bench = []
     for ri, ent in enumerate(entries):
         if ent.get("active"):
@@ -355,7 +421,15 @@ def choose_force_switch(request: dict):
         frac = _request_pokemon_hp_frac(ent)
         if frac <= 0.0:
             continue
-        bench.append((frac, ri))
+        prio = frac
+        if state is not None and ids is not None:
+            ti = r2l.get(ri)
+            if ti is not None:
+                try:
+                    prio = float(obs_switch_in_score(ids, floats, side, ti))
+                except Exception:
+                    prio = frac
+        bench.append((prio, ri))
     bench.sort(key=lambda x: (-x[0], x[1]))
     parts = []
     used = set()
@@ -363,11 +437,13 @@ def choose_force_switch(request: dict):
         if not need:
             continue
         pick = None
-        for frac, ri in bench:
+        for prio, ri in bench:
             if ri not in used:
                 pick = ri
                 break
         if pick is None:
+            if parts:
+                break
             return None
         used.add(pick)
         parts.append(f"switch {pick + 1}")
