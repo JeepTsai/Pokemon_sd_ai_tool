@@ -34,15 +34,16 @@ import replay_to_sim as r2s  # noqa: E402
 from bindings import Sim  # noqa: E402
 from bindings.sim import (JOINT_MOVE, JOINT_NONE,  # noqa: E402
                           JOINT_SWITCH)
-from policy import OnnxPolicy, load_move_targets  # noqa: E402
+from policy import (OnnxPolicy, load_move_targets,  # noqa: E402
+                    resolve_fakeout_collision, select_mega_slots)
 
 from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
                    choose_team_preview, format_choice_from_actions)
 from client import ShowdownClient  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
-from team import (StaticNames, choose_team_order,  # noqa: E402
-                  meta_team_to_sets, team_to_packed)
+from team import (StaticNames, assign_ev_spreads,  # noqa: E402
+                  choose_team_order, meta_team_to_sets, team_to_packed)
 
 
 class FakePolicy(OnnxPolicy):
@@ -396,6 +397,172 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         asyncio.run(cli._handle_global_line(line2))
         self.assertEqual(sent, ["|/join battle-gen9-abc",
                                 "|/join battle-gen9-def"])
+
+
+    def test_single_mega_suffix_never_duplicated(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-1",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        req["active"][0]["canMegaEvo"] = True
+        req["active"][1]["canMegaEvo"] = True
+        agent = self._agent(FakePolicy(cls0=0, cls1=0, mega_mode="always"))
+        acts = [{"kind": JOINT_MOVE, "move_slot": 0,
+                 "target_side": 0, "target_slot": 0,
+                 "mega": 1, "tera": 0, "switch_team_idx": 0}
+                for _ in range(2)]
+        choice, reason = format_choice_from_actions(
+            agent, state, req, acts, active_slots=[0, 1])
+        self.assertIsNotNone(choice, msg=reason)
+        self.assertEqual(choice.count(" mega"), 1, msg=choice)
+        choice2, info2 = choose_move_choice(agent, req, self._base_lines(),
+                                             "test-mega-cap-1")
+        self.assertIsNotNone(choice2, msg=str(info2))
+        self.assertEqual(choice2.count(" mega"), 1, msg=choice2)
+
+    def test_team_preview_passes_ots_sets(self):
+        agent = self._agent(FakePolicy(), team_order=None)
+        lines = self._base_lines()
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4,
+                  "side": {"id": "p1", "pokemon": []}}
+        choice = choose_team_preview(agent, tp_req, lines)
+        opp_sets = pr.unpack_showteam(self.packed1)
+        order = choose_team_order(
+            self.pool[0], [s["species"] for s in opp_sets], 4, self.names,
+            opp_sets=opp_sets)
+        self.assertEqual(choice, "team " + "".join(str(i + 1)
+                                                     for i in order))
+
+    def test_fakeout_threat_target_and_mega_preserve(self):
+        our_sets = meta_team_to_sets(
+            assign_ev_spreads(self.pool[382], self.names), self.names)
+        packed_our = team_to_packed(self.pool[382], self.names)
+        opp_packed = (
+            "Salamence||Salamencite|Intimidate|Protect,Tailwind,DracoMeteor,"
+            "HyperVoice|Modest||F|||50|]Incineroar||SitrusBerry|Intimidate|"
+            "FakeOut,PartingShot,FlareBlitz,Taunt|Careful||F|||50|]"
+            "Rillaboom||LifeOrb|GrassySurge|FakeOut,GrassyGlide,WoodHammer,"
+            "HighHorsepower|Adamant||F|||50|]Basculegion||FocusSash|"
+            "Adaptability|Protect,AquaJet,LastRespects,Liquidation|Adamant||"
+            "M|||50|]Sneasler||WhiteHerb|Unburden|Protect,FakeOut,DireClaw,"
+            "CloseCombat|Jolly||M|||50|]Floette-Eternal||Floettite|"
+            "FlowerVeil|Moonblast,DrainingKiss,CalmMind,Protect|Modest||"
+            "F|||50|")
+        lines = [
+            "|player|p1|TesterA|1|1000",
+            "|player|p2|TesterB|2|1000",
+            "|gametype|doubles", "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rated|", "|clearpoke",
+            f"|showteam|p1|{packed_our}",
+            f"|showteam|p2|{opp_packed}",
+            "|teamsize|p1|4", "|teamsize|p2|4", "|start",
+            "|switch|p1a: Sneasler|Sneasler, L50, M|100/100",
+            "|switch|p1b: Salamence|Salamence, L50, M|100/100",
+            "|switch|p2a: Salamence|Salamence, L50, F|100/100",
+            "|switch|p2b: Incineroar|Incineroar, L50, F|100/100",
+            "|turn|1",
+        ]
+        mir = build_mirror_state(
+            self.sim, self.tables, "test-heur-1", lines,
+            cts_our_sets=our_sets, our_side_key="p1")
+        self.assertTrue(mir["ok"], msg=str(mir["report"]))
+        state = mir["state"]
+        pol = FakePolicy()
+        pol.target_mode = "obs_blend"
+        pol.damage_weight = 1.0
+        pol.greedy = True
+        ids, floats = self.sim.encode(state, perspective=0, is_ots=True)
+        snea_slot = 0 if int(state.mons[0][int(state.active_slots[0][0])]
+                            .current_species_id) == 903 else 1
+        snea_ti = int(state.active_slots[0][snea_slot])
+        snea_moves = [int(state.mons[0][snea_ti].cfg.moves[k])
+                      for k in range(4)]
+        fo_slot = snea_moves.index(268)
+        tlog = np.array([0.0, 0.0, 2.3619, 2.9075], dtype=np.float32)
+        ts, tsl = pol._pick_target(
+            self.sim, state, 0, snea_slot, fo_slot, 268, tlog,
+            np.random.RandomState(0), ids, floats)
+        self.assertEqual((ts, tsl), (1, 0))
+        sala_slot = 1 - snea_slot
+        sala_ti = int(state.active_slots[0][sala_slot])
+        sala_moves = [int(state.mons[0][sala_ti].cfg.moves[k])
+                      for k in range(4)]
+        hv_slot = sala_moves.index(320)
+        classes = [None, None]
+        classes[sala_slot] = hv_slot
+        mlog = np.zeros(2, dtype=np.float32)
+        ma = np.zeros((2, 4), dtype=np.float32)
+        pol.mega_mode = "prior"
+        pol.mega_prob_threshold = 0.0
+        res = select_mega_slots(
+            pol, self.sim, state, 0, classes, {sala_slot}, mlog, ma,
+            ids, floats, allowed_team_indices=None)
+        self.assertEqual(res, {})
+        sala_idx = None
+        for ti in range(6):
+            if int(state.mons[0][ti].cfg.species_id) == 373:
+                sala_idx = ti
+        res2 = select_mega_slots(
+            pol, self.sim, state, 0, classes, {sala_slot}, mlog, ma,
+            ids, floats, allowed_team_indices={sala_idx})
+        self.assertEqual(res2, {sala_slot: 1})
+
+
+    def test_fakeout_collision_retargets_other_foe(self):
+        our_sets = meta_team_to_sets(
+            assign_ev_spreads(self.pool[382], self.names), self.names)
+        packed_our = team_to_packed(self.pool[382], self.names)
+        opp_packed = (
+            "Salamence||Salamencite|Intimidate|Protect,Tailwind,DracoMeteor,"
+            "HyperVoice|Modest||F|||50|]Incineroar||SitrusBerry|Intimidate|"
+            "FakeOut,PartingShot,FlareBlitz,Taunt|Careful||F|||50|]"
+            "Rillaboom||LifeOrb|GrassySurge|FakeOut,GrassyGlide,WoodHammer,"
+            "HighHorsepower|Adamant||F|||50|]Basculegion||FocusSash|"
+            "Adaptability|Protect,AquaJet,LastRespects,Liquidation|Adamant||"
+            "M|||50|]Sneasler||WhiteHerb|Unburden|Protect,FakeOut,DireClaw,"
+            "CloseCombat|Jolly||M|||50|]Floette-Eternal||Floettite|"
+            "FlowerVeil|Moonblast,DrainingKiss,CalmMind,Protect|Modest||"
+            "F|||50|")
+        lines = [
+            "|player|p1|TesterA|1|1000",
+            "|player|p2|TesterB|2|1000",
+            "|gametype|doubles", "|gen|9",
+            "|tier|[Gen 9 Champions] VGC 2026 Reg M-D",
+            "|rated|", "|clearpoke",
+            f"|showteam|p1|{packed_our}",
+            f"|showteam|p2|{opp_packed}",
+            "|teamsize|p1|4", "|teamsize|p2|4", "|start",
+            "|switch|p1a: Sneasler|Sneasler, L50, M|100/100",
+            "|switch|p1b: Rillaboom|Rillaboom, L50, M|100/100",
+            "|switch|p2a: Salamence|Salamence, L50, F|100/100",
+            "|switch|p2b: Incineroar|Incineroar, L50, F|100/100",
+            "|turn|1",
+        ]
+        mir = build_mirror_state(
+            self.sim, self.tables, "test-heur-2", lines,
+            cts_our_sets=our_sets, our_side_key="p1")
+        self.assertTrue(mir["ok"], msg=str(mir["report"]))
+        state = mir["state"]
+        pol = FakePolicy()
+        pol.target_mode = "obs_blend"
+        pol.damage_weight = 1.0
+        pol.greedy = True
+        ids, floats = self.sim.encode(state, perspective=0, is_ots=True)
+        acts = []
+        for slot in (0, 1):
+            ti = int(state.active_slots[0][slot])
+            mvs = [int(state.mons[0][ti].cfg.moves[k]) for k in range(4)]
+            acts.append({"kind": JOINT_MOVE, "move_slot": mvs.index(268),
+                         "target_side": 1, "target_slot": 0,
+                         "mega": 0, "tera": 0, "switch_team_idx": 0})
+        tlog = np.zeros((2, 4), dtype=np.float32)
+        resolve_fakeout_collision(
+            pol, self.sim, state, 0, acts, tlog,
+            np.random.RandomState(0), ids, floats)
+        self.assertEqual(acts[0]["target_slot"], 0)
+        self.assertEqual((acts[1]["target_side"], acts[1]["target_slot"]),
+                         (1, 1))
 
 
 if __name__ == "__main__":

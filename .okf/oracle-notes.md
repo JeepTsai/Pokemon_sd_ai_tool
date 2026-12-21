@@ -512,6 +512,30 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   accuracy/多擊骰不消耗；guard 成功或失敗本身亦不擲骰。C side_turn_flags
   由 `residual_step` 尾端清除。
 
+## §6c 高頻 meta 機制補齊（M3g N2b；2026-12-21）
+
+- **Liquid Voice（Primarina；99 meta 隊）**：`onModifyType` 將
+  `move.flags.sound` 招式改為 Water（champions 無 dynamax；Gastro Acid 等
+  令特性無效時不變）。C 在 `build_damage_input` 設 `type_override=WATER`
+  （涵蓋傷害、preview、move_damage_features）；STAB/type chart 以 override
+  後屬性計算，免疫檢查亦然。
+- **Last Respects（Basculegion；107 meta 隊）**：
+  `basePowerCallback = 50 + 50 * side.totalFainted`；C 於
+  `build_damage_input` 設 base_power_override，數 attacker side 的
+  `species_id != 0` 且（hp==0 或 PERM_FAINTED）的槽（空槽不計）。
+- **Armor Tail／Queenly Majesty／Dazzling（Farigiraf 71 隊）**：
+  `onFoeTryMove` 在 TryMove（DeductPP/Pressure 後、move Try/PrepareHit
+  前）：若對手 active 有有效特性、`move.priority > 0.1`（effective
+  priority，含 Prankster/Gale Wings/Triage/Grassy Glide）、招式目標在
+  特性持有者側（holder 或其隊友；perishsong/flowershield/rototiller 與
+  foeSide/all 例外）→ `cant`、整招取消（無 hitStep/骰）；特性
+  `flags.breakable` → Mold Breaker 系可無視。C 目前實作 Armor Tail
+  （其他兩特性同邏輯未另列）。
+- 尚未建模（todo，依 usage 排序）：Commander（Dondozo/Tatsugiri）、
+  Cursed Body、Flower Veil、Hospitality、Emergency Exit、Snow Cloak、
+  Electro Shot/Phantom Force/Shadow Force 的 charge 兩回合、
+  Population Bomb 多重命中、Rage Fist 動態威力、Neutralizing Gas。
+
 ## §7 工具陷阱（Windows）
 
 - PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀
@@ -519,3 +543,24 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
 - `node -e` 查 dex：`Dex.mod('gen9champions...')` mod 名不對會炸——
   直接 `require('.../dist/sim/index.js').Dex`（base）或讀
   `dist/data/mods/champions/*.js` 原文（getter 物件，用 fs 讀字串比 node require 安全）。
+
+
+## §6d Showdown 實戰協定／規則注意（2026-12-21）
+
+- **每場只能 Mega 一次**：request 的 active 兩槽可能同時有 `canMegaEvo` /
+  `canMegaEvoY`，但 choice 同時兩個 mega 會被 Showdown 判
+  `[Invalid choice] Can't move: You can only mega-evolve once per battle`；
+  client 必須自行選單一槽（selector 見 `policy.select_mega_slots`）。
+- **OTS Showteam 不公開 Stat Points**：`|showteam|` 的 EV/IV 欄位為空；
+  自方 packed team 必須自帶合法配點（每項 ≤32、總 66）。配點攻擊項要看
+  實際招式物理/特殊（Timid 特攻 Mega Salamence 曾把 32 點配到 Atk）。
+- **Grassy Surge + Grassy Seed + Unburden**：開場 Grassy Terrain 立即觸發
+  Grassy Seed（Def+1、消耗道具）並啟動 Unburden（速度 ×2）；C 引擎已正確
+  模擬（test probe：Sneasler item 0、Def+1、VOL_UNBURDEN）。
+- **Fake Out 目標價值**：Fake Out 的價值主要是阻止目標行動，不是 40 BP
+  傷害；目標評分應以「目標對我方 active 的最大威脅傷害」為主（外加
+  Ghost 免疫、Inner Focus/Covert Cloak 不 flinch），不是只看 Fake Out
+  自身傷害分數（否則會打在無威脅的 Incineroar 上）。
+- **`|error|An opponent has already rejected open team sheets.`** 不是
+  choice 錯誤，不可送 `default`；`too late to make a different move` 也不可
+  再重送。

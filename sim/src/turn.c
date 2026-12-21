@@ -350,6 +350,21 @@ static int mon_ability_ignored(const MonState* mon) {
     return (mon->volatile_flags & VOL_GASTRO_ACID) != 0u;
 }
 
+/* Liquid Voice (abilities.ts onModifyType): sound moves become Water while the
+ * attacker's ability is active (Gastro Acid suppresses it).  Used by every
+ * consumer after ModifyType: damage already uses DamageMove.type_override from
+ * statcalc.c; this helper covers hit handlers/redirect/absorb/ability checks. */
+static uint8_t effective_move_type(const MonState* attacker,
+                                   const MoveEntry* mv) {
+    if (attacker != NULL &&
+        attacker->current_ability_id == ABILITY_LIQUIDVOICE &&
+        !mon_ability_ignored(attacker) &&
+        (mv->effect_flags & MOVE_FLAG_SOUND) != 0u) {
+        return TYPE_WATER;
+    }
+    return mv->type;
+}
+
 /* 道具是否為樹果（staticdb ITEM_FLAG_BERRY 的 C 端對照；僅列目前建模者）。 */
 static int mon_item_is_known_berry(uint16_t item) {
     switch (item) {
@@ -2176,7 +2191,7 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                                       const int32_t (*speed_cache)[2]) {
     const int contact = move_makes_contact(attacker, mv);
     const int move_is_physical = (mv->category == CATEGORY_PHYSICAL);
-    const uint8_t mtype = mv->type;
+    const uint8_t mtype = effective_move_type(attacker, mv);
     /* compareLeftToRightOrder：order asc → priority desc → index asc（array target
      * 之 handler.index = 目標在 damagedTargets 之次序）。故先跑「全部目標」之
      * order1（Rough Skin/Iron Barbs/Aftermath），再跑全部目標之 order2
@@ -2557,9 +2572,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     const int8_t rti = s->active_slots[rside][rslot];
                     const uint16_t rab =
                         s->mons[rside][rti].current_ability_id;
+                    const uint8_t eff_type = effective_move_type(attacker, mv);
                     int is_rod = 0;
-                    if (rab == ABILITY_LIGHTNINGROD && mv->type == TYPE_ELECTRIC) is_rod = 1;
-                    if (rab == ABILITY_STORMDRAIN && mv->type == TYPE_WATER) is_rod = 1;
+                    if (rab == ABILITY_LIGHTNINGROD && eff_type == TYPE_ELECTRIC) is_rod = 1;
+                    if (rab == ABILITY_STORMDRAIN && eff_type == TYPE_WATER) is_rod = 1;
                     if (!is_rod) continue;
                     /* validTarget(redirector, source, redirectTarget)：
                      * normal/any 目標可指向任一存活個體（案例範圍） */
@@ -2641,6 +2657,34 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 attacker->pp[act->move_slot]--;
             }
         }
+    }
+
+    /* --- Armor Tail / Queenly Majesty / Dazzling 系 TryMove（abilities.js:
+     * onFoeTryMove）：對手場上有有效 Armor Tail 時，priority > 0.1 的招式
+     * 若目標在其側（含護者本人或隊友）→ cant、整招取消（PP 已扣；不進
+     * FakeOut onTry/PrepareHit/hitSteps）。move.target all/foeSide 依
+     * Showdown 例外不處理（perishsong 等未建模）。 */
+    if (resolve_priority_x10(s, attacker, mv) > 1 &&
+        mv->target != TARGET_FOE_SIDE && mv->target != TARGET_SELF &&
+        mv->target != TARGET_ALLY_SIDE &&
+        mv->target != TARGET_ALLY_TEAM && mv->target != TARGET_ALL) {
+        int blocked_by_armor = 0;
+        for (int slot = 0; slot < 2 && !blocked_by_armor; slot++) {
+            const int8_t hti = s->active_slots[1 - act->side][slot];
+            if (hti < 0) continue;
+            const MonState* holder = &s->mons[1 - act->side][hti];
+            if (holder->hp == 0u) continue;
+            if (holder->current_ability_id != ABILITY_ARMORTAIL) continue;
+            if (mon_ability_ignored(holder)) continue;
+            if (mon_ability_blocked_by_mold(db, attacker, holder)) continue;
+            for (int i = 0; i < n_tgts; i++) {
+                if (tgts[i].side == (int8_t)(1 - act->side)) {
+                    blocked_by_armor = 1;
+                    break;
+                }
+            }
+        }
+        if (blocked_by_armor) return;
     }
 
     /* --- singleEvent('Try')（battle-actions.js:551 && 鏈首）---
@@ -2786,7 +2830,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 (!mon_ability_ignored(target) &&
                  !mon_ability_blocked_by_mold(db, attacker, target))
                     ? target->current_ability_id : (uint16_t)0u;
-            const uint8_t mt = mv->type;
+            const uint8_t mt = effective_move_type(attacker, mv);
             int blocked = 0;
             if ((ab == ABILITY_WATERABSORB && mt == TYPE_WATER) ||
                 (ab == ABILITY_VOLTABSORB && mt == TYPE_ELECTRIC) ||
@@ -2874,7 +2918,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         /* Levitate（isGrounded → null → -immune [from] ability）：
          * Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；
          * Gravity/Smack Down 等接地條件屬 M3d */
-        if (mv->type == TYPE_GROUND &&
+        if (effective_move_type(attacker, mv) == TYPE_GROUND &&
             target->current_ability_id == ABILITY_LEVITATE &&
             !mon_ability_ignored(target) &&
             !mon_ability_blocked_by_mold(db, attacker, target) &&
@@ -3144,7 +3188,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     /* 抗性莓果（onSourceModifyDamage 於 getDamage 內發動）：
                      * 條件與 effects.c 同一判定；於 phase B 消耗。 */
                     berry_i[i] = effects_resist_berry_applies(&din);
-                    type_mod_i[i] = move_type_mod_vs(db, mv->type, target);
+                    type_mod_i[i] = move_type_mod_vs(
+                        db, effective_move_type(attacker, mv), target);
                 }
                 dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
             }

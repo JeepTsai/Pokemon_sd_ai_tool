@@ -201,3 +201,26 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
   實作時必須拆「保護規則是否會擋」與「HitProtect 是否 bypass」兩件事，否則
   會漏 flag 或對單體招遇 Wide Guard 誤套。Punching Glove 的 punch 招在
   onModifyMove 刪 `flags.contact` → 不觸發 bypass。
+
+
+## §10 ModifyType 後 raw `move.type` 消費端漂移（Liquid Voice M3g N2b B 級，2026-12-21）
+
+- **c-sim-verifier B 級**：Liquid Voice 只在 `statcalc.c build_damage_input`
+  設 `DamageMove.type_override=TYPE_WATER`，但 `turn.c` 多處仍讀 raw
+  `mv->type`：onDamagingHit（Water Compaction/Justified/Thermal Exchange）、
+  Lightning Rod/Storm Drain redirect、TryHit absorb/immune（Water Absorb/
+  Dry Skin/Storm Drain 等）、Weakness Policy `type_mod_vs`、Levitate Ground
+  檢查。實戰會出現「傷害對了但吸收/ redirect/道具/boost 全錯」。
+- **規則**：Showdown `onModifyType` 之後，任何消費端都必須走 effective
+  move type。C 集中在 `turn.c` 靜態 helper `effective_move_type(attacker, mv)`
+  （attacker ability == LIQUIDVOICE、非 Gastro Acid、`MOVE_FLAG_SOUND` →
+  WATER），所有 raw consumers 均已替換；**Gale Wings 的 priority 判定**
+  （`resolve_priority_x10`）維持 raw `mv->type`，因為 Showdown
+  `ModifyPriority` 早於 `ModifyType`（不可一併改）。
+- **測試**：test_api §7 新增 Water Absorb heal（110→165）、Water Compaction
+  Def+2、Weakness Policy consumed（atk/spa+2）、Alluring Voice → Storm
+  Drain redirect（原目標 hp 不變、Storm Drain spa+1）；test_api 126 PASS。
+  另注意測試物種必須 `regmd_legal=True`（Gastrodon 非法，改用 Tatsugiri 978
+  才不會 sim_reset 回 -5 而沿用前一個 state）。
+- 殘留 N：Steam Engine 未實作、Neutralizing Gas/Ability Shield 未建模、
+  statcalc/turn 雙份 Liquid Voice 判定未來補 Neutralizing Gas 時需統一。

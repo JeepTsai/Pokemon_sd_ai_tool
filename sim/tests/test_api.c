@@ -1094,6 +1094,203 @@ int main(int argc, char** argv) {
               (unsigned)ft_hp0, (unsigned)gs.mons[0][0].hp,
               (unsigned)gs.mons[0][0].vol.protect_streak,
               (unsigned)(gs.mons[0][0].volatile_flags & prot_mask));
+
+        /* (9) Liquid Voice：Hyper Voice（sound）視同 Water（vs Garchomp
+         * Water 2x / Normal 1x + STAB）；非 sound 招不受影響。
+         * (10) Last Respects：base power 50 + 50 * fainted allies。 */
+        MonConfig ta_lv[TEAM_SIZE];
+        MonConfig tb_lv[TEAM_SIZE];
+        memset(ta_lv, 0, sizeof(ta_lv));
+        memset(tb_lv, 0, sizeof(tb_lv));
+        ta_lv[0] = (MonConfig)API_MON(730u, 204u, 320u, 852u, 57u, 182u);
+        /* Primarina Liquid Voice: Hyper Voice, Last Respects, Surf, Protect */
+        ta_lv[1] = API_TEAM_A[1];
+        ta_lv[2] = API_TEAM_A[2];
+        ta_lv[3] = API_TEAM_A[3];
+        tb_lv[0] = (MonConfig)API_MON(6u, 66u, 182u, 89u, 258u, 157u);
+        /* Charizard (Fire/Flying)：Water 2x vs Normal 1x + Primarina STAB */
+        tb_lv[1] = API_TEAM_A[1];
+        BattleState lvst;
+        rc = sim_reset(ta_lv, tb_lv, leads_g, 0x6A6D9u, &lvst);
+        DamagePreview pv_lv, pv_norm;
+        int prc1 = (rc == SIM_OK)
+            ? sim_damage_preview(&lvst, 0, 0, 0, 1, 0, &pv_lv) : rc;
+        MonConfig ta_lv2[TEAM_SIZE];
+        memcpy(ta_lv2, ta_lv, sizeof(ta_lv2));
+        ta_lv2[0].ability_id = 67u;  /* Torrent：非 Liquid Voice 對照 */
+        BattleState lvst2;
+        int rc2 = sim_reset(ta_lv2, tb_lv, leads_g, 0x6A6D9u, &lvst2);
+        int prc2 = (rc2 == SIM_OK)
+            ? sim_damage_preview(&lvst2, 0, 0, 0, 1, 0, &pv_norm) : rc2;
+        check(prc1 == SIM_OK && prc2 == SIM_OK &&
+                  pv_lv.dmg_mean > pv_norm.dmg_mean * 2u,
+              "Liquid Voice Hyper Voice → Water（mean %u vs Torrent Normal %u）",
+              (unsigned)pv_lv.dmg_mean, (unsigned)pv_norm.dmg_mean);
+
+        /* Last Respects：0 fainted vs 2 fainted allies */
+        DamagePreview pv_lr0, pv_lr2;
+        int lrrc1 = sim_damage_preview(&lvst, 0, 0, 1, 1, 0, &pv_lr0);
+        lvst.mons[0][2].hp = 0u;
+        lvst.mons[0][2].volatile_flags |= MON_PERM_FAINTED;
+        lvst.mons[0][3].hp = 0u;
+        lvst.mons[0][3].volatile_flags |= MON_PERM_FAINTED;
+        int lrrc2 = sim_damage_preview(&lvst, 0, 0, 1, 1, 0, &pv_lr2);
+        check(lrrc1 == SIM_OK && lrrc2 == SIM_OK &&
+                  pv_lr2.dmg_mean > pv_lr0.dmg_mean * 2u,
+              "Last Respects 2 fainted allies → BP 150（mean %u vs %u）",
+              (unsigned)pv_lr2.dmg_mean, (unsigned)pv_lr0.dmg_mean);
+
+        /* (11) Armor Tail：對手 Fake Out（priority +3）打 Farigiraf 側 →
+         * cant（無傷害、無 flinch）；priority 0 Body Slam 仍正常命中。 */
+        MonConfig ta_at[TEAM_SIZE];
+        MonConfig tb_at[TEAM_SIZE];
+        memset(ta_at, 0, sizeof(ta_at));
+        memset(tb_at, 0, sizeof(tb_at));
+        ta_at[0] = (MonConfig)API_MON(981u, 296u, 182u, 89u, 258u, 157u);
+        ta_at[1] = API_TEAM_A[1];
+        tb_at[0] = API_TEAM_A[4];   /* Kangaskhan Fake Out / Sucker Punch / ... */
+        tb_at[1] = API_TEAM_A[1];
+        const int leads_at[4] = {0, 1, 0, 1};
+        BattleState ats;
+        rc = sim_reset(ta_at, tb_at, leads_at, 0x6A6DAu, &ats);
+        uint16_t at_hp = ats.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 0u;    /* Fake Out */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 0u;
+            rc = sim_step(&ats, &cj, NULL);
+        }
+        check(rc == 0 && ats.mons[0][0].hp == at_hp,
+              "Armor Tail：opponent Fake Out 被 cant（Farigiraf hp %u -> %u）",
+              (unsigned)at_hp, (unsigned)ats.mons[0][0].hp);
+        rc = sim_reset(ta_at, tb_at, leads_at, 0x6A6DBu, &ats);
+        uint16_t at_hp2 = ats.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 2u;    /* Body Slam (priority 0) */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 0u;
+            rc = sim_step(&ats, &cj, NULL);
+        }
+        check(rc == 0 && ats.mons[0][0].hp < at_hp2,
+              "Armor Tail 不擋 priority 0 Body Slam（hp %u -> %u）",
+              (unsigned)at_hp2, (unsigned)ats.mons[0][0].hp);
+
+        /* (12) Liquid Voice turn.c consumers (effective Water type after
+         * ModifyType): Water Absorb heal, Water Compaction Def+2,
+         * Weakness Policy consume/boost, Storm Drain redirect + SpA+1. */
+        MonConfig ta_lvc[TEAM_SIZE];
+        MonConfig tb_lvc[TEAM_SIZE];
+        memset(ta_lvc, 0, sizeof(ta_lvc));
+        memset(tb_lvc, 0, sizeof(tb_lvc));
+        /* Primarina LV: Hyper Voice, Alluring Voice, Surf, Protect */
+        ta_lvc[0] = (MonConfig)API_MON(730u, 204u, 320u, 912u, 57u, 182u);
+        ta_lvc[1] = API_TEAM_A[1];
+        ta_lvc[2] = API_TEAM_A[2];
+        ta_lvc[3] = API_TEAM_A[3];
+        /* Vaporeon Water Absorb (11) */
+        tb_lvc[0] = (MonConfig)API_MON(134u, 11u, 182u, 0u, 0u, 0u);
+        tb_lvc[1] = API_TEAM_A[1];
+        BattleState lvc;
+        rc = sim_reset(ta_lvc, tb_lvc, leads_g, 0x6A6DCu, &lvc);
+        lvc.mons[1][0].hp = (uint16_t)(lvc.mons[1][0].max_hp / 2u);
+        uint16_t lvc_hp0 = lvc.mons[1][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;    /* Hyper Voice (sound) */
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&lvc, &cj, NULL);
+        }
+        check(rc == 0 && lvc.mons[1][0].hp > lvc_hp0,
+              "Liquid Voice Hyper Voice vs Water Absorb -> heal (%u -> %u)",
+              (unsigned)lvc_hp0, (unsigned)lvc.mons[1][0].hp);
+
+        /* Water Compaction holder (ability 195) on Vaporeon */
+        tb_lvc[0].ability_id = 195u;
+        rc = sim_reset(ta_lvc, tb_lvc, leads_g, 0x6A6DDu, &lvc);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&lvc, &cj, NULL);
+        }
+        check(rc == 0 && lvc.mons[1][0].boosts[1] == 2,
+              "Liquid Voice Hyper Voice -> Water Compaction Def+2 (got %d)",
+              (int)lvc.mons[1][0].boosts[1]);
+
+        /* Weakness Policy Heatran (Fire/Steel, Water 2x) */
+        tb_lvc[0] = (MonConfig)API_MON(485u, 18u, 182u, 157u, 258u, 89u);
+        tb_lvc[0].item_id = 266u;   /* Weakness Policy */
+        rc = sim_reset(ta_lvc, tb_lvc, leads_g, 0x6A6DEu, &lvc);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&lvc, &cj, NULL);
+        }
+        check(rc == 0 && lvc.mons[1][0].current_item_id == 0u &&
+                  lvc.mons[1][0].boosts[0] == 2 &&
+                  lvc.mons[1][0].boosts[2] == 2,
+              "Liquid Voice Hyper Voice -> Weakness Policy consumed (item=%u "
+              "atk=%d spa=%d)",
+              (unsigned)lvc.mons[1][0].current_item_id,
+              (int)lvc.mons[1][0].boosts[0],
+              (int)lvc.mons[1][0].boosts[2]);
+
+        /* Storm Drain redirect (Gastrodon ability 114) for single-target
+         * Alluring Voice (sound -> Water). */
+        tb_lvc[0] = (MonConfig)API_MON(485u, 18u, 182u, 157u, 258u, 89u);
+        tb_lvc[1] = (MonConfig)API_MON(978u, 114u, 57u, 182u, 0u, 0u);
+        rc = sim_reset(ta_lvc, tb_lvc, leads_g, 0x6A6DFu, &lvc);
+        uint16_t sd_hp0 = lvc.mons[1][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 1u;    /* Alluring Voice (single target) */
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&lvc, &cj, NULL);
+        }
+        check(rc == 0 && lvc.mons[1][0].hp == sd_hp0 &&
+                  lvc.mons[1][1].boosts[2] == 1,
+              "Liquid Voice Alluring Voice redirected by Storm Drain "
+              "(t0 hp %u -> %u, stormdrain spa=%d)",
+              (unsigned)sd_hp0, (unsigned)lvc.mons[1][0].hp,
+              (int)lvc.mons[1][1].boosts[2]);
+
     }
 
     /* ------------------------------------------------------------------ */

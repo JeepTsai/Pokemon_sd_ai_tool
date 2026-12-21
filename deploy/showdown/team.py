@@ -149,6 +149,54 @@ class StaticNames:
                                  int(cfg.forme_id)), "")
 
 
+_MOVE_INFO = None
+_MEGA_STONE_ITEMS = None
+_MOVE_CAT = {"physical": 0, "special": 1, "status": 2}
+
+
+def _load_move_info() -> dict:
+    """moves.csv -> {move_id: (category:int, base_power:float, type_idx:int)}."""
+    global _MOVE_INFO
+    if _MOVE_INFO is not None:
+        return _MOVE_INFO
+    out = {}
+    path = os.path.join(REPO, "data", "static", "moves.csv")
+    with io.open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row["move_id"])
+            except (TypeError, ValueError):
+                continue
+            cat = _MOVE_CAT.get((row.get("category") or "").strip().lower(), 2)
+            try:
+                bp = float(row.get("base_power") or 0)
+            except ValueError:
+                bp = 0.0
+            tidx = _TYPE_IDX.get((row.get("type") or "").strip().lower(), 18)
+            out[mid] = (cat, bp, tidx)
+    _MOVE_INFO = out
+    return out
+
+
+def _load_mega_stone_items() -> set:
+    """items.csv -> set of item_ids whose megaStone field is non-empty."""
+    global _MEGA_STONE_ITEMS
+    if _MEGA_STONE_ITEMS is not None:
+        return _MEGA_STONE_ITEMS
+    out = set()
+    path = os.path.join(REPO, "data", "static", "items.csv")
+    with io.open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            ms = (row.get("megaStone") or "").strip()
+            if ms and ms not in ("{}", "null"):
+                try:
+                    out.add(int(row["item_id"]))
+                except (TypeError, ValueError):
+                    pass
+    _MEGA_STONE_ITEMS = out
+    return out
+
+
 def assign_ev_spreads(team_dicts, names: StaticNames) -> list[dict]:
     """為 meta 隊伍產生合法的 Champions Stat Points 配點（0..32/項、總 66）。
 
@@ -158,6 +206,7 @@ def assign_ev_spreads(team_dicts, names: StaticNames) -> list[dict]:
     - 速度 base>=70 且具攻擊力：32 主攻（依性格修正後 atk/spa）＋32 Spe＋2 HP
     - 其餘：32 HP＋32 主攻＋2 較高防禦
     """
+    move_info = _load_move_info()
     out = []
     for m in team_dicts:
         d = dict(m)
@@ -175,9 +224,34 @@ def assign_ev_spreads(team_dicts, names: StaticNames) -> list[dict]:
             if stat_i == minus:
                 return 0.9
             return 1.0
-        atk_score = bs[1] * _nat(1)
-        spa_score = bs[3] * _nat(3)
-        off_stat = 1 if atk_score >= spa_score else 3
+        # M3g-fix: pick offensive stat from actual damaging moves (not base
+        # Attack/Special Attack alone).  Timid special Salamence (base Atk 135
+        # > SpA 110) used to receive 32 Atk / 0 SpA.
+        phys_bp = 0.0
+        spec_bp = 0.0
+        for mid in (d.get("moves") or []):
+            try:
+                mid = int(mid)
+            except (TypeError, ValueError):
+                continue
+            info = move_info.get(mid)
+            if not info:
+                continue
+            cat, bp, _tid = info
+            if cat == 2 or bp < 40.0:
+                continue
+            if cat == 0:
+                phys_bp += bp
+            elif cat == 1:
+                spec_bp += bp
+        if phys_bp > spec_bp:
+            off_stat = 1
+        elif spec_bp > phys_bp:
+            off_stat = 3
+        else:
+            atk_score = bs[1] * _nat(1)
+            spa_score = bs[3] * _nat(3)
+            off_stat = 1 if atk_score >= spa_score else 3
         evs = [0, 0, 0, 0, 0, 0]
         if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
             evs[off_stat] = 32
@@ -296,56 +370,227 @@ def _tera_type_name(tera_id: int, names: StaticNames) -> str:
 
 
 def choose_team_order(our_team_dicts, opp_species_names, max_choose,
-                      names: StaticNames):
-    """回傳 0-based 出場順序 list（長度 max_choose；前二為先發）。
+                      names: StaticNames, opp_sets=None):
+    """Return 0-based order (length max_choose; first two are leads).
 
-    our_team_dicts: meta team dict list（6 隻，submitted 順序）。
-    opp_species_names: 對手 showteam 物種名 list（可空）。
+    opp_sets: optional list of unpacked Showdown showteam dicts (OTS).  When
+    given, uses opponent moves/items/abilities for matchup and roles; otherwise
+    falls back to opponent species types from |poke|.
     """
     n = len(our_team_dicts)
     max_choose = min(int(max_choose or 4), n)
-    opp_types = []
-    for nm in opp_species_names or []:
-        key = names.lookup_species_name(nm)
-        if key:
-            tps, _ = names.species_info.get(key, ((), ()))
+    move_info = _load_move_info()
+    type_chart = names.type_chart
+    mega_stones = _load_mega_stone_items()
+
+    opp_profiles = []
+    if opp_sets:
+        for st in opp_sets:
+            spn = st.get("species") or st.get("name") or ""
+            key = names.lookup_species_name(spn)
+            if not key:
+                continue
+            tps = list(names.species_info.get(key, ((), ()))[0] or ())
+            if not tps:
+                continue
+            mv_list = []
+            for mid in (st.get("move_ids") or []):
+                try:
+                    mid = int(mid)
+                except (TypeError, ValueError):
+                    continue
+                info = move_info.get(mid)
+                if info and info[0] != 2 and info[1] > 0:
+                    mv_list.append(info)
+            if not mv_list:
+                for nm in (st.get("moves") or []):
+                    mid = names.move_by_id.get(pr.to_id(nm))
+                    info = move_info.get(mid) if mid else None
+                    if info and info[0] != 2 and info[1] > 0:
+                        mv_list.append(info)
+            if not mv_list:
+                for t in tps:
+                    mv_list.append((1, 80.0, int(t)))
+            opp_profiles.append({"types": tps, "moves": mv_list})
+    else:
+        for nm in opp_species_names or []:
+            key = names.lookup_species_name(nm)
+            if not key:
+                continue
+            tps = list(names.species_info.get(key, ((), ()))[0] or ())
             if tps:
-                opp_types.append(list(tps))
-    scored = []
+                opp_profiles.append({"types": tps, "moves": []})
+
+    def _eff(def_types, atk_type):
+        e = 1.0
+        for dt in def_types:
+            if 0 <= int(dt) < len(type_chart):
+                e *= float(type_chart[int(dt)][int(atk_type)])
+        return e
+
+    profiles = []
     for i, m in enumerate(our_team_dicts):
         sp = names.species.get((int(m["species_id"]),
                                 int(m.get("forme_id", 0))))
         key = names.lookup_species_name(sp or "")
         tps = list(names.species_info.get(key, ((), ()))[0]) if key else []
         bs = names.species_info.get(key, ((), (0,) * 6))[1] if key else (0,) * 6
+        if len(bs) < 6:
+            bs = (0,) * 6
+        mv_list = []
+        mv_names = set()
+        for x in (m.get("moves") or []):
+            try:
+                mid = int(x)
+            except (TypeError, ValueError):
+                continue
+            if mid <= 0:
+                continue
+            nm = names.moves.get(mid, "")
+            if nm:
+                mv_names.add(pr.to_id(nm))
+            info = move_info.get(mid)
+            if info and info[0] != 2 and info[1] > 0:
+                mv_list.append(info)
+        ab_name = pr.to_id(names.abilities.get(int(m.get("ability_id", 0)),
+                                               ""))
+        it_id = int(m.get("item_id", 0))
+        it_name = pr.to_id(names.items.get(it_id, ""))
+        profiles.append({
+            "i": i, "sp": sp, "types": tps, "bs": bs, "moves": mv_list,
+            "mv_names": mv_names, "ability": ab_name, "item": it_name,
+            "item_id": it_id,
+        })
+
+    # --- individual matchup scores -------------------------------------
+    for p in profiles:
+        tps = p["types"]
+        bs = p["bs"]
+        mv_list = p["moves"]
         bst = float(sum(bs))
         spe = float(bs[5]) if len(bs) > 5 else 0.0
         off = 0.0
         dfn = 0.0
-        if opp_types:
-            for otps in opp_types:
-                best = 0.0
-                for st in (tps or [0]):
-                    e = 1.0
-                    for dt in otps:
-                        e *= float(names.type_chart[dt][st])
-                    best = max(best, e)
-                off += best
-                oe = 1.0
-                for st in otps:
-                    e = 1.0
-                    for dt in (tps or [0]):
-                        e *= float(names.type_chart[dt][st])
-                    oe = max(oe, e)
-                dfn += oe
-            off /= max(1, len(opp_types))
-            dfn /= max(1, len(opp_types))
-        mv_names = {pr.to_id(names.moves.get(int(x), ""))
-                    for x in (m.get("moves") or []) if int(x) > 0}
+        if opp_profiles:
+            for op in opp_profiles:
+                otps = op["types"]
+                omoves = op["moves"]
+                if mv_list:
+                    best = 0.0
+                    for cat, bp, mt in mv_list:
+                        e = _eff(otps, mt)
+                        if e <= 0.0:
+                            continue
+                        stab = 1.3 if mt in tps else 1.0
+                        best = max(best, e * (bp / 100.0) * stab)
+                    off += best
+                else:
+                    best = 0.0
+                    for st in (tps or [0]):
+                        best = max(best, _eff(otps, st))
+                    off += best
+                if omoves:
+                    worst = 0.0
+                    for cat, bp, mt in omoves:
+                        e = _eff(tps or [0], mt)
+                        worst = max(worst, e * (bp / 100.0))
+                    dfn += worst
+                else:
+                    worst = 1.0 if not tps else 0.0
+                    for st in otps:
+                        worst = max(worst, _eff(tps or [0], st))
+                    dfn += worst
+            off /= max(1, len(opp_profiles))
+            dfn /= max(1, len(opp_profiles))
+        p["off"] = off
+        p["dfn"] = dfn
+        p["bst"] = bst
+        p["spe"] = spe
+
+    # --- role / ability synergy ----------------------------------------
+    terrain_setter = {
+        "grassysurge": "grassy", "electricsurge": "electric",
+        "psychicsurge": "psychic", "mistysurge": "misty",
+    }
+    seed_terrain = {
+        "grassyseed": "grassy", "electricseed": "electric",
+        "psychicseed": "psychic", "mistyseed": "misty",
+    }
+    terrain_moves = {
+        "grassyglide": "grassy", "expandingforce": "psychic",
+        "risingvoltage": "electric",
+    }
+    weather_setter = {
+        "drizzle": "rain", "drought": "sun", "sandstream": "sand",
+        "snowwarning": "snow",
+    }
+    weather_speed = {
+        "swiftswim": "rain", "chlorophyll": "sun", "sandrush": "sand",
+        "slushrush": "snow",
+    }
+    syn_base = [0.0] * n
+    syn_lead = [0.0] * n
+    for a in range(n):
+        for b in range(n):
+            if a == b:
+                continue
+            pa, pb = profiles[a], profiles[b]
+            # Terrain setter + seed/terrain-abuser.
+            t = terrain_setter.get(pa["ability"])
+            if t:
+                consumed = (seed_terrain.get(pb["item"]) == t
+                            or any(terrain_moves.get(mv) == t
+                                   for mv in pb["mv_names"])
+                            or (pb["ability"] == "quarkdrive"
+                                and t == "electric")
+                            or (pb["ability"] == "protosynthesis"
+                                and t == "sun"))
+                if consumed:
+                    bonus = 0.25
+                    lead_bonus = 0.25
+                    if (pb["ability"] == "unburden"
+                            and seed_terrain.get(pb["item"]) == t):
+                        bonus += 0.12
+                        lead_bonus += 0.28
+                    syn_base[a] += bonus
+                    syn_base[b] += bonus
+                    syn_lead[a] += lead_bonus
+                    syn_lead[b] += lead_bonus
+            # Weather setter + weather speed ability.
+            w = weather_setter.get(pa["ability"])
+            if w and weather_speed.get(pb["ability"]) == w:
+                syn_base[a] += 0.18
+                syn_base[b] += 0.18
+                syn_lead[a] += 0.12
+                syn_lead[b] += 0.12
+    for p in profiles:
+        p["base_score"] = (0.40 * p["off"] - 0.35 * p["dfn"]
+                           + p["bst"] / 650.0 + p["spe"] / 900.0)
+        p["lead_score"] = (0.40 * p["off"] - 0.35 * p["dfn"]
+                           + p["spe"] / 400.0)
+
+    # --- utility / roles ----------------------------------------------
+    spread_moves = {
+        "heatwave", "hypervoice", "rockslide", "dazzlinggleam", "blizzard",
+        "dragonenergy", "earthquake", "surf", "discharge", "electroweb",
+        "icywind", "makeitrain", "expandingforce", "muddywater", "eruption",
+        "waterspout", "lavaplume", "sludgewave",
+    }
+    protect_moves = {
+        "protect", "detect", "spikyshield", "banefulbunker", "kingsshield",
+        "obstruct", "silktrap", "burningbulwark",
+    }
+    setup_moves = {
+        "swordsdance", "nastyplot", "calmmind", "dragondance", "bulkup",
+        "quiverdance", "shellsmash", "curse",
+    }
+    pivot_moves = {"uturn", "flipturn", "partingshot", "voltswitch"}
+    for p in profiles:
+        mv_names = p["mv_names"]
+        it_name = p["item"]
+        ab_name = p["ability"]
         util = 0.0
-        if mv_names & {"protect", "detect", "spikyshield", "banefulbunker",
-                       "kingsshield", "obstruct", "silktrap",
-                       "burningbulwark"}:
+        if mv_names & protect_moves:
             util += 0.25
         if "fakeout" in mv_names:
             util += 0.35
@@ -355,46 +600,57 @@ def choose_team_order(our_team_dicts, opp_species_names, max_choose,
             util += 0.25
         if "helpinghand" in mv_names:
             util += 0.08
-        if mv_names & {"swordsdance", "nastyplot", "calmmind", "dragondance",
-                       "bulkup", "quiverdance", "shellsmash", "curse"}:
+        if mv_names & setup_moves:
             util += 0.10
-        if mv_names & {"uturn", "flipturn", "partingshot", "voltswitch"}:
+        if mv_names & pivot_moves:
             util += 0.08
-        if mv_names & {"heatwave", "hypervoice", "rockslide", "dazzlinggleam",
-                       "blizzard", "dragonenergy", "earthquake", "surf",
-                       "discharge", "electroweb", "icywind", "makeitrain",
-                       "expandingforce", "muddywater", "eruption",
-                       "waterspout", "lavaplume", "sludgewave"}:
+        if mv_names & spread_moves:
             util += 0.12
-        it_name = pr.to_id(names.items.get(int(m.get("item_id", 0)), ""))
-        if (("ite" in it_name and "eviolite" not in it_name)
-                or it_name.endswith("ite")):
-            util += 0.45  # Mega stone = win condition，不因 BST 較低被板凳
+        if p["item_id"] in mega_stones:
+            util += 0.30  # win-condition option (not stackable in battle)
         if it_name.startswith("choice"):
             util += 0.15
-        if it_name in ("assaultvest", "focussash", "leftovers", "sitrusberry"):
+        if it_name in ("assaultvest", "focussash", "leftovers",
+                       "sitrusberry"):
             util += 0.06
-        ab_name = pr.to_id(names.abilities.get(int(m.get("ability_id", 0)),
-                                               ""))
         if ab_name in ("intimidate", "drought", "drizzle", "sandstream",
                        "snowwarning", "psychicsurge", "grassysurge",
                        "electricsurge"):
             util += 0.12
-        base_score = 0.40 * off - 0.35 * dfn + bst / 650.0 \
-            + spe / 900.0 + util
-        lead_score = 0.40 * off - 0.25 * dfn + spe / 400.0 + util
+        p["util"] = util
+        p["base_total"] = p["base_score"] + util + syn_base[p["i"]]
+        p["lead_total"] = p["lead_score"] + util + syn_lead[p["i"]]
+        # Lead hazard: known opponent moves that hit this mon super-effectively
+        # with high base power make it a risky lead.
+        lead_risk = 0.0
+        if opp_profiles:
+            for op in opp_profiles:
+                m = 0.0
+                for cat, bp, mt in op["moves"]:
+                    e = _eff(profiles[p["i"]]["types"] or [0], mt)
+                    m = max(m, e * (bp / 100.0))
+                if m > 1.5:
+                    lead_risk += 0.05 * (m - 1.5)
+        p["lead_total"] -= lead_risk
         if "fakeout" in mv_names:
-            lead_score += 0.20
+            p["lead_total"] += 0.20
         if mv_names & {"tailwind", "trickroom"}:
-            lead_score += 0.10
-        scored.append((base_score, lead_score, i))
-    scored.sort(key=lambda x: (-x[0], x[2]))
+            p["lead_total"] += 0.10
+
+    if os.environ.get("TEAM_PREVIEW_DEBUG"):
+        for p in profiles:
+            print("[preview] %d %s off=%.3f dfn=%.3f base=%.3f "
+                  "lead=%.3f util=%.3f syn_base=%.3f syn_lead=%.3f"
+                  % (p["i"], p["sp"], p["off"], p["dfn"],
+                     p["base_total"], p["lead_total"], p["util"],
+                     syn_base[p["i"]], syn_lead[p["i"]]), flush=True)
+    scored = sorted(profiles, key=lambda p: (-p["base_total"], p["i"]))
     chosen = scored[:max_choose]
     if len(chosen) >= 2:
-        leads = sorted(chosen[:max_choose], key=lambda x: (-x[1], x[2]))[:2]
-        rest = [x for x in sorted(chosen, key=lambda x: (-x[0], x[2]))
-                if x not in leads]
-        order = [x[2] for x in leads] + [x[2] for x in rest]
+        leads = sorted(chosen, key=lambda p: (-p["lead_total"], p["i"]))[:2]
+        lead_ids = {p["i"] for p in leads}
+        rest = [p for p in chosen if p["i"] not in lead_ids]
+        order = [p["i"] for p in leads] + [p["i"] for p in rest]
     else:
-        order = [x[2] for x in chosen]
+        order = [p["i"] for p in chosen]
     return order

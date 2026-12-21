@@ -233,6 +233,7 @@ class BattleSession:
             "sim_reason": info.get("sim_reason"),
             "classes": info.get("classes"),
             "value_logit": info.get("value_logit"),
+            "reason": info.get("reason"),
         }
         self.decisions.append(dec)
         if self.client.verbose:
@@ -247,6 +248,12 @@ class BattleSession:
             return
         if self.client.verbose:
             print(f"[battle {self.battle_id[-6:]}] {line}", flush=True)
+        # Non-choice protocol errors (OTS rejection etc.) or late choices
+        # must not trigger a `default` action for the current request.
+        if "open team sheets" in line or "too late to make a different move" in line:
+            return
+        if "[Invalid choice]" not in line:
+            return
         self.error_retries += 1
         if self.error_retries > 2:
             return

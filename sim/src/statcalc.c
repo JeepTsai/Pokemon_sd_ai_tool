@@ -301,6 +301,28 @@ void build_damage_input(const BattleState* s,
     }
     out->move.type_override = TYPE_NONE;
     out->move.category_override = 0xFF;
+    /* Liquid Voice (abilities.ts)：sound 招式 by Liquid Voice holder →
+     * Water type（champions 無 dynamax；Gastro Acid 已於 mon_build 歸零）。 */
+    if (out->attacker.ability_id == ABILITY_LIQUIDVOICE &&
+        (mv->effect_flags & MOVE_FLAG_SOUND) != 0u) {
+        out->move.type_override = TYPE_WATER;
+    }
+    /* Last Respects（vendor moves.js basePowerCallback）：
+     * basePower = 50 + 50 * side.totalFainted（計算時 fainted 含 hp=0/
+     * PERM_FAINTED；空 species 槽不計）。 */
+    if (mv->move_id == MOVE_LASTRESPECTS) {
+        int total_fainted = 0;
+        for (int t = 0; t < TEAM_SIZE; t++) {
+            const MonState* tm = &s->mons[attacker_side][t];
+            if (tm->cfg.species_id == 0u) continue;
+            if (tm->hp == 0u ||
+                (tm->volatile_flags & MON_PERM_FAINTED) != 0u) {
+                total_fainted++;
+            }
+        }
+        out->move.base_power_override =
+            (uint16_t)(50 + 50 * total_fainted);
+    }
     out->move.override_offensive_stat = DMG_STAT_OVERRIDE_NONE;
     out->move.override_defensive_stat = DMG_STAT_OVERRIDE_NONE;
     out->field.weather = s->field.weather;

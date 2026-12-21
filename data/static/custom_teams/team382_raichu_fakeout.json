@@ -1,0 +1,200 @@
+[
+ {
+  "species_id": 26,
+  "forme_id": 0,
+  "item_id": 570,
+  "ability_id": 31,
+  "moves": [
+   192,
+   427,
+   268,
+   182
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 24,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 1
+ },
+ {
+  "species_id": 373,
+  "forme_id": 0,
+  "item_id": 325,
+  "ability_id": 22,
+  "moves": [
+   320,
+   450,
+   382,
+   182
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 24,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 1
+ },
+ {
+  "species_id": 812,
+  "forme_id": 0,
+  "item_id": 267,
+  "ability_id": 229,
+  "moves": [
+   468,
+   801,
+   268,
+   665
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 0,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 1
+ },
+ {
+  "species_id": 485,
+  "forme_id": 0,
+  "item_id": 166,
+  "ability_id": 18,
+  "moves": [
+   273,
+   446,
+   430,
+   182
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 15,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 2
+ },
+ {
+  "species_id": 903,
+  "forme_id": 0,
+  "item_id": 366,
+  "ability_id": 84,
+  "moves": [
+   825,
+   386,
+   268,
+   182
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 0,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 1
+ },
+ {
+  "species_id": 902,
+  "forme_id": 0,
+  "item_id": 183,
+  "ability_id": 91,
+  "moves": [
+   832,
+   852,
+   469,
+   810
+  ],
+  "level": 50,
+  "evs": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ivs": [
+   31,
+   31,
+   31,
+   31,
+   31,
+   31
+  ],
+  "nature_id": 11,
+  "tera_type": 0,
+  "happiness": 255,
+  "gender": 1
+ }
+]

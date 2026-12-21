@@ -48,6 +48,13 @@ _TYPE_NAMES = [
     "dragon", "dark", "steel", "fairy", "stellar",
 ]
 _OBS_TABLES = None
+_STATIC_TABLES = None
+FAKE_OUT_MOVE_ID = 268
+ABILITY_INNER_FOCUS = 39
+ITEM_COVERT_CLOAK = 529
+ABILITY_NO_GUARD = 99
+ABILITY_AERILATE = 184
+ABILITY_LIQUID_VOICE = 204
 
 
 def load_move_targets():
@@ -107,6 +114,78 @@ def load_obs_tables():
     return _OBS_TABLES
 
 
+def load_static_tables():
+    """species/items/abilities static tables + mega stone -> mega form map."""
+    global _STATIC_TABLES
+    if _STATIC_TABLES is not None:
+        return _STATIC_TABLES
+    tidx = {n: i for i, n in enumerate(_TYPE_NAMES)}
+    species = {}
+    with open(os.path.join(REPO, "data", "static", "species.csv"),
+              encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                sid = int(row["species_id"])
+                fid = int(row["forme_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            types = tuple(tidx.get(t.strip().lower(), 18)
+                          for t in (row.get("types") or "").split("/") if t)
+            try:
+                bs = tuple(int(x) for x in
+                           (row.get("base_stats") or "").split("/"))
+            except ValueError:
+                bs = (0,) * 6
+            if len(bs) < 6:
+                bs = tuple(bs) + (0,) * (6 - len(bs))
+            try:
+                abil = tuple(int(x) for x in
+                             (row.get("abilities") or "").split("/"))
+            except ValueError:
+                abil = ()
+            species[(sid, fid)] = {
+                "name": row.get("name") or "",
+                "types": types,
+                "base_stats": bs,
+                "abilities": abil,
+            }
+    by_name = {info["name"]: key for key, info in species.items()}
+    items = {}
+    mega_map = {}
+    with open(os.path.join(REPO, "data", "static", "items.csv"),
+              encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                iid = int(row["item_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            try:
+                ms = json.loads(row.get("megaStone") or "{}")
+            except (TypeError, ValueError):
+                ms = {}
+            if not isinstance(ms, dict):
+                ms = {}
+            items[iid] = {"name": row.get("name") or "", "mega": ms}
+            for base_name, mega_name in ms.items():
+                bk = by_name.get(base_name)
+                mk = by_name.get(mega_name)
+                if bk is not None and mk is not None:
+                    mega_map[(bk[0], bk[1], iid)] = mk
+    abilities = {}
+    with open(os.path.join(REPO, "data", "static", "abilities.csv"),
+              encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                abilities[int(row["ability_id"])] = row.get("name") or ""
+            except (KeyError, TypeError, ValueError):
+                pass
+    _STATIC_TABLES = {
+        "species": species, "items": items, "abilities": abilities,
+        "mega_map": mega_map,
+    }
+    return _STATIC_TABLES
+
+
 def mon_move_id(mon, slot):
     if int(mon.transformed):
         return int(mon.trans_moves[slot])
@@ -131,8 +210,8 @@ def _stage_mult(boost):
     return (2.0 + b) / 2.0 if b >= 0 else 2.0 / (2.0 - b)
 
 
-def _obs_active_index(ids, side, tside, tslot):
-    base = 0 if tside == side else 6
+def _obs_active_index(ids, perspective, tside, tslot):
+    base = 0 if tside == perspective else 6
     for m in range(6):
         idx = (base + m) * 17
         if int(ids[idx + 12]) == tslot:
@@ -140,12 +219,12 @@ def _obs_active_index(ids, side, tside, tslot):
     return -1
 
 
-def obs_damage_target_score(ids, floats, side, slot, move_slot,
-                            tside, tslot):
-    """只用 encode 觀測（CTS 已遮罩）估目標傷害分數。"""
+def _obs_damage_score_generic(ids, floats, perspective,
+                              atk_side, atk_slot, move_slot,
+                              def_side, def_slot):
     moves, chart = load_obs_tables()
-    am = _obs_active_index(ids, side, side, slot)
-    tm = _obs_active_index(ids, side, tside, tslot)
+    am = _obs_active_index(ids, perspective, atk_side, atk_slot)
+    tm = _obs_active_index(ids, perspective, def_side, def_slot)
     if am < 0 or tm < 0:
         return None
     mid = int(ids[am * 17 + 5 + move_slot])
@@ -187,6 +266,299 @@ def obs_damage_target_score(ids, floats, side, slot, move_slot,
     over = max(frac - 1.0, 0.0)
     guaranteed = 1.0 if frac >= 1.0 else 0.0
     return hit * (capped + 0.25 * guaranteed) - 0.10 * (over / (1.0 + over))
+
+
+def obs_damage_target_score(ids, floats, side, slot, move_slot,
+                            tside, tslot):
+    return _obs_damage_score_generic(
+        ids, floats, side, side, slot, move_slot, tside, tslot)
+
+
+def obs_type_eff(ids, perspective, tside, tslot, mtype):
+    moves, chart = load_obs_tables()
+    tm = _obs_active_index(ids, perspective, tside, tslot)
+    if tm < 0:
+        return 0.0
+    eff = 1.0
+    for off in (15, 16):
+        t = int(ids[tm * 17 + off])
+        if 0 <= t < chart.shape[0]:
+            eff *= float(chart[t, int(mtype)])
+    return eff
+
+
+def obs_target_threat_score(ids, floats, perspective, as_, aslot):
+    """Max estimated damage fraction target (as_/aslot) can deal to our
+    active slot 0/1 this turn, using only encoded observation."""
+    am = _obs_active_index(ids, perspective, as_, aslot)
+    if am < 0:
+        return 0.0
+    best = 0.0
+    for k in range(4):
+        mid = int(ids[am * 17 + 5 + k])
+        if mid <= 0:
+            continue
+        for dslot in range(2):
+            ds = _obs_damage_score_generic(
+                ids, floats, perspective, as_, aslot, k,
+                perspective, dslot)
+            if ds is not None and ds > best:
+                best = float(ds)
+    return best
+
+
+def _est_mega_stats(cur_stats, cur_base, mega_base, evs):
+    out = list(cur_stats)
+    for k in range(1, 6):
+        raw = float(cur_base[k]) + float(evs[k]) + 20.0
+        mult = (float(cur_stats[k]) / raw) if raw > 0 else 1.0
+        out[k] = round((float(mega_base[k]) + float(evs[k]) + 20.0)
+                       * mult, 2)
+    return out
+
+
+def _form_offense_score(ids, floats, moves_list, types, stats, ability_id):
+    moves, chart = load_obs_tables()
+    total = 0.0
+    for j in range(6, 12):
+        ib = j * 17
+        fb = j * 28
+        if int(ids[ib + 0]) == 0:
+            continue
+        hpr = float(floats[fb + 0])
+        if hpr <= 0.0:
+            continue
+        otypes = [int(ids[ib + 15]), int(ids[ib + 16])]
+        ohp = max(1.0, float(floats[fb + 1]))
+        odef = [float(floats[fb + 4]), float(floats[fb + 6])]
+        weight = 1.0 + (0.5 if int(ids[ib + 12]) >= 0 else 0.0)
+        best = 0.0
+        for mid in moves_list:
+            if mid <= 0 or mid not in moves:
+                continue
+            mtype, cat, bp, acc = moves[mid]
+            if cat == 2 or bp <= 0:
+                continue
+            if ability_id == ABILITY_AERILATE and mtype == 0:
+                mtype = 9  # Flying
+                bp = bp * 1.2
+            eff = 1.0
+            for dt in otypes:
+                if 0 <= dt < chart.shape[0]:
+                    eff *= float(chart[dt, mtype])
+            if eff == 0.0:
+                continue
+            stab = 1.5 if mtype in types else 1.0
+            atk = stats[1] if cat == 0 else stats[3]
+            df = odef[0] if cat == 0 else odef[1]
+            df = max(1.0, df)
+            hit = 1.0
+            if ability_id != ABILITY_NO_GUARD and acc > 0:
+                hit = min(acc, 100.0) / 100.0
+            dmg = ((22.0 * bp * atk / df) / 50.0 + 2.0) * stab * eff
+            frac = dmg / ohp
+            capped = min(frac, 1.0)
+            over = max(frac - 1.0, 0.0)
+            guaranteed = 1.0 if frac >= 1.0 else 0.0
+            ds = (hit * (capped + 0.25 * guaranteed)
+                  - 0.10 * (over / (1.0 + over)))
+            if ds > best:
+                best = ds
+        total += weight * best
+    return total
+
+
+def mega_candidate_deltas(ids, floats, st, side, allowed_indices=None):
+    """Return {team_index: {delta, base, mega, mega_key}} for each alive own
+    mon holding a legal mega stone, using only encoded observation + state for
+    our own EV config (no hidden information).  allowed_indices optionally
+    restricts candidates to the 4 brought Pokemon (request side.pokemon)."""
+    tbl = load_static_tables()
+    species = tbl["species"]
+    mega_map = tbl["mega_map"]
+    moves, _chart = load_obs_tables()
+    out = {}
+    for i in range(6):
+        if allowed_indices is not None and i not in allowed_indices:
+            continue
+        base = i * 17
+        fb = i * 28
+        sid = int(ids[base + 0])
+        if sid == 0:
+            continue
+        if float(floats[fb + 0]) <= 0.0:
+            continue
+        fid = int(ids[base + 1])
+        iid = int(ids[base + 3])
+        mf = mega_map.get((sid, fid, iid))
+        if mf is None or (sid, fid) == mf:
+            continue
+        cur_info = species.get((sid, fid))
+        mega_info = species.get(mf)
+        if cur_info is None or mega_info is None:
+            continue
+        cur_stats = [float(floats[fb + 2 + k]) for k in range(6)]
+        cur_types = [int(ids[base + 15]), int(ids[base + 16])]
+        cur_types = [t for t in cur_types if 0 <= t < 19]
+        if not cur_types:
+            cur_types = list(cur_info["types"])
+        abil = int(ids[base + 2])
+        moves_list = [int(ids[base + 5 + k]) for k in range(4)]
+        base_score = _form_offense_score(
+            ids, floats, moves_list, cur_types, cur_stats, abil)
+        evs = [0, 0, 0, 0, 0, 0]
+        try:
+            cfg = st.mons[side][i].cfg
+            evs = [int(cfg.evs[k]) for k in range(6)]
+        except Exception:
+            pass
+        mstats = _est_mega_stats(
+            cur_stats, cur_info["base_stats"], mega_info["base_stats"], evs)
+        mabil = abil
+        for a in mega_info["abilities"]:
+            if int(a) > 0:
+                mabil = int(a)
+                break
+        mega_score = _form_offense_score(
+            ids, floats, moves_list, list(mega_info["types"]), mstats, mabil)
+        out[i] = {
+            "delta": mega_score - base_score,
+            "base": base_score,
+            "mega": mega_score,
+            "mega_key": mf,
+        }
+    return out
+
+
+def select_mega_slots(policy, sim, st, side, classes, eligible_slots,
+                      mega_logits, mega_action_logits, ids, floats,
+                      allowed_team_indices=None):
+    """Decide which single active slot (0/1) mega-evolves this turn.
+
+    Shows down only allows one mega per battle; every mode returns at most one
+    slot.  For prior/smart mode, also preserves the mega stone when another
+    alive teammate has a clearly better matchup delta (e.g. Raichu-Mega-Y vs
+    Salamence-Mega against a Basculegion matchup).
+    """
+    mode = getattr(policy, "mega_mode", "off")
+    if mode == "off":
+        return {}
+    cands = []
+    for slot in (0, 1):
+        if slot not in eligible_slots:
+            continue
+        cls = classes[slot] if slot < len(classes) else None
+        if cls is None or int(cls) >= 4:
+            continue
+        want = False
+        prior_p = 1.0
+        if mode == "always":
+            want = True
+        elif mode == "head":
+            thr = float(getattr(policy, "mega_threshold", -2.0))
+            want = (mega_logits is not None
+                    and float(mega_logits[slot]) > thr)
+        elif mode == "action":
+            thr = float(getattr(policy, "mega_threshold", 0.0))
+            want = (mega_action_logits is not None
+                    and float(mega_action_logits[slot, int(cls)]) > thr)
+        elif mode in ("prior", "smart"):
+            ti = int(st.active_slots[side][slot])
+            if ti < 0:
+                continue
+            mon = st.mons[side][ti]
+            mid = (int(mon.trans_moves[int(cls)])
+                   if int(mon.transformed)
+                   else int(mon.cfg.moves[int(cls)]))
+            try:
+                from mega_prior import mega_prior_prob
+            except ImportError:
+                import sys as _sys
+                _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                from mega_prior import mega_prior_prob
+            prior_p = float(mega_prior_prob(
+                int(mon.cfg.species_id), int(mid)))
+            want = prior_p >= float(getattr(
+                policy, "mega_prob_threshold", 0.5))
+        if want:
+            cands.append({"slot": slot, "cls": int(cls),
+                          "prior": prior_p})
+    if not cands:
+        return {}
+    deltas = {}
+    try:
+        deltas = mega_candidate_deltas(
+            ids, floats, st, side, allowed_indices=allowed_team_indices)
+    except Exception:
+        deltas = {}
+    for c in cands:
+        ti = int(st.active_slots[side][c["slot"]])
+        c["delta"] = deltas.get(ti, {}).get("delta")
+    if mode in ("prior", "smart") and deltas:
+        best_delta = max(float(v["delta"]) for v in deltas.values())
+        filtered = []
+        for c in cands:
+            d = c.get("delta")
+            if d is None:
+                continue
+            if best_delta > float(d) + 0.25:
+                continue
+            filtered.append(c)
+        cands = filtered
+        if not cands:
+            return {}
+        cands.sort(key=lambda c: (
+            float(c["delta"]) if c.get("delta") is not None else -1e9,
+            float(c.get("prior", 0.0)), -int(c["slot"])), reverse=True)
+    else:
+        for c in cands:
+            c["delta2"] = (float(c["delta"])
+                           if c.get("delta") is not None else -1e9)
+        cands.sort(key=lambda c: (
+            c["delta2"],
+            float(mega_logits[c["slot"]]) if mega_logits is not None else 0.0,
+            -int(c["slot"])), reverse=True)
+    return {int(cands[0]["slot"]): 1}
+
+
+def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
+                              rng, ids, floats):
+    """If both active slots chose Fake Out on the same foe, retarget slot 1
+    to the other living foe (avoid wasting a flinch)."""
+    if len(acts) < 2:
+        return
+    if (acts[0].get("kind") != JOINT_MOVE
+            or acts[1].get("kind") != JOINT_MOVE):
+        return
+    t0 = (int(acts[0].get("target_side", 0xFF)),
+          int(acts[0].get("target_slot", 0xFF)))
+    t1 = (int(acts[1].get("target_side", 0xFF)),
+          int(acts[1].get("target_slot", 0xFF)))
+    if t0 != t1 or t0[0] != 1 - int(side) or t0[1] not in (0, 1):
+        return
+    ti0 = int(st.active_slots[side][0])
+    ti1 = int(st.active_slots[side][1])
+    if ti0 < 0 or ti1 < 0:
+        return
+    m0 = mon_move_id(st.mons[side][ti0], int(acts[0]["move_slot"]))
+    m1 = mon_move_id(st.mons[side][ti1], int(acts[1]["move_slot"]))
+    if int(m0) != FAKE_OUT_MOVE_ID or int(m1) != FAKE_OUT_MOVE_ID:
+        return
+    other = 1 - int(t0[1])
+    oti = int(st.active_slots[1 - side][other])
+    if oti < 0 or int(st.mons[1 - side][oti].hp) == 0:
+        return
+    # Ghost is immune to Fake Out (Normal): don't retarget into an immune foe.
+    if obs_type_eff(ids, side, 1 - side, other, 0) == 0.0:
+        return
+    mod = np.array(tgt_logits[1], dtype=np.float64, copy=True)
+    mod[2 + int(t0[1])] -= 100.0
+    ts, tsl = policy._pick_target(
+        sim, st, side, 1, int(acts[1]["move_slot"]), int(m1), mod,
+        rng, ids, floats)
+    if int(ts) == 1 - int(side) and int(tsl) == other:
+        acts[1]["target_side"] = int(ts)
+        acts[1]["target_slot"] = int(tsl)
 
 
 class OnnxPolicy:
@@ -237,6 +609,7 @@ class OnnxPolicy:
             return 0xFF, 0xFF
         if self.greedy and self.target_mode == "obs_blend" and \
                 cls not in ("adjacentally", "adjacentallyorself"):
+            is_fakeout = int(move_id) == FAKE_OUT_MOVE_ID
             scored = []
             for rel, ts, tslot in valid:
                 ds = obs_damage_target_score(
@@ -244,8 +617,32 @@ class OnnxPolicy:
                 if ds is None:
                     scored = []
                     break
-                scored.append((float(target_logits[rel])
-                               + self.damage_weight * ds, rel, ts, tslot))
+                if is_fakeout:
+                    if ts == side:
+                        scored.append((-1e9, rel, ts, tslot))
+                        continue
+                    tm = _obs_active_index(ids, side, ts, tslot)
+                    eff = obs_type_eff(ids, side, ts, tslot, 0)  # Normal
+                    if tm < 0 or eff == 0.0:
+                        scored.append((-1e9, rel, ts, tslot))
+                        continue
+                    ab_id = int(ids[tm * 17 + 2])
+                    item_id = int(ids[tm * 17 + 3])
+                    flinch_immune = (ab_id == ABILITY_INNER_FOCUS
+                                     or item_id == ITEM_COVERT_CLOAK)
+                    threat = obs_target_threat_score(
+                        ids, floats, side, ts, tslot)
+                    if flinch_immune:
+                        score = float(target_logits[rel]) + 0.35 * ds
+                    else:
+                        ko_bonus = 0.5 if threat >= 1.0 else 0.0
+                        score = (float(target_logits[rel])
+                                 + 2.0 * threat + ko_bonus + 0.35 * ds)
+                    scored.append((score, rel, ts, tslot))
+                else:
+                    scored.append((float(target_logits[rel])
+                                   + self.damage_weight * ds,
+                                   rel, ts, tslot))
             if scored:
                 best = max(scored, key=lambda x: x[0])
                 return best[2], best[3]
@@ -533,8 +930,20 @@ class OnnxPolicy:
                 chosen = lc[int(rng.choice(len(lc), p=p))]
             act = self._action_for_class(
                 sim, st, side, slot, chosen, tgt_logits, rng, ids, floats)
-            act["mega"] = self._mega_for_slot(
-                st, side, slot, chosen, mask, mega_logits,
-                mega_action_logits)
             acts.append(act)
+        resolve_fakeout_collision(
+            self, sim, st, side, acts, tgt_logits, rng, ids, floats)
+        classes = [
+            (int(acts[s]["move_slot"])
+             if acts[s]["kind"] == JOINT_MOVE else None)
+            for s in range(2)
+        ]
+        eligible = {s for s in (0, 1)
+                    if ((int(mask.mega_mask) >> s) & 1) != 0}
+        megas = select_mega_slots(
+            self, sim, st, side, classes, eligible, mega_logits,
+            mega_action_logits, ids, floats)
+        for slot, flag in megas.items():
+            if flag:
+                acts[slot]["mega"] = 1
         return acts

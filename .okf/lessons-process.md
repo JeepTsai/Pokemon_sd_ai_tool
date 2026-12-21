@@ -183,3 +183,22 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
   之前定義（否則 resume 到有 `--ref-ckpt` 的階段時 NameError）。
   另：Kaggle dataset 內 `ppo_bundle/` 可能解壓出舊版 `train_bc.py`，
   以 `glob` 搜尋時必須排除 `ppo_bundle` 路徑。
+
+
+## §10 Showdown 無效 choice 被 `default` 掩蓋（雙 Mega，2026-12-21）
+
+- **現象**：`--mega-mode prior` 在兩隻 active 都持 Mega 石時，`_mega_for_slot`
+  各自回傳 1，choice 出現 `move hypervoice mega, move zapcannon 1 mega`；
+  Showdown 回 `|error|[Invalid choice] Can't move: You can only mega-evolve
+  once per battle`，client `_on_error` 送 `default`，**整回合變成預設/第一招**
+  （決策紀錄 source=model 的當下看起來正常，但下一筆 error_retry 才現形）。
+- **launch 前檢查**：每批 live log 必須統計 `decision.req == "error_retry"`
+  與 `choice.count(" mega") > 1`；不能只看 source=model 或 win/loss。
+  `live_v34_team195` 8 場有 7 場、`team344` 4 場、`team382_new` 3 場踩到。
+- **修正**：`policy.select_mega_slots` 每回合只回一個 slot（並含 prior
+  matchup gate 保留給 delta 最高的隊友）；`format_choice_from_actions` 硬性
+  最多輸出一個 mega suffix；`client._on_error` 忽略非 `[Invalid choice]`
+  （OTS rejected）與 too late，避免亂送 default。新增 regression tests：
+  單 mega suffix、team preview OTS sets、Fake Out threat 目標、Mega 保留。
+- **教訓**：`default` fallback 會把介面/合法性 bug 偽裝成「模型決策爛」；
+  任何 `error` 行都要在 log 分析中當成高優先 bug 追。

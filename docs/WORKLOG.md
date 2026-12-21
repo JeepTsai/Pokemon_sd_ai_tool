@@ -5,6 +5,35 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Live 雙 Mega 無效 choice 修正／Mega 保留／Fake Out 威脅目標／team preview OTS＋Rillaboom 開場＋EV 修正／C Liquid Voice B 級修正
+
+- **背景（使用者對 team382 敗戰 replay 的回饋）**：
+  - Sneasler Fake Out 打在無威脅的 Incineroar，放任對手 Salamence Draco Meteor 擊殺我方 Salamence。
+  - 首回合 Mega 交給 Salamence 導致 Raichu 不能 Mega-Y、隊伍失去對 Basculegion 打點；應考慮帶 Rillaboom 並以 Grassy Surge + Sneasler Grassy Seed 觸發 Unburden 開場。
+  - Raichu 配 Substitute 實戰幾乎無用，Fake Out／Encore 較實用。
+- **重大 bug 發現與修正（live 無效 choice）**：
+  - 檢視 `live_v34_team195`（8 場 7 場）、`live_v34_team344`（4 場）、`live_v34_team382_new`（3 場）發現 `mega_mode=prior` 在兩隻 active 都持 Mega 石時各自回 `mega`，choice 出現兩個 mega 被 Showdown 回 `[Invalid choice] Can't move: You can only mega-evolve once per battle`；client `_on_error` 送 `default`，整回合變預設/第一招（偽裝成模型決策爛）。
+  - 修正：`policy.select_mega_slots` 每回合最多選一個 Mega slot；`format_choice_from_actions` 硬性限制最多一個 mega 後綴；`client._on_error` 忽略非 `[Invalid choice]`（如 opponent rejected OTS）與 too late，不再亂送 default；decision 記錄補 `reason`。
+- **決策品質修正**：
+  - `policy.obs_target_threat_score`＋`_pick_target`：Fake Out 目標改以「目標對我方 active 最大威脅傷害」為主（＋Ghost 免疫／Inner Focus／Covert Cloak 檢查、禁止打隊友），修正打在 Incineroar 放過 Salamence 的問題；雙 Fake Out 同目標時由 `resolve_fakeout_collision` 自動改打另一隻存活敵人。
+  - Mega 保留（prior matchup gate）：`mega_candidate_deltas` 用 `sim.encode`（OTS/CTS 安全）估存活且實際帶入 4 隻的 Mega 候選 delta；當 active Mega 明顯低於板凳隊友（>0.25）就不 Mega，例如對 Basculegion 隊伍保留 Raichu-Mega-Y 而不是先 Mega Salamence。
+  - team preview：`choose_team_preview` 解析完整 `|showteam|` 傳入 `choose_team_order(..., opp_sets=...)`；以對手實際招式攻防壓力、角色工具分、Grassy Surge+Grassy Seed+Unburden／天氣速度協同選 4 帶 2，並加先發風險；team382 對 Salamence/Incineroar/Basculegion 隊選 Sneasler+Rillaboom 先發、Salamence+Raichu 後備，並實際帶入 Rillaboom。
+  - `assign_ev_spreads` 攻擊項改依實際招式物理／特殊（不再只看種族值），修正 Timid 特攻 Salamence 32 Atk/0 SpA；每隻仍 32/32/2、總 66。
+  - 新增 `data/static/custom_teams/team382_raichu_fakeout.json`（Raichu Substitute→Fake Out）與 `team382_raichu_encore.json`（→Encore）variant。
+- **C 模擬器 M3g N2b（c-sim-verifier 複驗 PASS）**：
+  - `statcalc.c`：Liquid Voice + sound → type_override WATER；Last Respects base_power_override 50+50*fainted allies；`turn.c`：Armor Tail TryMove cant gate。
+  - 修正 Liquid Voice B 級：`turn.c` 集中 `effective_move_type()` 套用到 redirect／TryHit absorb／onDamagingHit／Levitate／Weakness Policy（Gale Wings priority 維持 raw type）；test_api §7 新增 Water Absorb heal、Water Compaction Def+2、Weakness Policy consume、Storm Drain redirect 4 checks。
+- **驗證**：
+  - `cd sim && mingw32-make -B test`：staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **126 PASS**、encode 63；rollout 指紋 `6a1b5e42`；`sanitize-trap` PASS；`dll` 0 warning；`bindings/test_bindings.py` PASS=26。
+  - `python data/scripts/test_replay_to_sim.py` 20 OK；`test_build_bc_dataset.py` 6 OK；`deploy/showdown/test_showdown_client.py` **13 OK**（新增單一 mega 後綴、OTS team preview、Fake Out threat 目標、Mega 保留、Fake Out collision regression）。
+  - c-sim-verifier Liquid Voice 複驗 **PASS**（無新 B 級；殘留 N：Steam Engine 未實作、Neutralizing Gas/Ability Shield 未建模、statcalc/turn 兩份 Liquid Voice 判定待未來統一）。
+  - 新 policy + team382_raichu_fakeout 天梯 10 場背景執行中，結果待下一條目回填。
+- **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/{agent,client,team,test_showdown_client}.py`、`deploy/eval/eval_meta.py`、`sim/src/{statcalc,turn}.c`、`sim/tests/test_api.c`、`data/static/custom_teams/*`、`.okf/{lessons-coding-c,lessons-process,oracle-notes,map-sim-engine}.md`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：live 結果驗證；若 team382 勝率仍不足，繼續分析敗場（OTS/CTS adaptive team preview、policy 決策品質、v35 gate）；尚未 commit 的本機 `.opencode/opencode.json` 不動。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-21｜C 模擬器 M3g N2：HitProtect bypass（Unseen Fist／Piercing Drill）＋breaksProtect（Feint 等）
 
 - **背景**：使用者指出 break Protect 也重要；c-sim-verifier 首次 M3g 複驗列為 N2（Unseen Fist/Piercing Drill contact 招、Feint 等 breaksProtect 未建模）。

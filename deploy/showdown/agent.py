@@ -30,6 +30,8 @@ import parse_replay as pr  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
+from policy import (resolve_fakeout_collision,  # noqa: E402
+                    select_mega_slots)
 from team import choose_team_order  # noqa: E402
 
 SHOWDOWN_CHOOSABLE_TARGETS = {
@@ -234,33 +236,29 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
             continue
         a = policy._action_for_class(
             sim, state, side, slot, cls, tgt_logits, rng, ids, floats)
-        if (cls < 4 and request_mega_event(request, slot) is not None
-                and getattr(policy, "mega_mode", "off") != "off"):
-            mode = policy.mega_mode
-            if mode == "always":
-                a["mega"] = 1
-            elif mode == "head":
-                thr = float(getattr(policy, "mega_threshold", -2.0))
-                if float(mega_logits[slot]) > thr:
-                    a["mega"] = 1
-            elif mode == "action":
-                thr = float(getattr(policy, "mega_threshold", 0.0))
-                if (mega_action_logits is not None
-                        and float(mega_action_logits[slot, cls]) > thr):
-                    a["mega"] = 1
-            elif mode == "prior":
-                ti_m = int(state.active_slots[side][slot])
-                if ti_m >= 0:
-                    mon_m = state.mons[side][ti_m]
-                    mid_m = (int(mon_m.trans_moves[cls])
-                             if int(mon_m.transformed)
-                             else int(mon_m.cfg.moves[cls]))
-                    p_meg = mega_prior_prob(
-                        int(mon_m.cfg.species_id), int(mid_m))
-                    thr = float(getattr(policy, "mega_prob_threshold", 0.5))
-                    if p_meg >= thr:
-                        a["mega"] = 1
         acts.append(a)
+    resolve_fakeout_collision(
+        policy, sim, state, side, acts, tgt_logits, rng, ids, floats)
+    # Mega: decide at most ONE slot via shared helper (prior/smart gate keeps
+    # the mega stone for a clearly better teammate, e.g. Raichu-Mega-Y).
+    eligible = set()
+    classes = []
+    for slot in range(2):
+        cls = chosen[slot]
+        classes.append(int(cls) if cls is not None else None)
+        if (cls is not None and cls < 4
+                and request_mega_event(request, slot) is not None
+                and getattr(policy, "mega_mode", "off") != "off"):
+            eligible.add(slot)
+    l2r_b, _ = map_team_indices_to_request(request, state, side, names)
+    brought = set(int(k) for k in l2r_b.keys())
+    megas = select_mega_slots(
+        policy, sim, state, side, classes, eligible, mega_logits,
+        mega_action_logits, ids, floats,
+        allowed_team_indices=brought or None)
+    for slot, flag in megas.items():
+        if flag:
+            acts[slot]["mega"] = 1
     choice, reason = format_choice_from_actions(
         agent, state, request, acts, active_slots)
     if choice is None:
@@ -301,6 +299,7 @@ def format_choice_from_actions(agent, state, request, acts,
         active_slots = [s for s in range(2)
                         if int(state.active_slots[side][s]) >= 0]
     parts = []
+    mega_used = False
     l2r, _ = map_team_indices_to_request(request, state, side, names)
     for slot in range(2):
         a = acts[slot]
@@ -328,10 +327,11 @@ def format_choice_from_actions(agent, state, request, acts,
                 else:
                     return None, f"slot{slot}_missing_target"
             mega_txt = ""
-            if int(a.get("mega", 0)):
+            if int(a.get("mega", 0)) and not mega_used:
                 ev = request_mega_event(request, slot)
                 if ev:
                     mega_txt = f" {ev}"
+                    mega_used = True
             parts.append(f"move {m_id}{tgt_txt}{mega_txt}")
         elif a["kind"] == JOINT_SWITCH:
             ti = int(a["switch_team_idx"])
@@ -385,10 +385,12 @@ def choose_team_preview(agent, request: dict, lines):
     # 對手 showteam（從累積 protocol 行取另一側）
     opp_side = "p2" if agent.side == 0 else "p1"
     opp_species = []
+    opp_sets = None
     for line in lines:
         if line.startswith(f"|showteam|{opp_side}|"):
             packed = line.split("|", 3)[3] if line.count("|") >= 3 else ""
-            for s in pr.unpack_showteam(packed):
+            opp_sets = pr.unpack_showteam(packed)
+            for s in opp_sets:
                 opp_species.append(s.get("species", ""))
             break
     if not opp_species:
@@ -402,5 +404,6 @@ def choose_team_preview(agent, request: dict, lines):
                     if sp:
                         opp_species.append(sp)
     order = choose_team_order(agent.our_team_dicts, opp_species,
-                              max_choose, agent.names)
+                              max_choose, agent.names,
+                              opp_sets=opp_sets or None)
     return "team " + "".join(str(i + 1) for i in order)

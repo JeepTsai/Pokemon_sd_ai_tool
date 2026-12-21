@@ -109,3 +109,35 @@ python deploy/showdown/play.py `
   mega head（`mega_action` ONNX 輸出）；v31/v32 無此輸出時等同 off。經 gate
   測試仍以 `prior` 較佳，client 預設維持 `prior`。
 - Tera：Reg M-D 實戰無太晶（200 場 replay 中 0 次），client 目前不宣告 tera。
+
+## Live 決策修正（2026-12-21）
+
+- **單一 Mega 硬約束**：`policy.select_mega_slots` 每回合只回一個 mega slot；
+  `format_choice_from_actions` 亦限制最多輸出一個 `mega/megax/megay` 後綴。
+  原本兩隻 active 同時持 Mega 石（Raichu-Mega-Y + Salamence-Mega、Heatran-Mega
+  + Froslass-Mega 等）會送兩個 `mega` 被 Showdown 判 Invalid choice → client
+  送 `default` 讓整回合變預設動作；此 bug 已修並加 regression test。
+- **Mega 時機／選擇**：`mega_mode=prior` 新增 matchup gate：用 encode 觀測
+  （OTS/CTS 安全）估各隻存活且「實際帶入 4 隻」的 Mega 候選 delta（mega 形態
+  攻擊分数 − 原形態）；若 active 的 mega delta 明顯低於板凳隊友（>0.25），
+  本回合不 Mega、保留石頭，例如把 Salamence-Mega 留給 Raichu-Mega-Y 打
+  Basculegion。
+- **Fake Out 目標**：`_pick_target` 對 Fake Out 改用「目標對我方的最大威脅
+  傷害分數」＋免疫檢查（Ghost 免疫、Inner Focus/Covert Cloak 不 flinch），
+  不再被 Fake Out 自身 40BP 傷害主導（避免打在無威脅的 Incineroar 而放過
+  會 Draco Meteor 殺我方 Salamence 的目標）。
+- **Team preview（OTS）**：`choose_team_preview` 解析完整 `|showteam|` 傳入
+  `choose_team_order(..., opp_sets=...)`；以對方實際招式的攻防壓力、角色
+  工具分、以及 Grassy Surge + Grassy Seed + Unburden／天氣速度等隊友協同
+  （含先發加成）選 4 帶 2。team 382 對 Salamence/Incineroar 隊會帶 Rillaboom
+  並先發 Sneasler + Rillaboom（青草場地觸發種子/輕裝）。
+- **Stat Points 配點**：`assign_ev_spreads` 攻擊項改依實際招式物理/特殊
+  （不再只看種族值），修正 Timid 特攻 Mega Salamence 被配 32 Atk / 0 SpA
+  的問題；每隻仍 32/32/2、總 66。
+- **Rillaboom 開啟場地**：C 引擎已模擬 Grassy Surge + Grassy Seed（消耗、
+  Def+1）與 Unburden（速度 ×2）。
+- **客戶端錯誤處理**：`client._on_error` 不再對非 `[Invalid choice]`
+  （例如 opponent rejected open team sheets）或 too late 錯誤送 `default`。
+- **Raichu 配招 variant**：`data/static/custom_teams/team382_raichu_fakeout.json`
+  為 team 382 把 Raichu 的 Substitute 換成 Fake Out（使用者建議；Encore
+  為替代選項），用 `play.py --team-json` 載入。

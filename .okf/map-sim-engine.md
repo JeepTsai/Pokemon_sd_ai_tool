@@ -90,3 +90,19 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 | 觀測編碼 | `sim/include/encode.h`、`sim/src/encode.c`、`sim/tests/test_encode.c` | schema 1；訓練端 `training/bc/train_bc.py` 的 `OBS_ID_DIM=234`/`OBS_FLOAT_DIM=336`/`MON_ID_SPECS` 必須同步 |
 | 觀測遮蔽管線（暫代） | `data/scripts/replay_to_sim.py`（`RevealTracker` 逐回合寫 `state.revealed_moves`）、`data/scripts/build_bc_dataset.py`（`is_ots`） | C 引擎尚未事件驅動寫入 `revealed_moves`；變更 encode 遮罩契約需同步兩端並重跑 `test_encode`/`test_build_bc_dataset` |
 | 編譯入口 | `sim/Makefile`（`dll`/`test`/`test-bindings`/`sanitize-trap`）、`sim/bench/bench_throughput.c` | 改 `sim/` 後依 AGENTS 跑 c-sim-verifier（minitest/校準/吞吐） |
+
+
+## M3g N2b（2026-12-21）：Liquid Voice／Last Respects／Armor Tail
+
+- sim/src/statcalc.c::build_damage_input：
+  - Liquid Voice(204)+MOVE_FLAG_SOUND → DamageMove.type_override=TYPE_WATER。
+  - Last Respects(852) → ase_power_override = 50 + 50 * fainted allies
+    （attacker side species_id != 0 且 hp==0 或 MON_PERM_FAINTED）。
+- sim/src/turn.c：
+  - effective_move_type() 集中 ModifyType 後型別，覆蓋 redirect/TryHit
+    absorb/onDamagingHit/Levitate/Weakness Policy（Gale Wings priority 保持
+    raw type）。
+  - Armor Tail(296) TryMove gate：對手有效 Armor Tail 且 effective
+    priority>0.1、目標在其側 → cant（PP 已扣、FakeOut onTry 前）。
+- 測試：sim/tests/test_api.c §7 共 126 PASS；rollout 指紋 6a1b5e42；
+  sanitize-trap/dll/bindings 26 PASS。

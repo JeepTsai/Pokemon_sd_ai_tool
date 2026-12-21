@@ -20,6 +20,7 @@ import csv
 import json
 import os
 import sys
+import types
 
 import numpy as np
 
@@ -36,6 +37,10 @@ import replay_to_sim as r2s  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 from bindings import JointChoice, MonConfig, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
+from policy import (  # noqa: E402
+    FAKE_OUT_MOVE_ID, ABILITY_INNER_FOCUS, ITEM_COVERT_CLOAK,
+    obs_target_threat_score, obs_type_eff, select_mega_slots,
+)
 
 EXPLICIT_TARGET_CLASSES = {
     "normal", "any", "adjacentfoe", "randomnormal",
@@ -241,7 +246,27 @@ def pick_target(sim, st, side, slot, move_slot, move_id, target_logits,
             if ds is None:
                 scored = []
                 break
-            if target_mode == "damage":
+            if use_obs and int(move_id) == FAKE_OUT_MOVE_ID:
+                from policy import _obs_active_index
+                tm = _obs_active_index(obs_ids, side, ts, tslot)
+                eff = obs_type_eff(obs_ids, side, ts, tslot, 0)
+                if tm < 0 or eff == 0.0:
+                    score = -1e9
+                else:
+                    ab_id = int(obs_ids[tm * 17 + 2])
+                    item_id = int(obs_ids[tm * 17 + 3])
+                    immune = (ab_id == ABILITY_INNER_FOCUS
+                              or item_id == ITEM_COVERT_CLOAK)
+                    threat = obs_target_threat_score(
+                        obs_ids, obs_floats, side, ts, tslot)
+                    if immune:
+                        score = float(target_logits[rel]) + 0.35 * ds
+                    else:
+                        score = (float(target_logits[rel])
+                                 + 2.0 * threat
+                                 + (0.5 if threat >= 1.0 else 0.0)
+                                 + 0.35 * ds)
+            elif target_mode == "damage":
                 score = ds
             else:   # blend / obs_blend
                 score = float(target_logits[rel]) + damage_weight * ds
@@ -371,28 +396,25 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                 obs_ids=ids, obs_floats=floats)
             act["target_side"] = ts
             act["target_slot"] = tslot
-            # Mega 宣告：需 C 合法 mask bit＋模式
-            if ((int(mask.mega_mask) >> slot) & 1) and \
-                    mega_mode != "off":
-                if mega_mode == "always":
-                    act["mega"] = 1
-                elif (mega_mode == "head"
-                      and float(mega_logits[slot]) > mega_threshold):
-                    act["mega"] = 1
-                elif (mega_mode == "action"
-                      and mega_action_logits is not None
-                      and float(mega_action_logits[slot, int(chosen)])
-                      > mega_threshold):
-                    act["mega"] = 1
-                elif mega_mode == "prior":
-                    p_meg = mega_prior_prob(
-                        int(st.mons[side][ti].cfg.species_id), int(mid))
-                    if p_meg >= 0.5:
-                        act["mega"] = 1
         else:
             act["kind"] = JOINT_SWITCH
             act["switch_team_idx"] = chosen - 4
         acts.append(act)
+    classes = [
+        (int(acts[s]["move_slot"]) if acts[s]["kind"] == JOINT_MOVE else None)
+        for s in range(2)
+    ]
+    eligible = {s for s in (0, 1)
+                if ((int(mask.mega_mask) >> s) & 1) != 0}
+    pol_adapter = types.SimpleNamespace(
+        mega_mode=mega_mode, mega_threshold=mega_threshold,
+        mega_prob_threshold=0.5)
+    megas = select_mega_slots(
+        pol_adapter, sim, st, side, classes, eligible, mega_logits,
+        mega_action_logits, ids, floats)
+    for slot, flag in megas.items():
+        if flag:
+            acts[slot]["mega"] = 1
     return acts
 
 
