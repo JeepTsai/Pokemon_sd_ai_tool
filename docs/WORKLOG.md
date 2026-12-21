@@ -11,7 +11,7 @@
 - **推送**：`gh repo create JeepTsai/Pokemon_sd_ai_tool --private --source=. --remote=origin --push` 成功；預設分支 `main` 已推送至 `https://github.com/JeepTsai/Pokemon_sd_ai_tool`（visibility PRIVATE）。
 - **排除**：`.opencode/opencode.json` 的本機模型設定變更維持未提交、不進 remote；`data/raw/replays`、`data/datasets`、`checkpoints`、`sim/*.dll` 依 `.gitignore` 不進版控。
 - **本機狀態**：remote `origin` = https；HEAD `e949093`（含 v28/v29 CTS 先驗負結果、工具與文件）。
-- **Commit**：`待填`
+- **Commit**：`451d1f1`。
 
 ---
 
