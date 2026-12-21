@@ -17,7 +17,7 @@
   - 50 matchups（200 games/模式，seed 201/202）：v27 vs v21 **OTS 56.5%（113–87）**、**CTS 50.5%（101–99）** → OTS 提升、CTS 持平。**決策：checkpoint 換 v27**（`checkpoints/bc_v1_mixed/` 已更新 best.pt/latest.pt/metrics.jsonl）。
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新 `--damage-features`、資料集欄位與 v27 結果。
 - **下一步**：Phase 3 淺層搜尋（模型 top-k entropy/候選＋C 模擬器 1-ply 精算）評估；更多 meta pool matchups；Phase 2.6 工具延後。
-- **Commit**：`待填`
+- **Commit**：`ca5b2b9`。
 
 ---
 
