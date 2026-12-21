@@ -163,3 +163,18 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
     （current_ability_id 誤 37、真值 38——types 止於 37 奇數位、
     u16 對齊補 1；ctypes 鏡像本來就對）。教訓：手抄常數本身即是
     突變源——鎖之期望值須以 C 端 offsetof probe 實測產出，勿心算佈局。
+
+**M4-b 附加 sim_damage_preview 複驗（N 級，2026-12-21）**：
+11. **唯讀預覽 API 也有 4 類常見盲點**（c-sim-verifier 實測抓出）：
+    (1) 新跨語言 struct（DamagePreview）雖有 C `_Static_assert(sizeof==12)`，
+    `bindings/sim.py` 的 `_assert_abis()` 仍漏收 size/offset → 依 #10 補齊，
+    並同步測試字串結構數；
+    (2) `active_slots` 取 team_idx 後須同時檢查 `<0` **與 `>=TEAM_SIZE`**
+    （損壞狀態防 OOB，勿只檢查負值）；
+    (3) 不可只看 `base_power==0` 就判無傷害：`damageCallback` 系
+    （effect_id 60..62：Super Fang/Ruination/Endeavor）需依 turn.c 同公式
+    補定值（hp/2、hp−attacker.hp，clamp ≥1），否則 flag 標 DAMAGING 但值 0；
+    (4) 多擊 `[2,5]` sample 期望擊數須用 `turn.c MH_TABLE` 實際分佈實算
+    （2×7+3×7+4×3+5×3=62 / 20 = 31/10），勿憑印象寫 19/6——
+    已用 Icicle Spear 對 Archaludon 探針錨定（mean 40）。
+    另確認唯讀性：呼叫前後 BattleState 1632B 逐 byte 相同、PRNG 零消耗。

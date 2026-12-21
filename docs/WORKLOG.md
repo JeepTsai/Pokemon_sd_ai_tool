@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜C 層精確傷害/命中預覽 API（c-sim-verifier PASS）＋`--damage-features`（v27 訓練中）
+
+- **背景**：使用者原要求「傷害溢出＋命中率」；v18 以模型內近似公式失敗，改由 C 模擬器提供精確預覽特徵（建議優先序 1）。
+- **C API（`sim/include/api.h`、`sim/src/api.c`）**：新增唯讀 `DamagePreview`（12B：dmg_min/dmg_max/dmg_mean、hit_pct、flags、category、reserved[3]）與 `sim_damage_preview(s, att_side, att_slot, move_slot, def_side, def_slot, out)`：用既有 `build_damage_input`＋`damage_calc_all_rolls` 算 16 段傷害（含能力值/階級/屬性/太晶/特性/道具/天氣場地/反牆/分散 0.75x/多擊期望），估有效命中率（Accuracy/Evasion 階級、Compound Eyes/Hustle/Wide Lens/Bright Powder/No Guard、OHKO/必中特例）；不消耗 PRNG、不改狀態。flags：immune/spread/damaging/status/multihit。
+- **複驗（c-sim-verifier）**：編譯 0 警告、`make test` 全 PASS（test_staticdb 189、test_damage 13056、test_turn 12558+19678、test_api 103、test_encode 63）、sanitize-trap PASS、bindings 26/26（rollout 指紋 `0x6A1B5E42` 不變）、吞吐 1T 11,249／4T 32,206／8T 58,824 場/秒。複驗抓出並修正 4 缺陷：`_assert_abis()` 補 DamagePreview size/offset 鎖（測試字串改 14 結構）、active_slots 加 `>=TEAM_SIZE` 上界、`damageCallback` 系（Super Fang/Ruination/Endeavor）補定值傷害、`[2,5]` 多擊期望改 31/10（原 19/6）。教訓回寫 `.okf/lessons-coding-c.md` #11 與 `.okf/map-sim-engine.md`。
+- **bindings（`bindings/sim.py`）**：`DamagePreview` ctypes 鏡像、`Sim.damage_preview`、`Sim.move_damage_features(state, perspective, is_ots)` → float32 `[2,4,2,5]` = [mean_dmg/hp, min_dmg/hp, max_dmg/hp, hit_pct/100, flags/31]（上限 10）；OTS 計算、CTS 回全 0 避免洩漏未揭示配置。
+- **資料集（`data/scripts/build_bc_dataset.py`）**：新增 `move_damage` 欄位 `[N,2,4,2,5]`（meta `move_damage=v1_ots_only_c_preview`）；重建 `data/datasets/bc_v1_mixed_dmg.npz`：accepted 2,533、samples 33,948（CTS 25,892／OTS 8,056），3.69MB；OTS 特徵均值 0.59、CTS 全 0。
+- **訓練（`training/bc/train_bc.py`）**：`ModelConfig.damage_features` / CLI `--damage-features`（需 `--move-features` 與資料集含 move_damage）；BcDataset 讀選填欄位並納入指紋；forward 新增選填 `move_damage`；pointer head 由 move_damage 衍生 10 維/Foe（expected capped damage、overkill 飽和、KO 機率、log mean 傷害、hit_pct）餵入 `move_feat_proj`（in_dim 18→28）；舊 v21 checkpoint 仍可載入。
+- **評估（`deploy/eval/eval_meta.py`）**：偵測 ONNX 輸入是否含 `move_damage`，需要時呼叫 `sim.move_damage_features`（OTS 真實狀態；CTS 零向量）。
+- **進行中**：v27（v21 設定＋`--damage-features`，33,948 move_damage 資料集）已推 Kaggle 訓練；待結果後匯出 ONNX、meta 池對戰 v21 並比較。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜v21+v25 ONNX 集成評估（無明確增益）；eval_meta 新增多模型平均
 
 - **背景**：v25 在新 crawl OTS 乾淨 held-out 表現較好（0.4545 vs v21 0.4221），測試 v21+v25 兩模型 action/target logits 平均集成能否提升胜率。

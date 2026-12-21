@@ -134,6 +134,41 @@ _Static_assert(sizeof(SideActionMask) == 8, "SideActionMask must be 8 bytes");
 int  sim_legal_actions(const BattleState* s, uint8_t side, SideActionMask* out);
 
 /* ------------------------------------------------------------------------- */
+/* 傷害預覽（policy 特徵用；唯讀、不改狀態、不消耗 PRNG）                         */
+/* ------------------------------------------------------------------------- */
+
+/* flags 位元 */
+#define PREVIEW_FLAG_IMMUNE   0x01u
+#define PREVIEW_FLAG_SPREAD   0x02u
+#define PREVIEW_FLAG_DAMAGING 0x04u
+#define PREVIEW_FLAG_STATUS   0x08u
+#define PREVIEW_FLAG_MULTIHIT 0x10u
+
+/* 以當前 BattleState 估算 attacker(side/slot) 用 move_slot 打
+ * defender(side/slot) 之傷害與命中率（不含要害、保護、替身吸收）。
+ * dmg_min/dmg_max/dmg_mean 為 16 段亂數區間（已含多擊期望擊數：
+ * 固定多擊 min/max×擊數；[2,5] 連擊 mean×31/10、min×2、max×5）。
+ * hit_pct 為 0..100 之估計命中率（含 Accuracy/Evasion 階級、Compound
+ * Eyes/Hustle/Wide Lens/Bright Powder/No Guard；必中招=100）。
+ * 回傳 SIM_OK；SIM_ERR_NOT_INIT／SIM_ERR_ARGS（參數界外、空槽、無效招）。 */
+typedef struct {
+    uint16_t dmg_min;
+    uint16_t dmg_max;
+    uint16_t dmg_mean;
+    uint8_t  hit_pct;
+    uint8_t  flags;
+    uint8_t  category;     /* MoveCategory：0=Physical 1=Special 2=Status */
+    uint8_t  reserved[3];
+} DamagePreview;
+
+_Static_assert(sizeof(DamagePreview) == 12, "DamagePreview must be 12 bytes");
+
+int  sim_damage_preview(const BattleState* s, uint8_t attacker_side,
+                        uint8_t attacker_slot, uint8_t move_slot,
+                        uint8_t defender_side, uint8_t defender_slot,
+                        DamagePreview* out);
+
+/* ------------------------------------------------------------------------- */
 /* OpenMP 批次 rollout（內建合法隨機策略）                                      */
 /* ------------------------------------------------------------------------- */
 

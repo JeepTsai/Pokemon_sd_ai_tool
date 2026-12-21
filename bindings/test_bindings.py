@@ -54,7 +54,7 @@ def fingerprint_only() -> int:
 
 def main() -> int:
     print("=== 1. ABI 鏡像（import 即驗；size assert 佈局鎖） ===")
-    check(True, "bindings 匯入即過 _assert_abis（13 結構 size 鎖）")
+    check(True, "bindings 匯入即過 _assert_abis（14 結構 size 鎖）")
 
     with Sim() as sim:
         print("=== 2. reset / legal_actions / step ===")

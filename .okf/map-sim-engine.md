@@ -14,7 +14,7 @@
 | `src/damage.c` | 傷害公式（getDamage/modifyModify 1:1） | **純函式**：不得改動任何輸入狀態；4096 定點；roll_idx = 15 - random(16) 鏡像 |
 | `src/effects.c` | 傷害相關 hook（特性/道具/場地倍率） | 依 staticdb `event_mask` 快速跳過；**fast-path 修改 = B11 事故區** |
 | `src/turn.c` | 回合引擎（佇列/排序/執行/residual）＋M3e 入場事件/道具觸發＋M3f Transform/Imposter | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區）；`battle_start()` = Showdown `start` 開局（lead SwitchIn/特性/場地/Update/endTurn），`sim_reset` 已呼叫；M3f `mon_transform_into/mon_clear_transform` 複製/還原 species/types/ability/stats/boosts/moves/pp（HP 不動），招式消費端統一讀 `mon_move_id()`（`trans_moves` 或 `cfg.moves`） |
-| `src/api.c` | C API 邊界：`sim_reset`/`sim_step`/`sim_legal_actions`/`replace_apply/commit`/`sim_rollout_batch`/`sim_encode*`（含參數界檢、執行緒私有狀態） | `api.h` 是 `bindings/sim.py` ctypes 鏡像契約；`sim_rollout_batch` 指紋 = `test_api` 釘死值；改 API/結構佈局必同步 bindings `_assert_abis()`＋指紋 |
+| `src/api.c` | C API 邊界：`sim_reset`/`sim_step`/`sim_legal_actions`/`replace_apply/commit`/`sim_rollout_batch`/`sim_encode*`/`sim_damage_preview`（唯讀傷害/命中預覽；含參數界檢、執行緒私有狀態） | `api.h` 是 `bindings/sim.py` ctypes 鏡像契約；`sim_rollout_batch` 指紋 = `test_api` 釘死值；改 API/結構佈局必同步 bindings `_assert_abis()`＋指紋；`DamagePreview` 12B 已入 ABI 鎖 |
 | `src/encode.c`（`include/encode.h`） | 觀測編碼 schema 1：ids[234]／floats[336]（M4） | **OTS vs CTS 唯一遮罩真相源**：`is_ots=1` 照實（對手不寫 pp）；`is_ots=0` 對 `foe_cts` 依 `revealed_moves` bits0..3 招式/bit4 道具/bit5 特性/bit6 太晶閘控；`cts_mon_visible` = active／fainted／reveal!=0；己方不遮罩（`is_ally`）。schema 變更 → `OBS_SCHEMA_VERSION`＋訓練端 `MON_ID_SPECS`/維度＋重產資料集 |
 
 ## §2 依賴方向（改動傳播）

@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "registry_ids.h"
+#include "effects.h"
 
 /* ------------------------------------------------------------------------- */
 /* 全域 handle（init 後唯讀）                                                   */
@@ -397,6 +398,193 @@ static int drive_replaces(BattleState* st, PCG32_Rng* pr) {
     }
     if (applied) battle_replace_commit(st, &g_db);
     return applied;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 傷害預覽（M4-b 附加：唯讀；不消耗 PRNG、不改狀態）                              */
+/* ------------------------------------------------------------------------- */
+
+static int preview_ability_on(const MonState* mon, uint16_t ability) {
+    if (mon->current_ability_id != ability) return 0;
+    if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u) {
+        const AbilityEntry* ab = staticdb_get_ability(&g_db, ability);
+        if (!ab || (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static uint16_t preview_clamp_u16(uint32_t v) {
+    return v > 65535u ? 65535u : (uint16_t)v;
+}
+
+static uint8_t preview_hit_pct(const MonState* att, const MonState* def,
+                               const MoveEntry* mv) {
+    if (mv->accuracy == 0u || mv->target == TARGET_SELF) return 100u;
+    if (preview_ability_on(att, ABILITY_NOGUARD) ||
+        preview_ability_on(def, ABILITY_NOGUARD)) return 100u;
+    int accuracy = (int)mv->accuracy;
+    if (mv->effect_id == 2u) {   /* OHKO */
+        int diff = (int)att->cfg.level - (int)def->cfg.level;
+        if (diff < 0) return 0u;
+        accuracy = 30 + diff;
+        if (accuracy > 100) accuracy = 100;
+    } else {
+        int32_t accmod = 4096;
+        if (preview_ability_on(att, ABILITY_COMPOUNDEYES)) {
+            accmod = effect_chain(accmod, 5325, 4096);
+        }
+        if (preview_ability_on(att, ABILITY_HUSTLE) &&
+            mv->category == CATEGORY_PHYSICAL) {
+            accmod = effect_chain(accmod, 3277, 4096);
+        }
+        if (att->current_item_id == ITEM_WIDELENS) {
+            accmod = effect_chain(accmod, 4505, 4096);
+        }
+        if (def->current_item_id == ITEM_BRIGHTPOWDER) {
+            accmod = effect_chain(accmod, 3686, 4096);
+        }
+        if (accmod != 4096) {
+            accuracy = (int)effect_final((uint32_t)accuracy, accmod);
+        }
+        int boost = (int)att->boosts[5] - (int)def->boosts[6];
+        if (boost > 6) boost = 6;
+        if (boost < -6) boost = -6;
+        if (boost > 0) {
+            accuracy = (int)((uint32_t)accuracy * (uint32_t)(3 + boost) / 3u);
+        } else if (boost < 0) {
+            accuracy = (int)((uint32_t)accuracy * 3u /
+                             (uint32_t)(3 - boost));
+        }
+    }
+    if (accuracy < 0) accuracy = 0;
+    if (accuracy > 100) accuracy = 100;
+    return (uint8_t)accuracy;
+}
+
+int sim_damage_preview(const BattleState* s, uint8_t attacker_side,
+                       uint8_t attacker_slot, uint8_t move_slot,
+                       uint8_t defender_side, uint8_t defender_slot,
+                       DamagePreview* out) {
+    if (!g_inited) return SIM_ERR_NOT_INIT;
+    if (s == NULL || out == NULL) return SIM_ERR_ARGS;
+    memset(out, 0, sizeof(*out));
+    if (attacker_side > 1u || defender_side > 1u ||
+        attacker_slot > 1u || defender_slot > 1u ||
+        move_slot >= MOVE_SLOTS) {
+        return SIM_ERR_ARGS;
+    }
+    int ai = s->active_slots[attacker_side][attacker_slot];
+    int di = s->active_slots[defender_side][defender_slot];
+    /* ??????????lessons-coding-c ?5???????? OOB ?? */
+    if (ai < 0 || di < 0 || ai >= TEAM_SIZE || di >= TEAM_SIZE) {
+        return SIM_ERR_ARGS;
+    }
+    const MonState* att = &s->mons[attacker_side][ai];
+    const MonState* def = &s->mons[defender_side][di];
+    if (att->hp == 0u || def->hp == 0u) return SIM_ERR_ARGS;
+    uint16_t mid = mon_move_id(att, (int)move_slot);
+    if (mid == 0u) return SIM_ERR_ARGS;
+    const MoveEntry* mv = staticdb_get_move(&g_db, mid);
+    if (mv == NULL) return SIM_ERR_ARGS;
+
+    out->category = mv->category;
+    out->hit_pct = preview_hit_pct(att, def, mv);
+
+    /* spread 判定：allAdjacent 計算場上其他存活者；allAdjacentFoes 計算敵方 */
+    int n_targets = 0;
+    if (mv->target == TARGET_ALL_ADJACENT ||
+        mv->target == TARGET_ALL_ADJACENT_FOES) {
+        for (int side = 0; side < 2; side++) {
+            if (mv->target == TARGET_ALL_ADJACENT_FOES &&
+                side == (int)attacker_side) {
+                continue;
+            }
+            for (int slot = 0; slot < 2; slot++) {
+                if (side == (int)attacker_side &&
+                    slot == (int)attacker_slot) {
+                    continue;
+                }
+                int ti = s->active_slots[side][slot];
+                if (ti >= 0 && s->mons[side][ti].hp > 0u) n_targets++;
+            }
+        }
+    }
+    int spread = n_targets > 1;
+    if (spread) out->flags |= PREVIEW_FLAG_SPREAD;
+
+    int damaging = (mv->category != CATEGORY_STATUS) || mv->base_power > 0u;
+    if (!damaging) {
+        out->flags |= PREVIEW_FLAG_STATUS;
+        return SIM_OK;
+    }
+    out->flags |= PREVIEW_FLAG_DAMAGING;
+
+    DamageInput din;
+    build_damage_input(s, att, (int)attacker_side, def,
+                       (int)defender_side, mv, 0u, &g_db, &din);
+    din.move.spread_hit = (uint8_t)spread;
+    {
+        int sf_move = (mv->spare[0] & MOVE_SPARE_HAS_SECONDARY) != 0u;
+        int sf_boostflag =
+            (mv->spare[0] & MOVE_SPARE_SHEER_FORCE_BOOST) != 0u;
+        int sf_holder = preview_ability_on(att, ABILITY_SHEERFORCE);
+        din.move.sheer_force_boosted =
+            (uint8_t)(sf_holder && (sf_move || sf_boostflag));
+    }
+    if (damage_is_immune(&din)) {
+        out->flags |= PREVIEW_FLAG_IMMUNE;
+        return SIM_OK;
+    }
+    /* damageCallback ??turn.c cb_mode?effect_id 60..62?base_power==0?
+     * ?? damage_calc_all_rolls??? 0???? turn.c ????????
+     * superfang/ruination(60/61) = clamp(trunc(def.hp/2),1)?
+     * endeavor(62) = clamp(def.hp - att.hp, 1)???????? */
+    if (mv->effect_id >= 60u && mv->effect_id <= 62u) {
+        int cbd = (mv->effect_id == 62u)
+            ? ((int)def->hp - (int)att->hp)
+            : ((int)def->hp / 2);
+        if (cbd < 1) cbd = 1;
+        out->dmg_min = out->dmg_max = out->dmg_mean =
+            preview_clamp_u16((uint32_t)cbd);
+        return SIM_OK;
+    }
+    uint16_t rolls[16];
+    damage_calc_all_rolls(&din, rolls);
+    uint32_t sum = 0u;
+    uint16_t rmin = 65535u;
+    uint16_t rmax = 0u;
+    for (int r = 0; r < 16; r++) {
+        sum += rolls[r];
+        if (rolls[r] < rmin) rmin = rolls[r];
+        if (rolls[r] > rmax) rmax = rolls[r];
+    }
+    if (rmin == 65535u) rmin = 0u;
+    uint32_t mean_roll = (sum + 8u) / 16u;
+
+    int mh = (mv->crit_multihit >> 4) & 0x0Fu;
+    uint32_t hmin = 1u, hmax = 1u, hmean_num = 1u, hmean_den = 1u;
+    if (mh >= 1 && mh <= 4) {
+        hmin = hmax = hmean_num = (uint32_t)(mh + 1);
+    } else if (mh == 6) {
+        if (preview_ability_on(att, ABILITY_SKILLLINK)) {
+            hmin = hmax = hmean_num = 5u;
+        } else {
+            /* [2,5] ?? = turn.c MH_TABLE?20 ??2?7?3?7?4?3?5?3?
+             * ???? = 62/20 = 31/10????? 19/6 ? MH_TABLE ??? */
+            hmin = 2u;
+            hmax = 5u;
+            hmean_num = 31u;
+            hmean_den = 10u;
+        }
+    }
+    if (hmax > 1u) out->flags |= PREVIEW_FLAG_MULTIHIT;
+    out->dmg_min = preview_clamp_u16((uint32_t)rmin * hmin);
+    out->dmg_max = preview_clamp_u16((uint32_t)rmax * hmax);
+    out->dmg_mean = preview_clamp_u16(
+        (mean_roll * hmean_num + hmean_den / 2u) / hmean_den);
+    return SIM_OK;
 }
 
 /* ------------------------------------------------------------------------- */

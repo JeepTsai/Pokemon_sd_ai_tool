@@ -178,6 +178,26 @@ class SideActionMask(ctypes.Structure):
     ]
 
 
+class DamagePreview(ctypes.Structure):
+    """sim_damage_preview 輸出（api.h DamagePreview，12 bytes）。"""
+    _fields_ = [
+        ("dmg_min", ctypes.c_uint16),
+        ("dmg_max", ctypes.c_uint16),
+        ("dmg_mean", ctypes.c_uint16),
+        ("hit_pct", ctypes.c_uint8),
+        ("flags", ctypes.c_uint8),
+        ("category", ctypes.c_uint8),
+        ("reserved", ctypes.c_uint8 * 3),
+    ]
+
+
+PREVIEW_FLAG_IMMUNE = 0x01
+PREVIEW_FLAG_SPREAD = 0x02
+PREVIEW_FLAG_DAMAGING = 0x04
+PREVIEW_FLAG_STATUS = 0x08
+PREVIEW_FLAG_MULTIHIT = 0x10
+
+
 class RolloutResult(ctypes.Structure):
     _fields_ = [
         ("winner", ctypes.c_int8),
@@ -213,8 +233,8 @@ def _assert_abis() -> None:
         (MonConfig, 32), (VolatileCounters, 18), (MonState, 128),
         (SideState, 16), (FieldState, 8), (SimRng, 16),
         (BattleState, 1632), (JointAction, 8), (JointChoice, 32),
-        (SideActionMask, 8), (RolloutResult, 12), (CrossGameContext, 8),
-        (EncodedObservation, ENC_OBS_BYTES),
+        (SideActionMask, 8), (DamagePreview, 12), (RolloutResult, 12),
+        (CrossGameContext, 8), (EncodedObservation, ENC_OBS_BYTES),
     ]
     for cls, size in sizes:
         got = ctypes.sizeof(cls)
@@ -273,6 +293,11 @@ def _assert_abis() -> None:
         SideActionMask: {
             "move_mask": 0, "switch_mask": 2, "mega_mask": 4,
             "tera_mask": 5, "reserved": 6,
+        },
+        # C offsetof probe 實測（DamagePreview 12B）
+        DamagePreview: {
+            "dmg_min": 0, "dmg_max": 2, "dmg_mean": 4, "hit_pct": 6,
+            "flags": 7, "category": 8, "reserved": 9,
         },
         RolloutResult: {
             "winner": 0, "turns": 2, "choice_retries": 4, "checksum": 8,
@@ -398,6 +423,10 @@ class Sim:
         L.sim_legal_actions.argtypes = [ctypes.POINTER(BattleState), u8,
                                         ctypes.POINTER(SideActionMask)]
         L.sim_legal_actions.restype = ctypes.c_int
+        L.sim_damage_preview.argtypes = [
+            ctypes.POINTER(BattleState), u8, u8, u8, u8, u8,
+            ctypes.POINTER(DamagePreview)]
+        L.sim_damage_preview.restype = ctypes.c_int
         L.sim_rollout_batch.argtypes = [
             ctypes.POINTER(MonConfig * TEAM_SIZE),
             ctypes.POINTER(MonConfig * TEAM_SIZE),
@@ -481,6 +510,56 @@ class Sim:
         if rc != 0:
             raise ValueError(f"sim_legal_actions 失敗：{rc}")
         return mask
+
+    def damage_preview(self, state: BattleState, attacker_side: int,
+                       attacker_slot: int, move_slot: int,
+                       defender_side: int, defender_slot: int
+                       ) -> "DamagePreview | None":
+        """當前狀態下 attacker 以 move_slot 打 defender 之傷害/命中預覽。
+
+        唯讀、不消耗 PRNG；非法參數或空槽回傳 None（C 回 SIM_ERR_ARGS）。"""
+        out = DamagePreview()
+        rc = self._lib.sim_damage_preview(
+            ctypes.byref(state), int(attacker_side), int(attacker_slot),
+            int(move_slot), int(defender_side), int(defender_slot),
+            ctypes.byref(out))
+        if rc != 0:
+            return None
+        return out
+
+    def move_damage_features(self, state: BattleState, perspective: int,
+                             is_ots: bool = True) -> np.ndarray:
+        """[2,4,2,5] 傷害/命中特徵（供 model/ONNX move_damage 輸入）。
+
+        槽位/招式維度與 obs 視角一致：slot=ally active 0/1、move=招式槽
+        0..3、foe=敵方 active 0/1；通道 = [mean_dmg/hp, min_dmg/hp,
+        max_dmg/hp, hit_pct/100, flags/31]（clamp 上限 10）。
+        is_ots=False（CTS）時回傳全 0：避免經由傷害預覽洩漏對手未揭示配置。
+        """
+        out = np.zeros((2, 4, 2, 5), dtype=np.float32)
+        if not is_ots:
+            return out
+        enemy = 1 - int(perspective)
+        for slot in range(2):
+            ai = int(state.active_slots[int(perspective)][slot])
+            if ai < 0 or int(state.mons[int(perspective)][ai].hp) == 0:
+                continue
+            for ms in range(4):
+                for d in range(2):
+                    di = int(state.active_slots[enemy][d])
+                    if di < 0 or int(state.mons[enemy][di].hp) == 0:
+                        continue
+                    p = self.damage_preview(state, int(perspective), slot,
+                                            ms, enemy, d)
+                    if p is None:
+                        continue
+                    hp = max(1, int(state.mons[enemy][di].hp))
+                    out[slot, ms, d, 0] = min(p.dmg_mean / hp, 10.0)
+                    out[slot, ms, d, 1] = min(p.dmg_min / hp, 10.0)
+                    out[slot, ms, d, 2] = min(p.dmg_max / hp, 10.0)
+                    out[slot, ms, d, 3] = p.hit_pct / 100.0
+                    out[slot, ms, d, 4] = p.flags / 31.0
+        return out
 
     # -- 批次面（零拷貝）---------------------------------------------------
     def rollout_batch(self, teams_a, teams_b, leads=(0, 1, 0, 1),

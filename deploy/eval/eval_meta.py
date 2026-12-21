@@ -102,8 +102,15 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
     sess_list = sess if isinstance(sess, (list, tuple)) else [sess]
     act_acc = None
     tgt_acc = None
+    md = None
     for s in sess_list:
-        outs = s.run(None, feeds)
+        sfeeds = feeds
+        if any(i.name == "move_damage" for i in s.get_inputs()):
+            if md is None:
+                md = sim.move_damage_features(st, side, bool(is_ots))
+            sfeeds = dict(feeds)
+            sfeeds["move_damage"] = md[None, ...]
+        outs = s.run(None, sfeeds)
         a = outs[0][0].astype(np.float32)
         t = outs[1][0].astype(np.float32)
         act_acc = a if act_acc is None else act_acc + a
