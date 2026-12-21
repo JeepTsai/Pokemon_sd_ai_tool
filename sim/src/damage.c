@@ -95,6 +95,7 @@ typedef struct {
     uint32_t  stab_den;
     int       burn_halve;
     int32_t   final_acc;     /* ModifyDamage + 反牆鏈式倍率（4096 定點） */
+    uint8_t   bypass_protect; /* battle-actions.js bypassProtect → ×0.25 */
     uint8_t   crit;
     uint16_t  fixed;         /* 固定傷害值（prepare 回 3 時使用） */
 } DamagePre;
@@ -137,6 +138,7 @@ static int damage_prepare(const DamageInput* in, DamagePre* p) {
 
     /* --- 要害（守方戰鬥盔甲系取消） --- */
     p->crit = mv->crit;
+    p->bypass_protect = mv->bypass_protect;
 
     p->ctx.in = in;
     p->ctx.move_entry = entry;
@@ -367,6 +369,13 @@ static uint16_t damage_from_base(const DamagePre* p, uint8_t roll_idx) {
 
     /* ModifyDamage（含反牆）finalModify */
     dmg = effect_final((uint32_t)dmg, p->final_acc);
+
+    /* bypassProtect（dist battle-actions.js:1565-1572）：Unseen Fist／
+     * Piercing Drill 的 contact 招穿過 Protect/Guard 時 baseDamage ×0.25，
+     * 位置在 ModifyDamage 之後、保底 1/tr16 之前（per-target flag）。 */
+    if (p->bypass_protect) {
+        dmg = effect_modify_frac((uint32_t)dmg, 1, 4);
+    }
 
     /* 保底 1（gen 9：!baseDamage → 1，於 tr16 之前） */
     if (dmg == 0) dmg = 1;

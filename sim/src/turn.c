@@ -1993,7 +1993,25 @@ static int protect_blocks_move(const MoveEntry* mv, uint8_t variant) {
     const int block_status = (variant <= 2);
     if ((mv->effect_flags & MOVE_FLAG_PROTECT) == 0u) return 0;
     if (mv->category == CATEGORY_STATUS && !block_status) return 0;
-    return 1;   /* HitProtect 事件無 handler（M3c-1 案例範圍）→ 必過 */
+    return 1;
+}
+
+/* M3g N2：Champions 的 Unseen Fist(260) / Piercing Drill(311) 透過
+ * onHitProtect handler 對 contact 招回 false → checkMoveBypassesProtect
+ * 回 true（穿過保護；不解除保護狀態）。Punching Glove 對 punch 招
+ * onModifyMove 刪除 move.flags.contact（vendor items.js）→ 不算 contact，
+ * 會被 Protect 擋下（複驗 N2a）。Protective Pads 不刪 flags.contact，
+ * 故不影響本判定。 */
+static int hit_protect_bypass_ability(const MonState* attacker,
+                                      const MoveEntry* mv) {
+    if (attacker == NULL) return 0;
+    if ((mv->effect_flags & MOVE_FLAG_CONTACT) == 0u) return 0;
+    if (attacker->current_item_id == ITEM_PUNCHINGGLOVE &&
+        (mv->effect_flags & MOVE_FLAG_PUNCH) != 0u) {
+        return 0;
+    }
+    return mon_ability_active(attacker, ABILITY_UNSEENFIST) ||
+           mon_ability_active(attacker, ABILITY_PIERCINGDRILL);
 }
 
 /* 目標槽位（getMoveTargets 結果；spread 最多 3 個 = 鄰接隊友 + 雙敵） */
@@ -2672,7 +2690,11 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
      * 目標再過濾」，非逐目標交錯——Flash Fire 之 move.accuracy=true 共享
      * mutation 於 TryHit 階段對全目標生效，accuracy 階段才能跳過命中骰）。 */
     int alive[4];
-    for (int i = 0; i < n_tgts; i++) alive[i] = 1;
+    int bypass_prot[4];
+    for (int i = 0; i < n_tgts; i++) {
+        alive[i] = 1;
+        bypass_prot[i] = 0;   /* 複驗 B2：HitProtect bypass 時傷害 ×0.25 */
+    }
     int acc_true_all = 0;   /* Flash Fire 之 move.accuracy = true（共享 mutation；
                              * 後續目標之命中骰跳過——複驗員 B12） */
 
@@ -2694,16 +2716,22 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         {
             const uint8_t gflags = s->sides[tgts[i].side].side_turn_flags;
             if (gflags != 0u && protect_blocks_move(mv, 0u)) {
-                if ((gflags & SIDE_TURN_WIDEGUARD) != 0u &&
+                const int wide_blocks =
+                    (gflags & SIDE_TURN_WIDEGUARD) != 0u &&
                     (mv->target == TARGET_ALL_ADJACENT ||
-                     mv->target == TARGET_ALL_ADJACENT_FOES)) {
-                    alive[i] = 0;
-                    continue;
-                }
-                if ((gflags & SIDE_TURN_QUICKGUARD) != 0u &&
-                    resolve_priority_x10(s, attacker, mv) > 1) {
-                    alive[i] = 0;
-                    continue;
+                     mv->target == TARGET_ALL_ADJACENT_FOES);
+                const int quick_blocks =
+                    (gflags & SIDE_TURN_QUICKGUARD) != 0u &&
+                    resolve_priority_x10(s, attacker, mv) > 1;
+                if (wide_blocks || quick_blocks) {
+                    if (hit_protect_bypass_ability(attacker, mv)) {
+                        /* 複驗 B2：保護本會生效但 HitProtect 放行 →
+                         * 後續傷害 ×0.25（per-target），保護 flag 保留。 */
+                        bypass_prot[i] = 1;
+                    } else {
+                        alive[i] = 0;
+                        continue;
+                    }
                 }
             }
         }
@@ -2720,7 +2748,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             else if (prot_bits & VOL_SILK_TRAP) variant = 4u;
             else if (prot_bits & VOL_KINGSSHIELD) variant = 5u;
             if (protect_blocks_move(mv, variant)) {
-                if ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u &&
+                if (hit_protect_bypass_ability(attacker, mv)) {
+                    bypass_prot[i] = 1;   /* 複驗 B2：×0.25、保護保留 */
+                } else if ((mv->effect_flags & MOVE_FLAG_CONTACT) != 0u &&
                     attacker->current_item_id != ITEM_PROTECTIVEPADS) {
                     switch (variant) {
                     case 1u: {  /* Spiky Shield：damage(attacker.baseMaxhp / 8) */
@@ -2738,8 +2768,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     default: break;
                     }
                 }
-                alive[i] = 0;
-                continue;
+                if (!hit_protect_bypass_ability(attacker, mv)) {
+                    alive[i] = 0;
+                    continue;
+                }
             }
         }
         /* TryHit 事件：特性 onTryHit（absorb/immune 型；M3c-3）——
@@ -2973,6 +3005,32 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         }
     }
 
+    /* --- 階段 5：hitStepBreakProtect（battle-actions.js:703-734；M3g N2）---
+     * breaksProtect 招式（Feint / Phantom Force / Shadow Force / Hyperspace
+     * Fury/Hole）在 accuracy 後、hitStepMoveHitLoop 前：移除該目標的
+     * Protect 家族 volatile、目標側的 quickguard/wideguard side condition
+     * （craftyshield/matblock 未建模）；有 break 時 gen>=6 移除 target 的
+     * stall（protect_streak 歸零）。無 PRNG。 */
+    if ((mv->spare[0] & MOVE_SPARE_BREAKSPROTECT) != 0u) {
+        for (int i = 0; !foe_side_move && i < n_tgts; i++) {
+            if (!alive[i]) continue;
+            MonState* target = tgts[i].mon;
+            int broke = 0;
+            if ((target->volatile_flags & VOL_PROTECT_FAMILY) != 0u) {
+                target->volatile_flags &= ~VOL_PROTECT_FAMILY;
+                broke = 1;
+            }
+            const uint8_t gmask = SIDE_TURN_WIDEGUARD | SIDE_TURN_QUICKGUARD;
+            if ((s->sides[tgts[i].side].side_turn_flags & gmask) != 0u) {
+                s->sides[tgts[i].side].side_turn_flags &= (uint8_t)~gmask;
+                broke = 1;
+            }
+            if (broke) {
+                target->vol.protect_streak = 0u;   /* delete target stall */
+            }
+        }
+    }
+
     /* --- hitStepMoveHitLoop --- */
     /* 多擊骰：MoveEntry.crit_multihit bits4..7
      * 0=1 擊、1..4=固定 2..5、5=固定 ≥6（案例不用）、6=[2,5] sample(20)。
@@ -3081,6 +3139,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 build_damage_input(s, attacker, act->side, target, t_side, mv, crit, db, &din);
                 din.move.spread_hit = (uint8_t)spread_hit;   /* move.spreadHit：雙打分散 0.75x */
                 din.move.sheer_force_boosted = (uint8_t)sf_boosted;
+                din.move.bypass_protect = (uint8_t)bypass_prot[i];
                 if (damaging && !fixed_mode) {
                     /* 抗性莓果（onSourceModifyDamage 於 getDamage 內發動）：
                      * 條件與 effects.c 同一判定；於 phase B 消耗。 */

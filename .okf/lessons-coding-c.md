@@ -194,3 +194,10 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
   會誤測成「重複失敗」。Quick Guard 的 `move.priority > 0.1` 必須用
   effective priority（Prankster/Gale Wings/Triage/Grassy Glide 都要在
   `resolve_priority_x10` 內），不能用排序欄位（含 fractional）或裸 move 值。
+- **B2（N2 複驗）**：`checkMoveBypassesProtect` 被 HitProtect ability（Unseen
+  Fist/Piercing Drill 的 contact 招）繞過時，不是「全額傷害」——Showdown
+  會設 `getMoveHitData(move).bypassProtect`，`getDamage` 在 ModifyDamage 後、
+  保底 1/tr16 前把傷害 **×0.25**（per-target；僅保護條件原本適用時）。
+  實作時必須拆「保護規則是否會擋」與「HitProtect 是否 bypass」兩件事，否則
+  會漏 flag 或對單體招遇 Wide Guard 誤套。Punching Glove 的 punch 招在
+  onModifyMove 刪 `flags.contact` → 不觸發 bypass。

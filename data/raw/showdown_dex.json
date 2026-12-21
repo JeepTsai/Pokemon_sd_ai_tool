@@ -14,7 +14,7 @@
    "Mythical",
    "Restricted Legendary"
   ],
-  "extracted_at": "2026-12-18T08:51:28.104Z",
+  "extracted_at": "2026-12-21T14:22:22.253Z",
   "type_order": [
    "Normal",
    "Fire",
@@ -85329,6 +85329,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85384,6 +85385,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -85442,6 +85444,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85496,6 +85499,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85554,6 +85558,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85608,6 +85613,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85663,6 +85669,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85724,6 +85731,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85776,6 +85784,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85837,6 +85846,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85893,6 +85903,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -85946,6 +85957,7 @@
     "bypasssub": 1,
     "allyanim": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86005,6 +86017,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86065,6 +86078,7 @@
     "slicing": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86121,6 +86135,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86174,6 +86189,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86230,6 +86246,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86284,6 +86301,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86347,6 +86365,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86406,6 +86425,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86462,6 +86482,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86526,6 +86547,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86586,6 +86608,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86641,6 +86664,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86694,6 +86718,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86756,6 +86781,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86818,6 +86844,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86871,6 +86898,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86931,6 +86959,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -86988,6 +87017,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87045,6 +87075,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87108,6 +87139,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87165,6 +87197,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87220,6 +87253,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87276,6 +87310,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87330,6 +87365,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87386,6 +87422,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87450,6 +87487,7 @@
     "bullet": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87503,6 +87541,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87567,6 +87606,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87625,6 +87665,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87688,6 +87729,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87750,6 +87792,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87805,6 +87848,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": true,
@@ -87866,6 +87910,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87925,6 +87970,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -87980,6 +88026,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88044,6 +88091,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88104,6 +88152,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88160,6 +88209,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88216,6 +88266,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88278,6 +88329,7 @@
     "failinstruct": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88337,6 +88389,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88395,6 +88448,7 @@
     "failcopycat": 1,
     "failmimic": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88452,6 +88506,7 @@
     "failmimic": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88510,6 +88565,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88565,6 +88621,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88625,6 +88682,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88687,6 +88745,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88746,6 +88805,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88802,6 +88862,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88862,6 +88923,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -88919,6 +88981,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -88974,6 +89037,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89029,6 +89093,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89086,6 +89151,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89149,6 +89215,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89207,6 +89274,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89269,6 +89337,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89328,6 +89397,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89390,6 +89460,7 @@
     "metronome": 1,
     "cantusetwice": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89440,6 +89511,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89494,6 +89566,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89551,6 +89624,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89608,6 +89682,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89666,6 +89741,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89721,6 +89797,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89778,6 +89855,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89835,6 +89913,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89891,6 +89970,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -89954,6 +90034,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90015,6 +90096,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90076,6 +90158,7 @@
     "mirror": 1,
     "heal": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -90133,6 +90216,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90189,6 +90273,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -90246,6 +90331,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90301,6 +90387,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90356,6 +90443,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90412,6 +90500,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90469,6 +90558,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90523,6 +90613,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90582,6 +90673,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90642,6 +90734,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90700,6 +90793,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90758,6 +90852,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90820,6 +90915,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90881,6 +90977,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90936,6 +91033,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -90997,6 +91095,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91057,6 +91156,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91114,6 +91214,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91169,6 +91270,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91225,6 +91327,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91283,6 +91386,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91344,6 +91448,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91404,6 +91509,7 @@
    "flags": {
     "contact": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91460,6 +91566,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91519,6 +91626,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91582,6 +91690,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91644,6 +91753,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91707,6 +91817,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91774,6 +91885,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91830,6 +91942,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91885,6 +91998,7 @@
    "priority": 0,
    "target": "all",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91943,6 +92057,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -91997,6 +92112,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92054,6 +92170,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92109,6 +92226,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92165,6 +92283,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92219,6 +92338,7 @@
     "sound": 1,
     "dance": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92282,6 +92402,7 @@
     "sound": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92336,6 +92457,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92393,6 +92515,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92452,6 +92575,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92508,6 +92632,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92568,6 +92693,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92630,6 +92756,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92689,6 +92816,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92749,6 +92877,7 @@
     "mirror": 1,
     "failmefirst": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92808,6 +92937,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92869,6 +92999,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92927,6 +93058,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -92985,6 +93117,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93040,6 +93173,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93093,6 +93227,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93156,6 +93291,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93217,6 +93353,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93277,6 +93414,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93332,6 +93470,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93388,6 +93527,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93443,6 +93583,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93503,6 +93644,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93563,6 +93705,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93623,6 +93766,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93684,6 +93828,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93743,6 +93888,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93800,6 +93946,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93850,6 +93997,7 @@
    "priority": 3,
    "target": "allySide",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93914,6 +94062,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -93970,6 +94119,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94029,6 +94179,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94090,6 +94241,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94150,6 +94302,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94207,6 +94360,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94271,6 +94425,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94326,6 +94481,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94382,6 +94538,7 @@
     "metronome": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94441,6 +94598,7 @@
     "metronome": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94499,6 +94657,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94551,6 +94710,7 @@
    "flags": {
     "allyanim": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94607,6 +94767,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94667,6 +94828,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94731,6 +94893,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94791,6 +94954,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94851,6 +95015,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94908,6 +95073,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -94961,6 +95127,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95026,6 +95193,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95086,6 +95254,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95144,6 +95313,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95206,6 +95376,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95260,6 +95431,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95324,6 +95496,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95384,6 +95557,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95437,6 +95611,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95492,6 +95667,7 @@
     "metronome": 1,
     "futuremove": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95549,6 +95725,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -95607,6 +95784,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95666,6 +95844,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95728,6 +95907,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95785,6 +95965,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95842,6 +96023,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95898,6 +96080,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -95956,6 +96139,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96015,6 +96199,7 @@
     "mirror": 1,
     "distance": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96074,6 +96259,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96132,6 +96318,7 @@
     "metronome": 1,
     "sound": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96188,6 +96375,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96242,6 +96430,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96302,6 +96491,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96357,6 +96547,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96412,6 +96603,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96468,6 +96660,7 @@
     "metronome": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96522,6 +96715,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96578,6 +96772,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96638,6 +96833,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96694,6 +96890,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     3,
     4
@@ -96754,6 +96951,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -96812,6 +97010,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -96873,6 +97072,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96928,6 +97128,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -96981,6 +97182,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97041,6 +97243,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97098,6 +97301,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97158,6 +97362,7 @@
     "failinstruct": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97214,6 +97419,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97272,6 +97478,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97332,6 +97539,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97388,6 +97596,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97447,6 +97656,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97509,6 +97719,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97566,6 +97777,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97619,6 +97831,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97684,6 +97897,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97748,6 +97962,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97806,6 +98021,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97863,6 +98079,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97919,6 +98136,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -97979,6 +98197,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98040,6 +98259,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98100,6 +98320,7 @@
     "metronome": 1,
     "failencore": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98162,6 +98383,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98221,6 +98443,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98284,6 +98507,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98345,6 +98569,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98406,6 +98631,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98460,6 +98686,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98521,6 +98748,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98577,6 +98805,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98635,6 +98864,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98689,6 +98919,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98742,6 +98973,7 @@
    "priority": 0,
    "target": "self",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98803,6 +99035,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98858,6 +99091,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98914,6 +99148,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -98975,6 +99210,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99030,6 +99266,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99092,6 +99329,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99152,6 +99390,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99207,6 +99446,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99266,6 +99506,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99326,6 +99567,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": true,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99381,6 +99623,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99436,6 +99679,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99492,6 +99736,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99549,6 +99794,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99609,6 +99855,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99664,6 +99911,7 @@
    "flags": {
     "snatch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99726,6 +99974,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99782,6 +100031,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99841,6 +100091,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99905,6 +100156,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -99966,6 +100218,7 @@
     "metronome": 1,
     "pledgecombo": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100031,6 +100284,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100088,6 +100342,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100143,6 +100398,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100202,6 +100458,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100257,6 +100514,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100316,6 +100574,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100374,6 +100633,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100432,6 +100692,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100493,6 +100754,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100552,6 +100814,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100611,6 +100874,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -100672,6 +100936,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100732,6 +100997,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100793,6 +101059,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100852,6 +101119,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100912,6 +101180,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -100969,6 +101238,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101024,6 +101294,7 @@
     "mirror": 1,
     "gravity": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101083,6 +101354,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101140,6 +101412,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101200,6 +101473,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101261,6 +101535,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101324,6 +101599,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101383,6 +101659,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101441,6 +101718,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101504,6 +101782,7 @@
     "failcopycat": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101559,6 +101838,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101621,6 +101901,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101680,6 +101961,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101742,6 +102024,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101807,6 +102090,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101861,6 +102145,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101919,6 +102204,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -101977,6 +102263,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102033,6 +102320,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102091,6 +102379,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102147,6 +102436,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102202,6 +102492,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102261,6 +102552,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102320,6 +102612,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102377,6 +102670,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102436,6 +102730,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102493,6 +102788,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102549,6 +102845,7 @@
     "metronome": 1,
     "futuremove": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102607,6 +102904,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102668,6 +102966,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102726,6 +103025,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102782,6 +103082,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102841,6 +103142,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -102910,6 +103212,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -102969,6 +103272,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103026,6 +103330,7 @@
     "metronome": 1,
     "cantusetwice": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103076,6 +103381,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103129,6 +103435,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103183,6 +103490,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103243,6 +103551,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103303,6 +103612,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103360,6 +103670,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103412,6 +103723,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103462,6 +103774,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103518,6 +103831,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103568,6 +103882,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103620,6 +103935,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103670,6 +103986,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103720,6 +104037,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103770,6 +104088,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103820,6 +104139,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103870,6 +104190,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103920,6 +104241,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -103970,6 +104292,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104022,6 +104345,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104072,6 +104396,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104122,6 +104447,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104172,6 +104498,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104222,6 +104549,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104272,6 +104600,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104322,6 +104651,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104374,6 +104704,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104424,6 +104755,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104474,6 +104806,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104527,6 +104860,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104577,6 +104911,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104627,6 +104962,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104677,6 +105013,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104727,6 +105064,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104777,6 +105115,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104827,6 +105166,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104883,6 +105223,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104939,6 +105280,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -104989,6 +105331,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105045,6 +105388,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105101,6 +105445,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105163,6 +105508,7 @@
     "metronome": 1,
     "pledgecombo": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105227,6 +105573,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105286,6 +105633,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105339,6 +105687,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105404,6 +105753,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105464,6 +105814,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105530,6 +105881,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105589,6 +105941,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105651,6 +106004,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105705,6 +106059,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105759,6 +106114,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105821,6 +106177,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105882,6 +106239,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105940,6 +106298,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -105999,6 +106358,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106055,6 +106415,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106111,6 +106472,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106171,6 +106533,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106227,6 +106590,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106290,6 +106654,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106351,6 +106716,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106404,6 +106770,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106463,6 +106830,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106521,6 +106889,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -106580,6 +106949,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106640,6 +107010,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -106699,6 +107070,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106758,6 +107130,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106820,6 +107193,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106876,6 +107250,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106939,6 +107314,7 @@
     "metronome": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -106998,6 +107374,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107057,6 +107434,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107118,6 +107496,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107179,6 +107558,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107239,6 +107619,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107299,6 +107680,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107360,6 +107742,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107416,6 +107799,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107471,6 +107855,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107524,6 +107909,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107577,6 +107963,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107630,6 +108017,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107683,6 +108071,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107736,6 +108125,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107789,6 +108179,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107842,6 +108233,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107895,6 +108287,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -107948,6 +108341,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108001,6 +108395,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108054,6 +108449,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108107,6 +108503,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108160,6 +108557,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108213,6 +108611,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108266,6 +108665,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108321,6 +108721,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108377,6 +108778,7 @@
     "gravity": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": true,
@@ -108434,6 +108836,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108493,6 +108896,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108554,6 +108958,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108616,6 +109021,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108671,6 +109077,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108731,6 +109138,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -108789,6 +109197,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108851,6 +109260,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108911,6 +109321,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -108967,6 +109378,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109022,6 +109434,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109072,6 +109485,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109127,6 +109541,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109182,6 +109597,7 @@
     "contact": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109238,6 +109654,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109295,6 +109712,7 @@
     "bypasssub": 1,
     "nosketch": 1
    },
+   "breaksProtect": true,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109354,6 +109772,7 @@
     "mirror": 1,
     "bypasssub": 1
    },
+   "breaksProtect": true,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109410,6 +109829,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109465,6 +109885,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109527,6 +109948,7 @@
     "bullet": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109587,6 +110009,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109646,6 +110069,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109707,6 +110131,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109772,6 +110197,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109832,6 +110258,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109889,6 +110316,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -109944,6 +110372,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110001,6 +110430,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110058,6 +110488,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110120,6 +110551,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110180,6 +110612,7 @@
     "metronome": 1,
     "mustpressure": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110241,6 +110674,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110297,6 +110731,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110354,6 +110789,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110407,6 +110843,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110462,6 +110899,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110516,6 +110954,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110577,6 +111016,7 @@
     "allyanim": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110635,6 +111075,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110695,6 +111136,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110754,6 +111196,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110812,6 +111255,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110871,6 +111315,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110930,6 +111375,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -110987,6 +111433,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111041,6 +111488,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111099,6 +111547,7 @@
     "gravity": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": true,
@@ -111155,6 +111604,7 @@
     "bypasssub": 1,
     "allyanim": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111212,6 +111662,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111267,6 +111718,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111327,6 +111779,7 @@
     "failcopycat": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111390,6 +111843,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111449,6 +111903,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111504,6 +111959,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111559,6 +112015,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111620,6 +112077,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111677,6 +112135,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111734,6 +112193,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111788,6 +112248,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111845,6 +112306,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111901,6 +112363,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -111955,6 +112418,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112013,6 +112477,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112074,6 +112539,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -112132,6 +112598,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112193,6 +112660,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112251,6 +112719,7 @@
    "flags": {
     "contact": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112306,6 +112775,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112363,6 +112833,7 @@
     "heal": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112419,6 +112890,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -112475,6 +112947,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112533,6 +113006,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112590,6 +113064,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112649,6 +113124,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112715,6 +113191,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112774,6 +113251,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112833,6 +113311,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112891,6 +113370,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -112954,6 +113434,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113013,6 +113494,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113070,6 +113552,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113127,6 +113610,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113186,6 +113670,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113247,6 +113732,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113301,6 +113787,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113361,6 +113848,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113416,6 +113904,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113480,6 +113969,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113535,6 +114025,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113597,6 +114088,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113652,6 +114144,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113707,6 +114200,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113767,6 +114261,7 @@
     "gravity": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113831,6 +114326,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113891,6 +114387,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -113948,6 +114445,7 @@
     "contact": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114002,6 +114500,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114060,6 +114559,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114125,6 +114625,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -114181,6 +114682,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114231,6 +114733,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114281,6 +114784,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114331,6 +114835,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114381,6 +114886,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114431,6 +114937,7 @@
    "priority": 4,
    "target": "self",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114487,6 +114994,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114537,6 +115045,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114587,6 +115096,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114637,6 +115147,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114687,6 +115198,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114737,6 +115249,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114787,6 +115300,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114837,6 +115351,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114887,6 +115402,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114937,6 +115453,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -114987,6 +115504,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115037,6 +115555,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115087,6 +115606,7 @@
    "priority": 0,
    "target": "adjacentFoe",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115141,6 +115661,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115201,6 +115722,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115267,6 +115789,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115331,6 +115854,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -115391,6 +115915,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115446,6 +115971,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115502,6 +116028,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115556,6 +116083,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115611,6 +116139,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115666,6 +116195,7 @@
     "metronome": 1,
     "failmefirst": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115725,6 +116255,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115790,6 +116321,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115851,6 +116383,7 @@
     "mirror": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115908,6 +116441,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -115966,6 +116500,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116030,6 +116565,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116087,6 +116623,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116141,6 +116678,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116206,6 +116744,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116265,6 +116804,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116321,6 +116861,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116381,6 +116922,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116443,6 +116985,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116505,6 +117048,7 @@
     "failmefirst": 1,
     "noassist": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116568,6 +117112,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116628,6 +117173,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116686,6 +117232,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116747,6 +117294,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116806,6 +117354,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116861,6 +117410,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116925,6 +117475,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -116983,6 +117534,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117037,6 +117589,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117095,6 +117648,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117154,6 +117708,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117214,6 +117769,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117272,6 +117828,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117332,6 +117889,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117391,6 +117949,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117450,6 +118009,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117508,6 +118068,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117572,6 +118133,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117632,6 +118194,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117691,6 +118254,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117751,6 +118315,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117809,6 +118374,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117873,6 +118439,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117928,6 +118495,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -117983,6 +118551,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118036,6 +118605,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118090,6 +118660,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118149,6 +118720,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118210,6 +118782,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118266,6 +118839,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118320,6 +118894,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118379,6 +118954,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118439,6 +119015,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118507,6 +119084,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118565,6 +119143,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118624,6 +119203,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     3,
     4
@@ -118679,6 +119259,7 @@
    "flags": {
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118735,6 +119316,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118790,6 +119372,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118849,6 +119432,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118910,6 +119494,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -118970,6 +119555,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119033,6 +119619,7 @@
    "flags": {
     "protect": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119089,6 +119676,7 @@
     "mirror": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119145,6 +119733,7 @@
     "metronome": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119202,6 +119791,7 @@
     "sound": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119256,6 +119846,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119315,6 +119906,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119376,6 +119968,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": [
     1,
     2
@@ -119436,6 +120029,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119495,6 +120089,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119549,6 +120144,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119605,6 +120201,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119660,6 +120257,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119722,6 +120320,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119779,6 +120378,7 @@
     "metronome": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119839,6 +120439,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": true,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119897,6 +120498,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -119952,6 +120554,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120006,6 +120609,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120068,6 +120672,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120123,6 +120728,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120184,6 +120790,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120245,6 +120852,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120303,6 +120911,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120361,6 +120970,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120420,6 +121030,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120479,6 +121090,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120537,6 +121149,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120595,6 +121208,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120654,6 +121268,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120712,6 +121327,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120770,6 +121386,7 @@
     "mirror": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120824,6 +121441,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120884,6 +121502,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -120941,6 +121560,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121002,6 +121622,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121059,6 +121680,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121111,6 +121733,7 @@
    "flags": {
     "snatch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121165,6 +121788,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121227,6 +121851,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121286,6 +121911,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121345,6 +121971,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121405,6 +122032,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121467,6 +122095,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121521,6 +122150,7 @@
     "mirror": 1,
     "nonsky": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121575,6 +122205,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121632,6 +122263,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121687,6 +122319,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121749,6 +122382,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121808,6 +122442,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121864,6 +122499,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121925,6 +122561,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -121983,6 +122620,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122039,6 +122677,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122104,6 +122743,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122163,6 +122803,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122217,6 +122858,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122277,6 +122919,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122336,6 +122979,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122397,6 +123041,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122451,6 +123096,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122505,6 +123151,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122557,6 +123204,7 @@
    "flags": {
     "contact": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122612,6 +123260,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122671,6 +123320,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122736,6 +123386,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122795,6 +123446,7 @@
     "defrost": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122851,6 +123503,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122912,6 +123565,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -122964,6 +123618,7 @@
    "flags": {
     "snatch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123028,6 +123683,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123089,6 +123745,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123148,6 +123805,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123202,6 +123860,7 @@
     "failcopycat": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123263,6 +123922,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123319,6 +123979,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123373,6 +124034,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123432,6 +124094,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123497,6 +124160,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123553,6 +124217,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123615,6 +124280,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123671,6 +124337,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123729,6 +124396,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123788,6 +124456,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123851,6 +124520,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123910,6 +124580,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -123969,6 +124640,7 @@
     "sound": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124028,6 +124700,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124088,6 +124761,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124145,6 +124819,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124204,6 +124879,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124261,6 +124937,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124316,6 +124993,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124371,6 +125049,7 @@
     "heal": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124429,6 +125108,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124490,6 +125170,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124549,6 +125230,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124606,6 +125288,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124668,6 +125351,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124724,6 +125408,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124782,6 +125467,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124840,6 +125526,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124899,6 +125586,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -124953,6 +125641,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125014,6 +125703,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125070,6 +125760,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125132,6 +125823,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125192,6 +125884,7 @@
     "failinstruct": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125252,6 +125945,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125317,6 +126011,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125379,6 +126074,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125434,6 +126130,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125489,6 +126186,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125548,6 +126246,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125601,6 +126300,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125662,6 +126362,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125722,6 +126423,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125783,6 +126485,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125841,6 +126544,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125899,6 +126603,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -125953,6 +126658,7 @@
     "reflectable": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126005,6 +126711,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126060,6 +126767,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126117,6 +126825,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126180,6 +126889,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126241,6 +126951,7 @@
     "defrost": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126299,6 +127010,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126357,6 +127069,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126418,6 +127131,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126473,6 +127187,7 @@
    "flags": {
     "contact": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126527,6 +127242,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126586,6 +127302,7 @@
     "mirror": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126641,6 +127358,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126695,6 +127413,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126756,6 +127475,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126813,6 +127533,7 @@
     "metronome": 1,
     "noparentalbond": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126868,6 +127589,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126927,6 +127649,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -126988,6 +127711,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127046,6 +127770,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": true,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127107,6 +127832,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127162,6 +127888,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127215,6 +127942,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127271,6 +127999,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127321,6 +128050,7 @@
    "priority": 0,
    "target": "self",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127380,6 +128110,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127438,6 +128169,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127499,6 +128231,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127564,6 +128297,7 @@
     "failcopycat": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127621,6 +128355,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127676,6 +128411,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127735,6 +128471,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127789,6 +128526,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127847,6 +128585,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127900,6 +128639,7 @@
    "priority": 4,
    "target": "self",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -127960,6 +128700,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128027,6 +128768,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128091,6 +128833,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128145,6 +128888,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128200,6 +128944,7 @@
     "mirror": 1,
     "defrost": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128263,6 +129008,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128329,6 +129075,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128390,6 +129137,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128453,6 +129201,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128513,6 +129262,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128579,6 +129329,7 @@
     "noassist": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128646,6 +129397,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128700,6 +129452,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128761,6 +129514,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128817,6 +129571,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128873,6 +129628,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128934,6 +129690,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -128993,6 +129750,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129051,6 +129809,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129108,6 +129867,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129166,6 +129926,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129223,6 +129984,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129278,6 +130040,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129334,6 +130097,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129392,6 +130156,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129452,6 +130217,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129507,6 +130273,7 @@
     "sound": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129567,6 +130334,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129628,6 +130396,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129683,6 +130452,7 @@
     "sound": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129738,6 +130508,7 @@
    "priority": 0,
    "target": "all",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129794,6 +130565,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129854,6 +130626,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129916,6 +130689,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -129978,6 +130752,7 @@
     "failinstruct": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130035,6 +130810,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130087,6 +130863,7 @@
    "flags": {
     "contact": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130141,6 +130918,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130196,6 +130974,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130255,6 +131034,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130313,6 +131093,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130368,6 +131149,7 @@
     "mirror": 1,
     "bypasssub": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130424,6 +131206,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130484,6 +131267,7 @@
     "reflectable": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130542,6 +131326,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130603,6 +131388,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130663,6 +131449,7 @@
     "metronome": 1,
     "mustpressure": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130720,6 +131507,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130785,6 +131573,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130843,6 +131632,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130902,6 +131692,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -130960,6 +131751,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131017,6 +131809,7 @@
     "protect": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131073,6 +131866,7 @@
     "gravity": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131130,6 +131924,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131186,6 +131981,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131245,6 +132041,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131303,6 +132100,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131367,6 +132165,7 @@
     "mirror": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131426,6 +132225,7 @@
     "metronome": 1,
     "mustpressure": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131484,6 +132284,7 @@
     "mirror": 1,
     "defrost": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131543,6 +132344,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131599,6 +132401,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131656,6 +132459,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131715,6 +132519,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131775,6 +132580,7 @@
     "reflectable": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131832,6 +132638,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131888,6 +132695,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -131948,6 +132756,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132006,6 +132815,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132062,6 +132872,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132119,6 +132930,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132173,6 +132985,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132232,6 +133045,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132285,6 +133099,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132343,6 +133158,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132399,6 +133215,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132460,6 +133277,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132527,6 +133345,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132583,6 +133402,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132641,6 +133461,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132700,6 +133521,7 @@
     "metronome": 1,
     "powder": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132759,6 +133581,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -132816,6 +133639,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132873,6 +133697,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132928,6 +133753,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -132982,6 +133808,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133040,6 +133867,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133096,6 +133924,7 @@
     "metronome": 1,
     "minimize": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": true,
@@ -133153,6 +133982,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133208,6 +134038,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133270,6 +134101,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133324,6 +134156,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133379,6 +134212,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133434,6 +134268,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133494,6 +134329,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133552,6 +134388,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133612,6 +134449,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133671,6 +134509,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133731,6 +134570,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133787,6 +134627,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133848,6 +134689,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133906,6 +134748,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -133962,6 +134805,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134021,6 +134865,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134083,6 +134928,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134142,6 +134988,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134195,6 +135042,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134254,6 +135102,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134316,6 +135165,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134376,6 +135226,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134437,6 +135288,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -134493,6 +135345,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134550,6 +135403,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134610,6 +135464,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134672,6 +135527,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134732,6 +135588,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134787,6 +135644,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134839,6 +135697,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134894,6 +135753,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -134955,6 +135815,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135017,6 +135878,7 @@
    "flags": {
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135076,6 +135938,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135131,6 +135994,7 @@
     "metronome": 1,
     "mustpressure": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135192,6 +136056,7 @@
     "failmimic": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135250,6 +136115,7 @@
     "metronome": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135314,6 +136180,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135370,6 +136237,7 @@
     "mirror": 1,
     "nonsky": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135430,6 +136298,7 @@
     "mirror": 1,
     "nonsky": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135488,6 +136357,7 @@
     "metronome": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135545,6 +136415,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135605,6 +136476,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135664,6 +136536,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135720,6 +136593,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135774,6 +136648,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135832,6 +136707,7 @@
     "metronome": 1,
     "bite": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135895,6 +136771,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -135956,6 +136833,7 @@
     "punch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136013,6 +136891,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136071,6 +136950,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136131,6 +137011,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136188,6 +137069,7 @@
    "priority": 0,
    "target": "self",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136246,6 +137128,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136308,6 +137191,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136371,6 +137255,7 @@
     "bypasssub": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136432,6 +137317,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136491,6 +137377,7 @@
     "metronome": 1,
     "mustpressure": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136550,6 +137437,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136610,6 +137498,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136674,6 +137563,7 @@
     "failmimic": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136732,6 +137622,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136790,6 +137681,7 @@
     "noassist": 1,
     "failcopycat": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136853,6 +137745,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136916,6 +137809,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -136978,6 +137872,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137044,6 +137939,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137103,6 +137999,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137158,6 +138055,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137217,6 +138115,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137277,6 +138176,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137334,6 +138234,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137388,6 +138289,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137443,6 +138345,7 @@
    "priority": 0,
    "target": "normal",
    "flags": {},
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137498,6 +138401,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137556,6 +138460,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137619,6 +138524,7 @@
     "nosleeptalk": 1,
     "failinstruct": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137683,6 +138589,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137737,6 +138644,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137791,6 +138699,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137853,6 +138762,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137908,6 +138818,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -137968,6 +138879,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138024,6 +138936,7 @@
     "dance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138083,6 +138996,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138138,6 +139052,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138193,6 +139108,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138247,6 +139163,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138302,6 +139219,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -138363,6 +139281,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138420,6 +139339,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138477,6 +139397,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138533,6 +139454,7 @@
     "metronome": 1,
     "pledgecombo": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138596,6 +139518,7 @@
     "metronome": 1,
     "pulse": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138653,6 +139576,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138709,6 +139633,7 @@
     "nonsky": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138772,6 +139697,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138827,6 +139753,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -138885,6 +139812,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -138946,6 +139874,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139005,6 +139934,7 @@
     "failcopycat": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139064,6 +139994,7 @@
     "mirror": 1,
     "punch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139124,6 +140055,7 @@
     "failinstruct": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139179,6 +140111,7 @@
    "flags": {
     "snatch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139244,6 +140177,7 @@
     "metronome": 1,
     "wind": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139304,6 +140238,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     1,
@@ -139362,6 +140297,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139422,6 +140358,7 @@
     "distance": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139476,6 +140413,7 @@
     "heal": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139535,6 +140473,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139594,6 +140533,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139657,6 +140597,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": [
     33,
@@ -139713,6 +140654,7 @@
     "snatch": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139776,6 +140718,7 @@
     "allyanim": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139839,6 +140782,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139894,6 +140838,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -139954,6 +140899,7 @@
     "metronome": 1,
     "slicing": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140009,6 +140955,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140074,6 +141021,7 @@
     "metronome": 1,
     "bullet": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140132,6 +141080,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140190,6 +141139,7 @@
     "mirror": 1,
     "metronome": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140247,6 +141197,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140307,6 +141258,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140366,6 +141318,7 @@
     "protect": 1,
     "mirror": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,
@@ -140426,6 +141379,7 @@
     "defrost": 1,
     "nosketch": 1
    },
+   "breaksProtect": false,
    "drain": null,
    "recoil": null,
    "hasCrashDamage": false,

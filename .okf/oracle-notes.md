@@ -482,10 +482,28 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   eff_ok=0、且照樣更新 protect_streak。
 - **Wide Guard 擋招**：只擋 `move.target === 'allAdjacent'` 或
   `'allAdjacentFoes'` 的招式；`checkMoveBypassesProtect(..., blockStatus=true)`
-  需 `move.flags.protect`（Feint 等 breaksProtect/Unseen Fist/Piercing Drill
-  為另一條 bypass 路徑，C 尚未建模——N2 known gap）。己方 Wide Guard 也會擋
-  己方散開招打自己人；guard 檢查（onTryHitPriority 4）先於 Protect family
-  （3），故不會觸發 Spiky Shield 等接觸反傷。
+  需 `move.flags.protect`。己方 Wide Guard 也會擋己方散開招打自己人；guard
+  檢查（onTryHitPriority 4）先於 Protect family（3），故不會觸發 Spiky
+  Shield 等接觸反傷。
+- **HitProtect bypass（M3g N2）**：Champions 的 **Unseen Fist(260)／
+  Piercing Drill(311)** 都以 `onHitProtect` 實作：`move.flags.contact` 時
+  回 false → `checkMoveBypassesProtect` 回 true，繞過所有 Protect 家族與
+  Wide/Quick Guard；**不會移除保護 volatile／side condition 本身**。
+  `target.getMoveHitData(move).bypassProtect` 被設為 ability effect →
+  `getDamage` 在 ModifyDamage 後、保底 1/tr16 前把傷害 **×0.25**
+  （`battle-actions.js:1565-1572`，per-target；被擋的 guard/protect 條件
+  必須原本適用才設，不可對單體招打只有 Wide Guard 的側邊誤套）。
+  `Punching Glove` 對 punch 招刪除 `move.flags.contact` → 不觸發 bypass
+  （仍被 Protect 擋）。
+- **breaksProtect 招式（M3g N2）**：Feint／Phantom Force／Shadow Force／
+  Hyperspace Fury／Hyperspace Hole（vendor `move.breaksProtect`）通常在
+  `hitStepAccuracy` 之後進 `hitStepBreakProtect`（battle-actions.js:703）：
+  對存活目標移除 Protect 家族 volatile 與目標側 craftyshield/matblock/
+  quickguard/wideguard side condition；有 break 時 gen>=6 **移除 target 的
+  stall**（不是 attacker；C protect_streak=0）。C 在 staticdb
+  `MoveEntry.spare[0]` bit 0x10 標記 `MOVE_SPARE_BREAKSPROTECT`，於 accuracy
+  後執行、無 PRNG。Phantom Force/Shadow Force 的 charge/semi-invulnerable
+  回合仍屬未建模的兩回合招路徑。
 - **Quick Guard 擋招**：條件 `move.priority > 0.1`，使用 **effective
   priority**（含 Prankster/Gale Wings/Triage/Grassy Glide 在 Grassy Terrain
   的 onModifyPriority 加成；不含 Quick Claw/Custap 等 fractional priority）；

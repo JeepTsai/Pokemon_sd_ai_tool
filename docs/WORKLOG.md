@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜C 模擬器 M3g N2：HitProtect bypass（Unseen Fist／Piercing Drill）＋breaksProtect（Feint 等）
+
+- **背景**：使用者指出 break Protect 也重要；c-sim-verifier 首次 M3g 複驗列為 N2（Unseen Fist/Piercing Drill contact 招、Feint 等 breaksProtect 未建模）。
+- **實作**：
+  - `data/scripts/extract_showdown_dex.mjs` 新增 `move.breaksProtect` 欄位，重跑產生 `data/raw/showdown_dex.json` 與 sha256；`data/scripts/build_static_db.py` 把 `breaksProtect` 編碼進 `MoveEntry.spare[0]` bit `0x10`（`MOVE_SPARE_BREAKSPROTECT`，schema 2/MoveEntry 28B 不變），重建 `staticdb.bin`/manifest。
+  - `sim/src/turn.c`：
+    - `protect_blocks_move(attacker, mv, variant)` 拆分為 pure rule＋`hit_protect_bypass_ability`：Champions 的 Unseen Fist(260)／Piercing Drill(311) + effective contact（Punching Glove 對 punch 招不算 contact，複驗 N2a）→ HitProtect 回 false，繞過 Protect 家族與 Wide/Quick Guard（保護 volatile/side flag 保留）。
+    - **複驗 B2 修正**：per-target `bypass_prot[4]` 僅在「guard/protect 條件原本適用且被 HitProtect 放行」時設；`DamageMove.bypass_protect` 傳入 `damage.c`，於 `effect_final` 後、保底 1 前套 `effect_modify_frac(dmg,1,4)`（×0.25，對齊 vendor battle-actions.js:1565-1572）。
+    - `hitStepBreakProtect`：accuracy 後、hitStepMoveHitLoop 前，對 `MOVE_SPARE_BREAKSPROTECT` 招式存活目標移除 `VOL_PROTECT_FAMILY` 與目標側 `SIDE_TURN_WIDEGUARD/QUICKGUARD`；有 break 時清 target `protect_streak`（刪 target stall，非 attacker）；無 PRNG。
+  - `sim/tests/test_api.c` §7 新增：Unseen Fist/Piercing Drill contact Crunch 有/無 Protect 同 seed 對照（實測 prot=10 / free=44、43，ratio 0.23 <0.5，stall 仍在）、Feint 打穿 Protect（volatile/stall 清除）；test_api 現 118 PASS／0 FAIL。
+- **驗證**：`mingw32-make -B test` 全 PASS（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 118、encode 63；rollout 指紋 `0x6A1B5E42`）；`sanitize-trap` PASS；`dll` 0 warning；`test_bindings` 26 PASS；資料管線 `test_replay_to_sim` 20、`test_build_bc_dataset` 6、`test_showdown_client` 9 全 PASS。**c-sim-verifier 複驗 B2 PASS**：Unseen Fist Crunch prot=11/free=43 ratio 0.256、Piercing Drill 10/43、Breaking Swipe 進 Wide Guard per-target ratio 0.250、單體招遇 Quick Guard/Feint 不套 0.25、Punching Glove+Bullet Punch 被擋（N2a）；殘留 N 級 N2b/N2c/N2d/N3/N4 已記入待辦。
+- **待辦 / 風險**：Phantom Force／Shadow Force 的 charge／semi-invulnerable 兩回合路徑仍未建模（只完成 breaksProtect 命中後效果）；N2b Obstruct/Crafty Shield/Mat Block 未建模、N2d Neutralizing Gas 未建模（既有）；N3 generator oracle 案例與 `sim_damage_preview` 仍待後續。
+- **變更檔案**：`data/scripts/{extract_showdown_dex.mjs,build_static_db.py}`、`data/raw/showdown_dex.json(.sha256)`、`data/static/{staticdb.bin,manifest.json}`、`sim/include/{staticdb.h,damage.h}`、`sim/src/{turn.c,damage.c}`、`sim/tests/test_api.c`、`.okf/{oracle-notes,map-sim-engine,lessons-coding-c}.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜C 模擬器 M3g：Wide Guard／Quick Guard（side_turn_flags）＋c-sim-verifier 複驗（B1/N1 修正）
 
 - **問題**：`build_static_db.py` 的 `SIDE_COND_VARIANTS` 未收 `wideguard/quickguard`（effect_id 落回 0），`turn.c` 未讀寫既有 `SideState.side_turn_flags`，導致 Wide Guard/Quick Guard 在離線模擬／selfplay 完全無效；live 天梯對 Grimmsnarl+Pelipper/Archaludon Wide Guard 隊時 policy 反覆選散開招（且 live log 中 Wide Guard 擋招後 SIM 仍以為有效）。

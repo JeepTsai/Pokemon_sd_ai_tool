@@ -146,6 +146,7 @@ typedef struct {
     uint8_t  infiltrates;            /* move.infiltrates（穿透反牆/替身） */
     uint8_t  analytic_active;        /* Analytic：無其他行動者將先行動 → 1.3x */
     uint8_t  sheer_force_boosted;    /* Sheer Force 條件成立（move 有 secondary） */
+    uint8_t  bypass_protect;         /* HitProtect bypass（Unseen Fist/Piercing Drill）→ 傷害 ×0.25 */
     uint8_t  offensive_from_target;  /* Foul Play：overrideOffensivePokemon='target' →
                                           進攻端階級/能力值改用 defender（ModifyAtk
                                           事件 hook 仍掛攻方；Unaware 不作用） */

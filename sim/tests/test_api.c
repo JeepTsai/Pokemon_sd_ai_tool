@@ -863,7 +863,7 @@ int main(int argc, char** argv) {
         /* custom teams：
          * A: Garchomp（Wide Guard, Quick Guard, Protect, Earthquake）
          *    Snorlax（Wide Guard, Body Slam, Protect, Earthquake）
-         * B: Archaludon（Surf, Thunderbolt, Crunch, Protect）
+         * B: Archaludon（Surf, Feint, Crunch, Protect）
          *    Snorlax（Fake Out, Body Slam, Protect, Earthquake） */
         MonConfig ga_g[TEAM_SIZE];
         MonConfig gb_g[TEAM_SIZE];
@@ -871,7 +871,7 @@ int main(int argc, char** argv) {
         memset(gb_g, 0, sizeof(gb_g));
         ga_g[0] = (MonConfig)API_MON(445u, 24u, 485u, 517u, 182u, 89u);
         ga_g[1] = (MonConfig)API_MON(143u, 47u, 485u, 34u, 182u, 89u);
-        gb_g[0] = (MonConfig)API_MON(1018u, 5u, 57u, 85u, 258u, 182u);
+        gb_g[0] = (MonConfig)API_MON(1018u, 5u, 57u, 380u, 258u, 182u);
         gb_g[1] = (MonConfig)API_MON(143u, 47u, 268u, 34u, 182u, 89u);
         const int leads_g[4] = {0, 1, 0, 1};
 
@@ -996,7 +996,7 @@ int main(int argc, char** argv) {
             /* 需要後面還有 action，否則第二發 guard 的 queue.willAct()=null
              * 會依 Showdown 規則直接失敗（不進 onHitSide）。 */
             cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
-            cj.act[1][0].move_slot = 1u;    /* Thunderbolt（priority 0） */
+            cj.act[1][0].move_slot = 2u;    /* Crunch（priority 0） */
             cj.act[1][0].target_side = 0u;
             cj.act[1][0].target_slot = 0u;
             rc = sim_step(&gs, &cj, NULL);
@@ -1009,6 +1009,91 @@ int main(int argc, char** argv) {
               (unsigned)(gs.mons[0][0].vol.protect_streak & 0x07u),
               (unsigned)(gs.mons[0][1].vol.protect_streak & 0x07u),
               (unsigned)gs.sides[0].side_turn_flags);
+
+        /* (6)(7) N2：Unseen Fist(260) / Piercing Drill(311) 的 contact 招
+         * （Crunch）透過 HitProtect handler 繞過 Protect。 */
+        const uint16_t hit_prot_ab[2] = {260u, 311u};
+        for (int abi = 0; abi < 2; abi++) {
+            MonConfig gb_h[TEAM_SIZE];
+            memcpy(gb_h, gb_g, sizeof(gb_h));
+            gb_h[0].ability_id = hit_prot_ab[abi];
+            /* (6a) 有 Protect：HitProtect bypass、傷害 ×0.25、stall 仍在 */
+            rc = sim_reset(ga_g, gb_h, leads_g,
+                           0x6A6D6u + (unsigned)abi, &gs);
+            uint16_t hp0 = gs.mons[0][0].hp;
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][0].move_slot = 2u;    /* Protect */
+                cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][0].move_slot = 2u;    /* Crunch (contact) */
+                cj.act[1][0].target_side = 0u;
+                cj.act[1][0].target_slot = 0u;
+                rc = sim_step(&gs, &cj, NULL);
+            }
+            const int dmg_prot = (int)hp0 - (int)gs.mons[0][0].hp;
+            const uint8_t streak_prot =
+                (uint8_t)(gs.mons[0][0].vol.protect_streak & 0x07u);
+            /* (6b) 無 Protect 對照（同 seed；A0 pass，無 PRNG 差異）→ 全額傷害 */
+            rc = sim_reset(ga_g, gb_h, leads_g,
+                           0x6A6D6u + (unsigned)abi, &gs);
+            uint16_t hp1 = gs.mons[0][0].hp;
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][0].move_slot = 2u;    /* Crunch (contact) */
+                cj.act[1][0].target_side = 0u;
+                cj.act[1][0].target_slot = 0u;
+                rc = sim_step(&gs, &cj, NULL);
+            }
+            const int dmg_free = (int)hp1 - (int)gs.mons[0][0].hp;
+            check(rc == 0 && dmg_prot > 0 && dmg_free > 0 &&
+                      dmg_prot * 3 <= dmg_free &&
+                      dmg_prot * 5 >= dmg_free && streak_prot == 1u,
+                  "ability %u contact Crunch 繞過 Protect：×0.25 傷害"
+                  "（prot=%d free=%d，ratio=%.2f，stall 仍在 streak=%u）",
+                  (unsigned)hit_prot_ab[abi], dmg_prot, dmg_free,
+                  (double)dmg_prot / (double)(dmg_free ? dmg_free : 1),
+                  (unsigned)streak_prot);
+        }
+
+        /* (8) N2：Feint（breaksProtect）打穿 Protect、移除 volatile 並清
+         * target stall。 */
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D8u, &gs);
+        uint16_t ft_hp0 = gs.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 2u;        /* Protect */
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 1u;        /* Feint */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 0u;
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        const uint64_t prot_mask = VOL_PROTECT | VOL_SPIKY_SHIELD |
+                                   VOL_BANEFUL_BUNKER | VOL_BURNING_BULWARK |
+                                   VOL_SILK_TRAP | VOL_KINGSSHIELD;
+        check(rc == 0 && gs.mons[0][0].hp < ft_hp0 &&
+                  gs.mons[0][0].vol.protect_streak == 0u &&
+                  (gs.mons[0][0].volatile_flags & prot_mask) == 0u,
+              "Feint breaks Protect：A0 hp %u -> %u、Protect volatile/stall 清除"
+              "（streak=%u flags=%x）",
+              (unsigned)ft_hp0, (unsigned)gs.mons[0][0].hp,
+              (unsigned)gs.mons[0][0].vol.protect_streak,
+              (unsigned)(gs.mons[0][0].volatile_flags & prot_mask));
     }
 
     /* ------------------------------------------------------------------ */

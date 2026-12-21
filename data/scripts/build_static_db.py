@@ -159,6 +159,7 @@ MOVE_SPARE_HAS_SECONDARY = 0x01
 MOVE_SPARE_HAS_FLINCH = 0x02
 MOVE_SPARE_SHEER_FORCE_BOOST = 0x04
 MOVE_SPARE_SECONDARY_SELF = 0x08
+MOVE_SPARE_BREAKSPROTECT = 0x10   # breaksProtect (Feint/Phantom Force/Shadow Force/Hyperspace*)
 
 # RulesetMask.ruleset_flags 位元
 RULESET_ALLOW_TERA = 1 << 0
@@ -628,6 +629,8 @@ def encode_ability_flags(ab):
 def encode_secondary_meta(move):
     """MoveEntry.spare[0]：附加效果存在/flinch/sheer-force 條件旗標。"""
     meta = 0
+    if move.get("breaksProtect"):
+        meta |= MOVE_SPARE_BREAKSPROTECT
     if move.get("category") == "Status":
         return meta
     sec = move.get("secondary")
