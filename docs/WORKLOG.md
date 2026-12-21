@@ -13,7 +13,7 @@
   - **真正 live mirror 差異（前條維持）**：P0 Encore 無目標招式 rc=-3 已修（`34a60c5`）；P1 Wide Guard／Quick Guard 尚未實作；`resync revived`／pivot／empty slot 屬近似。
 - **變更檔案**：`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
 - **待辦**：若後續要修 Illusion ability 或 Wide Guard，需走 `sim/` 變更＋c-sim-verifier 流程；目前優先維持 v34 / 天梯驗證。
-- **Commit**：待回填。
+- **Commit**：`437fb84`。
 
 ---
 
