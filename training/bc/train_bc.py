@@ -111,8 +111,8 @@ MON_ID_SPECS: List[Tuple[str, int, int]] = [
     ("active_pos", 8, 4),        # 12（-1 板凳 → 哨兵 row 0）
     ("fainted", 4, 4),           # 13
     ("last_move_id", 1280, 12),  # 14
-    ("type0", 32, 4),            # 15
-    ("type1", 32, 4),            # 16
+    ("type0", 256, 4),           # 15 (0..19；255=TYPE_NONE)
+    ("type1", 256, 4),           # 16 (0..19；255=TYPE_NONE → 單屬性)
 ]
 assert len(MON_ID_SPECS) == MON_ID_FIELDS
 

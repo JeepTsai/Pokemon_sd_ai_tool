@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Kaggle GPU smoke＋resume 驗證通過（T4／torch 2.11）＋修 type1 TYPE_NONE=255 vocab
+
+- **背景**：把最終 4648 樣本 BC 資料集與新版 `train_bc.py` 上傳 Kaggle 私有 Dataset，推送 GPU Kernel 跑 `--max-steps 20 --save-every-steps 10` → `--resume latest --max-steps 60` 驗證 smoke／續訓／分模式驗證指標。
+- **首次失敗與修正**：Kernel v1 在 `BcDataset` 驗證時報 `ids mon 欄位 type1(16) 值 255 超過 vocab 32`——C 層 `TYPE_NONE=0xFF` 為單屬性哨兵（encode schema 1 既有語意）；將 `training/bc/train_bc.py` 的 `type0`/`type1` vocab 由 32 放寬為 256（embedding 增加量極小，不影響資料集格式），更新 Kaggle Dataset 版本後重推 Kernel v2。
+- **Kernel v2 結果（成功）**：
+  - 環境：Python 3.13.16、torch 2.11.0+cu130、GPU Tesla T4；資料集 4648 樣本（train=4202 / val=446；replays train=316 / val=35；batches/epoch=33、total_steps=660）。
+  - Phase 1（max-steps=20）：step 10/20 原子存 `latest.pt`，val loss 2.2986、val action_acc 0.503（val_n ots/cts=52/394）。
+  - Phase 2（`--resume latest` → max-steps=60）：正確自 epoch=0 batch=20 step=20 接續，LR 連續（1.26e-4→3.00e-4），step 30/40/50/60 存檔；epoch 1 val loss 1.9131、val action_acc 0.536（ots_acc 0.298 / cts_acc 0.569，val_n ots/cts=52/394）。
+  - 下載輸出：`latest.pt`、`best.pt`、`ckpt_epoch001_step000050.pt`、`ckpt_epoch001_step000060.pt`（各約 10.6 MiB）、`metrics.jsonl`（含 `ots_*`/`cts_*` 分模式指標與 `val_ots_n`/`val_cts_n`）。
+- **變更**：
+  - `training/bc/train_bc.py`：`MON_ID_SPECS` type0/type1 vocab 32→256（註解標明 TYPE_NONE=255 單屬性哨兵）。
+  - `training/bc/README.md`：補 type vocab 說明與 Kaggle smoke 驗證備註。
+- **驗證**：`py_compile training/bc/train_bc.py` OK；Kaggle Kernel v2 status=COMPLETE（smoke 20→resume 60）；本機資料管線測試與前次 commit 不變。
+- **待辦 / 風險**：正式訓練可移除 `--max-steps` 跑滿 660 steps（同組超參直接 resume；目前資料集仍僅 352 場，可再擴大 crawl）；模型為初步 baseline，尚未做 ONNX 匯出／天梯實戰評估。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Ditto／Transform／Imposter 管線防呆（明確標記 unsupported）
 
 - **背景**：使用者詢問 Ditto 是否有問題；確認 352 場 raw 中 0 場 Ditto/Transform/Imposter，但 C 模擬器完全沒有 Transform/Imposter handler（只有靜態表 species/ability），若未來賽季/爬蟲遇到會產生錯誤軌跡。決議先在資料管線補明確防呆，待日後在 `sim/` 實作動態變身再移除。

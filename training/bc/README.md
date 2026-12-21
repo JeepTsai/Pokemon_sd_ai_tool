@@ -41,7 +41,8 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 ## 模型（Entity-Transformer）
 
 - 12 個寶可夢 Entity Token（ally 6 + foe 6）：全圖鑑 ID 逐欄位 embedding
-  ＋28 維數值特徵（固定縮放）投影。
+  ＋28 維數值特徵（固定縮放）投影。type0/type1 vocab = 256（C 端
+  `TYPE_NONE = 0xFF` 單屬性哨兵；Kaggle 首次執行曾因 vocab 32 擋下，已修）。
 - 1 個 Global Token（30 個側/場地/turn/bo3 ids embedding）。
 - 2 個 Slot Query Token → 每槽輸出因子化策略：
   `action logits[10]`（move 0..3 / switch team 0..5，以合法遮罩屏蔽非法
