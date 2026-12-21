@@ -28,10 +28,10 @@
   rollout 指紋 `0x6A1B5E42`）。
 - 資料：第三批 crawl 後 902 場可解析（711 CTS + 191 OTS、6182 回合）→ `bc_npz_v1`
   12176 樣本（OTS 2562／CTS 9614），accepted 895、turns 6088/6182（98.5%）。
-- BC：Entity-Transformer 0.91M 參數，Kaggle T4 跑通 smoke→resume→660 steps（舊 4648 樣本）；
-  最佳 epoch 4：val loss 1.8101、val action_acc 0.5913；後期過擬合 → 新資料集 12176 樣本
-  待重新訓練（同組超參數、使用 `best.pt`）。
-- 進行中：新資料集重建完成，待推送 Kaggle 正式訓練。
+- BC：Entity-Transformer 0.91M 參數，Kaggle T4 跑通 smoke→resume→1740 steps（902 場／12176 樣本）；
+  最佳 epoch 4：val loss 1.8642、val action_acc 0.5943（CTS 0.6734／OTS 0.2680，val_n 224/940、value_acc 0.6143）；
+  後期 val loss 回升（2.065）仍過擬合，以 `best.pt` 為準。
+- 進行中：Phase 2.5 資料已達 902 場 gate；下一步 Phase 2.6 ONNX 匯出／檢討／組隊工具（可再視需要擴資料與 regularize）。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：資料擴增與 BC 穩定化（最高優先）

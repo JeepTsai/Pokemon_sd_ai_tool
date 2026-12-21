@@ -116,15 +116,20 @@ python training/bc/train_bc.py \
 ### 已驗證 Kaggle GPU 執行（2026-12-21）
 
 - 環境：Kaggle Python 3.13、torch 2.11.0+cu130、Tesla T4。
-- 資料：4648 樣本（train 4202 / val 446；replay 分組 316/35）；
-  batch 128、20 epochs → 33 batches/epoch、660 total steps。
-- 流程：`--max-steps 20 --save-every-steps 10` → `--resume latest --max-steps 60`
-  → 無 `--max-steps` 跑滿 660 步，全程 checkpoint 續訓成功。
-- 結果：最佳 epoch 4（step 165）val loss **1.8101**、val action_acc **0.5913**
-  （CTS 0.6386、OTS 0.2500；val 樣本 OTS 52/CTS 394）；之後 val loss 回升
-  （epoch 19 約 2.382，train action_acc 0.662）呈小資料集過擬合，應以
-  `best.pt` 為準並再擴大 replay 資料量。`illegal_slot_rate` 訓練/驗證約
-  0.0001/0，分模式指標與 `val_ots_n`/`val_cts_n` 均有寫入 `metrics.jsonl`。
+- **最新（902 場／12176 樣本，train 11012 / val 1164；replay 分組 805/90；
+  87 batches/epoch、20 epochs＝1740 steps）**：
+  - 流程：`--max-steps 20 --save-every-steps 10` → `--resume latest --max-steps 60`
+    → 無 `--max-steps` 跑滿 1740 步，三次續訓成功。
+  - 最佳 **epoch 4（step 435）**：val loss **1.8642**、val action_acc **0.5943**
+    （CTS **0.6734**／OTS **0.2680**；val_n OTS 224／CTS 940；target_acc 0.4715、
+    value_acc 0.6143、mega_loss 0.2279、tera_loss 0.0048）；後期 val loss
+    回升至 epoch 19 約 2.065（仍過擬合，以 `best.pt` 為準）。
+  - 與舊 4648 樣本 run 相比（val 集不同、非嚴格可比）：CTS action_acc
+    0.6386→0.6734、value_acc 0.5157→0.6143；OTS 仍低（0.268）；後續需更多
+    OTS 資料／regularization 與 Phase 2.6 檢討工具分析錯誤型態。
+- 舊（4648 樣本）驗證紀錄：最佳 epoch 4（step 165）val loss 1.8101、val action_acc
+  0.5913（CTS 0.6386／OTS 0.2500；val_n 52/394）。`illegal_slot_rate`
+  訓練/驗證約 0.0001/0，分模式指標與 `val_ots_n`/`val_cts_n` 寫入 `metrics.jsonl`。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

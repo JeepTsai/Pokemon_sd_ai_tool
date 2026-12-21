@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜902 場／12176 樣本重訓（Kaggle Kernel v4）：best epoch 4 val action_acc 0.5943（CTS 0.6734／OTS 0.2680）
+
+- **背景**：M3f Ditto 管線整合＋第三批 crawl 後重建 12176 樣本資料集（711 CTS + 191 OTS），以同組超參數（batch 128、epochs 20、lr 3e-4、warmup 50、val_frac 0.1、seed 42）推送 Kaggle Kernel v4（phase1 max20 → phase2 resume max60 → phase3 resume full 1740 steps）。
+- **結果（Kernel v4 COMPLETE）**：
+  - 資料：train 11012 / val 1164（replay 分組 805/90；87 batches/epoch、1740 total steps）。
+  - 三次續訓正確（step 20→60→1740），T4／torch 2.11 正常。
+  - **最佳 epoch 4（step 435）**：val loss **1.8642**、val action_acc **0.5943**（CTS **0.6734**／OTS **0.2680**；val_n OTS 224／CTS 940；target_acc 0.4715、value_acc 0.6143、mega_loss 0.2279、tera_loss 0.0048）。
+  - 後期 val loss 回升至 epoch 19 約 2.0651（val acc 0.598），仍過擬合；使用 `best.pt`。與舊 4648 run（val 集不同）相比：CTS action_acc 0.6386→0.6734、value_acc 0.5157→0.6143、OTS 0.2500→0.2680（OTS val 樣本增至 224 仍偏低）。
+  - 下載 `best.pt`／`latest.pt`／`metrics.jsonl` 至 `checkpoints/bc_v1_mixed/`（gitignored）；原始下載於 `C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_bc\output_v4\`。
+- **變更**：`training/bc/README.md` 更新最新執行紀錄；`.opencode/plans/003-post-bc-roadmap.md` §1 baseline 更新；無程式碼變更。
+- **驗證**：Kaggle Kernel v4 COMPLETE；metrics 22 行、分模式指標與 `val_ots_n`/`val_cts_n` 正常。repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **待辦 / 風險**：OTS 指標仍低且資料量僅 902 場（CTS 711、OTS 191）；Phase 2.5 已達最小 gate，下一步進 Phase 2.6（ONNX 匯出＋本地推理、Replay 檢討工具、組隊／配點工具），之後再視錯誤分析結果擴資料或加正則化。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜M3f Ditto／Transform／Imposter C 實作＋c-sim-verifier 複驗＋管線整合＋第三批 crawl（902 場／12176 樣本）
 
 - **背景**：使用者要求先擴增 replay、再開子代理處理 Ditto C 實作。general 子代理完成 M3f 後，c-sim-verifier 複驗 C 端無阻斷；依其 B1/B2/B3 建議補齊管線端（pivot 還原變身、`-transform` reveal 歸戶、移除 unsupported 防呆）並重建資料集。
