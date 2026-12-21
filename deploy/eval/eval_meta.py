@@ -128,9 +128,29 @@ def pick_target(sim, st, side, slot, move_slot, move_id, target_logits,
     return best[1], best[2]
 
 
+def _move_action_damage_score(sim, st, side, slot, move_slot, move_id,
+                              move_targets):
+    """OTS move 候選的 1-ply 傷害分數（最佳敵方 active 目標；非攻擊/友方=0）。"""
+    cls = move_targets.get(move_id, "")
+    if cls in ("adjacentally", "adjacentallyorself"):
+        return 0.0
+    enemy = 1 - side
+    best = None
+    for d in range(2):
+        di = int(st.active_slots[enemy][d])
+        if di < 0 or int(st.mons[enemy][di].hp) == 0:
+            continue
+        ds = _damage_target_score(sim, st, side, slot, move_slot, enemy, d)
+        if ds is None:
+            continue
+        if best is None or ds > best:
+            best = ds
+    return 0.0 if best is None else float(best)
+
+
 def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                   greedy=True, switch_bias=0.0, target_mode="model",
-                  damage_weight=2.0):
+                  damage_weight=2.0, action_damage_weight=0.0):
     ids, floats = sim.encode(st, perspective=side, is_ots=bool(is_ots))
     feeds = {
         "ids": ids.astype(np.int64)[None, :],
@@ -171,7 +191,18 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
         if ti < 0 or not lc:
             acts.append(act)
             continue
-        if greedy:
+        if greedy and action_damage_weight and is_ots:
+            scores = {}
+            for c in lc:
+                s = float(act_logits[slot, c])
+                if c < 4:
+                    mid_c = mon_move_id(st.mons[side][ti], c)
+                    ds = _move_action_damage_score(
+                        sim, st, side, slot, c, mid_c, move_targets)
+                    s += action_damage_weight * ds
+                scores[c] = s
+            chosen = max(lc, key=lambda c: scores[c])
+        elif greedy:
             chosen = max(lc, key=lambda c: float(act_logits[slot, c]))
         else:
             logits = np.array([float(act_logits[slot, c]) for c in lc])
@@ -292,7 +323,8 @@ def team_to_cfgs(team_dicts):
 def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
              move_targets, rng, bias_by_side=(0.0, 0.0),
              target_mode_by_side=("model", "model"),
-             damage_weight_by_side=(2.0, 2.0), max_turns=80):
+             damage_weight_by_side=(2.0, 2.0),
+             action_weight_by_side=(0.0, 0.0), max_turns=80):
     st = sim.reset(team_a, team_b, tuple(leads), seed=seed)
     for _turn in range(max_turns):
         if int(st.game_over) != 0:
@@ -307,7 +339,8 @@ def run_game(sim, team_a, team_b, leads, seed, sess_by_side, is_ots,
                     sim, st, side, sess, is_ots, move_targets, rng,
                     greedy=True, switch_bias=float(bias_by_side[side]),
                     target_mode=target_mode_by_side[side],
-                    damage_weight=float(damage_weight_by_side[side]))
+                    damage_weight=float(damage_weight_by_side[side]),
+                    action_damage_weight=float(action_weight_by_side[side]))
         ch = JointChoice()
         fill_choice(ch, acts)
         rc = sim.step(st, ch)
@@ -351,6 +384,9 @@ def main():
                     choices=("model", "damage", "blend"))
     ap.add_argument("--a-damage-weight", type=float, default=2.0)
     ap.add_argument("--b-damage-weight", type=float, default=2.0)
+    ap.add_argument("--a-action-weight", type=float, default=0.0,
+                    help="OTS move 候選 logit 加 action_weight×傷害分數")
+    ap.add_argument("--b-action-weight", type=float, default=0.0)
     args = ap.parse_args()
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -414,6 +450,8 @@ def main():
                     tmodes = (args.a_target_mode, "model")
                     tweights = (args.a_damage_weight,
                                 args.b_damage_weight)
+                    aweights = (args.a_action_weight,
+                                args.b_action_weight)
                 elif a_side == 0:
                     sess_by_side = {0: sa, 1: sb}
                     a_side_eff = 0
@@ -421,6 +459,8 @@ def main():
                     tmodes = (args.a_target_mode, args.b_target_mode)
                     tweights = (args.a_damage_weight,
                                 args.b_damage_weight)
+                    aweights = (args.a_action_weight,
+                                args.b_action_weight)
                 else:
                     sess_by_side = {0: sb, 1: sa}
                     a_side_eff = 1
@@ -428,15 +468,18 @@ def main():
                     tmodes = (args.b_target_mode, args.a_target_mode)
                     tweights = (args.b_damage_weight,
                                 args.a_damage_weight)
+                    aweights = (args.b_action_weight,
+                                args.a_action_weight)
                 configs.append((t0, t1, leads, sess_by_side, a_side_eff,
-                                biases, tmodes, tweights))
+                                biases, tmodes, tweights, aweights))
             for (t0, t1, leads, sess_by_side, a_side, biases,
-                 tmodes, tweights) in configs:
+                 tmodes, tweights, aweights) in configs:
                 w = run_game(sim, t0, t1, leads, seed, sess_by_side,
                              bool(args.ots), mt, rng,
                              bias_by_side=biases,
                              target_mode_by_side=tmodes,
-                             damage_weight_by_side=tweights)
+                             damage_weight_by_side=tweights,
+                             action_weight_by_side=aweights)
                 if w == -1:
                     draws += 1
                 elif w == a_side:

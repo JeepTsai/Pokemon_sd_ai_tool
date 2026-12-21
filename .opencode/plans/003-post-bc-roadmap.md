@@ -101,8 +101,10 @@
   （seed 401；seed 402 另驗 59.5%，兩 seed 合計 252/400＝**63.0%**）；
   純 damage 僅 22%（棄用）。推薦 blend W=1.0，已加入 `deploy/eval/eval_meta.py`
   （`--a-target-mode blend --a-damage-weight 1.0`）；待移植到正式推論端。
-  下一輪：把淺層搜尋擴展到 move 候選／聯合動作（須 ablation 證實增益）、
-  更多 meta 池測試；Phase 2.6 工具延後。
+  move 候選重排 ablation（`--a-action-weight` 0.05/0.1/0.2/0.5）：51/47/53/49%
+  → 無增益（v27 damage features 已涵蓋），維持 action weight 0。下一輪：
+  CTS 觀察值版目標重排（不洩漏未揭示配置）、聯合動作搜尋、正式推論端移植；
+  Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

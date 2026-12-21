@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜move 候選 1-ply 傷害重排 ablation：無增益（維持 target 重排）
+
+- **方法**：`deploy/eval/eval_meta.py` 加 `--a/b-action-weight`：OTS 下對合法 move 候選 `action_logit + W×best_target_damage_score`（取最佳敵方 active 目標的 C 傷害分數；switch/非攻擊招式不加分），兩側都啟用 target blend W=1.0 作為共同基礎。
+- **結果（同模型 v27，OTS meta 池 437 隊，25 matchups＝100 場，seed 501）**：
+  - A action weight 0.05 → 51%、0.1 → 47%、0.2 → 53%、0.5 → 49%（皆在抽樣誤差內）。
+  - 結論：v27 已把 C damage features 納入 move 打分，額外 action-level 傷害重排無增益 → 不採用，維持 `action_weight=0`；有效搜尋僅保留 target blend W=1.0。
+- **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **待辦**：CTS 觀察值版目標重排（只使用 encode 可見資訊，避免 CTS 洩漏）、聯合動作搜尋、正式推論端移植；Phase 2.6 工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜1-ply 目標重排（blend W=1.0）第二 seed 複驗：59.5%，合計 63.0%
 
 - **複驗（同模型 v27，OTS meta 池 437 隊，ONNX greedy）**：seed 402、50 matchups（200 場）A（`--a-target-mode blend --a-damage-weight 1.0`）vs B（純 target head）：**59.5%**（119 勝 79 負 2 和）。

@@ -36,5 +36,9 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     1.0 另 seed 402→**59.5%**（119–79–2；兩 seed 合計 252/400＝**63.0%**）；
     25 matchups：weight 0.5→73%、2.0→66%；純 `damage` 僅 22%（不採用）。
     → 推薦 `blend` weight 1.0。
+  - **move 候選重排 ablation（`--a-action-weight`）**：兩側都用 target
+    blend W=1.0 下，A 再加 `action_logit + W×best_target_damage_score`；
+    W=0.05/0.1/0.2/0.5 → 51%/47%/53%/49%（25 matchups，seed 501）→
+    無增益（v27 已有 damage features，move 選擇已足夠），維持 action weight 0。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。
