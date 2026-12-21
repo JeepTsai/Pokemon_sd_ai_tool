@@ -454,7 +454,8 @@ STATUS_MOVE_EFFECT_HAZARD    = 17   # M3d-2 批六三：foeSide hazard（addSide
 PROTECT_VARIANTS = {"protect": 0, "spikyshield": 1, "banefulbunker": 2,
                     "burningbulwark": 3, "silktrap": 4, "kingsshield": 5}
 SIDE_COND_VARIANTS = {"tailwind": 0, "reflect": 1, "lightscreen": 2,
-                      "auroraveil": 3, "safeguard": 4, "mist": 5}
+                      "auroraveil": 3, "safeguard": 4, "mist": 5,
+                      "wideguard": 6, "quickguard": 7}
 FIELD_COND_VARIANTS = {"trickroom": 0}
 # M3d-2 批六三：foeSide hazard（層數語意＝SideState.hazard_flags；
 # stickyweb 無 mustpressure → getMoveTargets 之 foeSide 壓力例外適用）

@@ -5,6 +5,31 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜C 模擬器 M3g：Wide Guard／Quick Guard（side_turn_flags）＋c-sim-verifier 複驗（B1/N1 修正）
+
+- **問題**：`build_static_db.py` 的 `SIDE_COND_VARIANTS` 未收 `wideguard/quickguard`（effect_id 落回 0），`turn.c` 未讀寫既有 `SideState.side_turn_flags`，導致 Wide Guard/Quick Guard 在離線模擬／selfplay 完全無效；live 天梯對 Grimmsnarl+Pelipper/Archaludon Wide Guard 隊時 policy 反覆選散開招（且 live log 中 Wide Guard 擋招後 SIM 仍以為有效）。
+- **實作**：
+  - `data/scripts/build_static_db.py`：`SIDE_COND_VARIANTS` 新增 `"wideguard": 6, "quickguard": 7`（MoveEntry 28B/schema 2 不變）；重建 `data/static/staticdb.bin`（93768B，sha256 `309bed97…`）與 manifest。
+  - `sim/src/turn.c`：
+    - `exec_move_damage` prepare：variant 6/7 檢查 `will_act_after`（onTry `queue.willAct()`；無 StallMove 機率檢定）。
+    - 階段 1 TryHit：先於 Protect family 檢查 `s->sides[tgt.side].side_turn_flags`；Wide Guard 擋 `TARGET_ALL_ADJACENT`/`TARGET_ALL_ADJACENT_FOES`，Quick Guard 擋 `resolve_priority_x10(s, attacker, mv) > 1`（effective priority）；兩者均用 `protect_blocks_move(mv, 0)`（checkMoveBypassesProtect 預設 blockStatus=true）；被擋目標 `alive[i]=0`，不進 accuracy/傷害/PRNG。
+    - MOVE_EFFECT_SIDE variant 6/7：設定 `SIDE_TURN_WIDEGUARD`/`QUICKGUARD`，成功後更新 attacker `protect_streak`（stall counter=3/×3，同 Protect onHit 編碼）。依複驗 B1：同側重複使用時保留原 flag、**不判 eff_ok=0**、照樣加 stall（vendor: addSideCondition false 但 onHitSide 仍成功 → combineResults(false,true)=true）。
+    - `resolve_priority_x10`：補 Triage（`MOVE_FLAG_HEAL` +3）與 Grassy Glide（Grassy Terrain + grounded +1），讓 Quick Guard 判定與 Showdown effective priority 一致（複驗 N1）。
+    - `residual_step` 尾端清除兩側 `side_turn_flags`（duration 1）。
+  - `sim/tests/test_api.c` 新增 §7（12 checks）：Wide Guard 擋 Surf 雙目標、己方隊友仍受傷、flags 清除/stall=1、Quick Guard 擋 Fake Out、Wide Guard 不擋單體 Body Slam、Quick Guard 不擋 priority 0 Body Slam、同側兩隻重複 Wide Guard 兩隻都 stall=1 不失敗。
+- **驗證**：
+  - `cd sim && mingw32-make -B test`：test_staticdb 189、test_damage 409/13056、test_turn 12558、multiturn 19678、test_api **PASS=115 FAIL=0**、test_encode 63；rollout 指紋維持 `0x6A1B5E42`。
+  - `mingw32-make sanitize-trap` PASS、`mingw32-make dll` 0 warning、`python bindings/test_bindings.py` PASS=26（指紋一致）。
+  - 資料管線回歸：`test_replay_to_sim.py` 20 OK、`test_build_bc_dataset.py` 6 OK、`test_showdown_client.py` 9 OK；wideguard live replay 重跑 status ok、resync revive 警告減少（抽樣 1 筆 turn4/5 revives → 僅 turn7）。
+  - **c-sim-verifier 首次複驗**：核心功能 PASS、錨定 oracle 11 情境多數一致、bench 1T 12,012／4T 32,680／8T 60,060 games/s；抓到 B1（同側重複 guard 少 stall/誤判失敗）與 N1（Quick Guard 漏 Triage/Grassy Glide effective priority）→ 已修並加測。
+  - **c-sim-verifier 第二次複驗 PASS（無新回歸）**：B1 探針 A0/A1 皆 `n=1 turns=1 flags=0`（與 oracle 兩隻 stall counter=3 一致）；N1 探針 Triage Draining Kiss 與 Grassy Terrain Grassy Glide 都被 Quick Guard 擋、無地形 Grassy Glide 正常命中；`make test` 全 PASS（api 115、rollout 指紋 `6a1b5e42`）、`sanitize-trap` PASS、bindings 26 PASS、bench 1T 10,977／4T 34,843／8T 57,471 games/s（無回歸）。
+  - 殘留非阻斷 N 級（記入待辦）：N2 HitProtect/bypass（Unseen Fist/Piercing Drill/Feint breaksProtect 尚未建模）、N3 尚無 generator oracle guard 案例與 `Sld` dump side_turn_flags、N4 `sim_damage_preview` 不計 guard（與不計 Protect 一致）、N1 殘留（Prankster/Gale Wings/Triage 未檢查特性被抑制如 Neutralizing Gas）。
+- **變更檔案**：`data/scripts/build_static_db.py`、`data/static/staticdb.bin`、`data/static/manifest.json`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.okf/{lessons-coding-c,map-sim-engine,oracle-notes}.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：live client 已用新 sim.dll（舊 background team382 8 場 loop 剩餘 2 場中止；已收 6 場 2–4）；若要讓 policy 學會利用 guard 時機，需用新 staticdb/sim 重跑 BC/selfplay 或 SP-aware PPO；N2 bypass 與 N3 generator 案例列後續。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜更正：Ditto/Transform/Imposter 已於 M3f 實作；Illusion `|replace|` 資料管線已修
 
 - **更正前條（`34a60c5`）**：前條把 Illusion/Zoroark 列為「已知未支援」不精確，也漏記 Ditto/Transform/Imposter 已完成；正確現況：

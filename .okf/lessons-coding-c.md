@@ -178,3 +178,19 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
     （2×7+3×7+4×3+5×3=62 / 20 = 31/10），勿憑印象寫 19/6——
     已用 Icicle Spear 對 Archaludon 探針錨定（mean 40）。
     另確認唯讀性：呼叫前後 BattleState 1632B 逐 byte 相同、PRNG 零消耗。
+
+## §9 效果失敗語意不等於招式失敗（M3g B1，2026-12-21）
+
+- **發生過（c-sim-verifier B1）**：Wide Guard/Quick Guard 同側同回合第二發，
+  C 初版見 `side_turn_flags` 已設就 `eff_ok=0` 並跳過 `protect_streak`
+  更新。Showdown oracle：`addSideCondition` 回 false 但 `onHitSide` 仍
+  獨立執行 `addVolatile('stall')` 成功 → `combineResults(false, true) = true`
+  → **無 `-fail`、招式算成功、第二隻也取得 stall**（影響之後 Protect/guard
+  的成功率與 PRNG 串流）。
+- **規則**：有 `sideCondition` + `onHitSide`（或任何效果 A 失敗但 B 成功）時，
+  不可把其中一個 false 當整招失敗；先逐效果算結果再 combine。另 guard 的
+  `onTry = queue.willAct()`：**若為本回合最後一個 action 會合法失敗**
+  （不設 condition、不加 stall）——寫測試時要安排後續敵方 action，否則
+  會誤測成「重複失敗」。Quick Guard 的 `move.priority > 0.1` 必須用
+  effective priority（Prankster/Gale Wings/Triage/Grassy Glide 都要在
+  `resolve_priority_x10` 內），不能用排序欄位（含 fractional）或裸 move 值。

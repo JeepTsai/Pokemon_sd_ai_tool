@@ -857,7 +857,162 @@ int main(int argc, char** argv) {
     }
 
     /* ------------------------------------------------------------------ */
-    section("7. shutdown 後拒用與可重 init");
+    section("7. Wide Guard / Quick Guard（M3g；vendor moves.ts condition）");
+    /* ------------------------------------------------------------------ */
+    {
+        /* custom teams：
+         * A: Garchomp（Wide Guard, Quick Guard, Protect, Earthquake）
+         *    Snorlax（Wide Guard, Body Slam, Protect, Earthquake）
+         * B: Archaludon（Surf, Thunderbolt, Crunch, Protect）
+         *    Snorlax（Fake Out, Body Slam, Protect, Earthquake） */
+        MonConfig ga_g[TEAM_SIZE];
+        MonConfig gb_g[TEAM_SIZE];
+        memset(ga_g, 0, sizeof(ga_g));
+        memset(gb_g, 0, sizeof(gb_g));
+        ga_g[0] = (MonConfig)API_MON(445u, 24u, 485u, 517u, 182u, 89u);
+        ga_g[1] = (MonConfig)API_MON(143u, 47u, 485u, 34u, 182u, 89u);
+        gb_g[0] = (MonConfig)API_MON(1018u, 5u, 57u, 85u, 258u, 182u);
+        gb_g[1] = (MonConfig)API_MON(143u, 47u, 268u, 34u, 182u, 89u);
+        const int leads_g[4] = {0, 1, 0, 1};
+
+        /* (1) Wide Guard：Surf（allAdjacent spread）打 A 側應全擋、打到自己
+         * 隊友仍有效；side_turn_flags 回合末清除；成功後 stall 計數 +1。 */
+        BattleState gs;
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D1u, &gs);
+        check(rc == SIM_OK, "Wide Guard reset == 0，實得 %d", rc);
+        uint16_t a0_hp = gs.mons[0][0].hp;
+        uint16_t a1_hp = gs.mons[0][1].hp;
+        uint16_t b1_hp = gs.mons[1][1].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;    /* Wide Guard */
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 0u;    /* Surf (allAdjacent) */
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        check(rc == 0 && gs.mons[0][0].hp == a0_hp &&
+                  gs.mons[0][1].hp == a1_hp,
+              "Wide Guard 擋下 Surf 對 A 側雙目標（A hp %u/%u -> %u/%u）",
+              (unsigned)a0_hp, (unsigned)a1_hp,
+              (unsigned)gs.mons[0][0].hp, (unsigned)gs.mons[0][1].hp);
+        check(gs.mons[1][1].hp < b1_hp,
+              "Surf 仍對自己隊友 B1 造成傷害（hp %u -> %u）",
+              (unsigned)b1_hp, (unsigned)gs.mons[1][1].hp);
+        check(gs.sides[0].side_turn_flags == 0u &&
+                  (gs.mons[0][0].vol.protect_streak & 0x07u) == 1u,
+              "side_turn_flags 回合末清除=0、Wide Guard stall 計數=1"
+              "（flags=%u streak=%u）",
+              (unsigned)gs.sides[0].side_turn_flags,
+              (unsigned)(gs.mons[0][0].vol.protect_streak & 0x07u));
+
+        /* (2) Quick Guard：Fake Out（priority +3）被 A 側 Quick Guard 擋下 */
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D2u, &gs);
+        check(rc == SIM_OK, "Quick Guard reset == 0，實得 %d", rc);
+        uint16_t qt_a1_hp = gs.mons[0][1].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 1u;    /* Quick Guard */
+            cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][1].move_slot = 0u;    /* Fake Out */
+            cj.act[1][1].target_side = 0u;
+            cj.act[1][1].target_slot = 1u;
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        check(rc == 0 && gs.mons[0][1].hp == qt_a1_hp,
+              "Quick Guard 擋下 Fake Out（A1 hp %u -> %u）",
+              (unsigned)qt_a1_hp, (unsigned)gs.mons[0][1].hp);
+
+        /* (3) Wide Guard 不擋單體招（Tackle 仍應造成傷害） */
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D3u, &gs);
+        check(rc == SIM_OK, "Wide Guard single-target reset == 0，實得 %d",
+              rc);
+        uint16_t st_a0_hp = gs.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;    /* Wide Guard */
+            cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][1].move_slot = 1u;    /* Body Slam */
+            cj.act[1][1].target_side = 0u;
+            cj.act[1][1].target_slot = 0u;
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        check(rc == 0 && gs.mons[0][0].hp < st_a0_hp,
+              "Wide Guard 不擋單體 Body Slam（A0 hp %u -> %u）",
+              (unsigned)st_a0_hp, (unsigned)gs.mons[0][0].hp);
+
+        /* (4) Quick Guard 不擋 priority 0 單體招（Body Slam 應受傷） */
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D4u, &gs);
+        check(rc == SIM_OK, "Quick Guard single-target reset == 0，實得 %d",
+              rc);
+        uint16_t qs_a0_hp = gs.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 1u;    /* Quick Guard */
+            cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][1].move_slot = 1u;    /* Body Slam (priority 0) */
+            cj.act[1][1].target_side = 0u;
+            cj.act[1][1].target_slot = 0u;
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        check(rc == 0 && gs.mons[0][0].hp < qs_a0_hp,
+              "Quick Guard 不擋 priority 0 的 Body Slam（A0 hp %u -> %u）",
+              (unsigned)qs_a0_hp, (unsigned)gs.mons[0][0].hp);
+
+        /* (5) 複驗 B1：同側兩隻同回合 Wide Guard → 兩隻都取得 stall
+         * （第二發 addSideCondition=false 但 onHitSide 仍 addVolatile）；
+         * 不可把第二發當失敗、也不可跳過第二隻 protect_streak。 */
+        rc = sim_reset(ga_g, gb_g, leads_g, 0x6A6D5u, &gs);
+        check(rc == SIM_OK, "duplicate Wide Guard reset == 0，實得 %d", rc);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;    /* Wide Guard */
+            cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][1].move_slot = 0u;    /* Wide Guard */
+            /* 需要後面還有 action，否則第二發 guard 的 queue.willAct()=null
+             * 會依 Showdown 規則直接失敗（不進 onHitSide）。 */
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 1u;    /* Thunderbolt（priority 0） */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 0u;
+            rc = sim_step(&gs, &cj, NULL);
+        }
+        check(rc == 0 &&
+                  (gs.mons[0][0].vol.protect_streak & 0x07u) == 1u &&
+                  (gs.mons[0][1].vol.protect_streak & 0x07u) == 1u &&
+                  gs.sides[0].side_turn_flags == 0u,
+              "同側重複 Wide Guard：兩隻都計 stall=1、不失敗（streak %u/%u flags=%u）",
+              (unsigned)(gs.mons[0][0].vol.protect_streak & 0x07u),
+              (unsigned)(gs.mons[0][1].vol.protect_streak & 0x07u),
+              (unsigned)gs.sides[0].side_turn_flags);
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("8. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();
     check(sim_db() == NULL && sim_ruleset_active() == 0, "shutdown 清空 handle");

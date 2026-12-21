@@ -467,6 +467,33 @@ C 端對齊點：`turn_step` 尾段（turn++ → active_turns++，fainted skip�
   ModifyAccuracy 同速平手初始序為 [target Bright Powder, source Wide Lens]：
   shuffle nx==0 不交換（target 先）、nx==1 交換（source 先）。
 
+## §6b Wide Guard／Quick Guard（M3g；2026-12-21 vendor 對照＋Node oracle）
+
+- **基本**（`dist/data/moves.js` wideguard/quickguard）：priority **3**、
+  target **allySide**、sideCondition duration **1**（回合末清除）、
+  `onTry() { return !!this.queue.willAct(); }`（若為本回合最後一個 action
+  → 失敗）、`onHitSide(source)` 無條件 `source.addVolatile('stall')`
+  （counter=3；onRestart ×3；guard 本身不受 StallMove 機率檢定，連續使用
+  仍成功；但會讓之後 Protect/guard 的 stall 計數增加）。
+- **同側同回合兩隻都 Wide/Quick Guard（複驗 B1）**：`addSideCondition`
+  對已存在且無 onSideRestart 的 condition 回 false，但 `onHitSide` 仍執行
+  且 `addVolatile('stall')` 成功 → `combineResults(false, true)=true`：
+  **不 `-fail`、兩隻使用者都得到 stall**；C 必須保留原 flag、不設
+  eff_ok=0、且照樣更新 protect_streak。
+- **Wide Guard 擋招**：只擋 `move.target === 'allAdjacent'` 或
+  `'allAdjacentFoes'` 的招式；`checkMoveBypassesProtect(..., blockStatus=true)`
+  需 `move.flags.protect`（Feint 等 breaksProtect/Unseen Fist/Piercing Drill
+  為另一條 bypass 路徑，C 尚未建模——N2 known gap）。己方 Wide Guard 也會擋
+  己方散開招打自己人；guard 檢查（onTryHitPriority 4）先於 Protect family
+  （3），故不會觸發 Spiky Shield 等接觸反傷。
+- **Quick Guard 擋招**：條件 `move.priority > 0.1`，使用 **effective
+  priority**（含 Prankster/Gale Wings/Triage/Grassy Glide 在 Grassy Terrain
+  的 onModifyPriority 加成；不含 Quick Claw/Custap 等 fractional priority）；
+  不擋 priority 0 的單體招，也不擋 Prankster 的 allySide 招（無 protect flag）。
+- **PRNG**：被 guard 擋下的目標在 `hitStepTryHitEvent` 就 filtered，後續
+  accuracy/多擊骰不消耗；guard 成功或失敗本身亦不擲骰。C side_turn_flags
+  由 `residual_step` 尾端清除。
+
 ## §7 工具陷阱（Windows）
 
 - PowerShell 管道讀中文檔 → 亂碼，**不可**據此判斷檔案損毀

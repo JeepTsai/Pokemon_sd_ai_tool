@@ -135,22 +135,33 @@ static void queue_insert_window(BattleState* s, TurnQueue* q, const TurnAction* 
 /* priority / fractional 事件（M3a 子集）                                      */
 /* ------------------------------------------------------------------------- */
 
+static int mon_grounded(const MonState* mon);
+
 /* ModifyPriority（runEvent 層）：回傳 x10 整數。 */
 static int32_t resolve_priority_x10(const BattleState* s, const MonState* mon,
                                     const MoveEntry* mv) {
-    (void)s;
     /* priority = 基礎招式表值（battle.ts getActionSpeed 註解：取表值避免重複疊加）。 */
     int32_t prio = (int32_t)mv->priority * 10;
     /* ability ModifyPriority（subOrder 7；M3a 子集）：
-     * Prankster：變化技 +1；Gale Wings：HP 全滿且飛行系招式 +1。 */
+     * Prankster：變化技 +1；Gale Wings：HP 全滿且飛行系招式 +1；
+     * Triage：flags.heal 招式 +3（vendor abilities.ts Triage）。 */
     if (mon->current_ability_id == ABILITY_PRANKSTER &&
         mv->category == CATEGORY_STATUS) {
         prio += 10;
     } else if (mon->current_ability_id == ABILITY_GALEWINGS &&
                mon->hp == mon->max_hp && mv->type == TYPE_FLYING) {
         prio += 10;
+    } else if (mon->current_ability_id == ABILITY_TRIAGE &&
+               (mv->effect_flags & MOVE_FLAG_HEAL) != 0u) {
+        prio += 30;
     }
-    /* move-level singleEvent（Grassy Glide 等）：M3b 補。 */
+    /* move-level singleEvent（Grassy Glide：Grassy Terrain + grounded → +1；
+     * vendored dist/data/moves.js onModifyPriority）。Quick Guard 以
+     * effective priority 判定，故需與排序值一致（複驗 N1）。 */
+    if (mv->move_id == MOVE_GRASSYGLIDE &&
+        s->field.terrain == TERRAIN_GRASSY && mon_grounded(mon)) {
+        prio += 10;
+    }
     return prio;
 }
 
@@ -2645,6 +2656,16 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             }
         }
     }
+    /* Wide Guard / Quick Guard（vendor data/moves.ts: wideguard/quickguard）：
+     * onTry = !!queue.willAct()（同 Protect 的 willAct 檢查，但沒有
+     * onPrepareHit/StallMove 的機率檢定——連續使用仍成功；成功後 onHitSide
+     * 才 addVolatile('stall')）。extra side variant: 6=wideguard 7=quickguard */
+    if (mv->effect_id == MOVE_EFFECT_SIDE &&
+        ((mv->secondary_arg & 0x07u) == 6u ||
+         (mv->secondary_arg & 0x07u) == 7u) &&
+        !will_act_after) {
+        return;
+    }
 
     /* --- hitStepTryHitEvent → hitStepTypeImmunity → hitStepTryImmunity →
      * hitStepAccuracy：四階段逐目標（複驗員 B2：引擎各 step 皆「先跑完全部
@@ -2661,6 +2682,31 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     for (int i = 0; !foe_side_move && i < n_tgts; i++) {   /* 突變自查 c 還原 */
         if (!alive[i]) continue;
         MonState* target = tgts[i].mon;
+        /* Wide Guard / Quick Guard（side_turn_flags；vendor data/moves.ts:
+         * wideguard/quickguard condition onTryHitPriority 4，高於守住家族
+         * priority 3 → 先於 Protect 檢查）：
+         *   Wide Guard：只擋 target allAdjacent / allAdjacentFoes 的散開招；
+         *   Quick Guard：擋 effective priority > 0.1（含 Prankster/Gale
+         *   Wings 加成；不含 fractional priority/Quick Claw）。
+         * 兩者都用 checkMoveBypassesProtect 的預設 blockStatus=true：
+         * 需 move.flags.protect；無此 flag 的招式（如 Feint 之外未建模者）
+         * 不擋。擋下時 TryHit 回 NOT_FAIL：不進 accuracy/傷害次要效果。 */
+        {
+            const uint8_t gflags = s->sides[tgts[i].side].side_turn_flags;
+            if (gflags != 0u && protect_blocks_move(mv, 0u)) {
+                if ((gflags & SIDE_TURN_WIDEGUARD) != 0u &&
+                    (mv->target == TARGET_ALL_ADJACENT ||
+                     mv->target == TARGET_ALL_ADJACENT_FOES)) {
+                    alive[i] = 0;
+                    continue;
+                }
+                if ((gflags & SIDE_TURN_QUICKGUARD) != 0u &&
+                    resolve_priority_x10(s, attacker, mv) > 1) {
+                    alive[i] = 0;
+                    continue;
+                }
+            }
+        }
         /* TryHit 事件（守住家族攔截；onTryHitPriority 3）——
          * 不分敵我（Showdown onTryHit 不檢查來源陣營——N3）；self 目標之
          * own volatile 於本回合尚未設立（攔截先於 effect dispatch）→ 不自擋。 */
@@ -3184,8 +3230,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 case 5u: slot_ptr = &sd->mist_turns; break;
                 default: break;
                 }
+                const uint8_t side_var = mv->secondary_arg & 0x07u;
                 if (slot_ptr != NULL) {
-                    const uint8_t side_var = mv->secondary_arg & 0x07u;
                     if (side_var == 3u && s->field.weather != WEATHER_SNOW) {
                         /* Aurora Veil onTry：field.isWeather(['hail','snowscape'])
                          * — 無雪 → Try 失敗（PP 已扣、無效果） */
@@ -3201,6 +3247,24 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                         }
                         *slot_ptr = dur;
                     }
+                } else if (side_var == 6u || side_var == 7u) {
+                    /* Wide Guard(6) / Quick Guard(7)：Side.addSideCondition
+                     * duration 1；同側已有 → 失敗。成功後 onHitSide
+                     * source.addVolatile('stall') → protect_streak 計數 ++
+                     * （與 Protect onHit 同編碼：n<6?+1:6 | 2<<4；但 guard
+                     * 不在 onPrepareHit 檢定 StallMove，故連續使用仍成功）。 */
+                    /* 複驗 B1（2026-12-21）：addSideCondition 失敗（同側已
+                     * 有 guard）仍會執行 onHitSide → addVolatile('stall')
+                     * 成功；combineResults(false, true)=true → 招式不算失敗。
+                     * 因此重複使用時保留原 flag、照樣更新 protect_streak。 */
+                    const uint8_t gflag = (side_var == 6u)
+                        ? SIDE_TURN_WIDEGUARD : SIDE_TURN_QUICKGUARD;
+                    if ((sd->side_turn_flags & gflag) == 0u) {
+                        sd->side_turn_flags |= gflag;
+                    }
+                    const int n = attacker->vol.protect_streak & 0x07u;
+                    attacker->vol.protect_streak =
+                        (uint8_t)(((n < 6) ? (n + 1) : 6) | (2u << 4));
                 }
             } else if (eid == MOVE_EFFECT_FIELD) {
                 /* addPseudoWeather：已存在且有 onFieldRestart → 執行 restart
@@ -4164,6 +4228,11 @@ static void residual_step(BattleState* s, const StaticDB* db,
             continue;
         }
     }
+    /* Wide Guard / Quick Guard sideCondition duration 1（vendor moves.ts
+     * condition duration: 1）：回合末 residual 清除（於所有行動後、下一次
+     * 回合決策前；無 PRNG、不改變既有案例）。 */
+    s->sides[0].side_turn_flags = 0u;
+    s->sides[1].side_turn_flags = 0u;
 }
 
 static void trace_snapshot(const BattleState* s, const TurnQueue* q, TurnTrace* trace) {
