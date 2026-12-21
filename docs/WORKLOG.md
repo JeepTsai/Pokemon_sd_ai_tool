@@ -25,7 +25,7 @@
 - watcher 最新一輪下載 52 場（全為 showteam=0 CTS；不重複既有索引）。
 - 下一步：建立 rare ally-trigger / 卡場 / Protect 預測的 scenario 訓練資料或合成資料並重訓 v37；補 cross_team_eval（多隊 holdout、OTS/CTS 分隊）與 decision_audit_categories；不把單一 replay acc 當唯一 gate。
 - **變更檔案**：`data/scripts/rare_tactic_eval.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`fb863d0`（本批；backfill 於下一 commit）
 
 ---
 
