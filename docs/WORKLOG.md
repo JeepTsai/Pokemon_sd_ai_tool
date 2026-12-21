@@ -15,7 +15,7 @@
 - **訓練（`training/bc/train_bc.py`）**：`ModelConfig.damage_features` / CLI `--damage-features`（需 `--move-features` 與資料集含 move_damage）；BcDataset 讀選填欄位並納入指紋；forward 新增選填 `move_damage`；pointer head 由 move_damage 衍生 10 維/Foe（expected capped damage、overkill 飽和、KO 機率、log mean 傷害、hit_pct）餵入 `move_feat_proj`（in_dim 18→28）；舊 v21 checkpoint 仍可載入。
 - **評估（`deploy/eval/eval_meta.py`）**：偵測 ONNX 輸入是否含 `move_damage`，需要時呼叫 `sim.move_damage_features`（OTS 真實狀態；CTS 零向量）。
 - **進行中**：v27（v21 設定＋`--damage-features`，33,948 move_damage 資料集）已推 Kaggle 訓練；待結果後匯出 ONNX、meta 池對戰 v21 並比較。
-- **Commit**：`待填`
+- **Commit**：`8e96132`。
 
 ---
 
