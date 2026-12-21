@@ -216,3 +216,6 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
 - AGENTS.md 硬性鐵則 #7 + 「通用決策與戰術泛化驗收指標」：模型需對任意合法隊伍與戰術（含 ally 互打點火、Weakness Policy/Justified、主動擊殺卡場隊友換更快後排、Last Respects、Protect/switch 預測等）都能思考，不得用 whitelist/if 枚舉。
 - 所有合法目標/動作保留候選；heuristic 只作機制防呆；不得用 friendly-fire damage 鼓勵或硬禁 ally target。每版 policy 必須回報 fresh_human_replay_acc、cross_team_eval（分隊/holdout/OTS-CTS）、tactic_matrix_pass_rate、client_health、decision_audit_categories；commit 前跑 Generalization Checklist。
 - 收到使用者糾正或 bug：自行抽象成通用 scenario + OKF + test/訓練資料，不得只修單一例子或等使用者提醒。
+
+- **Top 500 標準／稀有不等於可忽略**：低頻但高手會用的戰術（點火/WP、主動犧牲換位、雙守住破局、Last Respects、Protect/switch 預測等）必須進 tactic matrix、training data、
+are_tactic_recall 指標；不得以「很少遇到」或省事 fallback 忽略，也不得被整體 action_acc 平均掩蓋。

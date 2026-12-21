@@ -14,7 +14,7 @@
   - `docs/PLAN.md` §7.1、`.okf/lessons-process.md` §12 同步。
 - 下一步方針：不靠枚舉式 heuristic；稀有戰術以 scenario/training data/aux target-value 學習＋推論端 value/1-ply/expectimax search 覆蓋，模型需在 tactic matrix 與 rare_tactic_recall 上達標才算 Top 500 候選。
 - **變更檔案**：`AGENTS.md`、`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：63598e7（本批）
 
 ---
 

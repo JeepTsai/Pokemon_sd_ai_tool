@@ -118,3 +118,10 @@
   4. client_health（invalid choice/error_retry/default/mirror fail 應為 0）
   5. decision_audit_categories（friendly fire/fakeout/target/protect/switch/mega 偏差）
 - **自檢**：commit 前按 AGENTS.md Generalization Checklist；收到回饋或 bug 時自行抽象成 scenario/OKF/training data，不等使用者再提醒。
+
+
+### 7.2 Top 500 稀有戰術標準
+
+- 低頻但高手會用的戰術（點火/WP、主動犧牲換位、雙守住/Wide Guard 破局、Last Respects、Protect/switch 預測等）不得忽略；必須有 scenario 測試、訓練資料與 
+are_tactic_recall 指標，不得被整體 action_acc 平均掩蓋。
+- 不得用省事 fallback／枚舉 whitelist 省略；由一般狀態特徵、模型 target/action/value 學習與 value/1-ply/expectimax 搜尋覆蓋。
