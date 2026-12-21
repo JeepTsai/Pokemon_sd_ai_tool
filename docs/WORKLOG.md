@@ -18,7 +18,7 @@
 - **驗證**：`mingw32-make -B test` 全 PASS（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 118、encode 63；rollout 指紋 `0x6A1B5E42`）；`sanitize-trap` PASS；`dll` 0 warning；`test_bindings` 26 PASS；資料管線 `test_replay_to_sim` 20、`test_build_bc_dataset` 6、`test_showdown_client` 9 全 PASS。**c-sim-verifier 複驗 B2 PASS**：Unseen Fist Crunch prot=11/free=43 ratio 0.256、Piercing Drill 10/43、Breaking Swipe 進 Wide Guard per-target ratio 0.250、單體招遇 Quick Guard/Feint 不套 0.25、Punching Glove+Bullet Punch 被擋（N2a）；殘留 N 級 N2b/N2c/N2d/N3/N4 已記入待辦。
 - **待辦 / 風險**：Phantom Force／Shadow Force 的 charge／semi-invulnerable 兩回合路徑仍未建模（只完成 breaksProtect 命中後效果）；N2b Obstruct/Crafty Shield/Mat Block 未建模、N2d Neutralizing Gas 未建模（既有）；N3 generator oracle 案例與 `sim_damage_preview` 仍待後續。
 - **變更檔案**：`data/scripts/{extract_showdown_dex.mjs,build_static_db.py}`、`data/raw/showdown_dex.json(.sha256)`、`data/static/{staticdb.bin,manifest.json}`、`sim/include/{staticdb.h,damage.h}`、`sim/src/{turn.c,damage.c}`、`sim/tests/test_api.c`、`.okf/{oracle-notes,map-sim-engine,lessons-coding-c}.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填。
+- **Commit**：`22dcc60`。
 
 ---
 
