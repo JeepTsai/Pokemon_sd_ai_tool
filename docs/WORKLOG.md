@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜AWR v2（v31 tech40 自對戰）human val 升但 meta/tech gate 下降 → 不採用，維持 v31
+
+- **資料／訓練**：以 v31 ONNX 生成 tech 40% 自對戰（OTS 500 場：10,036 rows、24.1s、20.8 games/s；CTS 500 場：16,384 rows、35.5s、14.1 games/s），勝方 13,130 rows；合併 human aux 33,948＝`awr_v2.npz` 47,078 樣本；從 v31 初始化、KL-to-v31 0.5、lr 1e-4、4 epochs（1,880 steps，train loss 2.190）。Kaggle kernel 3 COMPLETE；ONNX `output_awr2/bc_v11.onnx`（4,227,375B）。
+- **Human val（vs v31）**：AWR2 all **0.5648**（CTS 0.5998／OTS **0.4436**）、target 0.5088、value **0.6462**（v31：0.5622／0.6003／0.4305、0.4926、0.6302）→ 指標再升。
+- **Promotion gate（vs v31）**：
+  - Meta 池 50 matchups（200 場/模式、雙側 obs_blend）：**CTS 46.5%（93–105–2）**、**OTS 51.0%（102–98）** → CTS 未過。
+  - CTS tech 池 50 matchups（300 場，seed901）：**43.0%（129–171）**（tech_wp_aj 47%／control 40%／tech_wp_aj_av 42%）→ 未過。
+  - **決策：不採用，維持 v31 checkpoint**。推測 self-play 勝方過擬合自身 policy 分佈＋與 human BC 分佈偏離，val 指標（尤其 value/target）未能反映實際對局強度。
+- **文件更新**：`.opencode/plans/004-self-play-rl.md`、`training/bc/README.md`。
+- **下一步**：不要再用同配方勝方 BC 迭代；改進方向：advantage 加權/AWR with value baseline、提高 KL 或混入舊 v30 自對戰資料、或進 Stage 3.2 PPO/league（on-policy，多 checkpoint 對手池）；socket 仍待離線 gate 全部通過後再做。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Stage 3.1 AWR v1：meta 池 OTS 55.5%／CTS 56.0% 勝 v30，升為 v31 checkpoint
 
 - **資料／訓練**：`awr_v1.npz` 50,353 樣本（human aux 33,948＋v30 self-play 勝方 16,405；`aux_mask=0` 忽略 aux move loss）；`train_bc.py` 新增 `--init-from`/`--ref-ckpt`/`--kl-coef`/`aux_mask`；修 KL NaN（非法類 `0×(-inf)` 以 `safe_bits` mask）。Kaggle `pokemon-vgc-awr-v1`：lr 1e-4、4 epochs（2,024 steps、ots-repeat 2）、KL 0.5、val-frac 0；training loss 2.325、KL 0.137、aux 0.032。

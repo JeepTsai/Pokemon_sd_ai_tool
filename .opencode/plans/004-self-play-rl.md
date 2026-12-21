@@ -113,6 +113,14 @@
   註記 tech 池混合結果；下一輪 AWR/RL 增加 tech 隊伍取樣比重與更嚴格 gate。
 - 一些可調：KL 0.5 / lr 1e-4 / self-play 勝方 16.4k＋human 33.9k；
   下一輪可調 KL、self-play repeat、加入 tech-heavy 自對戰或進入 PPO/league。
+- **AWR v2（tech40 自對戰，2026-12-21，負結果）**：以 v31 產生 tech 40% 的
+  OTS/CTS 自對戰（各 500 場；勝方 13,130 rows）＋human 33,948＝47,078 樣本，
+  從 v31 init、KL-to-v31 0.5、lr 1e-4、4 epochs（1,880 steps）。
+  Human val 再升（all 0.5648、OTS 0.4436、target 0.5088、value 0.6462），但
+  meta/tech gate 下降：CTS meta 46.5%、OTS meta 51.0%、CTS tech 43.0%
+  （tech_wp_aj 47%／control 40%／av 42%，300 場）→ **不採用，維持 v31**。
+  推測：self-play 勝方過擬合自身 policy 分佈 / 與 human BC 分佈偏離，val 指標
+  未反映實際對局強度；下一代需 advantage 加權/更強 KL 或直接進入 PPO/league。
 
 ## 7. 下一步具體工作（順序）
 

@@ -322,6 +322,10 @@ python training/bc/train_bc.py \
   0.5974／0.4206、0.5991）。Meta 池 50 matchups vs v30：OTS **55.5%**、
   CTS **56.0%**；CTS tech 池 300 場合計 ~48%（關鍵 tech_wp_aj 55%，其餘
   略低，未達統計顯著劣化）。**目前 checkpoint＝AWR1（v31）**。
+  - AWR v2（v31 tech40 自對戰勝方 13,130＋human 33,948；KL-to-v31 0.5）：
+    human val 再升（0.5648／OTS 0.4436／target 0.5088／value 0.6462），
+    但 meta 池 CTS 46.5%、OTS 51.0%、CTS tech 43.0% → 未過 gate，不採用；
+    維持 v31。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：
