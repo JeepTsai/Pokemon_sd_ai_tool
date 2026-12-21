@@ -166,6 +166,14 @@ python training/bc/train_bc.py \
     目前採用此為最佳 baseline（`checkpoints/bc_v1_mixed/best.pt`）。
   - v12 加大模型（d192/4L/6H/ff384/lr2e-4，其餘同 v11）：best epoch4 val loss 1.9101、
     acc 0.5085（CTS 0.5677／OTS 0.3144）→ 未優於 v11，容量非瓶頸，暫維持 d128/3L。
+- **最小胜率評估（2026-12-21）**：v11 `best.pt` 經 Kaggle ONNX 匯出（輸入 ids/floats/
+  is_ots，輸出 action/target/mega/tera/value），本機以 `bindings.Sim`＋onnxruntime CPU
+  跑完整雙打對局（Teams.A/B 固定隊、處理擊倒替換、套合法遮罩）：
+  - vs 合法隨機 baseline（OTS/CTS、先後手各 30 場）：**60/60 全勝**（sanity check）。
+  - head-to-head（每組 30 場、雙方各當 A/B）：v11 vs v10 → OTS 18–12、CTS 15–15
+    （合計 33–27，55%）；v11 vs v12 → OTS 17–13、CTS 19–11（合計 36–24，60%）。
+    小樣本且僅固定兩隊，但方向與 val 一致（v11 優於 v10/v12）。
+  - ONNX 由 Kaggle export kernel 產生，本機評估腳本為暫存（正式化列入 Phase 2.5）。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

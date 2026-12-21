@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜模型胜率評估打通（ONNX 匯出＋C sim/onnxruntime）；v11 vs v10/v12 head-to-head
+
+- **背景**：Phase 2.5 gate 需要可重現胜率評估（不能只看 action_acc）；在等待空檔建最小評估路徑：Kaggle CPU kernel 將 checkpoint 匯出 ONNX（輸入 ids/floats/is_ots，輸出 action/target/mega/tera/value；v11/v10/v12 皆有），本機 `bindings.Sim`＋onnxruntime CPU 跑完整雙打（Teams.A/B 固定隊、擊倒替換、合法遮罩、greedy policy）。
+- **結果**：
+  - 本機安裝 `onnxruntime`（1.19.2，加入 `requirements.txt`）。
+  - v11 ONNX vs 合法隨機 baseline（OTS/CTS × 先手/後手各 30 場）：**60/60 全勝**（僅 sanity check）。
+  - head-to-head（每組 30 場、模型輪流當 side0/1）：
+    - v11 vs v10：OTS 18–12、CTS 15–15（合計 33–27，v11 55%）。
+    - v11 vs v12：OTS 17–13、CTS 19–11（合計 36–24，v11 60%）。
+    小樣本且僅 Teams.A/B，但方向與 val 一致（v11 > v10/v12）。
+- **變更**：`requirements.txt` 加 `onnxruntime>=1.16`；`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 記錄評估結果與 Phase 2.5 待辦（正式化評估腳本、更多對手/隊伍多樣性）。ONNX 檔位於暫存 `C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_v2\`；評估腳本暫存於同層。
+- **驗證**：ONNX export kernel COMPLETE（3 個 ONNX 下載）；本機評估腳本跑完四組 h2h 與兩組隨機 baseline，全數正常結束。
+- **待辦 / 風險**：目前評估只用 Teams.A/B + greedy + 隨機 baseline，尚未測真實 meta 隊伍與 Showdown 天梯；v11 action_acc 仍 0.52（OTS 0.34），需更多模型/資料改善與正式化評估工具；Phase 2.6 使用者工具維持延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜資料擴至 1,900 場／25,262 樣本＋v11（最佳）／v12（大模型無增益）＋外觀形態物種回退
 
 - **背景**：再爬 regmd +300（含 12 OTS），raw 達 1,900 場（1,485 CTS + 415 OTS、12,891 回合）；重建 canonical 資料集並以 v10 最佳設定重訓，另試加大模型驗證容量是否瓶頸。

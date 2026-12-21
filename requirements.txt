@@ -2,3 +2,4 @@
 # 訓練相關依賴（PyTorch、peft 等）一律放 training/requirements-cloud.txt——
 # 本機嚴禁訓練（AGENTS 鐵則 #2）。
 numpy>=1.24
+onnxruntime>=1.16
