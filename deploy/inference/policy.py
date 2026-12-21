@@ -777,6 +777,41 @@ def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
         acts[1]["target_slot"] = int(tsl)
 
 
+_ALLY_TRIGGER_ABILITY_IDS = None
+
+
+def _ally_trigger_ability_ids():
+    """Ability IDs that benefit from being hit by an ally's attack (點火/
+    Weakness Policy-like tactics). Values are sets of move type indices, or
+    special strings 'any' (any damaging hit), 'phys' (physical hit)."""
+    global _ALLY_TRIGGER_ABILITY_IDS
+    if _ALLY_TRIGGER_ABILITY_IDS is not None:
+        return _ALLY_TRIGGER_ABILITY_IDS
+    wanted = {
+        # Fire-type triggers (Flash Fire / Well-Baked Body / Thermal Exchange)
+        "flashfire": {1}, "wellbakedbody": {1}, "thermalexchange": {1},
+        # Water triggers
+        "waterabsorb": {2}, "stormdrain": {2}, "dryskin": {2},
+        "watercompaction": {2}, "steamengine": {1, 2},
+        # Electric triggers
+        "voltabsorb": {3}, "lightningrod": {3}, "motordrive": {3},
+        # Grass trigger
+        "sapsipper": {4},
+        # Dark / Bug / Ghost triggers
+        "justified": {15}, "rattled": {11, 13, 15},
+        # Defense/Speed boosts on any/physical hit
+        "stamina": "any", "weakarmor": "phys",
+    }
+    out = {}
+    tbl = load_static_tables()
+    for aid_s, name in (tbl.get("abilities") or {}).items():
+        key = str(name or "").lower().replace(" ", "").replace("-", "")
+        if key in wanted:
+            out[int(aid_s)] = wanted[key]
+    _ALLY_TRIGGER_ABILITY_IDS = out
+    return out
+
+
 class OnnxPolicy:
     """ONNX greedy + 可選 1-ply obs_blend 目標重排（OTS/CTS 通用）。"""
 
@@ -818,11 +853,13 @@ class OnnxPolicy:
                  (1 - side, 0, 2), (1 - side, 1, 3)]
         moves_tbl, _chart = load_obs_tables()
         minfo = moves_tbl.get(int(move_id))
+        mtype = minfo[0] if minfo is not None else 0
         mcat = minfo[1] if minfo is not None else 2
         mbp = minfo[2] if minfo is not None else 0.0
         damaging = (mcat != 2 and mbp > 0.0)
         ally_only = cls in ("adjacentally", "adjacentallyorself")
-        foe_only = cls in ("adjacentfoe",) or damaging
+        foe_only = cls in ("adjacentfoe",)
+        trig_abil = _ally_trigger_ability_ids()
         valid = []
         for ts, tslot, rel in cands:
             if ally_only and ts != side:
@@ -830,8 +867,30 @@ class OnnxPolicy:
             if foe_only and ts == side:
                 continue
             ti = int(st.active_slots[ts][tslot])
-            if ti >= 0 and int(st.mons[ts][ti].hp) > 0:
-                valid.append((rel, ts, tslot))
+            if ti < 0 or int(st.mons[ts][ti].hp) <= 0:
+                continue
+            if ts == side and damaging:
+                # 點火/觸發 tactics: allow ally-targeted damaging move only
+                # when it can beneficially trigger ally ability/item.
+                if int(move_id) == FAKE_OUT_MOVE_ID:
+                    continue
+                tm = _obs_active_index(ids, side, side, tslot)
+                if tm < 0:
+                    continue
+                ab_id = int(ids[tm * 17 + 2])
+                item_id = int(ids[tm * 17 + 3])
+                eff = obs_type_eff(ids, side, side, tslot, mtype)
+                allowed_ally = False
+                if item_id == 266 and eff > 1.0:      # Weakness Policy
+                    allowed_ally = True
+                rule = trig_abil.get(ab_id)
+                if rule == "any" or (rule == "phys" and mcat == 0):
+                    allowed_ally = True
+                elif isinstance(rule, set) and mtype in rule:
+                    allowed_ally = True
+                if not allowed_ally:
+                    continue
+            valid.append((rel, ts, tslot))
         if not valid:
             return 0xFF, 0xFF
         if self.greedy and self.target_mode == "obs_blend" and \
@@ -866,6 +925,14 @@ class OnnxPolicy:
                         score = (float(target_logits[rel])
                                  + 2.0 * threat + ko_bonus + 0.35 * ds)
                     scored.append((score, rel, ts, tslot))
+                elif ts == side:
+                    # Ally trigger (點火/WP): never reward damage itself, only
+                    # allow model target preference when not a guaranteed KO.
+                    if ds >= 1.2:
+                        scored.append((-1e9, rel, ts, tslot))
+                    else:
+                        scored.append((float(target_logits[rel]) + 0.35,
+                                       rel, ts, tslot))
                 else:
                     scored.append((float(target_logits[rel])
                                    + self.damage_weight * ds,

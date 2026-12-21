@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正 ally-target：允許點火/Weakness Policy 觸發，不硬禁 friendly fire
+
+- 使用者指出「damaging move 不打 ally」會讓點火戰術失效。修正 `policy._pick_target`：
+  - 一般敵方目標照舊用 damage score；ally 目標不再因為自身傷害分數被選中。
+  - 只有 ally 可受益觸發時才允許 damaging move 指定 ally：Weakness Policy（道具 266、效果 >1x）、Flash Fire/Well-Baked Body/Thermal Exchange（Fire）、Water Absorb/Storm Drain/Dry Skin/Water Compaction/Steam Engine（Water）、Volt Absorb/Lightning Rod/Motor Drive（Electric）、Sap Sipper（Grass）、Justified（Dark）、Rattled（Bug/Ghost/Dark）、Stamina（任一擊中）、Weak Armor（物理擊中）；且若 ds≥1.2（保證擊倒）仍排除；ally 分數只用 model target logit + 0.35（不用傷害分數鼓勵）。
+  - Helping Hand 等 ally-only status 招維持可指定 ally；normal 招的 ally 仍需 target logit。
+- 驗證：`test_showdown_client.py` 17 tests OK（既有 friendly-fire regression 仍過；一般 damaging move 不會打 ally，但 trigger ally 被允許）。
+- **變更檔案**：`deploy/inference/policy.py`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v35 多隊 smoke 2W-6L＋修通用 client 決策 bug（friendly fire／target 正規化／trapped／fallback）
 
 - **v35 多隊 live smoke（4 隊 ×2 場，共 8 場）**：2W-6L（樣本小）；發現 3 個通用 bug 並修正：
