@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜組隊工具 MVP `deploy/teambuilder/eval_team.py`（自訂隊伍對 meta pool 胜率）
+
+- **新增**：`deploy/teambuilder/eval_team.py`：
+  - 輸入隊伍：`--team` JSON list（species/item/ability/moves/nature/evs；evs 缺省 assume 0）或 `--team-packed-file`（Showdown packed showteam／replay `|showteam|` 行，走 `parse_replay.unpack_showteam`）。
+  - 以 `replay_to_sim.team_from_sets` 轉 `MonConfig`；對 `data/static/meta_teams_ots.json`（去重 437 隊）抽對手與 meta 隨機首發；我方首發前兩隻（`--user-leads` 可改）；每 matchup 2 場側別對稱；雙方以 `OnnxPolicy(v27, obs_blend W=1.0)` 對戰（重用 `eval_meta` 的 fill_choice/handle_replacements/team_to_cfgs）。
+  - 輸出 JSON 摘要（mode/games/wins/losses/draws/win_rate/pool）與可選 Markdown 報告（`--out`）。
+- **驗證**：以 bo3 首場 p1 showteam 6 隻 set 為測試隊伍，3 matchups（6 場，OTS，seed 11）：6–0（win_rate 1.0）、報告正常寫出；`py_compile` OK。
+- **文件**：`deploy/README.md` 新增組隊工具 MVP 章節。
+- **待辦 / 風險**：目前僅評分（未含候選隊友推薦／EV 配點搜索）；模擬為 resync 近似（EV0）；可續做 meta 統計（物種使用率/聯防覆蓋）與 EV/nature 座標下降搜索。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜對局檢討 CLI MVP `deploy/analyze/review_replay.py`（OTS/CTS replay 實測可產出報告）
 
 - **新增**：`deploy/analyze/review_replay.py`：

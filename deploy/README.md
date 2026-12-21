@@ -32,6 +32,18 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 - 已測：OTS 與 CTS replay 皆可產生報告（`status=ok`、10–12 回合）；CTS 報告
   標註未揭示欄位近似、傷害預覽僅供參考。
 
+## 組隊工具 MVP（`deploy/teambuilder/eval_team.py`）
+
+- 用法：`python deploy/teambuilder/eval_team.py --team my_team.json
+  --onnx deploy/onnx/reg_md_v27.onnx --matchups 20 --ots 1 [--out report.md]`
+  或 `--team-packed-file team.txt`（Showdown packed showteam 字串／replay
+  `|showteam|` 行）。
+- `--team` JSON：6 隻 set（`species,item,ability,moves,nature,evs`；evs 可省
+  → assume 0）。評估方式：自 meta 池 437 隊抽對手與隨機首發，我方預設首發
+  前兩隻（`--user-leads` 可改），每 matchup 打側別對稱 2 場；雙方以
+  `OnnxPolicy(v27, obs_blend W=1.0)` 對戰，輸出勝率 JSON／Markdown。
+- 已測：以 bo3 首場 p1 showteam 為隊伍、3 matchups（6 場）→ 6–0 報告正常。
+
 ## 胜率評估（Phase 2.5）
 
 - 隊伍池：`python data/scripts/build_meta_team_pool.py` 從 `data/raw/replays/*.gz`
