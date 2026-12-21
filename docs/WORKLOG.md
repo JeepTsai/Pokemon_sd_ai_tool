@@ -19,7 +19,7 @@
 - **用途**：後續模型改動（v24+）以 meta 池 OTS/CTS 胜率＋val 分模式指標共同驗收，不再只依賴固定 Teams.A/B。
 - **待辦 / 風險**：EV 全 0 近似、pool 來源以 bo3 OTS 為主（可能偏特定 meta）；樣本 100 games 仍有抽樣誤差（±~10%）；後續可擴充 pool 與 matchups 數。bo3 增量 crawl 正在背景執行，完成後重建資料集重訓。
 - **變更檔案**：`data/scripts/build_meta_team_pool.py`、`deploy/eval/eval_meta.py`、`deploy/README.md`、`data/static/meta_teams_ots.json`、`docs/WORKLOG.md`。
-- **Commit**：`待填`
+- **Commit**：`be6b798`。
 
 ---
 
