@@ -8,7 +8,7 @@
 ## 2026-12-21｜Stage 3.1 AWR v1：meta 池 OTS 55.5%／CTS 56.0% 勝 v30，升為 v31 checkpoint
 
 - **資料／訓練**：`awr_v1.npz` 50,353 樣本（human aux 33,948＋v30 self-play 勝方 16,405；`aux_mask=0` 忽略 aux move loss）；`train_bc.py` 新增 `--init-from`/`--ref-ckpt`/`--kl-coef`/`aux_mask`；修 KL NaN（非法類 `0×(-inf)` 以 `safe_bits` mask）。Kaggle `pokemon-vgc-awr-v1`：lr 1e-4、4 epochs（2,024 steps、ots-repeat 2）、KL 0.5、val-frac 0；training loss 2.325、KL 0.137、aux 0.032。
-- **國人 val（bc_v1_mixed_aux val split；ONNX 推論）**：
+- **Human val（bc_v1_mixed_aux val split；ONNX 推論）**：
   - v30：all 0.5577（CTS 0.5974／OTS 0.4206）、target 0.4959、value 0.5991
   - **AWR1**：all **0.5622**（CTS **0.6003**／OTS **0.4305**）、target 0.4926、value **0.6302**（+3.1%）
 - **Promotion gate**：
@@ -17,7 +17,7 @@
 - **checkpoint**：`checkpoints/bc_v1_mixed/` 已更新為 AWR1 best/latest/metrics；ONNX 在 temp `kaggle_export/output_awr1/bc_v11.onnx`（4,227,375B）。
 - **文件**：`.opencode/plans/004-self-play-rl.md` Stage 3.1 結果、`training/bc/README.md`。
 - **下一步**：Stage 3.1 迭代（tech 比重↑、KL/學習率/自我對戰勝方 repeat 調整、或 AWR 加 value/advantage 加權）→ Stage 3.2 PPO/league；socket 仍待離線 gate 通過後再做。
-- **Commit**：`待填`
+- **Commit**：`cf1e2b6`。
 
 ---
 
