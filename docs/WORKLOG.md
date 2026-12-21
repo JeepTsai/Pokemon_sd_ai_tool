@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Kaggle 正式混合模式 BC 完成（4648 樣本／660 steps）＋best.pt 指標
+
+- **背景**：smoke＋resume 驗證通過後（commit `ef1c03e`），以同組超參數（batch 128、epochs 20、lr 3e-4、warmup 50、val_frac 0.1、seed 42）在 Kaggle Tesla T4 推送 Kernel v3：phase1 max-steps 20 → phase2 `--resume latest` max-steps 60 → phase3 `--resume latest` 跑滿 20 epochs（660 optimizer steps）。
+- **結果（Kernel v3 status=COMPLETE）**：
+  - 續訓三次接續正確：step 20 → 60（resumed epoch=0 batch=20）→ 660（resumed epoch=1 batch=27），checkpoint `latest.pt`/`best.pt`/週期檔與 `metrics.jsonl`（22 行）完整。
+  - **最佳 epoch 4（global_step 165）**：val loss **1.8101**、val action_acc **0.5913**（CTS 0.6386／OTS 0.2500；val_n OTS 52、CTS 394；target_acc 0.5671、value_acc 0.5157、mega_loss 0.2778、tera_loss 0.0147）。
+  - 後期過擬合：epoch 19 val loss 回升至 2.3820、val action_acc 0.6217（CTS 0.6650／OTS 0.3095），train action_acc 0.6618、train value_acc 0.9593（val value_acc 0.507）→ 小資料集（352 場）容量過剩，應使用 `best.pt` 並擴大 replay 資料量。
+  - 合法遮罩：train illegal_slot_rate 0.0001（那筆 resync 邊界非法標籤被正確排除）、val 0。
+  - 下載輸出並置於本機 `checkpoints/bc_v1_mixed/`（gitignored）：`best.pt`、`latest.pt`（各約 10.6 MiB）、`metrics.jsonl`。
+- **變更**：
+  - `training/bc/README.md`：新增「已驗證 Kaggle GPU 執行」段落（環境、流程、best/overfit 指標與 `best.pt` 使用建議）。
+- **驗證**：Kaggle Kernel v3 COMPLETE；`metrics.jsonl` 22 epoch 記錄完整、分模式指標/val_n 正常；本機 checkpoints 已下載（未進 git）。repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **待辦 / 風險**：目前僅 352 場（332 CTS＋20 OTS）→ 4648 樣本，OTS val 僅 52 樣本（噪音大）、CTS 仍為近似軌跡；建議再 crawl 至 800–1500 場並考慮 regularization/early-stop（best.pt 已保存），下一步 ONNX 匯出與推理端介面、或雲端自我對弈（Phase 3）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Kaggle GPU smoke＋resume 驗證通過（T4／torch 2.11）＋修 type1 TYPE_NONE=255 vocab
 
 - **背景**：把最終 4648 樣本 BC 資料集與新版 `train_bc.py` 上傳 Kaggle 私有 Dataset，推送 GPU Kernel 跑 `--max-steps 20 --save-every-steps 10` → `--resume latest --max-steps 60` 驗證 smoke／續訓／分模式驗證指標。

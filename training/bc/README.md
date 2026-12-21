@@ -113,6 +113,19 @@ python training/bc/train_bc.py \
 10%；batch 256 需把 epochs 拉到 40–60 才有足夠更新步數。驗證集有
 `val_ots_n`/`val_cts_n`，若某模式樣本為 0 該模式指標會缺席。
 
+### 已驗證 Kaggle GPU 執行（2026-12-21）
+
+- 環境：Kaggle Python 3.13、torch 2.11.0+cu130、Tesla T4。
+- 資料：4648 樣本（train 4202 / val 446；replay 分組 316/35）；
+  batch 128、20 epochs → 33 batches/epoch、660 total steps。
+- 流程：`--max-steps 20 --save-every-steps 10` → `--resume latest --max-steps 60`
+  → 無 `--max-steps` 跑滿 660 步，全程 checkpoint 續訓成功。
+- 結果：最佳 epoch 4（step 165）val loss **1.8101**、val action_acc **0.5913**
+  （CTS 0.6386、OTS 0.2500；val 樣本 OTS 52/CTS 394）；之後 val loss 回升
+  （epoch 19 約 2.382，train action_acc 0.662）呈小資料集過擬合，應以
+  `best.pt` 為準並再擴大 replay 資料量。`illegal_slot_rate` 訓練/驗證約
+  0.0001/0，分模式指標與 `val_ots_n`/`val_cts_n` 均有寫入 `metrics.jsonl`。
+
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；
   CUDA 上用 FP16 AMP（`--amp` 預設開，`--no-amp` 可關）。
