@@ -51,8 +51,13 @@
   預測 switch 僅 2%；v13 改 pointer switch 用 encoder 後 ally tokens（val loss 1.9112／
   OTS acc 0.3444、switch OTS acc 0.074，h2h vs v11 持平）；v14 switch MLP＋
   switch_weight 2.0 反而變差（val loss 2.0043、acc 0.4988），不採用。
-  下一輪優先：正式化評估（meta 隊伍池、更多對手）、分析 switch/action 錯誤與
-  考慮 OTS→CTS 增廣／輔助任務／更多資料；Phase 2.6 使用者工具延後。
+- **有效模式（2026-12-21）：pointer head 加入靜態招式特徵＋複合攻擊力**：
+  v16（move type/power/priority/category/accuracy＋屬性相剋）val loss 1.8737、
+  acc 0.5426（CTS 0.5996／OTS 0.3557）；v17 加 `base_power×STAB×天氣/場地×相剋`
+  proxy → val loss **1.8497**、acc **0.5481**（CTS 0.5964／OTS **0.3899**）、
+  value_acc 0.6229；v18 目標感知傷害/HP/overkill/命中率特徵未再提升（val loss
+  1.8454、acc 0.5467，已回退）。目前 checkpoint＝v17；下一輪：正式化評估
+  （meta 隊伍池/更多對手）、精確傷害/命中特徵與更多資料；Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜找到有效模式：pointer head 加入靜態招式特徵＋複合攻擊力（v16/v17）；目標感知 v18 未再提升
+
+- **背景**：使用者指出「屬性相剋不能單獨當威力，需考慮本系/天氣/場地；也要考慮傷害溢出與命中率」。依錯誤分析（v11 switch 極低、BC 樣本效率不足），實作 model 端靜態特徵。
+- **程式變更（`training/bc/train_bc.py`）**：
+  - `ModelConfig.move_features` / CLI `--move-features`：pointer head 的 move candidate 加入 moves.csv 靜態特徵（type embedding、威力、優先度、物理/特殊/變化、命中率）＋對敵方兩個 active 的類型相剋 log2；`type_chart.json` 或 repo showdown_dex.json 自動載入；moves.csv/type_chart.json 上傳 Kaggle dataset。
+  - v17 複合攻擊力 proxy：`base_power × STAB × 天氣(晴/雨) × 場地(電/草/超能) × 屬性相剋` log 特徵（回應使用者指出相剋不等於實際威力）。
+  - v18 嘗試目標感知特徵（估計傷害/敵 HP、overkill 飽和、命中率加權、KO 機率）但未再提升，已回退保持 v17 架構（checkpoint 可載入）。
+  - 保留 `--switch-mlp`/`--switch-weight` 實驗選項（預設關，v14 負結果）；外觀形態回退已於前次提交。
+- **Kaggle 結果（25,262 樣本；val 189 replays／2,572 樣本：OTS 582／CTS 1990；其餘同 v11 設定）**：
+  - v11 baseline：val loss 1.9129、acc 0.5169（CTS 0.5702／OTS 0.3423）。
+  - **v16 基礎靜態特徵**：best epoch4 val loss **1.8737**、acc **0.5426**（CTS 0.5996／OTS 0.3557）、target_acc 0.5196、value_acc 0.5991。
+  - **v17 複合 proxy（目前最佳）**：best epoch6 val loss **1.8497**、acc **0.5481**（CTS 0.5964／OTS **0.3899**）、value_acc **0.6229**；後期 epoch14 達 acc 0.561。
+  - v18 目標感知：val loss 1.8454（略低）、acc 0.5467（CTS 0.5989／OTS 0.3754）、value_acc 0.6038 → 未優於 v17，不採用。
+  - `checkpoints/bc_v1_mixed/best.pt`/`latest.pt`/`metrics.jsonl` 已更新為 v17。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新有效模式與 ablation。
+- **待辦 / 風險**：需以 ONNX 重跑 v17 的胜率/錯誤分析確認增益；目標感知特徵若要重試需更精確傷害公式（含能力值/道具/特性/護盾等）；考慮正式化評估、更多資料與後續輔助任務；工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜switch 改善實驗 v14（MLP scorer＋switch_weight 2.0）負結果；保留 v11 為最佳
 
 - **背景**：錯誤分析顯示 v11 switch_acc 過低（OTS 0.8%／CTS 12.5%）；嘗試 `--switch-mlp`（query＋ally token MLP scorer）＋`--switch-weight 2.0`（action loss 加權）於 25,262 樣本重訓（其餘維持 v11 設定）。

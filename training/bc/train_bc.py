@@ -47,8 +47,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import dataclasses
 import hashlib
+import io
 import json
 import math
 import os
@@ -146,6 +148,91 @@ class ModelConfig:
     mode_embed: bool = False
     pointer_head: bool = False
     switch_mlp: bool = False
+    move_features: bool = False
+
+
+_TYPE_NAMES = [
+    "normal", "fire", "water", "electric", "grass", "ice", "fighting",
+    "poison", "ground", "flying", "psychic", "bug", "rock", "ghost",
+    "dragon", "dark", "steel", "fairy", "stellar",
+]
+_TYPE_INDEX = {n: i for i, n in enumerate(_TYPE_NAMES)}
+
+
+def _find_asset(base_dir: str, name: str, fallback_rel: str) -> str:
+    cand = os.path.join(base_dir, name)
+    if os.path.isfile(cand):
+        return cand
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                        os.pardir, os.pardir))
+    cand2 = os.path.join(repo, fallback_rel)
+    if os.path.isfile(cand2):
+        return cand2
+    raise FileNotFoundError(
+        f"move_features 需要 {name}（找過 {cand} 與 {cand2}）")
+
+
+def _load_move_feature_tables(base_dir: str):
+    """載入靜態 move 特徵與屬性相剋表（供 pointer head 使用）。"""
+    moves_path = _find_asset(base_dir, "moves.csv", "data/static/moves.csv")
+    chart_path = _find_asset(base_dir, "type_chart.json",
+                             "data/raw/showdown_dex.json")
+    move_type = torch.full((1280,), 19, dtype=torch.long)
+    move_num = torch.zeros((1280, 6), dtype=torch.float32)
+    with io.open(moves_path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row.get("move_id", ""))
+            except ValueError:
+                continue
+            if not (0 <= mid < 1280):
+                continue
+            t = _TYPE_INDEX.get((row.get("type") or "").strip().lower(), 19)
+            move_type[mid] = t
+            try:
+                bp = float(row.get("base_power") or 0)
+            except ValueError:
+                bp = 0.0
+            try:
+                pr = float(row.get("priority") or 0)
+            except ValueError:
+                pr = 0.0
+            try:
+                acc = float(row.get("accuracy") or 0)
+            except ValueError:
+                acc = 0.0
+            cat = (row.get("category") or "").strip().lower()
+            phys = 1.0 if cat == "physical" else 0.0
+            spec = 1.0 if cat == "special" else 0.0
+            stat = 1.0 if cat == "status" else 0.0
+            move_num[mid] = torch.tensor([
+                min(max(bp, 0.0), 250.0) / 250.0,
+                max(-7.0, min(7.0, pr)) / 5.0,
+                phys, spec, stat,
+                1.0 if acc <= 0 else min(acc, 100.0) / 100.0,
+            ], dtype=torch.float32)
+    chart = torch.ones((21, 21), dtype=torch.float32)
+    with io.open(chart_path, encoding="utf-8") as fp:
+        data = json.load(fp)
+    if "chart" in data:
+        raw = data["chart"]
+        for i in range(min(19, len(raw))):
+            for j in range(min(19, len(raw[i]))):
+                chart[i, j] = float(raw[i][j])
+    else:
+        idx = {str(t.get("name", "")).lower(): int(t.get("id", i))
+               for i, t in enumerate(data.get("types", []))}
+        mp = {0: 1.0, 1: 2.0, 2: 0.5, 3: 0.0}
+        for def_t, row in (data.get("type_chart") or {}).items():
+            di = idx.get(def_t.lower())
+            if di is None:
+                continue
+            for atk_t, v in row.items():
+                ai = idx.get(atk_t.lower())
+                if ai is None:
+                    continue
+                chart[di, ai] = mp.get(int(v), 1.0)
+    return move_type, move_num, chart
 
 
 @dataclass
@@ -229,7 +316,24 @@ class EntityTransformerPolicy(nn.Module):
         # 順序/截斷造成的 slot 位置偏誤。
         if cfg.pointer_head:
             self.move_cand_emb = nn.Embedding(1281, 16)  # vocab 1280 + row0 哨兵
-            self.move_cand_key = nn.Linear(16, 32)
+            if cfg.move_features:
+                self.move_type_emb = nn.Embedding(21, 8)
+                self.move_feat_proj = nn.Sequential(
+                    nn.Linear(6 + 8 + 4, 32),
+                    nn.GELU(),
+                    nn.Linear(32, 32),
+                )
+                self.move_cand_key = nn.Linear(16 + 32, 32)
+                mt, mn, chart = _load_move_feature_tables(
+                    os.path.dirname(os.path.abspath(__file__)))
+                self.register_buffer("move_type_buf", mt, persistent=False)
+                self.register_buffer("move_num_buf", mn, persistent=False)
+                self.register_buffer("type_chart_buf", chart,
+                                     persistent=False)
+            else:
+                self.move_type_emb = None
+                self.move_feat_proj = None
+                self.move_cand_key = nn.Linear(16, 32)
             self.action_query = nn.Linear(cfg.d_model, 32)
             self.switch_cand_key = nn.Linear(cfg.d_model, 32)
         else:
@@ -237,6 +341,8 @@ class EntityTransformerPolicy(nn.Module):
             self.move_cand_key = None
             self.action_query = None
             self.switch_cand_key = None
+            self.move_type_emb = None
+            self.move_feat_proj = None
         if cfg.pointer_head and cfg.switch_mlp:
             self.switch_scorer = nn.Sequential(
                 nn.Linear(cfg.d_model * 2, 64),
@@ -266,8 +372,8 @@ class EntityTransformerPolicy(nn.Module):
             id_parts.append(
                 self.mon_id_embs[j](_safe_ids(mon_ids[:, :, j], vocab)))
         id_feat = torch.cat(id_parts, dim=-1)          # [B,12,id_dims]
-        f = floats.view(b, NUM_MONS, OBS_MON_FLOATS)
-        f = f / self.float_scales
+        raw_f = floats.view(b, NUM_MONS, OBS_MON_FLOATS)
+        f = raw_f / self.float_scales
         f = torch.clamp(f, -10.0, 10.0)
         f_feat = self.float_proj(f)                    # [B,12,32]
         mon_tokens = self.mon_in(torch.cat([id_feat, f_feat], dim=-1))
@@ -305,7 +411,79 @@ class EntityTransformerPolicy(nn.Module):
             ).sum(dim=2).long()
             m_emb = self.move_cand_emb(
                 _safe_ids(cand_move_ids, 1280))         # [B,2,4,16]
-            m_key = self.move_cand_key(m_emb)           # [B,2,4,32]
+            if self.move_feat_proj is not None:
+                mid_idx = cand_move_ids.clamp(0, 1279)
+                m_num = self.move_num_buf[mid_idx]      # [B,2,4,6]
+                m_type = self.move_type_buf[mid_idx]    # [B,2,4]
+                type_e = self.move_type_emb(m_type)     # [B,2,4,8]
+                foe_ids = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+                foe_apos = foe_ids[:, :, 12]            # [B,6]
+                foe_types = foe_ids[:, :, 15:17].clamp(0, 20).long()
+                foe_masks = torch.stack(
+                    [(foe_apos == 0), (foe_apos == 1)], dim=1).float()
+                present = foe_masks.sum(dim=2, keepdim=True).clamp(0.0, 1.0)
+                foe_t = (foe_masks.unsqueeze(-1) *
+                         foe_types.float().unsqueeze(1)).sum(
+                    dim=2).long()                       # [B,2,2]
+                foe_t = torch.where(
+                    present.expand_as(foe_t) > 0.5, foe_t,
+                    torch.full_like(foe_t, 19))
+                atk = m_type.view(b, 2, 4, 1, 1).expand(b, 2, 4, 2, 2)
+                defi = foe_t.view(b, 1, 1, 2, 2).expand(b, 2, 4, 2, 2)
+                mult = self.type_chart_buf[defi, atk]   # [B,2,4,2,2]
+                eff = mult.prod(dim=-1)                 # [B,2,4,2]
+                eff_f = torch.where(
+                    eff > 0, torch.log2(eff.clamp(min=0.125)),
+                    torch.full_like(eff, -4.0))
+                # 複合威力代理：base_power × STAB × 天氣/場地 × 屬性相剋，
+                # 避免只給相剋倍率而忽略本系/天氣/場地加成（使用者指出）。
+                ally_types = ally_ids[:, :, 15:17].clamp(0, 20).long()
+                ally_masks = torch.stack(
+                    [(active_pos == 0), (active_pos == 1)], dim=1).float()
+                ally_present = ally_masks.sum(
+                    dim=2, keepdim=True).clamp(0.0, 1.0)
+                ally_t = (ally_masks.unsqueeze(-1) *
+                          ally_types.float().unsqueeze(1)).sum(
+                    dim=2).long()                       # [B,2,2]
+                ally_t = torch.where(
+                    ally_present.expand_as(ally_t) > 0.5, ally_t,
+                    torch.full_like(ally_t, 19))
+                stab_mask = (m_type.unsqueeze(-1) ==
+                             ally_t.unsqueeze(2)).any(dim=-1)  # [B,2,4]
+                mt_f = m_type.float()
+                stab = torch.where(stab_mask, torch.full_like(mt_f, 1.5),
+                                   torch.full_like(mt_f, 1.0))
+                weather = glob_ids[:, 18].float().unsqueeze(1).unsqueeze(2)
+                terrain = glob_ids[:, 20].float().unsqueeze(1).unsqueeze(2)
+                sun = (((weather == 1.0) | (weather == 5.0))).float()
+                rain = (((weather == 2.0) | (weather == 6.0))).float()
+                is_fire = (mt_f == 1.0).float()
+                is_water = (mt_f == 2.0).float()
+                is_elec = (mt_f == 3.0).float()
+                is_grass = (mt_f == 4.0).float()
+                is_psy = (mt_f == 10.0).float()
+                wmod = (1.0 + 0.5 * sun * is_fire + 0.5 * rain * is_water
+                        - 0.5 * rain * is_fire - 0.5 * sun * is_water)
+                wmod = wmod * (1.0 + 0.3 * (terrain == 1.0).float() * is_elec
+                               + 0.3 * (terrain == 2.0).float() * is_grass
+                               + 0.3 * (terrain == 3.0).float() * is_psy)
+                base_pow = m_num[..., 0:1] * 250.0    # [B,2,4,1]
+                proxy = (base_pow * stab.unsqueeze(-1) *
+                         wmod.unsqueeze(-1) * eff)       # [B,2,4,2]
+                proxy_f = torch.where(
+                    proxy > 0,
+                    torch.log2(proxy.clamp(min=1.0) / 50.0),
+                    torch.full_like(proxy, -8.0))
+                # 註：v18 曾加目標感知 hurt/HP/overkill/命中率特徵，但 val
+                # action_acc/OTS 未升（val loss 1.8454 vs v17 1.8497，acc
+                # 0.5467 vs 0.5481、OTS 0.375 vs 0.390）→ 已回退為 v17 複合
+                # 威力 proxy，保持最佳 checkpoint 可載入。
+                feat = self.move_feat_proj(
+                    torch.cat([m_num, type_e, eff_f, proxy_f], dim=-1))
+                m_key = self.move_cand_key(
+                    torch.cat([m_emb, feat], dim=-1))   # [B,2,4,32]
+            else:
+                m_key = self.move_cand_key(m_emb)       # [B,2,4,32]
             q = self.action_query(slot_out)             # [B,2,32]
             scale = 32.0 ** 0.5
             move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
@@ -970,7 +1148,7 @@ def train(args: argparse.Namespace) -> int:
         d_model=args.d_model, n_layers=args.n_layers,
         n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout,
         mode_embed=args.mode_embed, pointer_head=args.pointer_head,
-        switch_mlp=args.switch_mlp)
+        switch_mlp=args.switch_mlp, move_features=args.move_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -1063,6 +1241,7 @@ def train(args: argparse.Namespace) -> int:
         "pointer_head": bool(args.pointer_head),
         "switch_mlp": bool(args.switch_mlp),
         "switch_weight": float(args.switch_weight),
+        "move_features": bool(args.move_features),
     }
 
     start_epoch = 0
@@ -1337,6 +1516,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
                          "ally token；預設關）")
     ap.add_argument("--switch-weight", type=float, default=1.0,
                     help="action loss 中 switch 樣本權重（緩解 switch 預測率過低）")
+    ap.add_argument("--move-features", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="pointer head 加入靜態 move 特徵（type/power/priority/"
+                         "category/accuracy）與對敵方 active 屬性相剋倍率；"
+                         "需要 moves.csv 與 type_chart.json（或 repo dex）")
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)

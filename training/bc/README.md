@@ -187,6 +187,18 @@ python training/bc/train_bc.py \
 - **v14（switch MLP scorer＋switch_weight 2.0，25,262 樣本）**：best epoch4
   val loss 2.0043、acc 0.4988（CTS 0.5525／OTS 0.3226）、target_acc 0.4868、
   value_acc 0.6011 → 明顯劣於 v11，不採用；兩個開關保留但預設關閉。
+- **有效模式：pointer head 靜態招式特徵（`--move-features`）**（25,262 樣本，
+  其餘同 v11；需 `moves.csv`＋`type_chart.json` 或 repo dex）：
+  - v16 基礎版（move type embedding、威力、優先度、物理/特殊/變化、命中率、
+    對敵方兩個 active 的屬性相剋 log2）：best epoch4 val loss **1.8737**、
+    acc **0.5426**（CTS **0.5996**／OTS **0.3557**）、target_acc 0.5196、value_acc 0.5991。
+  - v17 複合攻擊力 proxy（v16＋`base_power×STAB×天氣(晴/雨)×場地(電/草/超能)×相剋`
+    log 特徵，對應使用者指出「相剋不等於實際威力」）：best epoch6 val loss
+    **1.8497**、acc **0.5481**（CTS 0.5964／OTS **0.3899**）、value_acc **0.6229**；
+    後期 epoch14 到 acc 0.561（CTS 0.613／OTS 0.390）。**目前最佳 checkpoint＝v17**。
+  - v18 再加目標感知（估計傷害/敵 HP、overkill、命中率加權、KO 機率）：best epoch5
+    val loss 1.8454（略低）但 acc 0.5467（CTS 0.5989／OTS 0.3754）、value_acc 0.6038
+    未優於 v17 → 已回退程式至 v17 版本；目標感知特徵待更精確傷害估計後再試。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；
