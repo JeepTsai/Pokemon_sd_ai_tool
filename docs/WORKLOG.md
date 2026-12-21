@@ -15,7 +15,7 @@
   - 報告：`C:\Users\jepk0\AppData\Local\Temp\opencode\replay_audit_6h\20261222_062154\human_audit.md`。
 - 觀察：新下載高分 replay 仍幾乎全 CTS；Fake Out mismatch 高但可能部分為同分目標/heuristic 定義，後續需抽樣判別真錯誤或加入 Fake Out target 訓練/audit 改進。
 - **變更檔案**：`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：1565ea9（本批；backfill 於下一 commit）
 
 ---
 
