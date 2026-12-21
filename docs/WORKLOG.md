@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜新增 Post-BC 計畫 `.opencode/plans/003-post-bc-roadmap.md`（合理算力／檢討／組隊配點為主軸）
+
+- **背景**：使用者確認核心需求＝合理算力下達到足夠高勝率，並能協助對局檢討、組隊與配點建議；要求保留計畫、不需要的演算法不加入（例如模型前蒙地卡羅動作過濾先暫緩，改用 `sim.legal_actions` 精確遮罩）。
+- **變更**：
+  - 新增 `.opencode/plans/003-post-bc-roadmap.md`：定義產品目標、算力預算、現況 baseline；Phase 2.5（資料擴增至 800–1500 場、Ditto C 整合、BC 穩定化）、Phase 2.6（ONNX/本地推理、Replay 檢討報告、隊伍／EV／性格建議工具）、Phase 3 條件式（模型後 top-k 1–2 ply Expectimax＋矩陣賽局、視需要才加 CTS belief／NFSP/PSRO/LoRA）；列明評測指標、檔案地圖、明確暫緩清單與開放問題。
+- **驗證**：純規劃文件；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **待辦 / 風險**：背景仍在跑 replay 增爬與 Ditto C 子代理；計畫屬 living document，交付後同步狀態行。下一步先完成 Phase 2.5 資料擴增與 BC 穩定化，再開 Phase 2.6 檢討／組隊工具。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Kaggle 正式混合模式 BC 完成（4648 樣本／660 steps）＋best.pt 指標
 
 - **背景**：smoke＋resume 驗證通過後（commit `ef1c03e`），以同組超參數（batch 128、epochs 20、lr 3e-4、warmup 50、val_frac 0.1、seed 42）在 Kaggle Tesla T4 推送 Kernel v3：phase1 max-steps 20 → phase2 `--resume latest` max-steps 60 → phase3 `--resume latest` 跑滿 20 epochs（660 optimizer steps）。
