@@ -230,8 +230,39 @@ class StaticTables:
         return tid
 
 
+def infer_stat_points(species_id: int, forme_id: int, nature_id: int,
+                      tables: "StaticTables") -> list:
+    """由 species/nature 推估 Champions Stat Points（0..32/項、總 66）。
+
+    OTS showteam 隱藏 Stat Points；使用與 client 相同的標準啟發式：
+    速度 base>=70 且具攻擊力 → 32 主攻+32 速+2 HP；否則 32 HP+32 主攻+
+    2 較高防禦。C statcalc 直接以 MonConfig.evs 作 Stat Points 加法。
+    """
+    key = (int(species_id), int(forme_id))
+    _types, bs = tables.species_info.get(key, ((), (50,) * 6))
+    if len(bs) < 6:
+        bs = (50,) * 6
+    plus, minus = tables.nature_mods.get(int(nature_id), (-1, -1))
+
+    def _nat(i):
+        return 1.1 if i == plus else (0.9 if i == minus else 1.0)
+
+    off = 1 if bs[1] * _nat(1) >= bs[3] * _nat(3) else 3
+    evs = [0, 0, 0, 0, 0, 0]
+    if bs[5] >= 70 and max(bs[1], bs[3]) >= 80:
+        evs[off] = 32
+        evs[5] = 32
+        evs[0] = 2
+    else:
+        evs[0] = 32
+        evs[off] = 32
+        evs[2 if bs[2] >= bs[4] else 4] = 2
+    return evs
+
+
 def mon_config_from_set(s: dict, tables: StaticTables,
-                        assume_evs=(0, 0, 0, 0, 0, 0)) -> MonConfig:
+                        assume_evs=(0, 0, 0, 0, 0, 0),
+                        infer_stat_points_flag: bool = False) -> MonConfig:
     cfg = MonConfig()
     species_id, forme_id = tables.species_lookup(s["species"])
     cfg.species_id = species_id
@@ -241,9 +272,14 @@ def mon_config_from_set(s: dict, tables: StaticTables,
     for i, mv in enumerate((s.get("moves") or [])[:4]):
         cfg.moves[i] = tables.move_id(mv)
     cfg.level = int(s.get("level") or 50)
+    cfg.nature_id = tables.nature_id(s.get("nature") or "")
     evs = s.get("evs")
     if evs is None:
-        evs = assume_evs
+        if infer_stat_points_flag:
+            evs = infer_stat_points(cfg.species_id, cfg.forme_id,
+                                    cfg.nature_id, tables)
+        else:
+            evs = assume_evs
     for i in range(6):
         cfg.evs[i] = int(evs[i]) if i < len(evs) else 0
     ivs = s.get("ivs")
@@ -251,7 +287,6 @@ def mon_config_from_set(s: dict, tables: StaticTables,
         ivs = [31] * 6
     for i in range(6):
         cfg.ivs[i] = int(ivs[i]) if i < len(ivs) else 31
-    cfg.nature_id = tables.nature_id(s.get("nature") or "")
     tera = s.get("tera_type")
     cfg.tera_type = tables.type_id(tera) if tera else 0
     cfg.happiness = int(s.get("happiness") if s.get("happiness")
@@ -276,14 +311,17 @@ def _canonicalize_moves(sets: list, tables: StaticTables) -> None:
 
 
 def team_from_sets(sets: list, tables: StaticTables,
-                   assume_evs=(0, 0, 0, 0, 0, 0)) -> list:
+                   assume_evs=(0, 0, 0, 0, 0, 0),
+                   infer_stat_points_flag: bool = False) -> list:
     """showteam sets（最多 6）→ [MonConfig]*6；缺位/空槽補 species_id=0。"""
     out = []
     for s in sets[:TEAM_SIZE]:
         if not s.get("species"):
             out.append(MonConfig())
             continue
-        out.append(mon_config_from_set(s, tables, assume_evs))
+        out.append(mon_config_from_set(
+            s, tables, assume_evs,
+            infer_stat_points_flag=infer_stat_points_flag))
     while len(out) < TEAM_SIZE:
         out.append(MonConfig())
     return out
@@ -878,7 +916,8 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     max_turns: int = 0, hp_tolerance: int = 0,
                     on_turn=None, resync: bool = False,
                     live_prefix: bool = False,
-                    sets_override: Optional[dict] = None) -> dict:
+                    sets_override: Optional[dict] = None,
+                    infer_stat_points_flag: bool = False) -> dict:
     rid = parsed.get("replay_id") or ""
     turns_list = parsed.get("turns", [])
     report = {
@@ -924,8 +963,12 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                 if side_key in sets_by_side and ov:
                     sets_by_side[side_key] = [dict(s) for s in ov]
                     _canonicalize_moves(sets_by_side[side_key], tables)
-        team_a = team_from_sets(sets_by_side["p1"], tables, assume_evs)
-        team_b = team_from_sets(sets_by_side["p2"], tables, assume_evs)
+        team_a = team_from_sets(
+            sets_by_side["p1"], tables, assume_evs,
+            infer_stat_points_flag=infer_stat_points_flag)
+        team_b = team_from_sets(
+            sets_by_side["p2"], tables, assume_evs,
+            infer_stat_points_flag=infer_stat_points_flag)
     except (KeyError, ValueError) as exc:
         report["status"] = "stopped"
         report["reason"] = f"team build: {exc}"

@@ -32,6 +32,7 @@ for _p in (REPO, os.path.join(REPO, "data", "scripts"),
 
 import cts_move_prior as cts_prior  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
+import replay_to_sim as r2s  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 from bindings import JointChoice, MonConfig, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
@@ -293,6 +294,7 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
     act_acc = None
     tgt_acc = None
     mega_acc = None
+    ma_acc = None
     md = None
     fp = None
     for s in sess_list:
@@ -312,12 +314,19 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
         a = outs[0][0].astype(np.float32)
         t = outs[1][0].astype(np.float32)
         m = outs[2][0].astype(np.float32)
+        o_names = [o.name for o in s.get_outputs()]
+        ma = (outs[o_names.index("mega_action")][0].astype(np.float32)
+              if "mega_action" in o_names else None)
         act_acc = a if act_acc is None else act_acc + a
         tgt_acc = t if tgt_acc is None else tgt_acc + t
         mega_acc = m if mega_acc is None else mega_acc + m
+        if ma is not None:
+            ma_acc = ma if ma_acc is None else ma_acc + ma
     act_logits = act_acc / len(sess_list)
     tgt_logits = tgt_acc / len(sess_list)
     mega_logits = mega_acc / len(sess_list)
+    mega_action_logits = (ma_acc / len(sess_list)
+                          if ma_acc is not None else None)
     if switch_bias:
         act_logits = act_logits + np.array(
             [0.0, 0.0, 0.0, 0.0, switch_bias, switch_bias, switch_bias,
@@ -369,6 +378,11 @@ def choose_policy(sim, st, side, sess, is_ots, move_targets, rng,
                     act["mega"] = 1
                 elif (mega_mode == "head"
                       and float(mega_logits[slot]) > mega_threshold):
+                    act["mega"] = 1
+                elif (mega_mode == "action"
+                      and mega_action_logits is not None
+                      and float(mega_action_logits[slot, int(chosen)])
+                      > mega_threshold):
                     act["mega"] = 1
                 elif mega_mode == "prior":
                     p_meg = mega_prior_prob(
@@ -450,6 +464,22 @@ def handle_replacements(sim, st, rng):
             applied = True
     if applied:
         sim.replace_commit(st)
+
+
+def apply_stat_points(team_dicts, tables, infer=True):
+    """Champions Stat Points 評估：meta pool evs 全 0 → 依 species/nature 推估
+    （與 build_bc_dataset --infer-stat-points / client 相同啟發式）。"""
+    out = []
+    for d in team_dicts:
+        nd = dict(d)
+        evs = nd.get("evs")
+        if infer and (not evs or sum(int(x) for x in evs) == 0):
+            nd["evs"] = r2s.infer_stat_points(
+                int(nd["species_id"]), int(nd.get("forme_id", 0)),
+                int(nd.get("nature_id", 0)), tables)
+        nd["ivs"] = [31] * 6
+        out.append(nd)
+    return out
 
 
 def team_to_cfgs(team_dicts):
@@ -549,12 +579,17 @@ def main():
                     help="OTS move 候選 logit 加 action_weight×傷害分數")
     ap.add_argument("--b-action-weight", type=float, default=0.0)
     ap.add_argument("--a-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"),
-                    help="A 的 Mega 宣告：off/always/head/prior（招式條件先驗）")
+                    choices=("off", "always", "head", "prior", "action"),
+                    help="A 的 Mega 宣告：off/always/head/prior/action"
+                         "（action=action-conditioned mega head）")
     ap.add_argument("--b-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
     ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--stat-points", default="zero",
+                    choices=("zero", "infer"),
+                    help="meta pool Stat Points：zero=沿用 pool evs=0；"
+                         "infer=依 species/nature 推估 32/32/2（實戰近似）")
     args = ap.parse_args()
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -568,6 +603,9 @@ def main():
         seen.add(s)
         uniq.append(t)
     pool = uniq
+    if args.stat_points == "infer":
+        _sp_tables = r2s.StaticTables()
+        pool = [apply_stat_points(t, _sp_tables, infer=True) for t in pool]
     cfgs = [team_to_cfgs(t) for t in pool]
     print(f"[eval_meta] pool teams={len(pool)} matchups={args.matchups} "
           f"ots={args.ots}", flush=True)

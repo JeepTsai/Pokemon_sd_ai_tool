@@ -154,6 +154,7 @@ class ModelConfig:
     aux_move_head: bool = False
     factorized_head: bool = False
     switch_features: bool = False
+    mega_action_head: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -258,6 +259,7 @@ class TrainConfig:
     gate_weight: float = 0.5
     aux_move_weight: float = 0.2
     aux_neg_weight: float = 0.05
+    mega_action_weight: float = 0.5
     kl_coef: float = 0.0
 
 
@@ -351,6 +353,13 @@ class EntityTransformerPolicy(nn.Module):
                 self.move_feat_proj = None
                 self.move_cand_key = nn.Linear(16, 32)
             self.action_query = nn.Linear(cfg.d_model, 32)
+            if cfg.mega_action_head:
+                self.mega_action_query = nn.Linear(cfg.d_model, 32)
+                self.mega_action_bias = nn.Parameter(
+                    torch.zeros(2, 1))
+            else:
+                self.mega_action_query = None
+                self.mega_action_bias = None
             if cfg.switch_features:
                 self.switch_feat_proj = nn.Sequential(
                     nn.Linear(SWITCH_FEAT_DIM, 32),
@@ -370,6 +379,8 @@ class EntityTransformerPolicy(nn.Module):
             self.move_cand_emb = None
             self.move_cand_key = None
             self.action_query = None
+            self.mega_action_query = None
+            self.mega_action_bias = None
             self.switch_cand_key = None
             self.move_type_emb = None
             self.move_feat_proj = None
@@ -399,6 +410,8 @@ class EntityTransformerPolicy(nn.Module):
             nn.init.zeros_(self.foe_prior_proj[2].bias)
         else:
             self.foe_prior_proj = None
+        if cfg.mega_action_head and not cfg.pointer_head:
+            raise ValueError("--mega-action-head 需要 --pointer-head")
         if cfg.aux_move_head:
             self.foe_move_head = nn.Sequential(
                 nn.Linear(cfg.d_model, cfg.d_model),
@@ -561,6 +574,7 @@ class EntityTransformerPolicy(nn.Module):
         tokens = self.final_norm(tokens)
         slot_out = tokens[:, NUM_MONS + 1:, :]          # [B,2,D]
         head = self.slot_head(slot_out)
+        mega_action_logits = None
         if self.move_cand_emb is not None:
             # ally 6 隻的 active_pos（ids 欄位 12）與招式 ID（5..8）
             ally_ids = mon_ids[:, :TEAM_SIZE, :]
@@ -685,6 +699,11 @@ class EntityTransformerPolicy(nn.Module):
             q = self.action_query(slot_out)             # [B,2,32]
             scale = 32.0 ** 0.5
             move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
+            if self.mega_action_query is not None:
+                mq = self.mega_action_query(slot_out)   # [B,2,32]
+                mega_action_logits = (
+                    torch.einsum("bsd,bsmd->bsm", mq, m_key) / scale
+                    + self.mega_action_bias.view(1, 2, 1))
             # 換人候選必須用 encoder 後的 ally 6 隻 token（含全場上下文），
             # 不是 raw mon_tokens；先前用 raw token 令 switch acc 幾乎為 0。
             ally_tokens = tokens[:, :TEAM_SIZE, :]      # [B,6,D]（encoder 後）
@@ -732,6 +751,8 @@ class EntityTransformerPolicy(nn.Module):
             "tera": tera_logit,
             "value": value_logit,
         }
+        if mega_action_logits is not None:
+            res["mega_action"] = mega_action_logits
         if gate_logit is not None:
             res["gate"] = gate_logit
             res["move"] = move_logits
@@ -870,6 +891,27 @@ def compute_loss_and_stats(
             + tcfg.mega_weight * mega_loss
             + tcfg.tera_weight * tera_loss
             + tcfg.value_weight * value_loss)
+    # Action-conditioned Mega head：只在可 Mega 且出招的槽做 BCE（時機監督）
+    mega_action_loss = None
+    ma_sum_t = torch.zeros((), device=kind.device)
+    ma_n = torch.zeros((), dtype=torch.long, device=kind.device)
+    ma_logits = None
+    ma_valid = None
+    if (out.get("mega_action") is not None
+            and batch.get("legal_mega_mask") is not None):
+        lm = batch["legal_mega_mask"].long()
+        ar2 = torch.arange(2, device=lm.device)
+        lm_bits = ((lm.unsqueeze(-1) >> ar2) & 1).bool()
+        ma_valid = move_valid & lm_bits
+        ma_logits = out["mega_action"].float().gather(
+            -1, move_slot.clamp(0, 3).unsqueeze(-1)).squeeze(-1)
+        ma_el = F.binary_cross_entropy_with_logits(
+            ma_logits, batch["action_mega"].float(), reduction="none")
+        ma_w = ma_valid.float() * sw_slot
+        ma_sum_t = (ma_el * ma_w).sum()
+        mega_action_loss = ma_sum_t / ma_w.sum().clamp(min=1.0)
+        ma_n = ma_valid.sum()
+        loss = loss + tcfg.mega_action_weight * mega_action_loss
     # 因子化頭輔助損失：族內 CE（move 4 選 1／switch 6 選 1，各自只在
     # 合法子集上 softmax）＋ switch gate BCE；讓 switch 不必在 10-way
     # softmax 中與 move 類別數硬碰，也讓 move/switch 族內排序獨立學習。
@@ -975,6 +1017,11 @@ def compute_loss_and_stats(
                           & tgt_valid).sum()
         value_correct = ((out["value"] > 0).long() == win.long())
         value_correct = (value_correct & win_valid).sum()
+        ma_correct = 0
+        if ma_logits is not None and ma_valid is not None:
+            ma_pred = (ma_logits > 0.0)
+            ma_y = batch["action_mega"] > 0.5
+            ma_correct = int(((ma_pred == ma_y) & ma_valid).sum())
         is_none = kind == KIND_NONE
         is_illegal = has_action & ~in_legal
         stats = {
@@ -991,6 +1038,8 @@ def compute_loss_and_stats(
             "target_correct": int(target_correct),
             "mega_sum": float(mega_sum.detach()),
             "mega_n": int(mega_n),
+            "mega_action_sum": float(ma_sum_t.detach()),
+            "mega_action_n": int(ma_n),
             "tera_sum": float(tera_sum.detach()),
             "tera_n": int(tera_n),
             "value_sum": float(value_sum.detach()),
@@ -1004,6 +1053,7 @@ def compute_loss_and_stats(
             "switch_tp": int(sw_tp),
             "switch_true_n": int(sw_true.sum()),
             "switch_pred_n": int(sw_pred.sum()),
+            "mega_action_correct": int(ma_correct),
         }
         aux_pos_n = 0
         aux_hit_n = 0
@@ -1056,6 +1106,8 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "target_loss": _div("target_loss_sum", "target_n"),
         "target_acc": _div("target_correct", "target_n"),
         "mega_loss": _div("mega_sum", "mega_n"),
+        "mega_action_loss": _div("mega_action_sum", "mega_action_n"),
+        "mega_action_acc": _div("mega_action_correct", "mega_action_n"),
         "tera_loss": _div("tera_sum", "tera_n"),
         "value_loss": _div("value_sum", "value_n"),
         "value_acc": _div("value_correct", "value_n"),
@@ -1211,6 +1263,15 @@ class BcDataset:
                 raise ValueError("sample_weight 含 NaN/Inf")
             self.tensors["sample_weight"] = torch.from_numpy(
                 np.ascontiguousarray(sw))
+        # legal_mega_mask（選填；[N] uint8 bit0/1，mega_action_head 訓練必需）
+        self.has_legal_mega = "legal_mega_mask" in npz
+        if self.has_legal_mega:
+            lm = np.asarray(npz["legal_mega_mask"], dtype=np.uint8)
+            if lm.shape != (n,):
+                raise ValueError(
+                    f"legal_mega_mask shape 不符：{lm.shape} vs ({n},)")
+            self.tensors["legal_mega_mask"] = torch.from_numpy(
+                np.ascontiguousarray(lm))
         # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
         h = hashlib.sha256()
         h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
@@ -1227,6 +1288,9 @@ class BcDataset:
         if self.has_sample_weight:
             h.update(np.ascontiguousarray(
                 np.asarray(npz["sample_weight"], dtype=np.float32)).tobytes())
+        if self.has_legal_mega:
+            h.update(np.ascontiguousarray(
+                np.asarray(npz["legal_mega_mask"], dtype=np.uint8)).tobytes())
         for _k in ("action_kind", "action_move_slot", "action_switch_idx",
                    "action_target_side", "action_target_slot",
                    "action_mega", "action_tera", "win", "perspective",
@@ -1262,6 +1326,10 @@ class BcDataset:
         if self.has_sample_weight:
             batch["sample_weight"] = self.tensors["sample_weight"][idx].to(
                 device=device, non_blocking=True).float()
+        if self.has_legal_mega:
+            batch["legal_mega_mask"] = self.tensors[
+                "legal_mega_mask"][idx].to(
+                device=device, non_blocking=True)
         return batch
 
 
@@ -1544,7 +1612,8 @@ def train(args: argparse.Namespace) -> int:
     for _name in ("weight_decay", "target_weight", "mega_weight",
                   "tera_weight", "value_weight", "switch_weight",
                   "move_aux_weight", "switch_aux_weight", "gate_weight",
-                  "aux_move_weight", "aux_neg_weight", "kl_coef"):
+                  "aux_move_weight", "aux_neg_weight", "mega_action_weight",
+                  "kl_coef"):
         if getattr(args, _name) < 0:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
@@ -1642,7 +1711,8 @@ def train(args: argparse.Namespace) -> int:
         prior_features=args.prior_features,
         aux_move_head=args.aux_move_head,
         factorized_head=args.factorized_head,
-        switch_features=args.switch_features)
+        switch_features=args.switch_features,
+        mega_action_head=args.mega_action_head)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -1655,19 +1725,39 @@ def train(args: argparse.Namespace) -> int:
         gate_weight=args.gate_weight,
         aux_move_weight=args.aux_move_weight,
         aux_neg_weight=args.aux_neg_weight,
+        mega_action_weight=args.mega_action_weight,
         kl_coef=args.kl_coef)
     model = EntityTransformerPolicy(mcfg).to(device)
+    _cur_cfg_d = dataclasses.asdict(mcfg)
     if args.init_from:
         _init_ck = load_checkpoint(args.init_from)
         _init_mcfg = ModelConfig(**_init_ck["model_config"])
-        if dataclasses.asdict(_init_mcfg) != dataclasses.asdict(mcfg):
-            raise ValueError(
-                "init_from model_config 與目前 args 不一致："
-                f"{dataclasses.asdict(_init_mcfg)} vs "
-                f"{dataclasses.asdict(mcfg)}")
-        model.load_state_dict(_init_ck["model"])
-        print(f"[bc] init model weights from {args.init_from}",
-              flush=True)
+        _init_cfg_d = dataclasses.asdict(_init_mcfg)
+        _diff_keys = {k for k in _cur_cfg_d
+                      if _init_cfg_d.get(k) != _cur_cfg_d[k]}
+        if _diff_keys == {"mega_action_head"} and \
+                (not _init_mcfg.mega_action_head) and mcfg.mega_action_head:
+            # 允許從舊 checkpoint（無 action-conditioned mega head）初始化：
+            # 共用權重載入，新 mega_action_query/bias 隨機初始化
+            _res = model.load_state_dict(_init_ck["model"], strict=False)
+            _bad_missing = [
+                k for k in _res.missing_keys
+                if not k.startswith(("mega_action_query.",
+                                     "mega_action_bias"))]
+            if _res.unexpected_keys or _bad_missing:
+                raise ValueError(
+                    "init_from partial load 失敗："
+                    f"missing={_bad_missing} unexpected={_res.unexpected_keys}")
+            print(f"[bc] init model weights (partial: keep new "
+                  f"mega_action head) from {args.init_from}", flush=True)
+        else:
+            if _diff_keys:
+                raise ValueError(
+                    "init_from model_config 與目前 args 不一致："
+                    f"{_init_cfg_d} vs {_cur_cfg_d}")
+            model.load_state_dict(_init_ck["model"])
+            print(f"[bc] init model weights from {args.init_from}",
+                  flush=True)
     ref_model = None
     if float(args.kl_coef) > 0.0:
         _ref_path = args.ref_ckpt or args.init_from
@@ -1675,10 +1765,13 @@ def train(args: argparse.Namespace) -> int:
             raise ValueError("--kl-coef > 0 需要 --ref-ckpt 或 --init-from")
         _ref_ck = load_checkpoint(_ref_path)
         _ref_mcfg = ModelConfig(**_ref_ck["model_config"])
-        if dataclasses.asdict(_ref_mcfg) != dataclasses.asdict(mcfg):
+        _ref_d = dataclasses.asdict(_ref_mcfg)
+        _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
+        if _diff_ref - {"mega_action_head"}:
             raise ValueError(
-                "ref_ckpt model_config 與目前 args 不一致")
-        ref_model = EntityTransformerPolicy(mcfg).to(device)
+                "ref_ckpt model_config 與目前 args 不一致："
+                f"diff={_diff_ref}")
+        ref_model = EntityTransformerPolicy(_ref_mcfg).to(device)
         ref_model.load_state_dict(_ref_ck["model"])
         ref_model.eval()
         for _p in ref_model.parameters():
@@ -2091,6 +2184,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="pointer head 換人候選加入 23 維靜態/場況特徵"
                          "（HP/板凳/能力值/對敵速度差/最佳攻擊威力/防禦面）")
+    ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"
+                         " Mega logit（需 --pointer-head 與資料集 legal_mega_mask）")
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)
@@ -2107,6 +2204,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="PU auxiliary move head 損失權重")
     ap.add_argument("--aux-neg-weight", type=float, default=0.05,
                     help="CTS PU 未標記 negative 權重（OTS 完整標籤固定 1.0）")
+    ap.add_argument("--mega-action-weight", type=float, default=0.5,
+                    help="action-conditioned Mega head BCE 權重")
     return ap
 
 

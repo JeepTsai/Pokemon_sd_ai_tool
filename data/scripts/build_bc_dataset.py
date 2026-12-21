@@ -187,7 +187,8 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
 
 def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0), hp_tolerance: int = 100,
-                    obs_modes=(True,)) -> tuple:
+                    obs_modes=(True,),
+                    infer_stat_points_flag: bool = False) -> tuple:
     """單一 replay → (rows: list[dict], report: dict)。
 
     使用 resync=True 的近似重建；只收 step rc==0 的回合。winner 標籤取
@@ -233,7 +234,8 @@ def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
 
     report = r2s.simulate_replay(
         parsed, sim, tables, assume_evs=assume_evs,
-        hp_tolerance=hp_tolerance, on_turn=_on_turn, resync=True)
+        hp_tolerance=hp_tolerance, on_turn=_on_turn, resync=True,
+        infer_stat_points_flag=infer_stat_points_flag)
     report.pop("state", None)
     report["rows"] = len(rows)
     return rows, report
@@ -323,7 +325,8 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                   assume_evs=(0, 0, 0, 0, 0, 0), hp_tolerance: int = 100,
                   obs_mode: str = "auto", max_replays: int = 0,
                   include_partial: bool = False,
-                  min_turns: int = 1) -> tuple:
+                  min_turns: int = 1,
+                  infer_stat_points_flag: bool = False) -> tuple:
     """解析全部輸入 → (npz dict, stats dict)。
 
     obs_mode：auto（OTS 場→is_ots=True、CTS 場→False）／ots／cts／
@@ -368,7 +371,8 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                     stats["augmented_ots_replays"] += 1
                 rows, rep = collect_episode(
                     parsed, sim, tables, assume_evs=assume_evs,
-                    hp_tolerance=hp_tolerance, obs_modes=modes)
+                    hp_tolerance=hp_tolerance, obs_modes=modes,
+                    infer_stat_points_flag=infer_stat_points_flag)
                 rs = rep.get("reveal_stats")
                 if isinstance(rs, dict):
                     for k in stats["reveal"]:
@@ -405,7 +409,9 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     n_cts = len(rows_all) - n_ots
     stats["mode_samples"] = {"ots": n_ots, "cts": n_cts}
     approximations = [
-        "OTS showteam evs/ivs 未公開 → assume_evs（預設全 0）",
+        ("OTS showteam evs/ivs 未公開 → 依 species/nature 推估 Champions "
+         "Stat Points（32/32/2）" if infer_stat_points_flag else
+         "OTS showteam evs/ivs 未公開 → assume_evs（預設全 0）"),
         "PRNG seed = crc32(replay_id)（非實機亂數）",
         "resync=True：以 log HP% 對齊 active hp、log 驅動擊倒/替換",
         "pivot 換人（Flip Turn/U-turn 等）近似直接換 active",
@@ -440,6 +446,7 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
         "is_ots": is_ots_meta,
         "mode_counts": {"ots": int(n_ots), "cts": int(n_cts)},
         "assume_evs": [int(x) for x in assume_evs],
+        "infer_stat_points": bool(infer_stat_points_flag),
         "hp_tolerance": int(hp_tolerance),
         "source_paths": [os.path.basename(str(p)) for p in paths],
         "approximations": approximations,
@@ -471,6 +478,9 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--hp-tolerance", type=int, default=100,
                     help="HP 百分比容差（resync 模式預設 100＝必對齊）")
     ap.add_argument("--assume-evs", default="0,0,0,0,0,0")
+    ap.add_argument("--infer-stat-points", action="store_true",
+                    help="OTS/CTS 未公開 evs 時依 species/nature 推估 "
+                         "Champions Stat Points (0..32/項、總66)")
     ap.add_argument("--obs-mode", default="auto",
                     choices=("auto", "ots", "cts", "both"),
                     help="auto=依 replay 是否 OTS 選 is_ots；ots/cts/both="
@@ -489,7 +499,8 @@ def main(argv: Optional[list] = None) -> int:
     npz, stats = build_dataset(
         args.paths, assume_evs=assume_evs, hp_tolerance=args.hp_tolerance,
         obs_mode=args.obs_mode, max_replays=args.max_replays,
-        include_partial=args.include_partial, min_turns=args.min_turns)
+        include_partial=args.include_partial, min_turns=args.min_turns,
+        infer_stat_points_flag=args.infer_stat_points)
     save_dataset(npz, args.out)
     print("[bc] " + json.dumps(stats, ensure_ascii=False, sort_keys=True))
     print(f"[bc] wrote {args.out} samples={npz['ids'].shape[0]} "

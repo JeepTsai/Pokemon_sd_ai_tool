@@ -68,11 +68,14 @@ def main(argv=None) -> int:
     ap.add_argument("--min-cts", type=float, default=0.52)
     ap.add_argument("--min-tech", type=float, default=0.47)
     ap.add_argument("--a-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--b-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
     ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--stat-points", default="infer",
+                    choices=("zero", "infer"),
+                    help="Champions Stat Points 評估（預設 infer＝實戰近似）")
     ap.add_argument("--out", default=None, help="輸出 JSON 路徑")
     args = ap.parse_args(argv)
 
@@ -83,6 +86,7 @@ def main(argv=None) -> int:
         "--b-mega-mode", args.b_mega_mode,
         "--a-mega-threshold", str(args.a_mega_threshold),
         "--b-mega-threshold", str(args.b_mega_threshold),
+        "--stat-points", args.stat_points,
     ]
     ots = _run([EVAL_META, "--a", args.cand, "--b", args.ref,
                 "--matchups", str(args.matchups), "--ots", "1",
@@ -96,7 +100,8 @@ def main(argv=None) -> int:
                  "--a-mega-mode", args.a_mega_mode,
                  "--b-mega-mode", args.b_mega_mode,
                  "--a-mega-threshold", str(args.a_mega_threshold),
-                 "--b-mega-threshold", str(args.b_mega_threshold)])
+                 "--b-mega-threshold", str(args.b_mega_threshold),
+                 "--stat-points", args.stat_points])
 
     res = {
         "cand": args.cand,

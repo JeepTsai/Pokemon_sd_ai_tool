@@ -165,3 +165,21 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
 3. 明確判定標準（PASS/FAIL、B/N 分級）與輸出要求（指令+數字）。
 4. 宣告它可動的範圍（唯讀？可以跑 make？可以寫臨時檔到哪裡）。
 5. 不要叫它 poll 等待；完成自會回報。
+
+## §9 Kaggle CLI / checkpoint partial-init 實戰坑（2026-12-21）
+
+- **Kaggle CLI Windows console 為 cp950**：`kaggle kernels push` 遇到 kernel
+  腳本含任何非 ASCII 字元（即使 UTF-8 合法）會報
+  `'cp950' codec can't decode byte ...`、rc=1，但舊版 kernel 仍在跑（易誤判為
+  新版本已 push）。**規則**：`kaggle_*/` 的 `train_*.py`/`export_*.py` 一律
+  純 ASCII（註解也英文），push 後確認輸出 `Kernel version N successfully pushed`
+  且 rc=0。
+- **dataset 掛載競態**：`kaggle datasets version` 回報 `ready` 後立刻 push
+  kernel，仍可能掛到尚未含新檔的舊版本（例：`FileNotFoundError('v33ft.pt')`）。
+  對策：push kernel 前用 `kaggle datasets files <ds>` 確認新檔已列出；
+  若 kernel 找不到剛上傳檔，直接重 push 一次即可。
+- **partial init + resume**：`train_bc.py` 允許從舊 config（無
+  `mega_action_head`）載入共用權重，但 `_cur_cfg_d` 必須在 `if args.init_from`
+  之前定義（否則 resume 到有 `--ref-ckpt` 的階段時 NameError）。
+  另：Kaggle dataset 內 `ppo_bundle/` 可能解壓出舊版 `train_bc.py`，
+  以 `glob` 搜尋時必須排除 `ppo_bundle` 路徑。

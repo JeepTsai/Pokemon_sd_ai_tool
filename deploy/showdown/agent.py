@@ -187,7 +187,8 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
     policy.is_ots = bool(mir.get("is_ots", True))
     state = mir["state"]
     (act_logits, tgt_logits, val_logit, ids, floats,
-     mega_logits, _tera_logits) = policy._forward(sim, state, side)
+     mega_logits, _tera_logits, mega_action_logits) = policy._forward(
+        sim, state, side)
     allowed_by_slot = []
     for slot in range(2):
         allowed, _ = allowed_classes_from_request(
@@ -241,6 +242,11 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
             elif mode == "head":
                 thr = float(getattr(policy, "mega_threshold", -2.0))
                 if float(mega_logits[slot]) > thr:
+                    a["mega"] = 1
+            elif mode == "action":
+                thr = float(getattr(policy, "mega_threshold", 0.0))
+                if (mega_action_logits is not None
+                        and float(mega_action_logits[slot, cls]) > thr):
                     a["mega"] = 1
             elif mode == "prior":
                 ti_m = int(state.active_slots[side][slot])

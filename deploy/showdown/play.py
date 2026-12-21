@@ -80,9 +80,9 @@ def main(argv=None) -> int:
     ap.add_argument("--damage-weight", type=float, default=1.0)
     ap.add_argument("--switch-bias", type=float, default=0.0)
     ap.add_argument("--mega-mode", default="prior",
-                    choices=("off", "always", "head", "prior"),
-                    help="Mega 時機：prior=招式條件式先驗（預設，會依招式"
-                         "保留 Mega，如 Protect/Detect 不 Mega）；"
+                    choices=("off", "always", "head", "prior", "action"),
+                    help="Mega 時機：prior=招式條件式先驗（預設）；"
+                         "action=action-conditioned mega head（v33）；"
                          "head=mega head logit>門檻；always 僅診斷用")
     ap.add_argument("--mega-threshold", type=float, default=-2.0)
     ap.add_argument("--mega-prob-threshold", type=float, default=0.5)

@@ -214,7 +214,7 @@ class OnnxPolicy:
         self.joint_top_k = int(joint_top_k)
         self.joint_chance = int(joint_chance)
         self.joint_prior_weight = float(joint_prior_weight)
-        if mega_mode not in ("off", "always", "head", "prior"):
+        if mega_mode not in ("off", "always", "head", "prior", "action"):
             raise ValueError(f"mega_mode 無效：{mega_mode}")
         self.mega_mode = mega_mode
         self.mega_threshold = float(mega_threshold)
@@ -270,6 +270,7 @@ class OnnxPolicy:
         tgt_acc = None
         mega_acc = None
         tera_acc = None
+        ma_acc = None
         val_acc = None
         md = None
         fp = None
@@ -288,20 +289,27 @@ class OnnxPolicy:
                 sfeeds = dict(sfeeds)
                 sfeeds["foe_prior"] = fp[None, ...]
             outs = sess.run(None, sfeeds)
+            o_names = [o.name for o in sess.get_outputs()]
             a = outs[0][0].astype(np.float32)
             t = outs[1][0].astype(np.float32)
             m = outs[2][0].astype(np.float32)
             te = outs[3][0].astype(np.float32)
             v = float(outs[4][0]) if np.ndim(outs[4]) > 0 else float(outs[4])
+            ma = (outs[o_names.index("mega_action")][0].astype(np.float32)
+                  if "mega_action" in o_names else None)
             act_acc = a if act_acc is None else act_acc + a
             tgt_acc = t if tgt_acc is None else tgt_acc + t
             mega_acc = m if mega_acc is None else mega_acc + m
             tera_acc = te if tera_acc is None else tera_acc + te
+            if ma is not None:
+                ma_acc = ma if ma_acc is None else ma_acc + ma
             val_acc = v if val_acc is None else val_acc + v
         act_logits = act_acc / len(self.sessions)
         tgt_logits = tgt_acc / len(self.sessions)
         mega_logits = mega_acc / len(self.sessions)
         tera_logits = tera_acc / len(self.sessions)
+        ma_logits = (ma_acc / len(self.sessions)
+                     if ma_acc is not None else None)
         val_logit = val_acc / len(self.sessions)
         if self.switch_bias:
             act_logits = act_logits + np.array(
@@ -309,9 +317,10 @@ class OnnxPolicy:
                  self.switch_bias, self.switch_bias, self.switch_bias,
                  self.switch_bias], dtype=act_logits.dtype)
         return (act_logits, tgt_logits, val_logit, ids, floats,
-                mega_logits, tera_logits)
+                mega_logits, tera_logits, ma_logits)
 
-    def _mega_for_slot(self, st, side, slot, chosen_class, mask, mega_logits):
+    def _mega_for_slot(self, st, side, slot, chosen_class, mask,
+                       mega_logits, mega_action_logits=None):
         if chosen_class is None or int(chosen_class) >= 4:
             return 0
         if (int(mask.mega_mask) >> int(slot)) & 1 == 0:
@@ -323,6 +332,13 @@ class OnnxPolicy:
         if self.mega_mode == "head":
             if mega_logits is not None and \
                     float(mega_logits[slot]) > self.mega_threshold:
+                return 1
+            return 0
+        if self.mega_mode == "action":
+            if mega_action_logits is None:
+                return 0
+            if float(mega_action_logits[slot, int(chosen_class)]) > \
+                    self.mega_threshold:
                 return 1
             return 0
         if self.mega_mode == "prior":
@@ -457,7 +473,7 @@ class OnnxPolicy:
         if int(st2.game_over) != 0:
             return 1.0 if int(st2.winner) == int(side) else 0.0
         self._resolve_faints(sim, st2)
-        _, _, vlogit, _, _, _, _ = self._forward(sim, st2, side)
+        _, _, vlogit, _, _, _, _, _ = self._forward(sim, st2, side)
         try:
             return 1.0 / (1.0 + float(np.exp(-vlogit)))
         except Exception:
@@ -465,14 +481,15 @@ class OnnxPolicy:
 
     def choose_actions(self, sim, st, side, rng):
         (act_logits, tgt_logits, _, ids, floats,
-         mega_logits, _tera_logits) = self._forward(sim, st, side)
+         mega_logits, _tera_logits, mega_action_logits) = self._forward(
+            sim, st, side)
         if self.joint_search and self.is_ots and self.greedy:
             # top-k 我方聯合動作；對手以模型 greedy + obs_blend 預測
             cands = self._candidate_joint(
                 sim, st, side, act_logits, tgt_logits, ids, floats, rng,
                 self.joint_top_k)
             opp = 1 - side
-            oa, ot, _, oids, ofloats, _, _ = self._forward(sim, st, opp)
+            oa, ot, _, oids, ofloats, _, _, _ = self._forward(sim, st, opp)
             opp_cands = self._candidate_joint(
                 sim, st, opp, oa, ot, oids, ofloats, rng, 1)
             opp_pair = opp_cands[0][1]
@@ -517,6 +534,7 @@ class OnnxPolicy:
             act = self._action_for_class(
                 sim, st, side, slot, chosen, tgt_logits, rng, ids, floats)
             act["mega"] = self._mega_for_slot(
-                st, side, slot, chosen, mask, mega_logits)
+                st, side, slot, chosen, mask, mega_logits,
+                mega_action_logits)
             acts.append(act)
         return acts

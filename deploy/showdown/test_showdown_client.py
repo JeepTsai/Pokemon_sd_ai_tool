@@ -71,7 +71,8 @@ class FakePolicy(OnnxPolicy):
         tgt[0, self.tgt_rel[0]] = 5.0
         tgt[1, self.tgt_rel[1]] = 5.0
         return (act, tgt, 0.0, ids, floats, self.mega_logits.copy(),
-                np.zeros(2, dtype=np.float32))
+                np.zeros(2, dtype=np.float32),
+                np.zeros((2, 4), dtype=np.float32))
 
 
 class ShowdownClientOfflineTest(unittest.TestCase):

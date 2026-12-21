@@ -5,6 +5,28 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜SP-aware 資料/評估管線＋action-conditioned Mega head：v33/v33ft 未過 gate（維持 v32 + prior）
+
+- **SP-aware 資料與評估**：
+  - `data/scripts/replay_to_sim.py` 新增 `infer_stat_points()`（Champions SP：species/nature → 32 主攻/32 速/2 HP，或慢速 32 HP/32 主攻/2 防）與 `infer_stat_points_flag`；`build_bc_dataset.py` 新增 `--infer-stat-points`；重建 `data/datasets/bc_v1_mixed_aux_sp.npz`（33,948 samples、2,533 replays，與舊資料同數）。
+  - `deploy/eval/eval_meta.py`／`eval_cts_tech.py` 新增 `--stat-points zero|infer`（`apply_stat_points`）；`deploy/eval/gate.py` 新增 `--stat-points` 預設 `infer`。
+  - SP-aware 基準：**v32 vs v31（both prior，SP infer）OTS 57.0%（114–86）／CTS 56.5%（113–87）／tech 55.0%（33–27）→ PASS**，維持 v32。
+- **Action-conditioned Mega head**：
+  - `training/bc/train_bc.py`：`ModelConfig.mega_action_head`、`TrainConfig.mega_action_weight`（0.5）、CLI `--mega-action-head`／`--mega-action-weight`；forward 新增 `mega_action [B,2,4]`（`mega_action_query`+`bias` 對 `m_key`），對 `legal_mega_mask` 且 move_valid 的槽做 BCE；支援自舊 config partial init（保留新 head）與舊 config ref KL。
+  - `deploy/inference/policy.py`：`_forward` 回 8-tuple 含 `mega_action_logits`；新增 `mega_mode="action"`（`mega_action_logits[slot, chosen_class] > mega_threshold`）；eval_meta／eval_cts_tech／gate／agent／play／gen_selfplay 支援 `action`；無 `mega_action` 輸出的舊模型回 mega=0。
+  - 匯出 `export_onnx.py`（temp）wrapper 支援輸出 `mega_action`；`v33_best.onnx`／`v33_latest.onnx`／`v33ft.onnx` 皆確認輸出含 `mega_action [batch,2,4]`。
+- **v33（從頭訓練：人類 BC + SP-aware + action Mega head）**：Kaggle T4 完成（best epoch6、latest epoch19）；best val action_acc 0.5551（OTS 0.4123／CTS 0.5965）、mega_action_acc 0.8462；dataset legal-Mega 決策 mega_action acc best 87.8%／latest 92.8%（thr0）。SP-aware gate（action thr0 vs v32 prior）：v33_best OTS 43.0%／CTS 46.5%／tech 35.0%；v33_latest OTS 47.5%／CTS 38.0%／tech 33.3% → 全 FAIL；v33_best action vs 自身 prior 46.5／46.0／45.0% FAIL。
+- **v33ft（從 v32 partial-init、KL-to-v32 0.5、lr 1e-4、SP-aware human aux + action head，4 epochs）**：val action_acc 0.5594（OTS 0.4198／CTS 0.5998）、target 0.5005、value 0.6498、mega_action_acc 0.8166。SP-aware gate vs v32 prior：action thr0 OTS 48.5%／CTS 48.0%／tech 43.3%；prior Mega OTS 48.5%／CTS 51.0%／tech 36.7% → 全 FAIL。
+- **決策**：v33/v33ft 均不採用，checkpoint 維持 v32（`checkpoints/bc_v1_mixed/best.pt`/`latest.pt`），client 預設維持 `--mega-mode prior`。
+- **自對戰 SP-aware**：`training/selfplay/gen_selfplay.py` 新增 `--stat-points infer|zero`（預設 `infer`，以 `eval_meta.apply_stat_points` 推估 meta/tech pool SP）；smoke 4 場 OTS action mode 1.93 games/s OK。
+- **驗證**：`deploy/showdown/test_showdown_client.py` 7 tests OK；`data/scripts/test_replay_to_sim.py` 19 OK；`data/scripts/test_parse_replay.py` 11 OK；`eval_meta` SP infer smoke、`eval_cts_tech` smoke、`gen_selfplay` SP smoke OK。
+- **失敗排查紀錄**：Kaggle kernel 腳本含中文導致 CLI cp950 解碼失敗（改純 ASCII 後 push 成功）；dataset version `ready` 後立即 push export kernel 曾掛到舊版（重 push 後成功）；`train_bc.py` partial init 的 `_cur_cfg_d` 作用域 bug 已修並重跑（詳 `.okf/lessons-process.md` §9）。
+- **變更檔案**：`data/scripts/{replay_to_sim,build_bc_dataset}.py`、`training/bc/train_bc.py`、`training/selfplay/gen_selfplay.py`、`deploy/inference/policy.py`、`deploy/eval/{eval_meta,eval_cts_tech,gate}.py`、`deploy/showdown/{agent,play,test_showdown_client}.py`、`.opencode/plans/004-self-play-rl.md`、`deploy/showdown/README.md`、`.okf/lessons-process.md`。
+- **待辦 / 風險**：SP-aware PPO/league 需同步更新 `train_ppo.py` 隊伍池（目前仍讀 meta pool evs=0）與 Mega 行為策略；v32 訓練資料仍為 SP=0 近似；真實天梯僅 0W–1L，需多場收集 replay 與分析首敗。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜首次真實 Reg M-D 天梯對局（MDBotVGC 0–1）＋Champions Stat Points 修正
 
 - **帳號決定**：註冊 Showdown 帳號 **MDBotVGC**（via `https://pokemonshowdown.com/api/register`，驗證 `/api/login` assertion OK）；密碼產生存於 gitignored `.env.showdown`（`.env.*` 已 ignore；**不進 git、不寫日誌**）。`deploy/showdown/play.py` 於環境變數未設時自動讀 `.env.showdown`；新增 `--guest` 供本地測試。

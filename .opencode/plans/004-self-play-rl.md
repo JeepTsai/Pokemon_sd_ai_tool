@@ -232,6 +232,34 @@
   - `gen_selfplay.py` 預設 `--mega-mode prior`；`train_ppo.py` 新增 `--mega`
     （Mega 抽樣納入 logprob/ratio/KL）；`data/static/mega_timing_prior_v1.json`
     由 `data/scripts/build_mega_timing_prior.py` 產生。
+- **SP-aware 重訓與 action-conditioned Mega head（2026-12-21，負結果）**：
+  - 資料：`replay_to_sim.infer_stat_points()`（species/nature → 32/32/2）＋
+    `build_bc_dataset --infer-stat-points` 重建 `bc_v1_mixed_aux_sp.npz`
+    （33,948 samples、2,533 replays，與舊資料同數）；`eval_meta`／
+    `eval_cts_tech` 新增 `--stat-points zero|infer`；`gate.py` 預設 `infer`。
+    先用 SP-aware gate 複驗：**v32 vs v31（prior，SP infer）OTS 57.0%／
+    CTS 56.5%／tech 55.0% → PASS**，確認 v32 在 SP 近似下仍勝 v31。
+  - 模型：`train_bc.py` 新增 `--mega-action-head`（`mega_action [B,2,4]`，
+    對 legal_mega 且 move_valid 槽做 BCE，`--mega-action-weight 0.5`），並
+    支援從舊 config partial init（保留新 head）；`policy.py` 新增
+    `mega_mode="action"`（`mega_action_logits[slot, chosen_class] > threshold`）。
+  - **v33（從頭訓練，人類 BC + SP + action Mega head）**：best epoch6 val
+    action_acc 0.5551（OTS 0.4123／CTS 0.5965）、mega_action_acc 0.8462；
+    dataset legal-Mega 決策 mega_action acc best 87.8%／latest 92.8%（thr0）。
+    SP-aware gate（cand action thr0 vs v32 prior）：v33_best OTS 43.0%／
+    CTS 46.5%／tech 35.0%；v33_latest OTS 47.5%／CTS 38.0%／tech 33.3%
+    → 全 FAIL；v33_best action vs 自身 prior 亦 46.5／46.0／45.0% FAIL
+    （action head 時機未勝 prior）。
+  - **v33ft（從 v32 partial-init、KL-to-v32 0.5、lr 1e-4、SP-aware human aux
+    + action head，4 epochs）**：val action_acc 0.5594（OTS 0.4198／CTS
+    0.5998）、target 0.5005、value 0.6498、mega_action_acc 0.8166。SP-aware
+    gate vs v32 prior：action thr0 OTS 48.5%／CTS 48.0%／tech 43.3%；
+    prior Mega OTS 48.5%／CTS 51.0%／tech 36.7% → 全 FAIL。
+  - **結論**：SP-aware human aux fine-tune 與 action-conditioned Mega head
+    都未能擊敗 v32；人類資料分佈與自對戰強度不一致重演 AWR2/AWR3 現象。
+    維持 v32 checkpoint + prior Mega；保留 SP-aware 資料/評估/action head
+    介面供後續 SP-aware PPO/league 使用（`gen_selfplay.py` 已新增
+    `--stat-points infer|zero`，預設 infer）。
 
 ## 7. 下一步具體工作（順序）
 

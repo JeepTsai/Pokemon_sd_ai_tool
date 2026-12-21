@@ -87,11 +87,13 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=900)
     ap.add_argument("--out", default=None)
     ap.add_argument("--a-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--b-mega-mode", default="off",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--a-mega-threshold", type=float, default=-2.0)
     ap.add_argument("--b-mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--stat-points", default="zero",
+                    choices=("zero", "infer"))
     args = ap.parse_args(argv)
     with open(args.tech_pool, encoding="utf-8") as fp:
         tech_data = json.load(fp)
@@ -100,9 +102,16 @@ def main(argv=None) -> int:
     names = [s.get("name", f"scenario_{i}") for i, s in enumerate(scenarios)]
     if len(names) != len(tech_teams):
         names = [f"scenario_{i}" for i in range(len(tech_teams))]
-    tech_cfgs = [em.team_to_cfgs(t) for t in tech_teams]
     with open(args.opp_pool, encoding="utf-8") as fp:
         raw_pool = json.load(fp)["teams"]
+    if args.stat_points == "infer":
+        import replay_to_sim as _r2s
+        _sp_tables = _r2s.StaticTables()
+        tech_teams = [em.apply_stat_points(t, _sp_tables, infer=True)
+                      for t in tech_teams]
+        raw_pool = [em.apply_stat_points(t, _sp_tables, infer=True)
+                    for t in raw_pool]
+    tech_cfgs = [em.team_to_cfgs(t) for t in tech_teams]
     uniq = []
     seen = set()
     for t in raw_pool:

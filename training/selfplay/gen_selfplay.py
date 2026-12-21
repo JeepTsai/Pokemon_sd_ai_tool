@@ -39,7 +39,7 @@ from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 _CTX = {}
 
 
-def _load_pools(tech_prob):
+def _load_pools(tech_prob, stat_points="infer"):
     with open(os.path.join(REPO, "data", "static", "meta_teams_ots.json"),
               encoding="utf-8") as fp:
         meta = json.load(fp)["teams"]
@@ -58,6 +58,11 @@ def _load_pools(tech_prob):
     if tech_prob > 0 and os.path.isfile(tp):
         with open(tp, encoding="utf-8") as fp:
             tech = json.load(fp).get("teams") or []
+    if stat_points == "infer":
+        import eval_meta as em
+        tables = em.r2s.StaticTables()
+        uniq = [em.apply_stat_points(t, tables, infer=True) for t in uniq]
+        tech = [em.apply_stat_points(t, tables, infer=True) for t in tech]
     return uniq, tech, tech_prob
 
 
@@ -68,7 +73,7 @@ def _team_cfgs(team_dicts):
 
 
 def _init_ctx(onnx_paths, is_ots, seed, mega_mode="prior",
-              mega_threshold=-2.0):
+              mega_threshold=-2.0, stat_points="infer"):
     import eval_meta as em
     import policy as polmod
     _CTX["em"] = em
@@ -79,8 +84,9 @@ def _init_ctx(onnx_paths, is_ots, seed, mega_mode="prior",
         mega_threshold=mega_threshold)
     _CTX["rng"] = np.random.RandomState(seed)
     _CTX["is_ots"] = bool(is_ots)
+    _CTX["stat_points"] = stat_points
     _CTX["move_targets"] = polmod.load_move_targets()
-    meta, tech, tp = _load_pools(_CTX.get("tech_prob", 0.0))
+    meta, tech, tp = _load_pools(_CTX.get("tech_prob", 0.0), stat_points)
     _CTX["meta_cfgs"] = [_team_cfgs(t) for t in meta]
     _CTX["tech_cfgs"] = [_team_cfgs(t) for t in tech]
 
@@ -189,11 +195,11 @@ def _play_game(seed, collect, game_idx=0):
 
 def _run_chunk(args):
     (onnx_paths, is_ots, seeds, collect, tech_prob, rng_seed,
-     mega_mode, mega_threshold) = args
+     mega_mode, mega_threshold, stat_points) = args
     _init_ctx(onnx_paths, is_ots, rng_seed, mega_mode=mega_mode,
-              mega_threshold=mega_threshold)
+              mega_threshold=mega_threshold, stat_points=stat_points)
     _CTX["tech_prob"] = tech_prob
-    meta, tech, _ = _load_pools(tech_prob)
+    meta, tech, _ = _load_pools(tech_prob, stat_points)
     _CTX["meta_cfgs"] = [_team_cfgs(t) for t in meta]
     _CTX["tech_cfgs"] = [_team_cfgs(t) for t in tech]
     rows = []
@@ -272,8 +278,12 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--out", default=None)
     ap.add_argument("--mega-mode", default="prior",
-                    choices=("off", "always", "head", "prior"))
+                    choices=("off", "always", "head", "prior", "action"))
     ap.add_argument("--mega-threshold", type=float, default=-2.0)
+    ap.add_argument("--stat-points", default="infer",
+                    choices=("zero", "infer"),
+                    help="meta/tech pool Stat Points：infer=推估 32/32/2"
+                         "（SP-aware 自對戰，預設）；zero=舊 pool evs=0")
     args = ap.parse_args(argv)
     onnx_paths = [p.strip() for p in args.onnx.split(",") if p.strip()]
     collect = args.out is not None
@@ -287,14 +297,15 @@ def main(argv=None) -> int:
         chunks = [seeds[i::args.workers] for i in range(args.workers)]
         jobs = [(onnx_paths, bool(args.ots), ch, collect, args.tech_prob,
                  int(args.seed + 1000 * wi + 1), args.mega_mode,
-                 args.mega_threshold)
+                 args.mega_threshold, args.stat_points)
                 for wi, ch in enumerate(chunks) if ch]
         with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
             results = list(ex.map(_run_chunk, jobs))
     else:
         results = [_run_chunk((onnx_paths, bool(args.ots), seeds, collect,
                                args.tech_prob, int(args.seed + 1),
-                               args.mega_mode, args.mega_threshold))]
+                               args.mega_mode, args.mega_threshold,
+                               args.stat_points))]
     elapsed = time.time() - t0
     games = sum(r[0] for r in results)
     turns = sum(r[1] for r in results)
@@ -316,6 +327,7 @@ def main(argv=None) -> int:
         "tech_prob": args.tech_prob,
         "mega_mode": args.mega_mode,
         "mega_threshold": args.mega_threshold,
+        "stat_points": args.stat_points,
         "seed": args.seed,
         "workers": args.workers,
         "games": games,
