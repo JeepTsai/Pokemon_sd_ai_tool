@@ -184,6 +184,10 @@ class StaticTables:
 
     def species_lookup(self, name: str):
         key = self.species.get(pr.to_id(name))
+        if key is None and name and "-" in name:
+            # 外觀差異形態（Alcremie-Rainbow-Swirl、Vivillon-Icy Snow 等）
+            # 不在 staticdb 獨立條目，外觀不影響對戰數值 → 回退基礎物種。
+            key = self.species.get(pr.to_id(name.split("-", 1)[0]))
         if key is None:
             raise KeyError(f"species 查無：{name!r}")
         return key

@@ -159,7 +159,13 @@ python training/bc/train_bc.py \
   - v10 v9＋`--dropout 0.2 --weight-decay 0.03`：best epoch6 val loss **1.8921**、
     acc **0.5119**（CTS 0.5781／OTS **0.3380**）、target_acc 0.5288、value_acc 0.5986；
     後期 val loss 維持較低（epoch19 約 1.967）→ 正則化有效、過擬合減緩。
-    目前採用 v10 設定為最佳 baseline（`checkpoints/bc_v1_mixed/best.pt`）。
+- **ablation（2026-12-21，25,262 樣本／1,900 場：CTS 19,610／OTS 5,652；
+  val 189 replays／2,572 樣本，val_ots_n 582／val_cts_n 1990）**：
+  - v11 v10 設定（d128/3L）：best epoch5 val loss 1.9129、action_acc **0.5169**
+    （CTS 0.5702／OTS **0.3423**）、target_acc 0.4954、value_acc 0.5879；
+    目前採用此為最佳 baseline（`checkpoints/bc_v1_mixed/best.pt`）。
+  - v12 加大模型（d192/4L/6H/ff384/lr2e-4，其餘同 v11）：best epoch4 val loss 1.9101、
+    acc 0.5085（CTS 0.5677／OTS 0.3144）→ 未優於 v11，容量非瓶頸，暫維持 d128/3L。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

@@ -41,7 +41,11 @@
   v9 pointer+mode-embed+OTS×2 val loss 1.9029／acc 0.5187（CTS 0.5888／OTS 0.3348）；
   v10 v9+dropout0.2+wd0.03 val loss **1.8921**／acc 0.5119（CTS 0.5781／OTS **0.3380**），
   後期 val loss 1.967（正則化減緩過擬合）。目前最佳 baseline＝v10 設定。
-- 進行中：背景再爬 regmd +300 補 CTS 至 ~1,500 場；之後以最佳設定重訓並補可重現胜率評估。
+- 最新資料（2026-12-21 第五批）：raw **1,900 場（1,485 CTS + 415 OTS）** → 25,262 樣本
+  （CTS 19,610／OTS 5,652），accepted 1,886、turns 12,631/12,891（98.0%）。
+  v11（pointer+mode+OTS×2+dropout0.2+wd0.03，d128/3L）best epoch5 val loss 1.9129、
+  acc 0.5169（CTS 0.5702／OTS **0.3423**）、value_acc 0.5879；v12 加大模型未優於 v11。
+  Phase 2.5 待辦：可重現胜率評估、辅助任務/資料增強（OTS→CTS）、必要時再擴資料；
   Phase 2.6 工具依指示延後至模型穩定後或等資料/GPU 空檔。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 

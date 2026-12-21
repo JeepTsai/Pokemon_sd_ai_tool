@@ -419,6 +419,16 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(cfg2.tera_type, self.tables.type_id("Fairy"))
         self.assertEqual(cfg2.gender, 2)
 
+    def test_species_lookup_cosmetic_form_fallback(self):
+        self.assertEqual(
+            self.tables.species_lookup("Alcremie-Rainbow-Swirl"),
+            self.tables.species_lookup("Alcremie"))
+        self.assertEqual(
+            self.tables.species_lookup("Vivillon-Icy Snow"),
+            self.tables.species_lookup("Vivillon"))
+        with self.assertRaises(KeyError):
+            self.tables.species_lookup("MissingNo-Foo")
+
     def test_team_index_species_mega_by_species_id(self):
         sets = [{"species": "Raichu"}, {"species": "Gholdengo"}]
         self.assertEqual(

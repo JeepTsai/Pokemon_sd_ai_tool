@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜資料擴至 1,900 場／25,262 樣本＋v11（最佳）／v12（大模型無增益）＋外觀形態物種回退
+
+- **背景**：再爬 regmd +300（含 12 OTS），raw 達 1,900 場（1,485 CTS + 415 OTS、12,891 回合）；重建 canonical 資料集並以 v10 最佳設定重訓，另試加大模型驗證容量是否瓶頸。
+- **資料**：1,900 場可解析、accepted 1,886、turns 12,631/12,891（98.0%）、samples **25,262**（CTS 19,610／OTS 5,652）；skipped 14（8 棄權＋3 duplicate action＋3 未知外觀形態）。reveal conflicts 2／overflow 4／unknown 0。
+- **模型實驗（Kaggle T4；val 189 replays／2,572 樣本：val_ots_n 582／val_cts_n 1990）**：
+  - v11（pointer+mode-embed+OTS×2+dropout0.2+wd0.03，d128/3L）：best epoch5 val loss 1.9129、action_acc **0.5169**（CTS 0.5702／OTS **0.3423**）、target_acc 0.4954、value_acc 0.5879 → 目前最佳 baseline。
+  - v12（d192/4L/6H/ff384/lr2e-4，其餘同 v11）：best epoch4 val loss 1.9101、acc 0.5085（CTS 0.5677／OTS 0.3144）→ 未優於 v11，容量非瓶頸，維持 d128/3L。
+  - 已下載 v11 `best.pt`/`latest.pt`/`metrics.jsonl` 至 `checkpoints/bc_v1_mixed/`。
+- **程式變更**：`data/scripts/replay_to_sim.py` `species_lookup` 對 staticdb 未列出的外觀形態（Alcremie-Rainbow-Swirl、Vivillon-Icy Snow/Tundra 等）回退基礎物種（僅外觀差異不影響數值）；`test_replay_to_sim.py` 新增回歸（19 tests OK）。下次重建資料集可多收 3 場。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新最新結果與待辦。
+- **驗證**：test_parse_replay 11 OK、test_replay_to_sim 19 OK、test_build_bc_dataset 6 OK；Kernel v11/v12 COMPLETE；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **待辦 / 風險**：目前 BC action_acc 整體 0.52（CTS 0.57／OTS 0.34）仍有進步空間；下一步優先建可重現胜率評估（Phase 2.5 gate），再視結果做輔助任務、OTS→CTS 增廣或規則微調；工具依使用者指示延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜21,404 樣本 pointer/mode/OTS 重複/正則化 ablation（v8–v10）：目前最佳 v10 val loss 1.8921、OTS acc 0.338
 
 - **背景**：1,600 場／21,404 樣本（CTS 15,920／OTS 5,484）上續做模型 ablation；目標降低過擬合、縮小 OTS/CTS 差距。
