@@ -12,7 +12,7 @@
 - **變更**：`training/bc/train_bc.py` 新增 switch_mlp 模型選項與 TrainConfig.switch_weight、args_meta/CLI；`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 記錄 v14 負結果。
 - **驗證**：Kernel v14 COMPLETE；`py_compile` OK；既有 v11 ONNX 評估與 checkpoint 不變。
 - **待辦 / 風險**：switch 很可能是二階行為而非單純 class imbalance；需正式化評估（meta 隊伍池／更多對手）與錯誤型態分析，再考慮架構（例如多任務/序列特徵）或更多資料；Phase 2.6 工具延後。
-- **Commit**：`待填`
+- **Commit**：`92aed69`。
 
 ---
 
