@@ -84,9 +84,17 @@
   repeat 2。v25（v21 設定＋33,948 新資料集）：best epoch7 acc 0.5516（新 val
   OTS 0.3959），乾淨 held-out 新 OTS 15 場 v21 0.4221→v25 0.4545，但 meta
   池 h2h v25 vs v21 OTS 52%／CTS 43% → 未優於 v21，不更換。v26（`both`
-  42,004 增廣）：acc 0.5176 → 有害，不採用。目前 checkpoint 維持 **v21**；
-  下一輪：精確傷害/命中特徵、更多樣化評估（pool 擴大/更多 matchups）、
-  搜尋層評估；Phase 2.6 工具延後。
+  42,004 增廣）：acc 0.5176 → 有害，不採用。
+- **精確傷害/命中特徵（C `sim_damage_preview`，v27）**：新增唯讀 C API
+  （16 段傷害/多擊期望/有效命中率；c-sim-verifier PASS，吞吐 8T 58,824 場/秒）
+  + bindings `move_damage_features` + dataset `move_damage[N,2,4,2,5]`
+  （OTS 計算、CTS 全 0）+ `--damage-features`。v27（33,948 樣本）：best epoch5
+  acc 0.5555（CTS 0.5958／**OTS 0.4165**，v25 同 val OTS 0.3959）、action_loss
+  1.1110（v25 1.1166）；meta 池 50 matchups v27 vs v21：**OTS 56.5%（113–87）**、
+  CTS 50.5%（101–99）；v27 vs v25：OTS 51%／CTS 60%。**目前最佳 checkpoint＝
+  v27**。下一輪：Phase 3 淺層搜尋（top-k 聯合動作＋C 模擬器 1-ply 精算）、
+  更精確 OTS 傷害特徵（野性道具/特性等已含於 C 計算）、更多 meta 池測試；
+  Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

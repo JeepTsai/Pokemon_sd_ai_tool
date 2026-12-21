@@ -25,6 +25,7 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
 | `is_ots` | uint8[N] | 1=OTS 0=CTS（C 層 encode 遮罩模式；僅分模式指標，不輸入網路；舊資料集缺省由 meta.is_ots 推斷） |
 | `replay_idx` | int32[N] | 指到 `replay_ids` |
 | `replay_ids` / `replay_turns` | str[R] / int32[R] | 來源 replay 與重播回合數 |
+| `move_damage` | float32[N,2,4,2,5] | 選填：C 層傷害/命中預覽（channel=mean/hp, min/hp, max/hp, hit_pct, flags；OTS 計算、CTS 全 0）；meta `move_damage=v1_ots_only_c_preview` |
 | `meta_json` | json | format、obs_schema_version=1、近似標記 `approximations` 等 |
 
 近似軌跡（不可當精確還原）：OTS EV 全 0、CTS 性格中性／未揭示欄位 0／
@@ -69,6 +70,11 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
     威力/優先度/物理特殊變化/命中率、對敵方 active 的屬性相剋 log2、以及
     `base_power×STAB×天氣×場地×相剋` 複合攻擊力 proxy）；需 `moves.csv` 與
     `type_chart.json`。v16/v17 證實有效（見下）。
+  - `--damage-features`：需資料集含 `move_damage [N,2,4,2,5]`（C 層唯讀
+    `sim_damage_preview` 算 16 段傷害/多擊期望/命中率，OTS 計算、CTS 全 0
+    避免洩漏未揭示配置）；forward 新增選填 `move_damage` 輸入，衍生
+    expected capped damage、overkill 飽和、KO 機率、log mean 傷害與 hit_pct
+    （每敵方 active 5 項）餵入 move pointer head。v27 證實提升 OTS（見下）。
   - `--factorized-head`：動作頭加獨立 switch gate（`gate_head`，其 logit 作為
     switch 族在 10-way softmax 的偏移量），損失除原 10-way action CE 外另加
     move 族內 CE、switch 族內 CE、switch gate BCE（權重 `--move-aux-weight`/
@@ -262,6 +268,21 @@ python training/bc/train_bc.py \
     h2h v25 vs v21：OTS 52%、**CTS 43%** → 整體未優於 v21，不更換 checkpoint。
   - v26（`--obs-mode both` 42,004 增廣）：best epoch4 acc 0.5176（CTS 0.5477／
     OTS 0.3879）、action_loss 1.2078 → 增廣有害，不採用。
+- **v27（`--damage-features`＋v21 設定，33,948 樣本含 `move_damage`）**：
+  - best epoch5 action_loss **1.1110**、action_acc **0.5555**（CTS 0.5958／OTS
+    **0.4165**）、target 0.4919、value 0.5991、switch recall 0.179／precision
+    0.647；後期 epoch9 acc 0.5622（CTS 0.6043／OTS 0.4165）、value 0.6074。
+    同資料集同 val 對照 v25（無傷害特徵）：acc 0.5516（OTS 0.3959）、
+    action_loss 1.1166 → OTS **+2.06%**、action_loss 改善。
+  - 乾淨 held-out 新 OTS（15 場／308 slots）：v21 0.4221、v25 0.4545、v27
+    0.4448（move 0.5056）。
+  - ONNX 匯出新增第 4 輸入 `move_damage [batch,2,4,2,5]`（輸出仍
+    action/target/mega/tera/value）；`deploy/eval/eval_meta.py` 自動偵測並以
+    `sim.move_damage_features` 餵入。
+  - meta 池（437 隊、ONNX greedy）：25 matchups 100 場 v27 vs v21 OTS 53%／
+    CTS 50%、v27 vs v25 OTS 51%／CTS **60%**；50 matchups 200 場 v27 vs v21
+    **OTS 56.5%（113–87）**、**CTS 50.5%（101–99）** → OTS 穩定提升、CTS
+    持平。**目前最佳 checkpoint＝v27**（`checkpoints/bc_v1_mixed/` 已更新）。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：

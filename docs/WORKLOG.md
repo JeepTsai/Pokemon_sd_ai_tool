@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜v27 精確傷害/命中特徵（C `sim_damage_preview`）提升 OTS：meta 池 v27 vs v21 OTS 56.5%／CTS 50.5%，checkpoint 換 v27
+
+- **結果（Kernel 29 COMPLETE，33,948 樣本含 move_damage；val 253 replays／3,372 樣本：OTS 744／CTS 2,628）**：
+  - best epoch5：action_loss **1.1110**、action_acc **0.5555**（CTS 0.5958／**OTS 0.4165**）、target 0.4919、value 0.5991、switch recall 0.179／precision 0.647。後期 epoch9 acc 0.5622（CTS 0.6043／OTS 0.4165）、value 0.6074。
+  - 同資料集同 val 對照 v25（無 damage features）：v25 acc 0.5516（CTS 0.5967／OTS 0.3959）、action_loss 1.1166 → v27 OTS **+2.06%**、action_loss 改善。
+  - 乾淨 held-out 新 OTS（新 crawl 148 場 bo3 中 val 15 場／308 slots）：v21 0.4221、v25 0.4545、v27 0.4448（move 0.5056）→ 新資料仍是主要增益、v27 略高於 v21。
+- **ONNX**：export kernel v7 成功（4,090,711 bytes），單模型輸入新增第 4 項 `move_damage [batch,2,4,2,5]`（輸出 action/target/mega/tera/value 不變）；`deploy/eval/eval_meta.py` 依 session 輸入名自動計算並餵入特徵。
+- **meta 池胜率（437 隊、ONNX greedy）**：
+  - 25 matchups（100 games/模式）：v27 vs v21 OTS 53%（53–47）／CTS 50%（50–50）；v27 vs v25 OTS 51%（51–49）／CTS **60%**（60–40）。
+  - 50 matchups（200 games/模式，seed 201/202）：v27 vs v21 **OTS 56.5%（113–87）**、**CTS 50.5%（101–99）** → OTS 提升、CTS 持平。**決策：checkpoint 換 v27**（`checkpoints/bc_v1_mixed/` 已更新 best.pt/latest.pt/metrics.jsonl）。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新 `--damage-features`、資料集欄位與 v27 結果。
+- **下一步**：Phase 3 淺層搜尋（模型 top-k entropy/候選＋C 模擬器 1-ply 精算）評估；更多 meta pool matchups；Phase 2.6 工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜C 層精確傷害/命中預覽 API（c-sim-verifier PASS）＋`--damage-features`（v27 訓練中）
 
 - **背景**：使用者原要求「傷害溢出＋命中率」；v18 以模型內近似公式失敗，改由 C 模擬器提供精確預覽特徵（建議優先序 1）。
