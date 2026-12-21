@@ -5,6 +5,21 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜記錄通用化方向：任意隊伍的邏輯決策，不 overfit team382
+
+- 使用者明確要求：目標是「隨便給一隊，都能根據該隊伍與場面玩得有邏輯的模型」，不是只針對 team382 訓練/調參；訓練的是決策邏輯。
+- 已寫入 `docs/PLAN.md` 新章節「通用化政策方向（2026-12-22）」與 `.okf/lessons-process.md` §11：
+  1. team382 只作 debug/smoke 案例，不作唯一優化目標；禁止 hardcode 特定隊伍物種/招式順序。
+  2. 單場敗因只能抽象成一般狀態規則（type/ability/move/狀態/速度線/預測），且必須在多隊、隨機 meta 隊伍、OTS/CTS、不同 archetype 上回測；若只對 team382 有效就回退。
+  3. heuristic 限於機制性防呆與明確 bug（Armor Tail、protect 次數、非法 choice 等），不再用 team-specific heuristic 堆 live 勝率；長期主線是 Entity-Transformer policy 的通用 BC/RL 訓練。
+  4. 訓練資料需多樣隊伍與 OTS/CTS 配置；評估需 holdout 隊伍與分 archetype（不能只看單隊 live 勝率或單一均值）；新 replay audit 需看跨隊伍通用決策偏差。
+  5. 每次改動檢查是否引入 team/species-specific 常數；目前 preview/switch/FakeOut heuristics 雖以狀態特徵為基礎，但門檻從 team382 敗場調出，需跨隊回測後才保留。
+- 本輪未動執行碼；背景 live fix5 僅作 team382 smoke test，後續重心轉向跨隊伍驗證與通用 policy。
+- **變更檔案**：`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜fix4 敗場分析（7 敗：5 場 Snow Blizzard）＋主動 heuristic 修正
 
 - **fix4 敗場分析**：

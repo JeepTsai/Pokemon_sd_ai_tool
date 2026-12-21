@@ -90,3 +90,18 @@
 ### Phase 4：演化組隊系統與實戰部署
 1. 串接 C 模擬器、ONNX Runtime 推理引擎與 Showdown WebSocket 用戶端。
 2. 實作指定核心寶可夢的演化演算法組隊腳本，完成「對戰 + 組隊」完整閉環。
+
+
+## 7. 通用化政策方向（2026-12-22）
+
+**核心原則：模型必須對任意合法隊伍都能依據場面做出有邏輯的決策，而不是只會玩特定隊伍。**
+
+1. **team382 只是 debug / smoke 案例**：不得 hardcode 特定隊伍的物種、招式順序或劇本；live 測試不能只圍著單一隊伍調參。
+2. **由單場敗因抽象成一般規則**：發現問題時，只能轉成一般狀態特徵／機制（type、ability、move、血量、速度線、場地／天氣、對手 likely move、Protect/Mega/switch 邏輯），並在以下集合回測：
+   - 多個 meta 隊伍與隨機隊伍（不同 archetype）
+   - OTS 與 CTS
+   - 未參與調參的 holdout 隊伍
+   只對 team382 有效的改動一律回退。
+3. **heuristic 的邊界**：只用於機制性防呆與明確 bug（非法 choice、Armor Tail、Protect 次數、雙 Mega 等）；不再用 team-specific heuristic 堆 live 勝率。勝率主線是 Entity-Transformer policy 的通用決策能力。
+4. **訓練多樣性**：BC/RL 訓練資料需覆蓋多樣隊伍、OTS/CTS 與不同 rating；self-play 對手隊伍也要多樣。Entity-Transformer 的 ID/特徵設計維持全圖鑑 team-agnostic，不加入隊伍專屬特徵。
+5. **評估方式**：以跨隊伍／分 archetype 統計（策略決策偏差、失誤類別、跨隊勝率）為主；單隊 live 只作 sanity check；replay audit 需關注通用決策邏輯，而非單場結果。

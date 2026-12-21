@@ -202,3 +202,10 @@ oldString 邊界裡的舊標題是「定位錨點」，newString 的生成注意
   單 mega suffix、team preview OTS sets、Fake Out threat 目標、Mega 保留。
 - **教訓**：`default` fallback 會把介面/合法性 bug 偽裝成「模型決策爛」；
   任何 `error` 行都要在 log 分析中當成高優先 bug 追。
+
+
+## §11 不要針對單一隊伍 overfit（2026-12-22）
+
+- 使用者要求：模型要能「隨便給一隊」都依隊伍與場面做有邏輯的決策；訓練的是通用邏輯，不是特定隊伍劇本。
+- team382 只作 debug/smoke case；禁止 hardcode 隊伍物種/招式順序；單場敗因只能轉成一般狀態規則，且需在多隊/隨機 meta 隊伍/OTS-CTS/holdout 上回測，只對單隊有效的改動回退。
+- heuristic 僅限機制性防呆/明確 bug；勝率主線是 Entity-Transformer 通用 BC/RL。評估需分 archetype、跨隊伍，不可只看固定隊伍 live 勝率或單一平均值。
