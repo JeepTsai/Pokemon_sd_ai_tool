@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Live fix4（修 forceSwitch pass + deferred OTS preview 後）：5W-7L
+
+- **結果**：12 場 **5W-7L**；`error_retry=0`、`default=0`、audit mirror_fail=0。
+- **修正驗證**：
+  - Team preview 現在確實等到 `|showteam|` 後才選（live 紀錄可見 5123/1325/1523 等新排序，非物種-only fallback）。
+  - 雙倒只剩一隻後備不再出現 `Incomplete choice: switch X - missing other pokemon`。
+  - `audit_replays.py` 69 audited move decisions：只有 2 個 action_diff、2 個 mega_diff（t2 Raichu 未 Mega 被建議 Mega；t3 Salamence 未 Mega 被建議 Mega），Fake Out target/immune/repeat_protect 皆 0。
+- **判讀**：client/預覽/錯誤處理 bug 已排除；目前仍是模型決策品質與人類 meta 適應問題（累計新 policy live 批次：5-5、3-9、5-7，樣本小且對手不同，勝率仍未達升級線）。
+- **待辦**：用 6 小時 subagent 的新高分 replay audit 找決策偏差；分析 fix4 敗場（AgentCho 多次、HospitalityCheck、MelvinBot 等）；評估 v35 / 重新訓練或更強 policy。
+- **變更檔案**：僅 WORKLOG（本輪測試無 code 變更）。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜Live fix3 3W-9L 除錯：forceSwitch `pass` 修正＋team preview 等待 OTS showteam
 
 - **live fix3（v34 + team382_raichu_fakeout，12 場）**：**3W-9L**（audit 66 decisions、mirror fail 1、error_retry 2）。整體表現仍不理想；本批暴露兩個 client 流程 bug：
