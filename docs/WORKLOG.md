@@ -20,7 +20,7 @@
 - **變更檔案**：`training/selfplay/train_ppo.py`、`deploy/showdown/play.py`、`deploy/showdown/README.md`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
 - **驗證**：`py_compile` OK；`bc_v34.onnx` onnxruntime 確認輸入 ids/floats/is_ots/move_damage、輸出 action/target/mega/tera/value/foe_move；三組 SP-aware gate JSON 皆是 `ALL PASS` 合併結論（seed31415 單組 PASS，另兩組合併後過門檻）。
 - **待辦 / 風險**：v34 訓練 rollout 仍 `--mega 0`，eval 靠 prior Mega；真實天梯 5 場（v32，背景）尚未回報；下一步可續訓 PPO 更多 iter／league、改進 team preview、收集天梯 replay 回流 BC。
-- **Commit**：待回填。
+- **Commit**：`f85b51f`。
 
 ---
 
