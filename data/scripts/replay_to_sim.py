@@ -80,8 +80,8 @@ if REPO_ROOT not in sys.path:
 
 import parse_replay as pr  # noqa: E402
 from bindings import Sim, JointChoice, MonConfig, TEAM_SIZE  # noqa: E402
-from bindings.sim import (JOINT_MOVE, JOINT_SWITCH, BattleState,  # noqa: E402
-                          VolatileCounters)
+from bindings.sim import (JOINT_MOVE, JOINT_NONE, JOINT_SWITCH,  # noqa: E402
+                          BattleState, VolatileCounters)
 
 # MonState.volatile_flags bit 63（ids.h MON_PERM_FAINTED）；換手/回合遮罩
 MON_PERM_FAINTED = 1 << 63
@@ -886,10 +886,16 @@ def build_choice(turn: dict, state, sets_by_side: dict,
                     ja.target_side = 0 if ts == "p1" else 1
                     ja.target_slot = 0 if tp == "a" else 1
                 else:
+                    # 招式在 log 中無目標（如 Encore 強制已失效 Fake Out
+                    # `|move|...|Fake Out||[still]`）：以 pass 近似，避免
+                    # C request validation rc=-3 停場；HP 由 resync 對齊。
+                    ja.kind = JOINT_NONE
+                    ja.move_slot = 0
                     ja.target_side = 0xFF
                     ja.target_slot = 0xFF
                     warnings.append(f"target move {a.get('move')} missing "
-                                    f"target")
+                                    f"target; using pass")
+                    continue
             else:
                 ja.target_side = 0xFF
                 ja.target_slot = 0xFF

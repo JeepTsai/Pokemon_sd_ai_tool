@@ -126,7 +126,8 @@ replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disa
   **ok=92/95、turns_simulated=672/683（98.4%）**、reveal
   unknown/overflow/conflict 全 0。3 場停損：1 場開局前棄權（0 回合）、
   1 場 Illusion/Zoroark（模擬器不支援，turn 1 停）、1 場 Encore 強制
-  Fake Out 第二回合（C 引擎依 request 驗證回 rc=-3，turn 4 停，收前 3 回合）。
+  Fake Out 第二回合（舊版因目標缺失回 rc=-3 停損；2026-12-21 已改為
+  `JOINT_NONE` pass 近似並加 regression test，不再中止重建）。
 - 第二批 crawl 後（2026-12-21，共 352 場可解析＝332 CTS + 20 OTS）：
   修正 Illusion `|replace|` 回溯歸戶、招式只收 `|move|`/`|-prepare|`、
   Trace 複製特性不覆寫後，reveal unknown/overflow/conflict 全 0；

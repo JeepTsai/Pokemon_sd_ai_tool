@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Live mirror 差異盤點＋修正 P0 Encore/無目標招式停場（replay_to_sim）
+
+- **差異盤點（live `check_mirror_live`，v34 天梯 replay）**：
+  - **P0 真 bug**：`|move|p2b: Rillaboom|Fake Out||[still]`（Encore 強制已失效 Fake Out，無 target、無 `-anim`）使 `build_choice` 設 target=0xFF，C request validation 回 `rc=-3`，mirror 停場 → 該場 t5 fallback `default`（team382 record0）。
+  - **P1 模擬器缺口**：Wide Guard／Quick Guard 未實作。`sim/include/ids.h` 雖預留 `SIDE_TURN_WIDEGUARD/QUICKGUARD` 且 `encode.c` 輸出 `side_turn_flags`，但 `data/scripts/build_static_db.py` 的 `SIDE_COND_VARIANTS` 未含 `wideguard/quickguard`（`encode_move_effect` 落回 0），`sim/src/turn.c` 也未設旗標/擋散開招；之前兩敗輸給 Grimmsnarl+Pelipper/Archaludon Wide Guard 隊即受此影響。
+  - **非 bug（可接受近似）**：`resync revived sim-fainted slot(s)`（replay seed 非 Showdown 實際 RNG，傷害骰/要害/命中或對手 SP 推估差異造成，每回合 resync 已用 log HP/擊倒對齊）、`pivot switch`（C 引擎無半途換人 API 的既有近似）、`empty active slot`（VGC 剩 1 隻時正常）、Illusion/Zoroark（已知未支援）。
+- **已修正 P0**：`data/scripts/replay_to_sim.py::build_choice` 在 explicit-target 招式缺 target 時改以 `JOINT_NONE`（pass）近似並記 warning（不再讓 C 驗證 rc=-3 停場）；新增 `test_missing_target_move_translated_to_pass`；`data/scripts/test_replay_to_sim.py` 20 tests OK。`data/README.md`／`.okf/map-data-pipeline.md` 同步更新限制說明。
+- **建議順序**：P0 已修；下一步若要修模擬器差異，優先 P1 Wide Guard/Quick Guard（需 `build_static_db.py` + `turn.c` 散開招防護/回合末清除 + 測試 + c-sim-verifier，再重訓才發揮 policy 效果）；resync revive 先觀察不追。
+- **變更檔案**：`data/scripts/replay_to_sim.py`、`data/scripts/test_replay_to_sim.py`、`data/README.md`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：team 382（新 preview）8 場天梯背景進行中；Wide Guard 未修前對散開招戰術仍有偏差；Top 500 門檻約 rating 1690，目前帳號約 1000–1100，主要瓶頸仍是決策強度。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜全 446 隊評估找強隊＋team 382 天梯 3–7＋team preview 帶隊/先發強化
 
 - **全 446 隊 C-sim 初篩**（v34、SP infer、OTS、prior Mega、10 matchups×雙邊＝20 場/隊）：top team 154 95%、53/344/356/378 90%、61/161/195/368/417 85%；因每隊對手抽樣不同，另做共同 40 matchups×雙邊＝80 場/隊公平複評：**team 382 83.8%（67–13）**、team 195/379 77.5%（62–18）、team 132/322/368 75.0%（60–20）、team 61 73.8%、team 344 71.3%；team 0 與 team 62 僅 58.8%（47–33）。

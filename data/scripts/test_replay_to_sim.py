@@ -542,6 +542,38 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual((act["target_side"], act["target_pos"]), ("p1", "a"))
 
 
+    def test_missing_target_move_translated_to_pass(self):
+        # Encore 強制已失效 Fake Out：log 無目標（|[still] 且無 -anim）。
+        # 應以 pass 近似，不可讓 C request validation 終止整場重建。
+        log = OTS_HEADER + """|turn|1
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Pikachu|Protect|p2a: Pikachu
+|-singleturn|p2a: Pikachu|Protect
+|move|p2b: Sableye|Tackle||[still]
+|-fail|p2b: Sableye
+|upkeep
+|turn|2
+|move|p1a: Garchomp|Protect|p1a: Garchomp
+|-singleturn|p1a: Garchomp|Protect
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Pikachu|Protect|p2a: Pikachu
+|-singleturn|p2a: Pikachu|Protect
+|move|p2b: Sableye|Protect|p2b: Sableye
+|-singleturn|p2b: Sableye|Protect
+|upkeep
+"""
+        parsed = make_parsed(log, rid="test-missing-target")
+        rep = r2s.simulate_replay(parsed, self.sim, self.tables,
+                                  resync=True)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual(rep["turns_simulated"], 2)
+        self.assertTrue(any("missing target" in w
+                            for w in rep["warnings"]))
+
     def test_on_turn_callback_snapshots(self):
         parsed = make_parsed(OTS_FULL)
         seen = []
