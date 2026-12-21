@@ -145,19 +145,20 @@ def allowed_classes_from_request(request: dict, state, side: int, slot: int,
         if pr.to_id(mname) in enabled_ids:
             allowed.add(k)
     # --- switches（request.side.pokemon 中非 active、未擊倒的板凳）---
-    l2r, _ = map_team_indices_to_request(request, state, side, names)
-    entries = _request_side_entries(request)
-    for ti_m, ri in l2r.items():
-        if ti_m == ti:
-            continue
-        if ti_m == int(state.active_slots[side][1 - slot]):
-            continue
-        ent = entries[ri]
-        if ent.get("active"):
-            continue
-        if _request_pokemon_hp_frac(ent) <= 0.0:
-            continue
-        allowed.add(4 + ti_m)
+    if not act.get("trapped"):
+        l2r, _ = map_team_indices_to_request(request, state, side, names)
+        entries = _request_side_entries(request)
+        for ti_m, ri in l2r.items():
+            if ti_m == ti:
+                continue
+            if ti_m == int(state.active_slots[side][1 - slot]):
+                continue
+            ent = entries[ri]
+            if ent.get("active"):
+                continue
+            if _request_pokemon_hp_frac(ent) <= 0.0:
+                continue
+            allowed.add(4 + ti_m)
     return allowed, [moves[k] if k < 4 else 0 for k in range(4)]
 
 
@@ -362,6 +363,11 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
     choice, reason = format_choice_from_actions(
         agent, state, request, acts, active_slots)
     if choice is None:
+        fb = fallback_choice_from_request(agent, request)
+        if fb is not None:
+            info["source"] = "fallback_req"
+            info["reason"] = reason
+            return fb, info
         info["source"] = "fallback"
         info["reason"] = reason
         return None, info

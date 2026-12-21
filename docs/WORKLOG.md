@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v35 多隊 smoke 2W-6L＋修通用 client 決策 bug（friendly fire／target 正規化／trapped／fallback）
+
+- **v35 多隊 live smoke（4 隊 ×2 場，共 8 場）**：2W-6L（樣本小）；發現 3 個通用 bug 並修正：
+  1. **Friendly fire**：`policy._pick_target` 對 damaging move 允許選到己方欄位，Indeedee 曾用 Psychic 打自己 Sneasler；修正 damaging move / adjacentfoe 只選對手側（ally-only 招只選己方）。
+  2. **Move target 大小寫不一致**：`policy.load_move_targets()` 未 lower-case，導致 `adjacentAlly` 招（Helping Hand）不在 EXPLICIT_TARGET_CLASSES → `_pick_target` 回 0xFF → format `slot_missing_target` → default；已正規化 lower-case，並在 format 失敗時改用 `fallback_choice_from_request`。
+  3. **Trapped switch**：request active `trapped: true` 時仍送 switch → Invalid choice；`allowed_classes_from_request` 已排除 trapped 的 switch classes。
+- **v35 vs v34 未見過高分 replay 對照**（120 場 rating≥1500、1,722 samples）：v35 top-1 0.6051 vs v34 0.5798（CTS 0.6059 vs 0.5814）；但尚未升 v35，待更多跨隊 live/rollout 驗證。
+- **測試**：`test_showdown_client.py` 17 OK（新增 damaging move 不打 ally regression test）。
+- **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/agent.py`、`deploy/eval/eval_meta.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
+- **待辦**：v36 多樣隊伍 BC/RL 訓練、跨隊評估基準；v35 是否升級待多隊驗證。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜fix5 結果 5W-7L＋mirror pivot fail 改 request-based fallback（不再 default）
 
 - **fix5（v34 + team382_raichu_fakeout，12 場）**：**5W-7L**；無 forceSwitch／team preview／error_retry 錯誤。audit 84 decisions，flags：action_diff 2、repeat_protect 2、default_decision 12（全來自同一場 mirror fail）。

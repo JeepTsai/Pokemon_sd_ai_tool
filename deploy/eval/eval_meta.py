@@ -54,7 +54,7 @@ def load_move_targets():
     path = os.path.join(REPO, "data", "static", "moves.csv")
     with open(path, encoding="utf-8", newline="") as fp:
         for row in csv.DictReader(fp):
-            out[int(row["move_id"])] = row["target"]
+            out[int(row["move_id"])] = (row.get("target") or "").strip().lower()
     return out
 
 

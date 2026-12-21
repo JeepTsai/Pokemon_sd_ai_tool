@@ -662,5 +662,39 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertNotEqual(set(chosen[:2]), {"Sneasler", "Rillaboom"})
 
 
+    def test_damaging_move_never_targets_ally(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-ally-dmg",
+                                 self._base_lines())
+        self.assertTrue(mir["ok"], msg=str(mir["report"]))
+        state = mir["state"]
+        pol = FakePolicy()
+        pol.target_mode = "obs_blend"
+        pol.damage_weight = 1.0
+        pol.greedy = True
+        ids, floats = self.sim.encode(state, perspective=0, is_ots=True)
+        ti = int(state.active_slots[0][0])
+        mon = state.mons[0][ti]
+        mvs = [int(mon.cfg.moves[k]) for k in range(4)]
+        chosen = None
+        for k, mid in enumerate(mvs):
+            cls = pol.move_targets.get(mid, "")
+            if cls not in ("normal", "adjacentfoe"):
+                continue
+            # try each until we find a damaging move in moves table
+            from policy import load_obs_tables
+            mt = load_obs_tables()[0].get(mid)
+            if mt and mt[1] != 2 and mt[2] > 0:
+                chosen = (k, mid)
+                break
+        if chosen is None:
+            self.skipTest("no damaging target move on slot0")
+        k, mid = chosen
+        tlog = np.array([100.0, 100.0, 0.0, 0.0], dtype=np.float32)
+        ts, tsl = pol._pick_target(
+            self.sim, state, 0, 0, k, mid, tlog,
+            np.random.RandomState(0), ids, floats)
+        self.assertEqual(ts, 1, msg="damaging move targeted ally side")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

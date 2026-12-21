@@ -63,7 +63,7 @@ def load_move_targets():
     path = os.path.join(REPO, "data", "static", "moves.csv")
     with open(path, encoding="utf-8", newline="") as fp:
         for row in csv.DictReader(fp):
-            out[int(row["move_id"])] = row["target"]
+            out[int(row["move_id"])] = (row.get("target") or "").strip().lower()
     return out
 
 
@@ -816,8 +816,19 @@ class OnnxPolicy:
             return 0xFF, 0xFF
         cands = [(side, 0, 0), (side, 1, 1),
                  (1 - side, 0, 2), (1 - side, 1, 3)]
+        moves_tbl, _chart = load_obs_tables()
+        minfo = moves_tbl.get(int(move_id))
+        mcat = minfo[1] if minfo is not None else 2
+        mbp = minfo[2] if minfo is not None else 0.0
+        damaging = (mcat != 2 and mbp > 0.0)
+        ally_only = cls in ("adjacentally", "adjacentallyorself")
+        foe_only = cls in ("adjacentfoe",) or damaging
         valid = []
         for ts, tslot, rel in cands:
+            if ally_only and ts != side:
+                continue
+            if foe_only and ts == side:
+                continue
             ti = int(st.active_slots[ts][tslot])
             if ti >= 0 and int(st.mons[ts][ti].hp) > 0:
                 valid.append((rel, ts, tslot))
