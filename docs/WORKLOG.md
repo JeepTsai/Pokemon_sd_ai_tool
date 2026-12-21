@@ -16,7 +16,7 @@
   5. 每次改動檢查是否引入 team/species-specific 常數；目前 preview/switch/FakeOut heuristics 雖以狀態特徵為基礎，但門檻從 team382 敗場調出，需跨隊回測後才保留。
 - 本輪未動執行碼；背景 live fix5 僅作 team382 smoke test，後續重心轉向跨隊伍驗證與通用 policy。
 - **變更檔案**：`docs/PLAN.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`c16250b`（本批）
 
 ---
 
