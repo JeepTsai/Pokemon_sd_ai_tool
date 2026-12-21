@@ -17,7 +17,7 @@
 - **驗證**：`deploy/showdown/test_showdown_client.py` 9 tests OK（新增 `test_team_preview_uses_poke_fallback`）。已背景啟動 team 344 的 8 場天梯（新 preview）。
 - **變更檔案**：`deploy/showdown/team.py`、`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：team 344 天梯結果待回報；需再觀察新 preview 對實際 rating 的影響；C-sim 對部分 Champions 機制（如 Wide Guard）未實作，仍可能影響實戰決策。
-- **Commit**：待回填。
+- **Commit**：`c2bf630`。
 
 ---
 
