@@ -14,7 +14,7 @@
 - **驗證**：以 bo3 首場 p1 showteam 6 隻 set 為測試隊伍，3 matchups（6 場，OTS，seed 11）：6–0（win_rate 1.0）、報告正常寫出；`py_compile` OK。
 - **文件**：`deploy/README.md` 新增組隊工具 MVP 章節。
 - **待辦 / 風險**：目前僅評分（未含候選隊友推薦／EV 配點搜索）；模擬為 resync 近似（EV0）；可續做 meta 統計（物種使用率/聯防覆蓋）與 EV/nature 座標下降搜索。
-- **Commit**：`待填`
+- **Commit**：`ca5dd1a`。
 
 ---
 
