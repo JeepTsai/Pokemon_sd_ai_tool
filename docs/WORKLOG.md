@@ -24,7 +24,7 @@
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新 v19–v21、ONNX 分析與 ablation。
 - **進行中**：Kaggle 背景消融 v22（`--move-features --switch-features`，不含 factorized）與 v23（`--move-features --factorized-head`，不含 switch_features），結果下一個條目補記。
 - **待辦 / 風險**：固定 Teams.A/B 的 h2h 無法區分模型強度，需正式化 meta 隊伍池評估；switch recall 仍待提升（gate_acc 約 0.887 幾乎等於 move 先驗，可試 gate pos_weight／加權）；OTS 仍落後 CTS；工具延後。
-- **Commit**：`待填`
+- **Commit**：`4d68fb2`。
 
 ---
 
