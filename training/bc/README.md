@@ -184,6 +184,9 @@ python training/bc/train_bc.py \
   ONNX 驗證 switch_acc OTS 0.008→0.074（CTS 0.125→0.123）；h2h v13 vs v11 兩模式
   各 15–15（30 場）持平。v11 仍保留為目前 checkpoint（action_acc 最高），
   後續重訓沿用 switch token 修正。
+- **v14（switch MLP scorer＋switch_weight 2.0，25,262 樣本）**：best epoch4
+  val loss 2.0043、acc 0.4988（CTS 0.5525／OTS 0.3226）、target_acc 0.4868、
+  value_acc 0.6011 → 明顯劣於 v11，不採用；兩個開關保留但預設關閉。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

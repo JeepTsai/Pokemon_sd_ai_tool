@@ -145,6 +145,7 @@ class ModelConfig:
     dropout: float = 0.1
     mode_embed: bool = False
     pointer_head: bool = False
+    switch_mlp: bool = False
 
 
 @dataclass
@@ -154,6 +155,7 @@ class TrainConfig:
     mega_weight: float = 0.2
     tera_weight: float = 0.2
     value_weight: float = 0.5
+    switch_weight: float = 1.0
 
 
 def _safe_ids(x: torch.Tensor, vocab: int) -> torch.Tensor:
@@ -235,6 +237,14 @@ class EntityTransformerPolicy(nn.Module):
             self.move_cand_key = None
             self.action_query = None
             self.switch_cand_key = None
+        if cfg.pointer_head and cfg.switch_mlp:
+            self.switch_scorer = nn.Sequential(
+                nn.Linear(cfg.d_model * 2, 64),
+                nn.GELU(),
+                nn.Linear(64, 1),
+            )
+        else:
+            self.switch_scorer = None
         self.value_head = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_model),
             nn.GELU(),
@@ -302,9 +312,17 @@ class EntityTransformerPolicy(nn.Module):
             # 換人候選必須用 encoder 後的 ally 6 隻 token（含全場上下文），
             # 不是 raw mon_tokens；先前用 raw token 令 switch acc 幾乎為 0。
             ally_tokens = tokens[:, :TEAM_SIZE, :]      # [B,6,D]（encoder 後）
-            sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
-            switch_logits = torch.einsum(
-                "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
+            if self.switch_scorer is not None:
+                q_exp = slot_out.unsqueeze(2).expand(
+                    -1, -1, TEAM_SIZE, -1)               # [B,2,6,D]
+                a_exp = ally_tokens.unsqueeze(1).expand(
+                    -1, 2, -1, -1)                       # [B,2,6,D]
+                switch_logits = self.switch_scorer(
+                    torch.cat([q_exp, a_exp], dim=-1)).squeeze(-1)
+            else:
+                sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
+                switch_logits = torch.einsum(
+                    "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
             action_logits = torch.cat(
                 [move_logits, switch_logits], dim=-1)   # [B,2,10]
         else:
@@ -369,9 +387,19 @@ def compute_loss_and_stats(
     eps = float(tcfg.label_smoothing)
     per_slot = (1.0 - eps) * nll + eps * smooth
     per_slot = torch.where(slot_valid, per_slot, torch.zeros_like(per_slot))
-    action_ce_sum = per_slot.sum()
+    # switch 類別在資料中僅 ~12% 且預測率過低；可選 switch_weight 加權
+    sw_w = float(tcfg.switch_weight)
+    if sw_w != 1.0:
+        w_slot = torch.where(is_switch, torch.full_like(
+            per_slot, sw_w), torch.ones_like(per_slot))
+        num = (per_slot * w_slot).sum()
+        den = (slot_valid.float() * w_slot).sum().clamp(min=1.0)
+        action_loss = num / den
+        action_ce_sum = per_slot.sum()
+    else:
+        action_ce_sum = per_slot.sum()
+        action_loss = action_ce_sum / slot_valid.sum().clamp(min=1)
     action_n = slot_valid.sum()
-    action_loss = action_ce_sum / action_n.clamp(min=1)
 
     # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
     tgt_side = batch["action_target_side"].long()
@@ -869,9 +897,11 @@ def train(args: argparse.Namespace) -> int:
     if not 0.0 <= args.label_smoothing < 1.0:
         raise ValueError("--label-smoothing 必須在 [0, 1)")
     for _name in ("weight_decay", "target_weight", "mega_weight",
-                  "tera_weight", "value_weight"):
+                  "tera_weight", "value_weight", "switch_weight"):
         if getattr(args, _name) < 0:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
+    if args.switch_weight <= 0:
+        raise ValueError("--switch-weight 必須 > 0")
     if args.max_steps < 0:
         raise ValueError("--max-steps 必須 >= 0")
     if args.save_every_steps < 0:
@@ -939,13 +969,15 @@ def train(args: argparse.Namespace) -> int:
     mcfg = ModelConfig(
         d_model=args.d_model, n_layers=args.n_layers,
         n_heads=args.n_heads, ff_dim=args.ff_dim, dropout=args.dropout,
-        mode_embed=args.mode_embed, pointer_head=args.pointer_head)
+        mode_embed=args.mode_embed, pointer_head=args.pointer_head,
+        switch_mlp=args.switch_mlp)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
         mega_weight=args.mega_weight,
         tera_weight=args.tera_weight,
-        value_weight=args.value_weight)
+        value_weight=args.value_weight,
+        switch_weight=args.switch_weight)
     model = EntityTransformerPolicy(mcfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"[bc] model params={n_params} config={dataclasses.asdict(mcfg)}",
@@ -1029,6 +1061,8 @@ def train(args: argparse.Namespace) -> int:
         "mode_embed": bool(args.mode_embed),
         "ots_repeat": int(args.ots_repeat),
         "pointer_head": bool(args.pointer_head),
+        "switch_mlp": bool(args.switch_mlp),
+        "switch_weight": float(args.switch_weight),
     }
 
     start_epoch = 0
@@ -1297,6 +1331,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="候選打分動作頭（move ID embedding / ally token "
                          "打分；消除招式槽順序偏誤；預設關）")
+    ap.add_argument("--switch-mlp", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="pointer head 的換人候選改用 MLP scorer（query+"
+                         "ally token；預設關）")
+    ap.add_argument("--switch-weight", type=float, default=1.0,
+                    help="action loss 中 switch 樣本權重（緩解 switch 預測率過低）")
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)

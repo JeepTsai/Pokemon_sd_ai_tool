@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜switch 改善實驗 v14（MLP scorer＋switch_weight 2.0）負結果；保留 v11 為最佳
+
+- **背景**：錯誤分析顯示 v11 switch_acc 過低（OTS 0.8%／CTS 12.5%）；嘗試 `--switch-mlp`（query＋ally token MLP scorer）＋`--switch-weight 2.0`（action loss 加權）於 25,262 樣本重訓（其餘維持 v11 設定）。
+- **結果（Kernel v14 COMPLETE）**：best epoch4 val loss **2.0043**（v11 1.9129）、action_acc **0.4988**（CTS 0.5525／OTS 0.3226，皆低於 v11）、target_acc 0.4868、value_acc 0.6011 → 開關加權/MLP 反而變差，不採用；`--switch-mlp`/`--switch-weight` 保留為預設關閉的實驗選項。checkpoints 仍為 v11。
+- **變更**：`training/bc/train_bc.py` 新增 switch_mlp 模型選項與 TrainConfig.switch_weight、args_meta/CLI；`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 記錄 v14 負結果。
+- **驗證**：Kernel v14 COMPLETE；`py_compile` OK；既有 v11 ONNX 評估與 checkpoint 不變。
+- **待辦 / 風險**：switch 很可能是二階行為而非單純 class imbalance；需正式化評估（meta 隊伍池／更多對手）與錯誤型態分析，再考慮架構（例如多任務/序列特徵）或更多資料；Phase 2.6 工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜錯誤型態分析＋pointer switch token 修正（v13）＋評估比較
 
 - **錯誤分析（v11 ONNX 重跑 val，slot n=4136）**：整體 action_acc 0.5169（top2 0.774／top3 0.898／top5 0.983）；move_acc OTS 0.391／CTS 0.627；**switch_acc OTS 0.008／CTS 0.125**（模型預測 switch 僅 2%）→ 換人行為幾乎沒學到；target_acc OTS 0.515／CTS 0.490；value_acc OTS 0.466／CTS 0.624；mega 正例 7%、tera 0%。
