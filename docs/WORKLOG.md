@@ -14,7 +14,7 @@
 - **驗證**：`train_ppo.py` py_compile OK；PPO r5 匯出 ONNX 正常（4,227,375B）；team 62 天梯 replay 15 筆落盤。
 - **變更檔案**：`training/selfplay/train_ppo.py`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`（ppo_bundle temp 更新）。
 - **待辦 / 風險**：全 446 隊評估結果待看；Wide Guard／部分 Champions 機制在 C 模擬器未實作影響訓練與決策；PPO 連續迭代邊際遞減；需更多真實 replay／團隊 preview 改進才能衝高 rating。
-- **Commit**：待回填。
+- **Commit**：`544acff`。
 
 ---
 
