@@ -31,7 +31,7 @@
   - `gen_selfplay.py --mega-mode prior` smoke：2 場 56 rows、6 legal Mega 槽只 Mega 4 次；OT S `gen_selfplay --mega-mode always` smoke 8/8 legal Mega 被使用。
 - **變更檔案**：新增 `deploy/showdown/{__init__,team,mirror,agent,client,play,test_showdown_client}.py`、`deploy/showdown/README.md`、`deploy/inference/mega_prior.py`、`data/scripts/build_mega_timing_prior.py`、`data/static/mega_timing_prior_v1.json`、`training/bc/train_mega_head.py`、`.opencode/plans/005-showdown-live-client.md`；修改 `deploy/inference/policy.py`、`deploy/eval/{eval_meta,eval_cts_tech,gate}.py`、`data/scripts/replay_to_sim.py`、`training/selfplay/{gen_selfplay,train_ppo}.py`、`deploy/README.md`、`requirements.txt`、`.opencode/plans/004-self-play-rl.md`。
 - **待辦 / 風險**：正式天梯需設定 `PS_USERNAME`/`PS_PASSWORD` 才可 rated（Guest 僅本地/除錯）；client OTS 需對手亦同意，否則走 CTS 近似重建；v32 的 action 強度在 Mega 世界優勢較小（prior gate OTS 52.5%、CTS 55.0%）；長期應訓練 action-conditioned mega head（或帶 chosen-move 特徵）並以 Mega-aware PPO/AWR 產出 v33；`train_ppo.py --mega 1` 目前用模型 mega head 抽樣，尚未用 prior 行為策略。temp ONNX 仍為 `kaggle_export/output_ppo2/bc_v32.onnx`；`checkpoints/bc_v1_mixed/best.pt`＝v32。
-- **Commit**：<待填>。
+- **Commit**：`2921abb`。
 
 ---
 
