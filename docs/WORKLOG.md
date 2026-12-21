@@ -30,7 +30,7 @@
   - 新 policy + team382_raichu_fakeout 天梯 10 場背景執行中，結果待下一條目回填。
 - **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/{agent,client,team,test_showdown_client}.py`、`deploy/eval/eval_meta.py`、`sim/src/{statcalc,turn}.c`、`sim/tests/test_api.c`、`data/static/custom_teams/*`、`.okf/{lessons-coding-c,lessons-process,oracle-notes,map-sim-engine}.md`、`deploy/showdown/README.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：live 結果驗證；若 team382 勝率仍不足，繼續分析敗場（OTS/CTS adaptive team preview、policy 決策品質、v35 gate）；尚未 commit 的本機 `.opencode/opencode.json` 不動。
-- **Commit**：（本 commit）
+- **Commit**：`a9dc4c6`（本批；live 10 場結果待後續條目回填）
 
 ---
 
