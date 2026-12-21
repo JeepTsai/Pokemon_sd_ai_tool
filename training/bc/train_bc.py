@@ -939,7 +939,12 @@ def compute_loss_and_stats(
         ref_masked = ref_out["action"].float().masked_fill(
             ~safe_bits, float("-inf"))
         ref_logp = torch.log_softmax(ref_masked, dim=-1)
-        kl = (ref_logp.exp() * (ref_logp - logp)).sum(dim=-1)
+        # 遮罩非法類：0 * (-inf) 會產生 NaN，先以 safe_bits 夾成 0
+        kl_terms = torch.where(
+            safe_bits,
+            ref_logp.exp() * (ref_logp - logp),
+            torch.zeros_like(logp))
+        kl = kl_terms.sum(dim=-1)
         kl_loss = ((kl * slot_valid.float()).sum()
                    / slot_valid.sum().clamp(min=1))
         loss = loss + tcfg.kl_coef * kl_loss

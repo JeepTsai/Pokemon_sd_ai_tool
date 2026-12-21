@@ -314,6 +314,14 @@ python training/bc/train_bc.py \
   - v30（v27 設定＋`--aux-move-head`）：best epoch5 action_loss 1.1103、action_acc **0.5579**（CTS **0.5977**／OTS **0.4206**）、target 0.4959、value 0.5991；aux top5 hit rate **0.840**（CTS 0.803；後期 epoch19 0.898／CTS 0.873）。整體略優於 v27（0.5555）且 meta 池幾乎持平（見下）。
   - 針對性：CTS val 中 Primarina active 且對手同隊有 Armarouge 的 16 列，aux 預測 Aqua Jet 平均機率 **0.1625** vs 無 Armarouge 的 181 列 **0.1047**（+0.058，顯示 partial team-conditional 學習；但 top5 命中仍 0/16，訊號有限）。
   - meta 池（50 matchups＝200 場/模式，雙側 obs_blend）v30 vs v27：**CTS 50.5%（101–99）、OTS 50.5%（101–98–1）** → 持平；**決策：adopt v30 作為 checkpoint**（val 全部小升＋aux 診斷輸出；預設推理仍用 obs_blend，不啟用 joint search）。
+- **Stage 3.1 AWR v1（v31，2026-12-21）**：以 v30 為初始/參考模型，50,353 樣本
+  （human aux 33,948＋v30 self-play 勝方 16,405；自對戰 `aux_mask=0`），
+  lr 1e-4、4 epochs、KL coef 0.5。`train_bc.py` 新增 `--init-from`、
+  `--ref-ckpt`、`--kl-coef` 與 `aux_mask` 支援。Human val：action_acc **0.5622**
+  （CTS **0.6003**／OTS **0.4305**）、value_acc **0.6302**（v30：0.5577／
+  0.5974／0.4206、0.5991）。Meta 池 50 matchups vs v30：OTS **55.5%**、
+  CTS **56.0%**；CTS tech 池 300 場合計 ~48%（關鍵 tech_wp_aj 55%，其餘
+  略低，未達統計顯著劣化）。**目前 checkpoint＝AWR1（v31）**。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：

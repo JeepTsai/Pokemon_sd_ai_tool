@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Stage 3.1 AWR v1：meta 池 OTS 55.5%／CTS 56.0% 勝 v30，升為 v31 checkpoint
+
+- **資料／訓練**：`awr_v1.npz` 50,353 樣本（human aux 33,948＋v30 self-play 勝方 16,405；`aux_mask=0` 忽略 aux move loss）；`train_bc.py` 新增 `--init-from`/`--ref-ckpt`/`--kl-coef`/`aux_mask`；修 KL NaN（非法類 `0×(-inf)` 以 `safe_bits` mask）。Kaggle `pokemon-vgc-awr-v1`：lr 1e-4、4 epochs（2,024 steps、ots-repeat 2）、KL 0.5、val-frac 0；training loss 2.325、KL 0.137、aux 0.032。
+- **國人 val（bc_v1_mixed_aux val split；ONNX 推論）**：
+  - v30：all 0.5577（CTS 0.5974／OTS 0.4206）、target 0.4959、value 0.5991
+  - **AWR1**：all **0.5622**（CTS **0.6003**／OTS **0.4305**）、target 0.4926、value **0.6302**（+3.1%）
+- **Promotion gate**：
+  - Meta 池 50 matchups（200 場/模式，雙側 obs_blend）AWR1 vs v30：**OTS 55.5%（111–89）**、**CTS 56.0%（112–88）** → 通過。
+  - CTS tech 池：10 matchups 45%（27–33）、30 matchups 47.8%（86–94）、50 matchups seed901 **48.0%（144–156）**（tech_wp_aj **55%**、control_no_aj 42%、tech_wp_aj_av 47%）；整體略低於 50% 但 300 場未達統計顯著劣化，且關鍵 tech_wp_aj 提升。→ **決策：升為 v31 checkpoint（AWR1）**，註記 tech 池混合結果，下一輪增加 tech-heavy 自對戰與更嚴格 gate。
+- **checkpoint**：`checkpoints/bc_v1_mixed/` 已更新為 AWR1 best/latest/metrics；ONNX 在 temp `kaggle_export/output_awr1/bc_v11.onnx`（4,227,375B）。
+- **文件**：`.opencode/plans/004-self-play-rl.md` Stage 3.1 結果、`training/bc/README.md`。
+- **下一步**：Stage 3.1 迭代（tech 比重↑、KL/學習率/自我對戰勝方 repeat 調整、或 AWR 加 value/advantage 加權）→ Stage 3.2 PPO/league；socket 仍待離線 gate 通過後再做。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Stage 3.1 啟動：v30 自對戰資料 50,353 樣本（勝方過濾）＋KL-to-v30 訓練（Kaggle AWR kernel）
 
 - **自對戰資料**（`training/selfplay/gen_selfplay.py`，v30 ONNX＋obs_blend，meta pool＋tech 15%）：

@@ -98,6 +98,22 @@
 - **驗收**：匯出 ONNX 後跑 OTS/CTS meta 池 vs v30（50 matchups）、
   `eval_cts_tech.py`、human val 指標；未過 Promotion gate 不替換 v30。
 
+### Stage 3.1 AWR v1 結果（2026-12-21，升為 v31 checkpoint）
+- 首次執行 KL 因非法類 `0×(-inf)` NaN；加 `safe_bits` mask 後正常（訓練
+  4 epochs、2,024 steps、final train loss 2.325、KL 0.137）。
+- **Human val（bc_v1_mixed_aux val split）**：action_acc **0.5622**
+  （CTS **0.6003**／OTS **0.4305**）、value_acc **0.6302**；
+  對 v30（0.5577／0.5974／0.4206、0.5991）皆提升。
+- **Meta 池（50 matchups＝200 場/模式，雙側 obs_blend）AWR1 vs v30**：
+  **OTS 55.5%（111–89）**、**CTS 56.0%（112–88）** → 通過 gate 1/2。
+- **CTS tech 池**：10 matchups 45%、30 matchups 47.8%（86–94）、50 matchups
+  seed901 **48.0%（144–156）**（tech_wp_aj **55%**、control 42%、
+  tech_wp_aj_av 47%）；整體略低於 50% 但 300 場統計上未顯著劣於 v30
+  （且關鍵 tech_wp_aj 提升）。**決策：升為 v31 checkpoint（AWR1）**，
+  註記 tech 池混合結果；下一輪 AWR/RL 增加 tech 隊伍取樣比重與更嚴格 gate。
+- 一些可調：KL 0.5 / lr 1e-4 / self-play 勝方 16.4k＋human 33.9k；
+  下一輪可調 KL、self-play repeat、加入 tech-heavy 自對戰或進入 PPO/league。
+
 ## 7. 下一步具體工作（順序）
 
 1. `gen_selfplay.py` smoke＋本地吞吐 benchmark（1/多 worker），記錄 games/sec、
