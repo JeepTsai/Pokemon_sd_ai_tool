@@ -18,7 +18,7 @@
 - **變更**：`requirements.txt` 加 `onnxruntime>=1.16`；`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 記錄評估結果與 Phase 2.5 待辦（正式化評估腳本、更多對手/隊伍多樣性）。ONNX 檔位於暫存 `C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_v2\`；評估腳本暫存於同層。
 - **驗證**：ONNX export kernel COMPLETE（3 個 ONNX 下載）；本機評估腳本跑完四組 h2h 與兩組隨機 baseline，全數正常結束。
 - **待辦 / 風險**：目前評估只用 Teams.A/B + greedy + 隨機 baseline，尚未測真實 meta 隊伍與 Showdown 天梯；v11 action_acc 仍 0.52（OTS 0.34），需更多模型/資料改善與正式化評估工具；Phase 2.6 使用者工具維持延後。
-- **Commit**：`待填`
+- **Commit**：`1f98387`。
 
 ---
 
