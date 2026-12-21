@@ -15,7 +15,7 @@
   - 文件：`data/README.md`、`.okf/map-data-pipeline.md` §7 補防呆說明。
 - **驗證**：parse 11 OK、replay_to_sim 17 OK、build_bc_dataset 6 OK；`build_bc_dataset.py --include-partial` 重跑 352 場：`samples=4648`、`accepted_replays=351`、`unsupported=0`（與修正前一致）；`py_compile` OK。
 - **待辦 / 風險**：真正支援 Ditto 需在 C 引擎實作 Transform/Imposter（會動 `state.h`/`turn.c`/`effects.c` ABI 與校準案例，需 c-sim-verifier）；目前防呆確保不污染資料集。
-- **Commit**：`待填`
+- **Commit**：`aec6049`。
 
 ---
 
