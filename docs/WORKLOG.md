@@ -15,7 +15,7 @@
 - **結論**：factorized head 主要拉高 switch recall（0.219）；switch features 提升 OTS 準確率、switch precision 與後期 CTS 上限（epoch16 acc 0.577）；兩者合用最佳，維持 v21 為最佳 checkpoint。
 - **觀察 / 風險**：v21 預測 switch 僅 4.7%（真實 11.6%），OTS switch acc 0.146／CTS 0.185 仍低；gate_acc 0.887 幾乎等於 move 先驗（0.884）→ gate 尚未有效區分何時該換，可試 gate pos_weight／switch 輸出 bias／更多 OTS 資料。固定 Teams.A/B 的 h2h 尚無區分力，需正式化 meta 隊伍池評估。
 - **變更檔案**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`docs/WORKLOG.md`（無程式碼變更）。
-- **Commit**：`待填`
+- **Commit**：`aeae47b`。
 
 ---
 
