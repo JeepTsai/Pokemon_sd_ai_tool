@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜專案推送至 GitHub 私有 repo JeepTsai/Pokemon_sd_ai_tool
+
+- **設定**：本機無既有 remote／gh CLI；下載臨時 portable GitHub CLI 至 temp（不進 repo）並以裝置流程登入帳號 `JeepTsai`（keyring token）。設定 local `user.name=JeepTsai`、`user.email=JeepTsai@users.noreply.github.com`（既有歷史 commit 不改寫）。
+- **推送**：`gh repo create JeepTsai/Pokemon_sd_ai_tool --private --source=. --remote=origin --push` 成功；預設分支 `main` 已推送至 `https://github.com/JeepTsai/Pokemon_sd_ai_tool`（visibility PRIVATE）。
+- **排除**：`.opencode/opencode.json` 的本機模型設定變更維持未提交、不進 remote；`data/raw/replays`、`data/datasets`、`checkpoints`、`sim/*.dll` 依 `.gitignore` 不進版控。
+- **本機狀態**：remote `origin` = https；HEAD `e949093`（含 v28/v29 CTS 先驗負結果、工具與文件）。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜CTS 團隊條件招式先驗實驗（v28/v29）：目標子集小升但 meta 池下降 → 不採用，維持 v27
 
 - **背景**：使用者指出 CTS 資訊差 tech（如 Weakness Policy／Armor Cannon Armarouge＋Aqua Jet Primarina）在 CTS 更有價值、OTS 因公開招式道具個性而較少見。以現有 CTS replay reveal events 驗證：含 Primarina 的 CTS 隊伍 710 支中 Aqua Jet 揭示 10（1.4%）；同隊有 Armarouge 的 56 支中 9（16.1%）；OTS showteam 231 支中 14（6.1%）、Armarouge 同隊 0/11。
