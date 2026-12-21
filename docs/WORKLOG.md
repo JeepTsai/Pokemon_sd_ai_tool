@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜ally-target 追加「卡場／隊友擊殺換更快後排」戰術
+
+- 使用者補充：例如順風剩 1 回合，A/B 都比對手快但會被雙守住卡場，後排有更快的 C；可讓 A 打範圍、B 打 A，若 A 被守住也被 B 擊殺讓 C 上場，避免被雙守住後 2v1。
+- `policy._pick_target` 更新：damaging move 的 ally 目標除了原本 Weakness Policy/點火 ability 觸發外，新增 **deliberate ally sacrifice** 條件：
+  - ally 被該招 guaranteed KO（obs_damage_target_score ≥ 1.15）
+  - 我方後排有存活且速度嚴格高於 ally 的隊友（`_obs_has_faster_bench`；只計 bench active_pos=-1）
+  - 符合時 ally 可作為目標，分數用 model target logit + 0.35（不獎勵打自己傷害）；一般非觸發/非擊殺 ally 仍被排除，避免誤傷。
+- 驗證：`test_showdown_client.py` 17 tests OK；`py_compile` OK。
+- **變更檔案**：`deploy/inference/policy.py`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正 ally-target：允許點火/Weakness Policy 觸發，不硬禁 friendly fire
 
 - 使用者指出「damaging move 不打 ally」會讓點火戰術失效。修正 `policy._pick_target`：

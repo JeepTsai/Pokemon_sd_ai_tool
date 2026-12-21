@@ -780,6 +780,28 @@ def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
 _ALLY_TRIGGER_ABILITY_IDS = None
 
 
+def _obs_has_faster_bench(ids, floats, perspective, ally_global_idx):
+    """Whether our bench has a living, strictly faster teammate than ally."""
+    if ally_global_idx < 0:
+        return False
+    ally_spe = float(floats[ally_global_idx * 28 + 7])
+    for k in range(6):
+        if k == ally_global_idx:
+            continue
+        base = k * 17
+        fb = k * 28
+        if int(ids[base]) == 0:
+            continue
+        if float(floats[fb + 0]) <= 0.0:
+            continue
+        # ally side active positions are encoded 0/1; bench is -1.
+        if int(ids[base + 12]) in (0, 1):
+            continue
+        if float(floats[fb + 7]) > ally_spe:
+            return True
+    return False
+
+
 def _ally_trigger_ability_ids():
     """Ability IDs that benefit from being hit by an ally's attack (點火/
     Weakness Policy-like tactics). Values are sets of move type indices, or
@@ -888,6 +910,15 @@ class OnnxPolicy:
                     allowed_ally = True
                 elif isinstance(rule, set) and mtype in rule:
                     allowed_ally = True
+                # 卡場/換人戰術：ally 被這招 guaranteed KO，且後排有更快
+                # 的活著隊友可接替（例如順風尾回合 / 雙守住破局）。
+                if not allowed_ally:
+                    ds_ally = obs_damage_target_score(
+                        ids, floats, side, slot, move_slot, side, tslot)
+                    if (ds_ally is not None and ds_ally >= 1.15
+                            and _obs_has_faster_bench(ids, floats,
+                                                      side, tm)):
+                        allowed_ally = True
                 if not allowed_ally:
                     continue
             valid.append((rel, ts, tslot))
@@ -926,13 +957,11 @@ class OnnxPolicy:
                                  + 2.0 * threat + ko_bonus + 0.35 * ds)
                     scored.append((score, rel, ts, tslot))
                 elif ts == side:
-                    # Ally trigger (點火/WP): never reward damage itself, only
-                    # allow model target preference when not a guaranteed KO.
-                    if ds >= 1.2:
-                        scored.append((-1e9, rel, ts, tslot))
-                    else:
-                        scored.append((float(target_logits[rel]) + 0.35,
-                                       rel, ts, tslot))
+                    # Ally target: trigger (點火/WP) or deliberate sacrifice to
+                    # bring a faster bench mon.  Reward target-logit choice
+                    # + small tactic bonus, never reward ally damage itself.
+                    scored.append((float(target_logits[rel]) + 0.35,
+                                   rel, ts, tslot))
                 else:
                     scored.append((float(target_logits[rel])
                                    + self.damage_weight * ds,
