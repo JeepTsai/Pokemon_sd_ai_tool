@@ -15,7 +15,7 @@
 - **bias 消融（v21 自身 vs 自身，25 matchups＝100 場 OTS，seed101）**：A bias -0.5→46%、-1.0→51%、+0.5→53%（皆抽樣誤差內）→ 無顯著效果，維持 bias 0。
 - **進行中**：v25（v21 設定＋新 33,948 資料集）與 v26（同設定＋both 增廣 42,004）在 Kaggle 背景依序訓練。
 - **變更檔案**：`deploy/eval/eval_meta.py`、`deploy/README.md`、`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`data/static/meta_teams_ots.json`、`docs/WORKLOG.md`。
-- **Commit**：`待填`
+- **Commit**：`8e12cfd`。
 
 ---
 
