@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜CTS 專屬 tech 評估池與情境評估（1/3 完成）
+
+- **新增**：
+  - `data/scripts/build_cts_tech_pool.py` → `data/static/cts_tech_teams_v1.json`（3 個 scenario：`tech_wp_aj`＝Weakness Policy/Weak Armor Armarouge＋Aqua Jet Primarina；`control_no_aj`＝Primarina 改 Calm Mind 對照；`tech_wp_aj_av`＝Assault Vest＋Aqua Jet；其餘 4 隻取自合法 meta pool 配置）。初版手構隊友遇 ruleset -5（Safety Goggles/部分物種/form 不在 Reg M-D 合法清單），改由 meta pool 取合法 4 隻後 Sim.reset 驗證 3 隊皆 OK。
+  - `deploy/eval/eval_cts_tech.py`：每 scenario fixed tech 隊首發 0/1，對手抽 meta pool 437 隊與隨機首發；每 matchup 2 場（A/B 各持 tech 隊 side0 一次）；雙方 OnnxPolicy（v27 系列＋obs_blend W=1.0）；統計 scenario 胜率與 Aqua Jet 使用次數。
+- **驗證**：`eval_cts_tech.py` v27 vs v27、matchups=3（18 場）跑通：tech_wp_aj 2–4（AJ tech/opp=4/5）、control_no_aj 2–4、tech_wp_aj_av 3–3；JSON 輸出正常。
+- **文件**：`deploy/README.md`。
+- **下一步**：2（CTS PU auxiliary move-set prediction，非 token prior）與 3（top-k joint action＋C sim 1-ply search）續作。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜專案推送至 GitHub 私有 repo JeepTsai/Pokemon_sd_ai_tool
 
 - **設定**：本機無既有 remote／gh CLI；下載臨時 portable GitHub CLI 至 temp（不進 repo）並以裝置流程登入帳號 `JeepTsai`（keyring token）。設定 local `user.name=JeepTsai`、`user.email=JeepTsai@users.noreply.github.com`（既有歷史 commit 不改寫）。

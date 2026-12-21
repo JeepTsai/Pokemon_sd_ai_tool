@@ -44,6 +44,18 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   `OnnxPolicy(v27, obs_blend W=1.0)` 對戰，輸出勝率 JSON／Markdown。
 - 已測：以 bo3 首場 p1 showteam 為隊伍、3 matchups（6 場）→ 6–0 報告正常。
 
+## CTS 資訊差 tech 評估（`data/scripts/build_cts_tech_pool.py`＋`deploy/eval/eval_cts_tech.py`）
+
+- `build_cts_tech_pool.py` 產生 `data/static/cts_tech_teams_v1.json`：3 個 CTS
+  scenario——`tech_wp_aj`（Weakness Policy/Weak Armor Armarouge＋Aqua Jet
+  Primarina）、`control_no_aj`（同隊但 Primarina 改 Calm Mind）、
+  `tech_wp_aj_av`（Assault Vest＋Aqua Jet 變體）；其餘 4 隻取自合法 meta pool。
+- `eval_cts_tech.py --a A.onnx --b B.onnx --matchups N --ots 0`：fixed tech 隊
+  首發 0/1，對手自 meta pool 抽隊與首發；每 matchup 2 場（A/B 各持 tech 隊
+  side0 一次），雙方 OnnxPolicy(v27 系列＋obs_blend W=1.0)；輸出每 scenario
+  胜率與 Aqua Jet 使用次數（驗證 tech 實際被執行）。
+- 已測：v27 vs v27、3 matchups/scenario（18 場）跑通（Aqua Jet 計數 4/5）。
+
 ## 胜率評估（Phase 2.5）
 
 - 隊伍池：`python data/scripts/build_meta_team_pool.py` 從 `data/raw/replays/*.gz`
