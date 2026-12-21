@@ -15,7 +15,7 @@
 - **測試**：`test_showdown_client.py` 17 OK（新增 damaging move 不打 ally regression test）。
 - **變更檔案**：`deploy/inference/policy.py`、`deploy/showdown/agent.py`、`deploy/eval/eval_meta.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
 - **待辦**：v36 多樣隊伍 BC/RL 訓練、跨隊評估基準；v35 是否升級待多隊驗證。
-- **Commit**：（本 commit backfill）
+- **Commit**：`c46b51d`（本批）
 
 ---
 
