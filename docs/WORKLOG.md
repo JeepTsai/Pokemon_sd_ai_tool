@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜PU auxiliary move-set prediction（v30）完成；1~3 循環收尾，checkpoint 換 v30
+
+- **資料／模型**：
+  - `data/scripts/build_cts_move_vocab.py` → `cts_move_vocab_v1.json`（128 招，Aqua Jet rank 38）。
+  - `build_bc_dataset.py` 新增 `foe_move_label [N,2,128]`：OTS 用 showteam 完整 4 招（平均 3.69 正例/active slot）；CTS 用 replay 全場 reveal moves（PU 正例，平均 1.98；90.8% CTS 列有正例）。
+  - `training/bc/train_bc.py` 新增 `--aux-move-head/--aux-move-weight 0.2/--aux-neg-weight 0.05`：敵方 active mon token → 128 維 multi-label head（weighted BCE：OTS 完整標籤 neg weight 1、CTS PU neg weight 0.05）；ONNX 匯出加第 6 輸出 `foe_move`（診斷／未來 belief 用）。
+- **v30 結果（Kernel 32 COMPLETE；`bc_v1_mixed_aux.npz` 33,948 樣本）**：
+  - best epoch5 action_loss 1.1103、action_acc **0.5579**（CTS **0.5977**／OTS **0.4206**）、target 0.4959、value 0.5991；aux top5 hit **0.840**（CTS 0.803；epoch19 0.898／CTS 0.873）。相較 v27（0.5555／CTS 0.5958／OTS 0.4165）皆小幅提升。
+  - 針對性：CTS val 對手有 Primarina＋同隊 Armarouge 的 16 列，aux 對 Primarina 預測 Aqua Jet 平均機率 **0.1625** vs 無 Armarouge 181 列 **0.1047**（+0.058；top5 命中 0/16）→ 學到部分 team-conditional 訊號但弱。
+  - meta 池 50 matchups（200 場/模式、雙側 obs_blend）v30 vs v27：**CTS 50.5%（101–99）、OTS 50.5%（101–98–1）** → 持平。
+- **決策**：adopt **v30** 為 checkpoint（`checkpoints/bc_v1_mixed/` 已更新；ONNX 為 `output_v30/bc_v11.onnx`，4,227,375 bytes，多第 6 輸出）；預設推理維持 obs_blend W=1.0，joint search 關閉。1~3 循環完成：1 CTS tech 池、2 PU aux head（小正向/持平）、3 joint search 無增益。
+- **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`、`deploy/README.md`、`docs/WORKLOG.md`。
+- **Commit**：`待填`（連同 GitHub push）
+
+---
+
 ## 2026-12-21｜1-ply 聯合動作搜尋 ablation（3/3）：value-head 搜尋無增益，維持 obs_blend
 
 - **實作**：

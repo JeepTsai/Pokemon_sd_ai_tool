@@ -69,6 +69,15 @@ from bindings.sim import (  # noqa: E402
 
 OBS_SCHEMA_VERSION = 1
 DATASET_FORMAT = "bc_npz_v1"
+AUX_MOVES = []
+AUX_MIDX = {}
+_AUX_PATH = os.path.join(REPO_ROOT, "data", "static",
+                         "cts_move_vocab_v1.json")
+if os.path.isfile(_AUX_PATH):
+    with open(_AUX_PATH, encoding="utf-8") as _fp:
+        AUX_MOVES = [int(m) for m in json.load(_fp).get("moves", [])]
+    AUX_MIDX = {m: i for i, m in enumerate(AUX_MOVES)}
+AUX_VOCAB = len(AUX_MOVES)
 
 # npz 欄位（訓練腳本依此讀取；dtype 固定）
 _ARRAY_FIELDS = {
@@ -101,7 +110,8 @@ def _empty_columns() -> dict:
 
 
 def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
-                   winner_side: int, replay_idx: int) -> dict:
+                   winner_side: int, replay_idx: int,
+                   foe_moves_map: Optional[dict] = None) -> dict:
     """單回合單視角 → 一列（dict of scalars / arrays）。"""
     st = rec["state_before"]
     ids, floats = sim.encode(st, perspective=perspective, is_ots=is_ots)
@@ -109,6 +119,19 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
     move_damage = sim.move_damage_features(st, perspective, bool(is_ots))
     # 敵方 active 團隊條件招式先驗 [2,28]（Team Preview 物種＋CTS reveal 統計）
     foe_prior = cts_prior.foe_prior_features_from_state(st, perspective)
+    # PU auxiliary 招式詞彙標籤 [2,AUX_VOCAB]：OTS=showteam 完整、CTS=reveal 正例
+    foe_move_label = np.zeros((2, AUX_VOCAB), dtype=np.uint8)
+    if foe_moves_map:
+        enemy = 1 - perspective
+        for _slot in range(2):
+            _ai = int(st.active_slots[enemy][_slot])
+            if _ai < 0:
+                continue
+            _sid = int(st.mons[enemy][_ai].cfg.species_id)
+            for _mid in foe_moves_map.get((enemy, _sid), ()):
+                _idx = AUX_MIDX.get(int(_mid))
+                if _idx is not None:
+                    foe_move_label[_slot, _idx] = 1
     mask = sim.legal_actions(st, perspective)
     raw_acts = rec["actions"][perspective]
     kind = [0, 0]
@@ -142,6 +165,7 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
         "floats": np.array(floats, dtype=np.float32, copy=True),
         "move_damage": np.asarray(move_damage, dtype=np.float32),
         "foe_prior": np.asarray(foe_prior, dtype=np.float32),
+        "foe_move_label": foe_move_label,
         "perspective": perspective,
         "turn": int(rec["turn"]),
         "action_kind": kind,
@@ -172,6 +196,32 @@ def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
     winner = parsed.get("winner")
     winner_side = 0 if winner == "p1" else (1 if winner == "p2" else -1)
     rows = []
+    foe_moves_map = {}
+    st_show = parsed.get("showteam") or {}
+    for side_name, si in (("p1", 0), ("p2", 1)):
+        sets = st_show.get(side_name) or []
+        if sets:
+            for s in sets:
+                try:
+                    sid = tables.species_lookup(s.get("species", ""))[0]
+                except Exception:
+                    continue
+                for mv in s.get("moves") or []:
+                    try:
+                        mid = tables.move_id(mv)
+                    except Exception:
+                        continue
+                    foe_moves_map.setdefault((si, sid), set()).add(mid)
+        else:
+            for ev in parsed.get("reveal_events") or []:
+                if ev.get("side") != side_name or ev.get("kind") != "move":
+                    continue
+                try:
+                    sid = tables.species_lookup(ev.get("species", ""))[0]
+                    mid = tables.move_id(ev.get("value", ""))
+                except Exception:
+                    continue
+                foe_moves_map.setdefault((si, sid), set()).add(mid)
 
     def _on_turn(rec: dict) -> None:
         if int(rec.get("rc", 0)) != 0:
@@ -179,7 +229,7 @@ def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
         for persp in (0, 1):
             for is_ots in obs_modes:
                 rows.append(_row_from_turn(rec, sim, persp, is_ots,
-                                           winner_side, 0))
+                                           winner_side, 0, foe_moves_map))
 
     report = r2s.simulate_replay(
         parsed, sim, tables, assume_evs=assume_evs,
@@ -211,6 +261,14 @@ def _pack_rows(rows: list, replay_ids: list, replay_turns: list,
         out["foe_prior"] = np.zeros((0, 2, cts_prior.F_DIM),
                                     dtype=np.float32)
     assert out["foe_prior"].shape == (n, 2, cts_prior.F_DIM)
+    if AUX_VOCAB:
+        if n:
+            out["foe_move_label"] = np.stack(
+                [r["foe_move_label"] for r in rows]).astype(np.uint8)
+        else:
+            out["foe_move_label"] = np.zeros(
+                (0, 2, AUX_VOCAB), dtype=np.uint8)
+        assert out["foe_move_label"].shape == (n, 2, AUX_VOCAB)
     for k, spec in _ARRAY_FIELDS.items():
         if isinstance(spec, tuple):
             dtype, width = spec
@@ -390,6 +448,7 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
         "team_size": TEAM_SIZE,
         "move_damage": "v1_ots_only_c_preview",
         "foe_prior": "v1_cts_team_cond_28",
+        "foe_move_vocab": f"cts_move_vocab_v1:{AUX_VOCAB}",
     }
     npz = _pack_rows(rows_all, replay_ids, replay_turns, meta)
     stats["samples"] = int(npz["ids"].shape[0])

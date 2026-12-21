@@ -151,6 +151,7 @@ class ModelConfig:
     move_features: bool = False
     damage_features: bool = False
     prior_features: bool = False
+    aux_move_head: bool = False
     factorized_head: bool = False
     switch_features: bool = False
 
@@ -255,6 +256,8 @@ class TrainConfig:
     move_aux_weight: float = 0.5
     switch_aux_weight: float = 0.5
     gate_weight: float = 0.5
+    aux_move_weight: float = 0.2
+    aux_neg_weight: float = 0.05
 
 
 def _safe_ids(x: torch.Tensor, vocab: int) -> torch.Tensor:
@@ -395,6 +398,14 @@ class EntityTransformerPolicy(nn.Module):
             nn.init.zeros_(self.foe_prior_proj[2].bias)
         else:
             self.foe_prior_proj = None
+        if cfg.aux_move_head:
+            self.foe_move_head = nn.Sequential(
+                nn.Linear(cfg.d_model, cfg.d_model),
+                nn.GELU(),
+                nn.Linear(cfg.d_model, 128),
+            )
+        else:
+            self.foe_move_head = None
 
     def _switch_candidate_features(
             self, mon_ids: torch.Tensor, ids_l: torch.Tensor,
@@ -724,6 +735,15 @@ class EntityTransformerPolicy(nn.Module):
             res["gate"] = gate_logit
             res["move"] = move_logits
             res["switch"] = switch_logits
+        if self.foe_move_head is not None:
+            foe_tokens = tokens[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+            foe_apos = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, 12]
+            m0 = (foe_apos == 0).unsqueeze(-1).float()
+            m1 = (foe_apos == 1).unsqueeze(-1).float()
+            t0 = (foe_tokens * m0).sum(dim=1)
+            t1 = (foe_tokens * m1).sum(dim=1)
+            foe_tok = torch.stack([t0, t1], dim=1)
+            res["foe_move"] = self.foe_move_head(foe_tok)
         return res
 
 
@@ -871,6 +891,38 @@ def compute_loss_and_stats(
                 + tcfg.gate_weight * gate_loss
                 + tcfg.move_aux_weight * move_aux_loss
                 + tcfg.switch_aux_weight * switch_aux_loss)
+    aux_move_loss = None
+    if out.get("foe_move") is not None and \
+            batch.get("foe_move_label") is not None:
+        fml = batch["foe_move_label"].float()          # [B,2,128]
+        fmlog = out["foe_move"].float()
+        b_ = fmlog.shape[0]
+        ids_l = batch["ids"].long()
+        mon = ids_l[:, :NUM_MONS * OBS_MON_IDS].view(
+            b_, NUM_MONS, OBS_MON_IDS)
+        foe_apos = mon[:, TEAM_SIZE:2 * TEAM_SIZE, 12]
+        foe_sp = mon[:, TEAM_SIZE:2 * TEAM_SIZE, 0]
+        act0 = ((foe_apos == 0) & (foe_sp != 0)).any(dim=1).float()
+        act1 = ((foe_apos == 1) & (foe_sp != 0)).any(dim=1).float()
+        active = torch.stack([act0, act1], dim=1)      # [B,2]
+        is_ots_b = batch.get("is_ots")
+        if is_ots_b is None:
+            is_ots_b = torch.ones(b_, dtype=torch.long,
+                                  device=ids_l.device)
+        else:
+            is_ots_b = is_ots_b.long()
+        neg_w = torch.where(
+            is_ots_b == 1,
+            torch.ones_like(is_ots_b, dtype=torch.float32),
+            torch.full_like(is_ots_b, float(tcfg.aux_neg_weight),
+                            dtype=torch.float32))
+        bce = F.binary_cross_entropy_with_logits(
+            fmlog, fml, reduction="none")
+        w = fml + (1.0 - fml) * neg_w.view(-1, 1, 1)
+        vdim = float(fml.shape[-1])
+        aux_move_loss = ((bce * w * active.unsqueeze(-1)).sum()
+                         / (active.sum() * vdim).clamp(min=1.0))
+        loss = loss + tcfg.aux_move_weight * aux_move_loss
 
     with torch.no_grad():
         pred_action = masked_action.argmax(dim=-1)
@@ -913,6 +965,14 @@ def compute_loss_and_stats(
             "switch_true_n": int(sw_true.sum()),
             "switch_pred_n": int(sw_pred.sum()),
         }
+        aux_pos_n = 0
+        aux_hit_n = 0
+        if aux_move_loss is not None:
+            pos_slots = (fml.sum(dim=-1) > 0) & (active > 0.5)
+            top5 = fmlog.topk(5, dim=-1).indices
+            hits = torch.gather(fml, -1, top5).sum(dim=-1) > 0
+            aux_pos_n = int(pos_slots.sum())
+            aux_hit_n = int((pos_slots & hits).sum())
         if gate_loss is not None:
             gate_l = out["gate"].float()
             gate_correct = (((gate_l > 0) == is_switch) & slot_valid).sum()
@@ -924,6 +984,14 @@ def compute_loss_and_stats(
                                       * int(action_n)),
                 "switch_aux_loss_sum": (float(switch_aux_loss.detach())
                                         * int(action_n)),
+            })
+        if aux_move_loss is not None:
+            stats.update({
+                "aux_move_loss_sum": (float(aux_move_loss.detach())
+                                      * int(action_n)),
+                "aux_move_n": int(action_n),
+                "aux_pos_n": int(aux_pos_n),
+                "aux_hit_n": int(aux_hit_n),
             })
     return loss, stats
 
@@ -952,6 +1020,8 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "gate_loss": _div("gate_loss_sum", "gate_n"),
         "move_aux_loss": _div("move_aux_loss_sum", "gate_n"),
         "switch_aux_loss": _div("switch_aux_loss_sum", "gate_n"),
+        "aux_move_loss": _div("aux_move_loss_sum", "action_n"),
+        "aux_pos_top5": _div("aux_hit_n", "aux_pos_n"),
         "n_slots": acc.get("action_n", 0.0),
         "none_slot_rate": _div("slot_none_n", "slot_total_n"),
         "illegal_slot_rate": _div("slot_illegal_n", "slot_total_n"),
@@ -1066,6 +1136,15 @@ class BcDataset:
                 raise ValueError("foe_prior 含 NaN/Inf")
             self.tensors["foe_prior"] = torch.from_numpy(
                 np.ascontiguousarray(fp))
+        # PU 輔助招式標籤（選填；[N,2,128] uint8）
+        self.has_aux_labels = "foe_move_label" in npz
+        if self.has_aux_labels:
+            fl = np.asarray(npz["foe_move_label"], dtype=np.uint8)
+            if fl.shape != (n, 2, 128):
+                raise ValueError(
+                    f"foe_move_label shape 不符：{fl.shape} vs ({n},2,128)")
+            self.tensors["foe_move_label"] = torch.from_numpy(
+                np.ascontiguousarray(fl))
         # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
         h = hashlib.sha256()
         h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
@@ -1076,6 +1155,9 @@ class BcDataset:
         if self.has_foe_prior:
             h.update(np.ascontiguousarray(
                 np.asarray(npz["foe_prior"], dtype=np.float32)).tobytes())
+        if self.has_aux_labels:
+            h.update(np.ascontiguousarray(
+                np.asarray(npz["foe_move_label"], dtype=np.uint8)).tobytes())
         for _k in ("action_kind", "action_move_slot", "action_switch_idx",
                    "action_target_side", "action_target_slot",
                    "action_mega", "action_tera", "win", "perspective",
@@ -1103,6 +1185,9 @@ class BcDataset:
         if self.has_foe_prior:
             batch["foe_prior"] = self.tensors["foe_prior"][idx].to(
                 device=device, non_blocking=True).float()
+        if self.has_aux_labels:
+            batch["foe_move_label"] = self.tensors["foe_move_label"][idx].to(
+                device=device, non_blocking=True)
         return batch
 
 
@@ -1384,7 +1469,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--label-smoothing 必須在 [0, 1)")
     for _name in ("weight_decay", "target_weight", "mega_weight",
                   "tera_weight", "value_weight", "switch_weight",
-                  "move_aux_weight", "switch_aux_weight", "gate_weight"):
+                  "move_aux_weight", "switch_aux_weight", "gate_weight",
+                  "aux_move_weight", "aux_neg_weight"):
         if getattr(args, _name) < 0:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
@@ -1433,6 +1519,10 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError(
             "--prior-features 需要資料集含 foe_prior 欄位"
             "（用新版 build_bc_dataset.py 重建資料集）")
+    if args.aux_move_head and not ds.has_aux_labels:
+        raise ValueError(
+            "--aux-move-head 需要資料集含 foe_move_label 欄位"
+            "（用新版 build_bc_dataset.py 重建資料集）")
     # 每場 replay 的模式（1=OTS 0=CTS；若同場混合樣本標 -1）；供分層切分
     replay_modes: List[Optional[int]] = [None] * n_replays
     for _i, _r in enumerate(ds.replay_idx.tolist()):
@@ -1476,6 +1566,7 @@ def train(args: argparse.Namespace) -> int:
         switch_mlp=args.switch_mlp, move_features=args.move_features,
         damage_features=args.damage_features,
         prior_features=args.prior_features,
+        aux_move_head=args.aux_move_head,
         factorized_head=args.factorized_head,
         switch_features=args.switch_features)
     tcfg = TrainConfig(
@@ -1487,7 +1578,9 @@ def train(args: argparse.Namespace) -> int:
         switch_weight=args.switch_weight,
         move_aux_weight=args.move_aux_weight,
         switch_aux_weight=args.switch_aux_weight,
-        gate_weight=args.gate_weight)
+        gate_weight=args.gate_weight,
+        aux_move_weight=args.aux_move_weight,
+        aux_neg_weight=args.aux_neg_weight)
     model = EntityTransformerPolicy(mcfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"[bc] model params={n_params} config={dataclasses.asdict(mcfg)}",
@@ -1576,6 +1669,7 @@ def train(args: argparse.Namespace) -> int:
         "move_features": bool(args.move_features),
         "damage_features": bool(args.damage_features),
         "prior_features": bool(args.prior_features),
+        "aux_move_head": bool(args.aux_move_head),
         "factorized_head": bool(args.factorized_head),
         "switch_features": bool(args.switch_features),
         "gate_weight": float(args.gate_weight),
@@ -1872,6 +1966,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="敵方 active mon token 加入 CTS 團隊條件招式先驗特徵"
                          "（foe_prior [B,2,28]；需資料集含 foe_prior）")
+    ap.add_argument("--aux-move-head", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="PU auxiliary 對手 active 招式 multi-label head"
+                         "（128 詞彙；需資料集含 foe_move_label）")
     ap.add_argument("--factorized-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="因子化 switch gate＋move/族內 CE 輔助損失")
@@ -1891,6 +1989,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="factorized head 的 move 族內 CE 權重")
     ap.add_argument("--switch-aux-weight", type=float, default=0.5,
                     help="factorized head 的 switch 族內 CE 權重")
+    ap.add_argument("--aux-move-weight", type=float, default=0.2,
+                    help="PU auxiliary move head 損失權重")
+    ap.add_argument("--aux-neg-weight", type=float, default=0.05,
+                    help="CTS PU 未標記 negative 權重（OTS 完整標籤固定 1.0）")
     return ap
 
 

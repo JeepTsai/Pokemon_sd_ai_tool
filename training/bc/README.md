@@ -80,6 +80,12 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
     招式先驗，OTS fallback 低權重）；forward 將 28 維特徵投影後加到敵方
     active mon token（v29 起僅 CTS 啟用、小初始化）。v28/v29 實測未能提升
     meta 池勝率（見下），預設關閉。
+  - `--aux-move-head`：需資料集含 `foe_move_label [N,2,128]`（詞彙
+    `data/static/cts_move_vocab_v1.json`，出現頻率最高 128 招）；輸出每敵方
+    active slot 的 128 維 multi-label logits（ONNX 匯出為第 6 輸出
+    `foe_move`，僅診斷／未來 belief 用）；損失 weighted BCE：OTS 為 showteam
+    完整標籤（neg weight 1）、CTS 為 reveal 正例＋未標記 neg weight 0.05
+    （PU 學習）；`--aux-move-weight` 0.2、`--aux-neg-weight` 0.05。
   - `--factorized-head`：動作頭加獨立 switch gate（`gate_head`，其 logit 作為
     switch 族在 10-way softmax 的偏移量），損失除原 10-way action CE 外另加
     move 族內 CE、switch 族內 CE、switch gate BCE（權重 `--move-aux-weight`/
@@ -303,6 +309,11 @@ python training/bc/train_bc.py \
     50.5%（101–99）** → 仍未改善。**不採用，checkpoint 維持 v27**；推測
     censored reveal 統計＋噪音 pair delta 注入 token 反而干擾已學到的隱性
     先驗，且現有 meta 池是 OTS 隊伍對 CTS tech 覆蓋不足。
+- **PU auxiliary move-set prediction（v30，2026-12-21）**：
+  - 資料集 `bc_v1_mixed_aux.npz`（33,948 樣本）新增 `foe_move_label [N,2,128]`：OTS 為 showteam 完整 moves（平均 3.69 正例/active slot）、CTS 為 replay 全場 reveal moves（PU 正例，平均 1.98 正例）；Vocab `cts_move_vocab_v1.json`（Aqua Jet rank 38，含在內）。
+  - v30（v27 設定＋`--aux-move-head`）：best epoch5 action_loss 1.1103、action_acc **0.5579**（CTS **0.5977**／OTS **0.4206**）、target 0.4959、value 0.5991；aux top5 hit rate **0.840**（CTS 0.803；後期 epoch19 0.898／CTS 0.873）。整體略優於 v27（0.5555）且 meta 池幾乎持平（見下）。
+  - 針對性：CTS val 中 Primarina active 且對手同隊有 Armarouge 的 16 列，aux 預測 Aqua Jet 平均機率 **0.1625** vs 無 Armarouge 的 181 列 **0.1047**（+0.058，顯示 partial team-conditional 學習；但 top5 命中仍 0/16，訊號有限）。
+  - meta 池（50 matchups＝200 場/模式，雙側 obs_blend）v30 vs v27：**CTS 50.5%（101–99）、OTS 50.5%（101–98–1）** → 持平；**決策：adopt v30 作為 checkpoint**（val 全部小升＋aux 診斷輸出；預設推理仍用 obs_blend，不啟用 joint search）。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：

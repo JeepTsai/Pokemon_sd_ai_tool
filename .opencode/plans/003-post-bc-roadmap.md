@@ -118,14 +118,20 @@
   50.5% → 皆未勝 v27，**不採用**。教訓：censored reveal 統計＋13k pair
   delta 噪音大；未來若重試 CTS belief，應做 PU auxiliary target／在搜尋層
   用粒子 belief，並建立含 tech 的 CTS 專屬評估池，不再把先驗直接注入 token。
-  **目前 checkpoint 維持 v27 + obs_blend W=1.0**。
+  **目前 checkpoint＝v30 + obs_blend W=1.0**（v30 細節見下）。
 - **CTS 評估＋belief＋搜尋循環（2026-12-21，1~3）**：
   1. CTS tech 評估池 `data/static/cts_tech_teams_v1.json`（tech_wp_aj／
      control_no_aj／tech_wp_aj_av）＋ `deploy/eval/eval_cts_tech.py`（每
      scenario 胜率與 Aqua Jet 使用計數）。
   2. PU auxiliary move head（`--aux-move-head`，128 詞彙
      `cts_move_vocab_v1.json`；OTS showteam 完整標籤、CTS reveal 正例 +
-     neg weight 0.05）；v30 訓練結果見 WORKLOG。
+     neg weight 0.05）：v30 best epoch5 acc **0.5579**（CTS 0.5977／OTS
+     0.4206）、target 0.4959、value 0.5991、aux top5 hit **0.840**（CTS
+     0.803；後期 0.898）；針對性 Primarina active＋Armarouge 同隊的 Aqua Jet
+     預測機率 0.1625 vs 無 Armarouge 0.1047（+0.058，訊號弱但存在；top5 0/16）。
+     meta 池 50 matchups（200 場/模式）v30 vs v27：CTS 50.5%、OTS 50.5% →
+     持平。**adopt v30 為 checkpoint**（val 小升＋aux 診斷輸出，預設仍用
+     obs_blend；ONNX 第 6 輸出 `foe_move` 僅診斷／未來 belief 用）。
   3. 1-ply 聯合動作＋C sim step＋value head 搜尋（`eval_joint_search.py`）：
      無正則化 33–41% 明顯有害；prior-weight 0.15 三 seed 合計 53%（無增益）
      → 不採用，維持 obs_blend。
