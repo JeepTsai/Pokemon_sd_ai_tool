@@ -8,10 +8,10 @@
 ## 2026-12-21｜1-ply 目標重排（blend W=1.0）第二 seed 複驗：59.5%，合計 63.0%
 
 - **複驗（同模型 v27，OTS meta 池 437 隊，ONNX greedy）**：seed 402、50 matchups（200 場）A（`--a-target-mode blend --a-damage-weight 1.0`）vs B（純 target head）：**59.5%**（119 勝 79 負 2 和）。
-- **合計**：seed 401（66.5%，133–67）＋ seed 402（59.5%，119–79–3? 實為 2 和）＝ **252 勝／400 場＝63.0%**，確認改動非單一 seed 運氣。
+- **合計**：seed 401（66.5%，133–67）＋ seed 402（59.5%，119–79–2 和）＝ **252 勝／400 場＝63.0%**，確認改動非單一 seed 運氣。
 - **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 補記第二 seed 數據。
 - **待辦**：移植 search 到正式推論端；下一個 ablation 可試 move 候選重排（須確認不傷支援招）與 CTS 等價做法；Phase 2.6 工具延後。
-- **Commit**：`待填`
+- **Commit**：`0b6c2b8`。
 
 ---
 
