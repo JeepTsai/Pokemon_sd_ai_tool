@@ -15,7 +15,7 @@
 - **驗證**：與 `deploy/eval/eval_meta.py` 的 `choose_policy` 在 Teams.A/B 開局 seed 1/2/3、OTS 與 CTS 兩模式共 6 組狀態逐項比對 action dict **完全一致**；`py_compile` OK。
 - **文件**：`deploy/README.md` 新增正式推論模組章節與推薦設定（v27 ONNX＋obs_blend W=1.0）。
 - **待辦**：後續 Showdown WebSocket 客戶端（含狀態追蹤/obs 重建）可直接呼叫 `OnnxPolicy`；工具仍依計畫延後。
-- **Commit**：`待填`
+- **Commit**：`59c5e93`。
 
 ---
 
