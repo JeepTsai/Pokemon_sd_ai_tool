@@ -13,7 +13,7 @@
   - 結論：v27 已把 C damage features 納入 move 打分，額外 action-level 傷害重排無增益 → 不採用，維持 `action_weight=0`；有效搜尋僅保留 target blend W=1.0。
 - **文件**：`deploy/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
 - **待辦**：CTS 觀察值版目標重排（只使用 encode 可見資訊，避免 CTS 洩漏）、聯合動作搜尋、正式推論端移植；Phase 2.6 工具延後。
-- **Commit**：`待填`
+- **Commit**：`fd929f8`。
 
 ---
 
