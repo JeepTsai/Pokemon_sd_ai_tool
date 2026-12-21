@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜自動 replay 批判器／高 rating 人類 replay 對照／每小時增量 watcher
+
+- **新工具**：
+  - `data/scripts/audit_replays.py`：讀 live JSONL，mirror 重建每個 move 決策狀態，比對當前 policy（含 heuristics）與實際 choice；標記 `fakeout_target`、`immune_target`、`target_suboptimal`、`action_diff`、`mega_diff`、`repeat_protect` 等，並輸出 markdown 摘要。修掉未帶入 4 隻造成的「policy 建議換未帶 Heatran」假警報（policy.choose_actions 新增 `allowed_team_indices`）。
+  - `data/scripts/audit_human_replays.py`：用既有 high-rating replay NPZ + replay_index.sqlite rating，統計模型 top-1 action acc（依 OTS/CTS、rating bucket）、人類 Protect/換人/Fake Out 比例與 Fake Out heuristic target 一致率。v34 在 ≥1500 的現有 NPZ 抽樣：top-1 all 0.573（OTS 0.418／CTS 0.579）；Protect 14.1%、repeat-protect 47/676；Fake Out heuristic target mismatch 35.1%（注意 NPZ 可能含訓練資料，且 CTS 隱藏資訊下 heuristic 近似，數字僅供趨勢）。
+  - `data/scripts/watch_replays.py`：以 format-wide 最近 search pages 增量抓新 replay（既有 `crawl_replays.py` 以使用者 cursor done 後不會抓新上傳）；只下載 unseen 且 rating>=1500，寫入同一 SQLite/ gzip chunk。
+- **頻率評估與排程**：
+  - 舊 index 約 2.2 筆 >=1500/小時（歷史平均），但 format-wide 最近頁顯示目前活躍度約 15–25 筆 >=1500/頁（50 筆/頁），5 頁約 58 分鐘涵蓋 ~97 筆 >=1500；因此每小時掃 6 頁（覆蓋 ~70 分鐘）足夠且不重不漏，下載 ~1–2 分鐘、無 CPU 負擔。
+  - 已建立 shell automation `aut_2996651340017oZ5F61jNUuTov`（每 1 小時跑 `watch_replays.py --pages 6 --min-rating 1500 --max-downloads 200`，expires 7 天）；抓取不用 LLM subagent，避免每小時燒 token；分析 subagent 建議 6 小時或每日/按需跑一次（待使用者確認是否要另開）。
+- **驗證**：三個 script `py_compile` OK；`audit_replays.py` 在 10 場舊 live log 跑出 65 audited decisions／無 mirror_fail；`audit_human_replays.py` 抽 3000 samples rating≥1500 正常；`watch_replays.py` 小量測試下載 1 筆新高分 replay，重跑可正確 dedupe。
+- **變更檔案**：`data/scripts/{audit_replays,audit_human_replays,watch_replays}.py`、`deploy/inference/policy.py`（allowed_team_indices 參數）、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：live fix3 batch 結果待回填；新下載 replay 需定期重建 NPZ / 用新 chunk 跑 audit_human_replays（目前 v34 數字含既有資料集偏差）。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-22｜Live 第一輪 5-5＋使用者回饋修正（Mega 紀錄／Aerilate 先發／不硬擋連續 Protect／forceSwitch 預測）
 
 - **第一輪新 policy 天梯（v34 + team382_raichu_fakeout，10 場）**：**5-5**（rating 約 1057→1125）；無 `error_retry`／無雙 Mega Invalid choice；OTS 對 Salamence+Incineroar 已用新 Fake Out 威脅目標與 Raichu-Mega-Y。敗場主要為 Froslass Snow Blizzard 壓制、Staraptor 保護猜拳、Archaludon/Charizard sun 等。

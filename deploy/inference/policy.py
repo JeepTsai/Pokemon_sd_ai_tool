@@ -1042,7 +1042,7 @@ class OnnxPolicy:
         except Exception:
             return 0.5
 
-    def choose_actions(self, sim, st, side, rng):
+    def choose_actions(self, sim, st, side, rng, allowed_team_indices=None):
         (act_logits, tgt_logits, _, ids, floats,
          mega_logits, _tera_logits, mega_action_logits) = self._forward(
             sim, st, side)
@@ -1081,6 +1081,9 @@ class OnnxPolicy:
         for slot in range(2):
             ti = int(st.active_slots[side][slot])
             lc = legal_classes(mask, slot)
+            if allowed_team_indices is not None:
+                lc = [c for c in lc
+                      if c < 4 or (c - 4) in allowed_team_indices]
             act = {"kind": JOINT_NONE, "move_slot": 0,
                    "target_side": 0xFF, "target_slot": 0xFF,
                    "mega": 0, "tera": 0, "switch_team_idx": 0}
@@ -1108,7 +1111,8 @@ class OnnxPolicy:
                     if ((int(mask.mega_mask) >> s) & 1) != 0}
         megas = select_mega_slots(
             self, sim, st, side, classes, eligible, mega_logits,
-            mega_action_logits, ids, floats)
+            mega_action_logits, ids, floats,
+            allowed_team_indices=allowed_team_indices)
         for slot, flag in megas.items():
             if flag:
                 acts[slot]["mega"] = 1

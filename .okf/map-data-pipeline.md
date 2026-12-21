@@ -178,3 +178,18 @@ header → 重跑校準產生器 → make test）。
 | BC 訓練腳本（Entity-Transformer、checkpoint/resume、分模式驗證） | `training/bc/train_bc.py`、`training/bc/README.md`、`training/requirements-cloud.txt` | 本機只 `py_compile`；上雲前 code-reviewer（鐵則 #6）；`training/README.md` |
 | 流程防呆工具 | `data/scripts/worklog_prepend.py`、`check_worklog.py`、`repo_guard.py` | `lessons-process.md`；commit/WORKLOG 紀律（AGENTS） |
 | 綁定層／部署（非 data/） | `bindings/sim.py`＋`bindings/test_bindings.py`；`deploy/README.md`（僅藍圖，尚無程式） | `map-sim-engine.md` §7；`map-docs-authority.md` §5 |
+
+
+## Replay watcher / audit scripts（2026-12-22）
+
+- data/scripts/watch_replays.py：format-wide recent search.json 增量抓新高分
+  replay（rating>=1500），寫入既有 data/raw/replay_index.sqlite 與
+  data/raw/replays/*.jsonl.gz；現以 shell automation 每小時執行（測量
+  format-wide 目前活躍度約 15–25 筆 >=1500 / 50 筆頁，6 頁覆蓋約 70 分鐘）。
+- data/scripts/audit_replays.py：live JSONL 逐決策 mirror 重建 + 當前 policy
+  對照，分類 fakeout_target/immune_target/target_suboptimal/action_diff/
+  mega_diff/repeat_protect；policy.choose_actions 支援 llowed_team_indices
+  避免未帶入 4 隻的假建議。
+- data/scripts/audit_human_replays.py：高 rating replay NPZ + SQLite rating
+  的離線策略對照（action top-1、Protect/switch/Fake Out 行為、Fake Out
+  target heuristic mismatch）。新下載資料需先重跑 build_bc_dataset 產生新 NPZ。
