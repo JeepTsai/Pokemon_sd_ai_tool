@@ -12,7 +12,7 @@
 - **解讀**：AWR1 的 val/meta 增益不是「多幾輪人類資料」造成；self-play 資料有實際作用，但配方非常敏感（AWR2 用 v31 tech40 勝方反而 meta/tech 下降）。下一輪要改用 advantage 加權 AWR（以 v31 value 為 baseline）或 on-policy PPO/league，而非純勝方 filtered BC。
 - **文件**：`.opencode/plans/004-self-play-rl.md`。
 - **待辦**：advantage-weighted AWR 或 Stage 3.2 PPO/league；checkpoint 維持 v31。
-- **Commit**：`待填`
+- **Commit**：`038044a`。
 
 ---
 
