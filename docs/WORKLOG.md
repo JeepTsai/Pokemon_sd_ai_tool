@@ -19,7 +19,7 @@
   - `py_compile`/AST OK。
 - **文件**：`deploy/README.md` 新增對局檢討 CLI 章節。
 - **待辦**：報告目前用重建狀態近似（EV0/CTS 未揭示）；可接實際隊伍配置或加入圖表；組隊／配點工具仍待做；Showdown client 可接 `OnnxPolicy`。
-- **Commit**：`待填`
+- **Commit**：`41875ec`。
 
 ---
 
