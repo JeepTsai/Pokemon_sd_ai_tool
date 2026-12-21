@@ -14,7 +14,7 @@
   - `.okf/map-data-pipeline.md`：新增 §8「檔案快速定位（data/scripts → 職責 → 測試／文件）」表，涵蓋爬蟲、解析、模擬重建、BC 資料集、訓練腳本、流程工具、bindings/deploy 交叉參照。
   - `.okf/map-docs-authority.md` §5：更新 2026-12-21 現況（bindings 已建 M4-d、training/bc 已建但 selfplay/lora 規劃中、deploy 僅 README 藍圖、Replay/BC 管線已建），保留原狀態過期之修訂註記與邊界規則。
 - **驗證**：`python data/scripts/repo_guard.py` PASS、`python data/scripts/check_worklog.py` PASS、`git diff --check` clean。純文件變更，未動程式碼。
-- **Commit**：`待填`
+- **Commit**：`caffbcd`。
 
 ---
 
