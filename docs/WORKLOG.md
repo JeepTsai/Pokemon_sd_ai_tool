@@ -17,7 +17,7 @@
 - **驗證**：`py_compile deploy/showdown/client.py` OK；`python deploy/showdown/test_showdown_client.py` → Ran 8 tests OK；v34 ONNX 推論與天梯實戰正常。
 - **變更檔案**：`deploy/showdown/client.py`、`deploy/showdown/test_showdown_client.py`、`deploy/showdown/README.md`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
 - **待辦 / 風險**：天梯 winrate 仍不足（需更高勝率才能衝 Top 500）；team 62 真實天梯對照結果待回報；累積更多真實 replay 後回流 BC/PPO；可改進 team preview heuristic 或用 policy value 選先發；client 對舊殘留 battle room 仍可能 `/join`（目前無害，後續可只 join 最新 room）。
-- **Commit**：待回填。
+- **Commit**：`3c92f65`。
 
 ---
 
