@@ -17,7 +17,7 @@
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md` 更新最新結果與待辦。
 - **驗證**：test_parse_replay 11 OK、test_replay_to_sim 19 OK、test_build_bc_dataset 6 OK；Kernel v11/v12 COMPLETE；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
 - **待辦 / 風險**：目前 BC action_acc 整體 0.52（CTS 0.57／OTS 0.34）仍有進步空間；下一步優先建可重現胜率評估（Phase 2.5 gate），再視結果做輔助任務、OTS→CTS 增廣或規則微調；工具依使用者指示延後。
-- **Commit**：`待填`
+- **Commit**：`926791c`。
 
 ---
 
