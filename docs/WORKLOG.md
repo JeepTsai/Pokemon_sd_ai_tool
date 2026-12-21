@@ -20,7 +20,7 @@
   1. SP-aware 重訓 v33：離線資料/PPO/AWR 的 showteam SP 應以推估配點而非 0（或至少評估 SP 分佈偏移），並加入 action-conditioned Mega head。
   2. 檢討首敗 replay（隊伍/首發 heuristic、CTS 重建精度、Stat Points 分佈）；再跑多場天梯收集真實 replay 回流 `build_bc_dataset`。
   3. team preview heuristic 目前只用 BST/屬剋/功能招，後續可用 policy value 或 meta lead 統計改善；可考慮自組 SP/招式更佳的 meta 隊伍。
-- **Commit**：<待填>。
+- **Commit**：`68380b0`。
 
 ---
 
