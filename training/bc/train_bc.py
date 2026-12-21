@@ -761,6 +761,13 @@ def compute_loss_and_stats(
                 move_damage=batch.get("move_damage"),
                 foe_prior=batch.get("foe_prior"))
     kind = batch["action_kind"].long()                 # [B,2]
+    b_ = int(kind.shape[0])
+    sw_b = batch.get("sample_weight")
+    if sw_b is None:
+        sw_b = torch.ones(b_, device=kind.device)
+    else:
+        sw_b = sw_b.float().clamp(min=0.0)
+    sw_slot = sw_b.unsqueeze(1)                       # [B,1]
     is_move = kind == KIND_MOVE
     is_switch = kind == KIND_SWITCH
     has_action = is_move | is_switch
@@ -798,18 +805,20 @@ def compute_loss_and_stats(
     eps = float(tcfg.label_smoothing)
     per_slot = (1.0 - eps) * nll + eps * smooth
     per_slot = torch.where(slot_valid, per_slot, torch.zeros_like(per_slot))
+    per_slot_w = per_slot * sw_slot
     # switch 類別在資料中僅 ~12% 且預測率過低；可選 switch_weight 加權
     sw_w = float(tcfg.switch_weight)
     if sw_w != 1.0:
         w_slot = torch.where(is_switch, torch.full_like(
             per_slot, sw_w), torch.ones_like(per_slot))
-        num = (per_slot * w_slot).sum()
-        den = (slot_valid.float() * w_slot).sum().clamp(min=1.0)
+        num = (per_slot_w * w_slot).sum()
+        den = (slot_valid.float() * sw_slot * w_slot).sum().clamp(min=1.0)
         action_loss = num / den
-        action_ce_sum = per_slot.sum()
+        action_ce_sum = per_slot_w.sum()
     else:
-        action_ce_sum = per_slot.sum()
-        action_loss = action_ce_sum / slot_valid.sum().clamp(min=1)
+        action_ce_sum = per_slot_w.sum()
+        action_loss = action_ce_sum / (
+            slot_valid.float() * sw_slot).sum().clamp(min=1.0)
     action_n = slot_valid.sum()
 
     # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
@@ -821,34 +830,40 @@ def compute_loss_and_stats(
     tgt_label = tgt_side * 2 + tgt_slot
     tgt_label = torch.where(tgt_valid, tgt_label,
                             torch.full_like(tgt_label, INVALID_LABEL))
-    target_ce_sum = F.cross_entropy(
+    tgt_ce_el = F.cross_entropy(
         out["target"].reshape(-1, NUM_TARGETS),
         tgt_label.reshape(-1),
         ignore_index=INVALID_LABEL,
         label_smoothing=tcfg.label_smoothing,
-        reduction="sum")
+        reduction="none").reshape_as(tgt_label)
+    tgt_w = tgt_valid.float() * sw_slot
+    target_ce_sum = (tgt_ce_el * tgt_w).sum()
     target_n = tgt_valid.sum()
-    target_loss = target_ce_sum / target_n.clamp(min=1)
+    target_loss = target_ce_sum / tgt_w.sum().clamp(min=1.0)
 
     move_valid = slot_valid & is_move
     mega_n = move_valid.sum()
-    mega_target = batch["action_mega"].float()[move_valid]
-    mega_sum = F.binary_cross_entropy_with_logits(
-        out["mega"][move_valid], mega_target, reduction="sum")
-    mega_loss = mega_sum / mega_n.clamp(min=1)
+    mv_w = move_valid.float() * sw_slot
+    mega_el = F.binary_cross_entropy_with_logits(
+        out["mega"], batch["action_mega"].float(), reduction="none")
+    mega_sum = (mega_el * mv_w).sum()
+    mega_loss = mega_sum / mv_w.sum().clamp(min=1.0)
 
     tera_n = move_valid.sum()
-    tera_target = batch["action_tera"].float()[move_valid]
-    tera_sum = F.binary_cross_entropy_with_logits(
-        out["tera"][move_valid], tera_target, reduction="sum")
-    tera_loss = tera_sum / tera_n.clamp(min=1)
+    tera_el = F.binary_cross_entropy_with_logits(
+        out["tera"], batch["action_tera"].float(), reduction="none")
+    tera_sum = (tera_el * mv_w).sum()
+    tera_loss = tera_sum / mv_w.sum().clamp(min=1.0)
 
     win = batch["win"]
     win_valid = win >= 0
     win_n = win_valid.sum()
-    value_sum = F.binary_cross_entropy_with_logits(
-        out["value"][win_valid], win[win_valid].float(), reduction="sum")
-    value_loss = value_sum / win_n.clamp(min=1)
+    win_f = torch.where(win_valid, win, torch.zeros_like(win)).float()
+    val_el = F.binary_cross_entropy_with_logits(
+        out["value"], win_f, reduction="none")
+    val_w = win_valid.float() * sw_b
+    value_sum = (val_el * val_w).sum()
+    value_loss = value_sum / val_w.sum().clamp(min=1.0)
 
     loss = (action_loss
             + tcfg.target_weight * target_loss
@@ -1185,6 +1200,17 @@ class BcDataset:
                 am = np.ones((n,), dtype=np.uint8)
             self.tensors["aux_mask"] = torch.from_numpy(
                 np.ascontiguousarray(am))
+        # AWR 樣本權重（選填；舊資料集預設 1）
+        self.has_sample_weight = "sample_weight" in npz
+        if self.has_sample_weight:
+            sw = np.asarray(npz["sample_weight"], dtype=np.float32)
+            if sw.shape != (n,):
+                raise ValueError(
+                    f"sample_weight shape 不符：{sw.shape} vs ({n},)")
+            if n and not np.isfinite(sw).all():
+                raise ValueError("sample_weight 含 NaN/Inf")
+            self.tensors["sample_weight"] = torch.from_numpy(
+                np.ascontiguousarray(sw))
         # 資料集內容指紋（供 resume 比對，避免同 count 但換了資料靜默續訓）
         h = hashlib.sha256()
         h.update(np.ascontiguousarray(ids, dtype=np.int32).tobytes())
@@ -1198,6 +1224,9 @@ class BcDataset:
         if self.has_aux_labels:
             h.update(np.ascontiguousarray(
                 np.asarray(npz["foe_move_label"], dtype=np.uint8)).tobytes())
+        if self.has_sample_weight:
+            h.update(np.ascontiguousarray(
+                np.asarray(npz["sample_weight"], dtype=np.float32)).tobytes())
         for _k in ("action_kind", "action_move_slot", "action_switch_idx",
                    "action_target_side", "action_target_slot",
                    "action_mega", "action_tera", "win", "perspective",
@@ -1230,6 +1259,9 @@ class BcDataset:
                 device=device, non_blocking=True)
             batch["aux_mask"] = self.tensors["aux_mask"][idx].to(
                 device=device, non_blocking=True)
+        if self.has_sample_weight:
+            batch["sample_weight"] = self.tensors["sample_weight"][idx].to(
+                device=device, non_blocking=True).float()
         return batch
 
 

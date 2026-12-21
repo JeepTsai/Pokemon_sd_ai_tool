@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜AWR v3（sample_weight＋masked value）：CTS meta 53.0%／OTS 46.5%／tech 49.7% → 未過 gate，維持 v31
+
+- **程式新增**：
+  - `training/bc/train_bc.py`：`sample_weight` 支援（action/target/mega/tera/value loss 加權；舊資料集預設 1）、AWR data 的 `sample_weight` 讀取/指紋。
+  - `training/selfplay/build_awr_dataset.py`：新增 `--ref-onnx`／`--adv-temp`／`--selfplay-weight-scale`／`--weight-clip`（依 ref value head 算 AWR 優勢權重 `exp((win-p_ref)/temp)`）、`--selfplay-win-mode mask`（self-play win=-1 不進 value loss）、`sample_weight` 欄位。
+- **AWR v3 實驗**：human aux 33,948（w=1）＋ v30/v31 自對戰勝方 29,535 rows（w=0.6、win mask）＝**63,483 樣本**；從 v30 init、KL-to-v30 0.5、lr 1e-4、4 epochs、2,592 steps；train loss 2.371、KL 0.181、value_acc 0.618（人工校準維持）。
+  - Human val：all 0.5603（CTS 0.5977／OTS 0.4313）、target 0.4969、value 0.6388（v31：0.5622／0.6003／0.4305、0.4926、0.6302）。
+  - Promotion gate vs v31（50 matchups＝200 場/模式、雙側 obs_blend）：**CTS meta 53.0%（106–94）**、**OTS meta 46.5%（93–107）**；CTS tech 50 matchups（300 場）**49.7%**（tech_wp_aj 48%／control 52%／av 49%）。
+  - **結論**：CTS meta 正向、tech 持平，但 OTS meta 低於 50/未達 gate → **不採用，維持 v31 checkpoint**。三次 AWR 迭代（AWR1 成功、AWR2/AWR3 混合）顯示離線 filtered/weighted BC 配方對勝率敏感且振盪；下一步進 Stage 3.2 PPO/league（on-policy、多 checkpoint 對手池、獨立 critic 校準）或改做 Showdown socket/天梯驗收。
+- **文件**：`.opencode/plans/004-self-play-rl.md`。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜Diagnostic：v31 human-only 低 lr fine-tune 無增益（分離 self-play 貢獻）
 
 - **設定**：從 v31 checkpoint 初始化、只用 `bc_v1_mixed_aux.npz`（human 33,948）＋KL-to-v31 0.5、lr 5e-5、4 epochs、val_frac 0.1、batch 128、ots-repeat 2；Kaggle kernel 4 COMPLETE（1,184 steps）。

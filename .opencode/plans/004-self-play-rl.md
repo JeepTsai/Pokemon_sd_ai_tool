@@ -128,6 +128,19 @@
   0.558 → human-only 額外訓練無增益（v31 原本 val acc 0.5622 較高）。結論：
   AWR1 的增益不是單純多訓人類資料；self-play 資料有作用但組成/配方敏感
   （AWR2 tech40 反而 meta 下降），下一步需 advantage 加權或 on-policy PPO/league。
+- **AWR v3（v30 init＋human＋v30/v31 自對戰勝方，加權/遮蔽 value，2026-12-21）**：
+  - `train_bc.py` 新增 `sample_weight`（policy/target/mega/tera/value loss 加權）；
+    `build_awr_dataset.py` 支援 AWR 優勢權重（以 ref value head 計算
+    `exp((win-p_ref)/temp)`）與 `--selfplay-win-mode mask`（self-play win=-1
+    不進 value loss）。
+  - 資料：human 33,948（w=1）＋v30/v31 自對戰勝方 29,535（w=0.6，win mask）
+    ＝63,483；從 v30 init、KL-to-v30 0.5、lr 1e-4、4 epochs、2,592 steps。
+  - Human val：0.5603（CTS 0.5977／OTS 0.4313）、target 0.4969、value 0.6388。
+  - Gate vs v31：**CTS meta 53.0%**、**OTS meta 46.5%**、**CTS tech 49.7%**
+    （tech_wp_aj 48%／control 52%／av 49%）→ 混合結果，未過 OTS gate；
+    **維持 v31 checkpoint**。AWR 勝方 BC 配方對 meta 勝率呈振盪，下一步應進
+    Stage 3.2 on-policy PPO/league（多 checkpoint 對手池、value critic
+    校準）或改做 socket/真實天梯驗收。
 
 ## 7. 下一步具體工作（順序）
 
