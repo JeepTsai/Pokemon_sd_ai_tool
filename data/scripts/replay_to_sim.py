@@ -114,6 +114,7 @@ class StaticTables:
         dex_path = dex_path or os.path.join(REPO_ROOT, "data", "raw",
                                             "showdown_dex.json")
         self.species = {}
+        self.species_info = {}
         with io.open(os.path.join(static_dir, "species.csv"), encoding="utf-8",
                      newline="") as fp:
             for row in csv.DictReader(fp):
@@ -121,6 +122,16 @@ class StaticTables:
                 for k in (pr.to_id(row["name"]), pr.to_id(row["speciesid"])):
                     if k:
                         self.species.setdefault(k, key)
+                # 供 pipeline 端還原 Transform 用（Pivot 換人近似不經 C
+                # switchIn）：types 與 base_stats 與 staticdb 同源。
+                tps = [TYPE_IDS[pr.to_id(t)] for t in
+                       (row.get("types") or "").split("/") if t]
+                try:
+                    bs = [int(x) for x in (row.get("base_stats") or "").split("/")]
+                except ValueError:
+                    bs = []
+                if len(bs) == 6:
+                    self.species_info[key] = (tps, bs)
         self.moves = {}
         self.move_target = {}
         self.move_name = {}
@@ -159,10 +170,16 @@ class StaticTables:
             for sp in dex.get("species", [])
             if sp.get("isMega") and sp.get("name")
         }
+        self.nature_mods = {}
+        _stat_idx = {"atk": 1, "def": 2, "spa": 3, "spd": 4, "spe": 5}
         for idx, nat in enumerate(dex.get("natures", [])):
             for k in (pr.to_id(nat.get("id", "")), pr.to_id(nat.get("name", ""))):
                 if k:
                     self.natures.setdefault(k, idx)
+            self.nature_mods[idx] = (
+                _stat_idx.get(pr.to_id(nat.get("plus") or ""), -1),
+                _stat_idx.get(pr.to_id(nat.get("minus") or ""), -1),
+            )
         self.neutral_nature = self.natures.get("serious", 0)
 
     def species_lookup(self, name: str):
@@ -640,13 +657,69 @@ def _complete_end_turn(state, new_turn: int) -> None:
             mon.vol.active_turns = int(mon.vol.active_turns) + 1
 
 
+def _recalc_stats_py(mon, tables: StaticTables, sp_id: int, fm_id: int) -> None:
+    """鏡像 C statcalc.mon_recalc_stats（CL 點數制）：還原 Transform 用。"""
+    info = tables.species_info.get((int(sp_id), int(fm_id)))
+    if not info:
+        return
+    base = info[1]
+    plus, minus = tables.nature_mods.get(int(mon.cfg.nature_id), (-1, -1))
+    evs = [int(mon.cfg.evs[i]) for i in range(6)]
+    stats = [0] * 6
+    stats[0] = (base[0] + evs[0] + 75) & 0xFFFF
+    for st in range(1, 6):
+        v = base[st] + evs[st] + 20
+        if st == plus:
+            v = ((v * 110) % 65536) // 100
+        elif st == minus:
+            v = ((v * 90) % 65536) // 100
+        stats[st] = v & 0xFFFF
+    for i in range(6):
+        mon.stats[i] = stats[i]
+
+
+def _clear_transform_mon(mon, tables: StaticTables) -> None:
+    """鏡像 C mon_clear_transform（Pivot 近似換人前手動還原變身個體）。"""
+    if not int(mon.transformed):
+        return
+    sp_id = int(mon.pre_species_id)
+    fm_id = int(mon.pre_forme_id)
+    ab_id = int(mon.pre_ability_id)
+    mon.transformed = 0
+    mon.current_species_id = sp_id
+    mon.current_forme_id = fm_id
+    mon.current_ability_id = ab_id
+    info = tables.species_info.get((sp_id, fm_id))
+    if info:
+        tps = info[0]
+        t0 = tps[0] if tps else 0
+        t1 = tps[1] if len(tps) > 1 else 255
+        if (int(mon.volatile_flags) & (1 << 56)) != 0:   # MON_PERM_TERA
+            tera = int(mon.cfg.tera_type)
+            if tera != 18:                               # TYPE_STELLAR
+                t0, t1 = tera, 255
+        mon.current_types[0] = t0
+        mon.current_types[1] = t1
+        _recalc_stats_py(mon, tables, sp_id, fm_id)
+    for i in range(4):
+        mon.pp[i] = int(mon.saved_pp[i])
+        mon.maxpp[i] = int(mon.saved_maxpp[i])
+        mon.trans_moves[i] = 0
+        mon.saved_pp[i] = 0
+        mon.saved_maxpp[i] = 0
+    mon.pre_species_id = 0
+    mon.pre_forme_id = 0
+    mon.pre_ability_id = 0
+
+
 def _apply_pivot_switch(state, side_i: int, slot: int, new_idx: int,
-                        log_hp: dict) -> None:
+                        log_hp: dict, tables: StaticTables) -> None:
     """近似樞紐換人（Flip Turn/U-turn 等）：換下清掃、換入設 active；不經
     引擎 switchIn（C 引擎無半途中換 API），hp 由 log 對齊。"""
     old = int(state.active_slots[side_i][slot])
     if old >= 0 and old != new_idx:
         om = state.mons[side_i][old]
+        _clear_transform_mon(om, tables)
         for k in range(7):
             om.boosts[k] = 0
         om.volatile_flags = int(om.volatile_flags) & VOL_MASK_PERSIST
@@ -654,6 +727,7 @@ def _apply_pivot_switch(state, side_i: int, slot: int, new_idx: int,
         om.vol = VolatileCounters()
     state.active_slots[side_i][slot] = new_idx
     nm = state.mons[side_i][new_idx]
+    _clear_transform_mon(nm, tables)
     for k in range(7):
         nm.boosts[k] = 0
     nm.volatile_flags = int(nm.volatile_flags) & VOL_MASK_PERSIST
@@ -729,13 +803,17 @@ def build_choice(turn: dict, state, sets_by_side: dict,
                 errors.append(str(exc))
                 continue
             mon = state.mons[side_i][ti]
+            # M3f：變身狀態的招式槽由 trans_moves 提供（cfg.moves 原樣保留）；
+            # 非變身照舊讀 cfg.moves。
+            moves = (list(mon.trans_moves) if int(mon.transformed)
+                     else list(mon.cfg.moves))
             ms = None
             for k in range(4):
-                if int(mon.cfg.moves[k]) == mid:
+                if int(moves[k]) == mid:
                     ms = k
                     break
             if ms is None:
-                errors.append(f"move {a.get('move')!r} not in cfg.moves of "
+                errors.append(f"move {a.get('move')!r} not in active moves of "
                               f"active side={side_i} slot={slot} "
                               f"(species_id={mon.cfg.species_id})")
                 continue
@@ -773,22 +851,6 @@ def build_choice(turn: dict, state, sets_by_side: dict,
     return choice, errors, warnings
 
 
-def _uses_transform(parsed: dict) -> bool:
-    """偵測 Ditto／Transform／Imposter（C 引擎未支援的動態變身機制）。"""
-    poke = parsed.get("poke", {})
-    for side in ("p1", "p2"):
-        for p in poke.get(side) or []:
-            if pr.to_id((p or {}).get("species", "")) == "ditto":
-                return True
-    ev_lists = [parsed.get("pre_turn_events") or []]
-    ev_lists.extend(t.get("events") or [] for t in parsed.get("turns", []))
-    for evs in ev_lists:
-        for ev in evs:
-            if ev and ev[0] in ("-transform", "transform"):
-                return True
-    return False
-
-
 def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0),
                     seed: Optional[int] = None, keep_state: bool = False,
@@ -809,13 +871,6 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         "mode": None,
         "reveal_stats": None,
     }
-    if _uses_transform(parsed):
-        # 品質防呆（2026-12-21）：C 模擬器無 Transform/Imposter handler，
-        # 動態變身會改種族值/屬性/特性/招式；與其產生錯誤軌跡，不如明確
-        # 標記 unsupported 並在資料集統計分開計數（不混入 stopped）。
-        report["status"] = "unsupported"
-        report["reason"] = "Ditto/Transform/Imposter unsupported by C sim"
-        return report
     has_showteam = (bool(parsed.get("ots"))
                     and bool(parsed.get("showteam", {}).get("p1"))
                     and bool(parsed.get("showteam", {}).get("p2")))
@@ -927,8 +982,13 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
             snap = _clone_struct(state)
             for side_i, side_key in ((0, "p1"), (1, "p2")):
                 for ti_m in range(TEAM_SIZE):
-                    snap.revealed_moves[side_i][ti_m] = (
-                        tracker.masks[side_key][ti_m])
+                    m_val = tracker.masks[side_key][ti_m]
+                    # 變身中的招式槽來自目標（trans_moves），與基礎
+                    # revealed_moves 的 bit 槽序不一致 → 保守隱藏招式位元
+                    # （保留道具/特性/太晶位元），避免 CTS 對手視角錯位揭露。
+                    if int(state.mons[side_i][ti_m].transformed):
+                        m_val &= ~0x0F
+                    snap.revealed_moves[side_i][ti_m] = m_val
             rec = {
                 "turn": int(tno),
                 "state_before": snap,
@@ -1041,7 +1101,8 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     pivot_failed = True
                     break
                 if (side_i, slot) not in fainted_slots:
-                    _apply_pivot_switch(state, side_i, slot, idx, log_hp)
+                    _apply_pivot_switch(state, side_i, slot, idx, log_hp,
+                                        tables)
                     brought[side_i].add(idx)
                     report["warnings"].append(
                         f"turn {tno}: pivot switch side={side_i} slot={slot} "
@@ -1243,7 +1304,6 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                   sim: Optional[Sim] = None, resync: bool = False) -> dict:
     stats = {
         "games": 0, "ots": 0, "cts": 0, "no_team": 0, "ok": 0, "stopped": 0,
-        "unsupported": 0,
         "turns_simulated": 0, "turns_total": 0, "reasons": {},
         "outcome_matches": 0, "outcome_mismatches": 0,
     }
@@ -1279,8 +1339,6 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                     stats["stopped"] += 1
                     key = _reason_key(rep["reason"])
                     stats["reasons"][key] = stats["reasons"].get(key, 0) + 1
-                elif rep["status"] == "unsupported":
-                    stats["unsupported"] += 1
     finally:
         if own_sim:
             sim.shutdown()

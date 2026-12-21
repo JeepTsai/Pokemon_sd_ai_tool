@@ -1116,8 +1116,223 @@ static void ability_start_event_ex(BattleState* s, const StaticDB* db, MonState*
     }
 }
 
+/* ------------------------------------------------------------------------- */
+/* M3f：Transform／Imposter（dist sim/pokemon.js:890-977 transformInto；      */
+/*   data/moves.js:19862-19878 Transform.onHit；                             */
+/*   data/abilities.js:2104-2115 Imposter.onSwitchIn；                        */
+/*   champions clearVolatile data/mods/champions/scripts.js:260-307）         */
+/* ------------------------------------------------------------------------- */
+
+/* setAbility 對舊特性 singleEvent('End') 的副作用子集（abilities.js：
+ * Protosynthesis:3469-3472 / Quark Drive:3605-3608 / Flash Fire:1337-1339 /
+ * Unburden:5199-5201 移除對應 volatile）。Showdown setAbility 即使新舊特性
+ * 相同也先跑 End 再依 isTransform 條件決定是否 Start（pokemon.js:1439-1459）。 */
+static void mon_ability_end_volatiles(MonState* mon, uint16_t old_ab) {
+    if (old_ab == ABILITY_PROTOSYNTHESIS) {
+        mon->volatile_flags &= ~VOL_PROTOSYNTHESIS;
+    } else if (old_ab == ABILITY_QUARKDRIVE) {
+        mon->volatile_flags &= ~VOL_QUARK_DRIVE;
+    } else if (old_ab == ABILITY_FLASHFIRE) {
+        mon->volatile_flags &= ~VOL_FLASH_FIRE;
+    } else if (old_ab == ABILITY_UNBURDEN) {
+        mon->volatile_flags &= ~VOL_UNBURDEN;
+    }
+}
+
+/* 還原 Transform（champions clearVolatile scripts.js:270-273,306：
+ * moveSlots=baseMoveSlots、transformed=false、ability=baseAbility、
+ * setSpecies(baseSpecies) 重算物種/屬性/能力值；HP 不變）。
+ * 呼叫端：switch_in 換下場舊個體、faint_mon 倒下個體。 */
+static void mon_clear_transform(MonState* mon, const StaticDB* db) {
+    if (mon == NULL || !mon->transformed) return;
+    const uint16_t sp_id = mon->pre_species_id;
+    const uint8_t fm_id = mon->pre_forme_id;
+    const uint16_t ab_id = mon->pre_ability_id;
+    mon->transformed = 0u;
+    mon->current_species_id = sp_id;
+    mon->current_forme_id = fm_id;
+    mon->current_ability_id = ab_id;
+    const SpeciesEntry* sp = staticdb_get_species(db, sp_id, fm_id);
+    if (sp != NULL) {
+        mon->current_types[0] = sp->types[0];
+        mon->current_types[1] = sp->types[1];
+        /* setSpecies(baseSpecies) → spreadModify(baseStats, this.set)；C 端
+         * mon_recalc_stats 用 cfg.evs/nature 重算（HP 欄同步等值）。 */
+        mon_recalc_stats(mon, sp);
+        if ((mon->volatile_flags & MON_PERM_TERA) != 0u) {
+            if (mon->cfg.tera_type != TYPE_STELLAR) {
+                /* getTypes()：非 Stellar 太晶 → 只用太晶屬性 */
+                mon->current_types[0] = mon->cfg.tera_type;
+                mon->current_types[1] = TYPE_NONE;
+            } else {
+                /* Stellar：getTypes 回 this.types（setSpecies 後＝物種基礎屬性） */
+                mon->current_types[0] = sp->types[0];
+                mon->current_types[1] = sp->types[1];
+            }
+        }
+    }
+    for (int i = 0; i < MOVE_SLOTS; i++) {
+        mon->pp[i] = mon->saved_pp[i];
+        mon->maxpp[i] = mon->saved_maxpp[i];
+        mon->trans_moves[i] = 0u;
+        mon->saved_pp[i] = 0u;
+        mon->saved_maxpp[i] = 0u;
+    }
+    mon->pre_species_id = 0u;
+    mon->pre_forme_id = 0u;
+    mon->pre_ability_id = 0u;
+}
+
+/* pokemon.transformInto（dist sim/pokemon.js:890-977；champions 無覆寫）。
+ * 回傳 1 成功、0 失敗（onHit return false → runMoveEffects didSomething false）。
+ * 失敗條件逐條對照 pokemon.js:892：
+ *   target.fainted / target.substitute(gen>=5) / target.transformed(gen>=2) /
+ *   this.transformed(gen>=5) / target Eternatus-Eternamax /
+ *   target Ogerpon|Terapagos 且任一方太晶化 / 變身者 Stellar 太晶。
+ * illusion 未建模（C 無 illusion 欄位）故略。 */
+static int mon_transform_into(BattleState* s, const StaticDB* db,
+                              MonState* mon, int mon_side, int mon_slot,
+                              MonState* target, int target_side,
+                              const int32_t (*speed_cache)[2]) {
+    (void)target_side;
+    if (mon == NULL || target == NULL) return 0;
+    if (target->hp == 0u || (target->volatile_flags & MON_PERM_FAINTED) != 0u) {
+        return 0;
+    }
+    if ((target->volatile_flags & VOL_SUBSTITUTE) != 0u) return 0;
+    if (target->transformed) return 0;
+    if (mon->transformed) return 0;
+    /* Eternatus-Eternamax：species_id 890/forme 1（staticdb species.csv） */
+    if (target->current_species_id == 890u && target->current_forme_id == 1u) {
+        return 0;
+    }
+    const int mon_tera = (mon->volatile_flags & MON_PERM_TERA) != 0u;
+    const int target_tera = (target->volatile_flags & MON_PERM_TERA) != 0u;
+    /* Ogerpon=1017 / Terapagos=1024（baseSpecies 含其所有 forme） */
+    if ((target->current_species_id == 1017u ||
+         target->current_species_id == 1024u) &&
+        (mon_tera || target_tera)) {
+        return 0;
+    }
+    if (mon_tera && mon->cfg.tera_type == TYPE_STELLAR) return 0;
+
+    /* 先快照目標（pokemon.js:891 species = pokemon.species、901-935 複製；
+     * 允許 mon==target 之自我目標防禦）。 */
+    const uint16_t t_species = target->current_species_id;
+    const uint8_t t_forme = target->current_forme_id;
+    const uint16_t t_ability = target->current_ability_id;
+    uint8_t t_types[2];
+    /* getTypes(true, true)：preterastallized（不套太晶）、excludeAdded。
+     * 目標非 Stellar 太晶時 C 之 current_types 已是太晶屬性，需退回物種屬性；
+     * 其餘（含 Stellar：exec_tera 保留原屬性）直接取 current_types。 */
+    if (target_tera && target->cfg.tera_type != TYPE_STELLAR) {
+        const SpeciesEntry* tsp =
+            staticdb_get_species(db, t_species, t_forme);
+        if (tsp != NULL) {
+            t_types[0] = tsp->types[0];
+            t_types[1] = tsp->types[1];
+        } else {
+            t_types[0] = target->current_types[0];
+            t_types[1] = target->current_types[1];
+        }
+    } else {
+        t_types[0] = target->current_types[0];
+        t_types[1] = target->current_types[1];
+    }
+    uint16_t t_stats[STAT_COUNT];
+    memcpy(t_stats, target->stats, sizeof(t_stats));
+    int8_t t_boosts[BOOST_STAT_COUNT];
+    memcpy(t_boosts, target->boosts, sizeof(t_boosts));
+    uint16_t t_moves[MOVE_SLOTS];
+    for (int i = 0; i < MOVE_SLOTS; i++) {
+        t_moves[i] = mon_move_id(target, i);
+    }
+    const int t_focus = (target->volatile_flags & VOL_FOCUS_ENERGY) != 0u;
+
+    /* 保存變身前的可還原狀態（cfg 不覆寫） */
+    mon->pre_species_id = mon->current_species_id;
+    mon->pre_forme_id = mon->current_forme_id;
+    mon->pre_ability_id = mon->current_ability_id;
+    for (int i = 0; i < MOVE_SLOTS; i++) {
+        mon->saved_pp[i] = mon->pp[i];
+        mon->saved_maxpp[i] = mon->maxpp[i];
+    }
+
+    /* setSpecies(species, effect, true)（isTransform=true）：species/forme/
+     * types/stats（HP 除外；maxhp/hp 不動，pokemon.js:993-999）。setSpecies
+     * 先以「目標物種 baseStats + 變身者自身 set」重算 storedStats 並把
+     * pokemon.speed 暫設其 spe（pokemon.js:992,1009）；隨後 transformInto
+     * 才以目標 storedStats 覆寫（907-910），但不再更新 speed 快取。C 依
+     * exec_mega 同慣例把 speed_cache 更新為此中間 raw speed（能力升/道具
+     * /特性加成待下一次 updateSpeed；行動佇列另用 mon_effective_speed）。 */
+    mon->current_species_id = t_species;
+    mon->current_forme_id = t_forme;
+    mon->current_ability_id = t_ability;
+    if (mon_tera && mon->cfg.tera_type != TYPE_STELLAR) {
+        /* 變身者已太晶（非 Stellar）：getTypes() 只看太晶屬性 */
+        mon->current_types[0] = mon->cfg.tera_type;
+        mon->current_types[1] = TYPE_NONE;
+    } else {
+        mon->current_types[0] = t_types[0];
+        mon->current_types[1] = t_types[1];
+    }
+    int32_t cache_speed = -1;
+    const SpeciesEntry* target_sp =
+        staticdb_get_species(db, t_species, t_forme);
+    if (target_sp != NULL) {
+        const uint16_t hp_stat_saved = mon->stats[STAT_HP];
+        mon_recalc_stats(mon, target_sp);
+        cache_speed = (int32_t)mon->stats[STAT_SPE];
+        mon->stats[STAT_HP] = hp_stat_saved;
+    }
+    for (int st = STAT_ATK; st <= STAT_SPE; st++) {
+        mon->stats[st] = t_stats[st];
+    }
+    if (cache_speed >= 0 && speed_cache != NULL) {
+        ((int32_t (*)[2])speed_cache)[mon_side][mon_slot] = cache_speed;
+    }
+    /* 能力階級全 7 項複製（pokemon.js:933-936） */
+    memcpy(mon->boosts, t_boosts, sizeof(mon->boosts));
+
+    /* moveSlots 複製（pokemon.js:911,915-932）：每個招式 pp = maxpp =
+     * min(5, dex move.pp)；maxpp 非 calculatePP（gen>=5 分支）。 */
+    for (int i = 0; i < MOVE_SLOTS; i++) {
+        mon->trans_moves[i] = t_moves[i];
+        if (t_moves[i] == MOVE_NONE) {
+            mon->pp[i] = 0u;
+            mon->maxpp[i] = 0u;
+        } else {
+            const MoveEntry* mv = staticdb_get_move(db, t_moves[i]);
+            uint8_t cap = 0u;
+            if (mv != NULL) {
+                cap = (mv->pp > 5u) ? 5u : mv->pp;
+            }
+            mon->pp[i] = cap;
+            mon->maxpp[i] = cap;
+        }
+    }
+    /* gen>=6 volatilesToCopy：dragoncheer/focusenergy/gmaxchistrike/laserfocus
+     * （pokemon.js:937-947）；C 有建模者僅 focusenergy（VOL_FOCUS_ENERGY）。 */
+    if (t_focus) {
+        mon->volatile_flags |= VOL_FOCUS_ENERGY;
+    } else {
+        mon->volatile_flags &= ~VOL_FOCUS_ENERGY;
+    }
+    mon->transformed = 1u;
+
+    /* setAbility(pokemon.ability, this, null, true, true)（pokemon.js:957,
+     * 1427-1461）：End oldAbility；Start 僅當 gen>3 且舊特性 ID 不同
+     * （gen9 isTransform）。 */
+    const uint16_t old_ab = mon->pre_ability_id;
+    mon_ability_end_volatiles(mon, old_ab);
+    if (t_ability != ABILITY_NONE && t_ability != old_ab) {
+        ability_start_event(s, db, mon, mon_side, speed_cache);
+    }
+    return 1;
+}
+
 /* fieldEvent('SwitchIn', switchersIn) handler 排序與派發（本批：
- * ability onStart（onSwitchIn 映射）＋ item onStart（場地種子）。
+ * ability onStart（onSwitchIn 映射；M3f 含 Imposter）＋ item onStart（場地種子）。
  * 依 resolvePriority：order asc（未定義→2^32 最後）、priority desc、
  * speed desc（speed = pokemon.speed - speedOrder.indexOf(fieldPos)/4）、
  * subOrder asc（Ability=7 / Item=8）、effectOrder asc；平手 PRNG 洗牌。 */
@@ -1212,6 +1427,7 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
             case ABILITY_MISTYSURGE:
             case ABILITY_TRACE:
             case ABILITY_DOWNLOAD:
+            case ABILITY_IMPOSTER:
                 ab_entry = 1;
                 break;
             case ABILITY_PROTOSYNTHESIS:
@@ -1309,7 +1525,21 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
         if (mon->hp == 0u) continue;
         if (!h[i].is_item) {
             if (mon->current_ability_id == h[i].id) {
-                ability_start_event(s, db, mon, side, speed_cache);
+                if (h[i].id == ABILITY_IMPOSTER) {
+                    /* Imposter.onSwitchIn（abilities.js:2104-2110）：
+                     * target = foe.active[foe.active.length - 1 - position]；
+                     * 雙打 active 長度 2 → 對位交叉槽（1 - slot）。 */
+                    const int foe_slot = 1 - (int)h[i].slot;
+                    const int8_t fti = s->active_slots[1 - side][foe_slot];
+                    if (fti >= 0) {
+                        (void)mon_transform_into(
+                            s, db, mon, side, (int)h[i].slot,
+                            &s->mons[1 - side][fti], 1 - side,
+                            (const int32_t (*)[2])speed_cache);
+                    }
+                } else {
+                    ability_start_event(s, db, mon, side, speed_cache);
+                }
             }
         } else {
             if (mon->current_item_id == h[i].id) {
@@ -1422,6 +1652,9 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
             }
         }
         /* End ability/item：M3a stub（Protosynthesis onEnd 等於 clearVolatile 涵蓋） */
+        /* M3f：clearVolatile（champions scripts.js:260-307）先還原變身
+         * （moveSlots=baseMoveSlots、species/ability/types/stats 回 base）。 */
+        mon_clear_transform(old_mon, db);
         /* clearVolatile：boosts 歸零、區段 A+B 旗標清除、計數器清零。 */
         old_mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
         memset(&old_mon->vol, 0, sizeof(old_mon->vol));
@@ -1481,7 +1714,7 @@ static void exec_run_switch(BattleState* s, const TurnAction* a, const StaticDB*
     run_switch_in_events(s, db, ts, to, tt, nt, speed_cache);
 }
 
-static int resolve_faints(BattleState* s);
+static int resolve_faints(BattleState* s, const StaticDB* db);
 
 /* battle.start() 之開局入場事件（'start' action → 四隻 lead switchIn →
  * runSwitch 批次：speedSort(allActive)＋fieldEvent('SwitchIn') → runAction
@@ -1517,7 +1750,7 @@ int battle_start(BattleState* s, const StaticDB* db) {
         queue_shift(&q);
         if (act.kind == TA_RUN_SWITCH) {
             exec_run_switch(s, &act, db, &q, speed_cache);
-            resolve_faints(s);
+            resolve_faints(s, db);
             if (!s->game_over) {
                 /* runAction('runSwitch') 尾段：gen>=5 eachEvent('Update') */
                 run_update_event(s, (const int32_t (*)[2])speed_cache);
@@ -1545,10 +1778,13 @@ int battle_start(BattleState* s, const StaticDB* db) {
 /* 濒死（M3b 基礎版：標記 + 清掃；後備替換屬 M3d/M4 強制換人階段）              */
 /* ------------------------------------------------------------------------- */
 
-static void faint_mon(BattleState* s, int side, int team_idx) {
+static void faint_mon(BattleState* s, int side, int team_idx,
+                      const StaticDB* db) {
     MonState* mon = &s->mons[side][team_idx];
     if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) return;
     mon->hp = 0u;
+    /* resolveFaints → clearVolatile(false)（battle.js:2142）還原變身 */
+    mon_clear_transform(mon, db);
     mon->volatile_flags |= MON_PERM_FAINTED;
     mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
     /* Oracle：faint 不清 activeTurns（mt_faint_replace 黃金——死者 R1 末
@@ -1659,7 +1895,7 @@ int battle_replace_commit(BattleState* s, const StaticDB* db) {
         speed_cache[side][slot] = rs.speed;
         /* runAction 尾段：nextAction 仍為 instaswitch 時跳過 gen>=5 Update */
         if (i + 1 < inst.count) continue;
-        (void)resolve_faints(s);
+        (void)resolve_faints(s, db);
         if (s->game_over) return 0;
         run_update_event(s, (const int32_t (*)[2])speed_cache);
     }
@@ -1669,7 +1905,7 @@ int battle_replace_commit(BattleState* s, const StaticDB* db) {
         queue_shift(&q);
         if (ra.kind == TA_RUN_SWITCH) {
             exec_run_switch(s, &ra, db, &q, speed_cache);
-            (void)resolve_faints(s);
+            (void)resolve_faints(s, db);
             if (s->game_over) return 0;
             run_update_event(s, (const int32_t (*)[2])speed_cache);
         }
@@ -1695,7 +1931,7 @@ int battle_replace(BattleState* s, int side, int slot, int team_idx,
     return battle_replace_commit(s, db);
 }
 
-static int resolve_faints(BattleState* s) {
+static int resolve_faints(BattleState* s, const StaticDB* db) {
     int new_faints = 0;
     /* 只掃場上（Showdown resolveFaints 處理 faintQueue——由場上傷害觸發）；
      * 板凳個體 hp=0 無 PERM，掃全隊會誤判新擊倒（M3d-2 實測）。 */
@@ -1705,7 +1941,7 @@ static int resolve_faints(BattleState* s) {
             if (ti < 0) continue;
             MonState* mon = &s->mons[side][ti];
             if (mon->hp == 0u && (mon->volatile_flags & MON_PERM_FAINTED) == 0u) {
-                faint_mon(s, side, ti);
+                faint_mon(s, side, ti, db);
                 new_faints++;
             }
         }
@@ -2446,7 +2682,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                         if (d < 1) d = 1;
                         if (d > (int)attacker->hp) d = (int)attacker->hp;
                         attacker->hp = (uint16_t)(attacker->hp - (uint16_t)d);
-                        if (attacker->hp == 0u) faint_mon(s, act->side, act->team_idx);
+                        if (attacker->hp == 0u) faint_mon(s, act->side, act->team_idx, db);
                         break;
                     }
                     case 2u: try_set_status(s, act->side, attacker, 3u, tgts[i].side); break;
@@ -2879,7 +3115,16 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             const int t_side = tgts[i].side;
             const uint8_t eid = mv->effect_id;
             int eff_ok = 1;
-            if (eid == MOVE_EFFECT_STATUS) {
+            if (mv->move_id == MOVE_TRANSFORM) {
+                /* Transform.onHit（dist data/moves.js:19871-19873）：先於
+                 * runMoveEffects 其餘效果分派；formally 為 onHit 非 ret 表，
+                 * staticdb 未編碼 effect_id（0）→ 以 move_id 特判（同 fakeout
+                 * onTry 慣例）。回 false → didSomething=false → eff_fail。 */
+                eff_ok = mon_transform_into(
+                    s, db, attacker, act->side, (int)act->slot,
+                    target, t_side,
+                    (const int32_t (*)[2])speed_cache);
+            } else if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
             } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
                 /* boosts 表逐項套用（Showdown boost(moveData.boosts) 之插入序；
@@ -3051,7 +3296,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 int lm_slot = -1;
                 if (lm != NULL) {
                     for (int k = 0; k < MOVE_SLOTS; k++) {
-                        if (target->cfg.moves[k] == lm_id) { lm_slot = k; break; }
+                        if (mon_move_id(target, k) == lm_id) { lm_slot = k; break; }
                     }
                 }
                 if (lm == NULL || lm_slot < 0 ||
@@ -3328,7 +3573,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         return;
     }
     {
-        const int new_faints = resolve_faints(s);
+        const int new_faints = resolve_faints(s, db);
         /* AfterFaint（resolveFaints 尾段；effect=Move）：Moxie onSourceAfterFaint
          * → boost({atk: length}, source)（length = 本批倒下數） */
         if (new_faints > 0 && mon_ability_active(attacker, ABILITY_MOXIE) &&
@@ -3345,7 +3590,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         if (recoil < 1) recoil = 1;
         if (recoil > (int)attacker->hp) recoil = (int)attacker->hp;
         attacker->hp = (uint16_t)(attacker->hp - (uint16_t)recoil);
-        resolve_faints(s);
+        resolve_faints(s, db);
     }
 
     /* 迴圈後 eachEvent('Update')：damage.some(!!val || val === 0)
@@ -3447,7 +3692,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         if (lo < 1u) lo = 1u;
         if (lo > attacker->hp) lo = attacker->hp;
         attacker->hp = (uint16_t)(attacker->hp - (uint16_t)lo);
-        resolve_faints(s);
+        resolve_faints(s, db);
     }
     /* afterMoveSecondaryEvent（thawsTarget 等）：M3c-3 */
 }
@@ -3488,7 +3733,8 @@ static int res_compare(const ResHandler* a, const ResHandler* b) {
     return 0;
 }
 
-static void residual_direct_damage(BattleState* s, int side, int team_idx, uint32_t amount) {
+static void residual_direct_damage(BattleState* s, const StaticDB* db,
+                                   int side, int team_idx, uint32_t amount) {
     /* battle.damage(amount) → spreadDamage clamp≥1 → pokemon.damage trunc */
     MonState* mon = &s->mons[side][team_idx];
     if (mon->hp == 0u) return;
@@ -3496,7 +3742,7 @@ static void residual_direct_damage(BattleState* s, int side, int team_idx, uint3
     if (d < 1u) d = 1u;
     if (d > mon->hp) d = mon->hp;
     mon->hp = (uint16_t)(mon->hp - (uint16_t)d);
-    if (mon->hp == 0u) faint_mon(s, side, team_idx);
+    if (mon->hp == 0u) faint_mon(s, side, team_idx, db);
 }
 
 /* eachEvent('Weather') 之 per-mon handler（holder=mon；speedSort + 平局洗牌） */
@@ -3506,7 +3752,8 @@ typedef struct {
     int32_t speed;
 } WeatherHandler;
 
-static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
+static void residual_step(BattleState* s, const StaticDB* db,
+                          const int32_t speed_cache[][2]) {
     ResHandler h[RES_HANDLER_MAX];
     int n = 0;
 
@@ -3711,10 +3958,10 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
             const int mguard = (mon->current_ability_id == ABILITY_MAGICGUARD);
             switch (rh->kind) {
             case 0u:   /* psn 1/8 */
-                if (!mguard) residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 8u);
+                if (!mguard) residual_direct_damage(s, db, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 8u);
                 break;
             case 1u:   /* brn 1/16 */
-                if (!mguard) residual_direct_damage(s, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 16u);
+                if (!mguard) residual_direct_damage(s, db, rh->side, rh->slot, s->mons[rh->side][rh->slot].max_hp / 16u);
                 break;
             case 2u: {   /* tox：stage++ 後 clamp(maxhp/16,1) × stage */
                 MonState* tm = &s->mons[rh->side][rh->slot];
@@ -3723,7 +3970,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                 tm->status = (uint8_t)((tm->status & ~STATUS_SLEEP_TURNS_MASK) | (uint8_t)stage);
                 if (!mguard) {
                     const uint32_t per = (tm->max_hp / 16u) < 1u ? 1u : (tm->max_hp / 16u);
-                    residual_direct_damage(s, rh->side, rh->slot, per * (uint32_t)stage);
+                    residual_direct_damage(s, db, rh->side, rh->slot, per * (uint32_t)stage);
                 }
                 break;
             }
@@ -3857,7 +4104,7 @@ static void residual_step(BattleState* s, const int32_t speed_cache[][2]) {
                                 tm->current_ability_id == ABILITY_MAGICGUARD) {
                                 continue;
                             }
-                            residual_direct_damage(s, wh[i].side, wh[i].slot, tm->max_hp / 16u);
+                            residual_direct_damage(s, db, wh[i].side, wh[i].slot, tm->max_hp / 16u);
                         }
                     }
                     /* gen≥7：eachEvent('Weather') 後再 eachEvent('Update') 一次
@@ -3996,7 +4243,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
             const MonState* mon = &s->mons[side][ti];
-            if ((mon->cfg.moves[ja->move_slot] == MOVE_FAKEOUT &&
+            if ((mon_move_id(mon, ja->move_slot) == MOVE_FAKEOUT &&
                  mon->vol.active_move_actions != 0u) ||
                 mon->pp[ja->move_slot] == 0u) {
                 return -3;   /* choice 無效：回合不執行（狀態完全不動） */
@@ -4041,7 +4288,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             if (ja->kind == JOINT_NONE || ti < 0) continue;
             MonState* mon = &s->mons[side][ti];
             if (ja->kind == JOINT_MOVE) {
-                const uint16_t mv_id = mon->cfg.moves[ja->move_slot];
+                const uint16_t mv_id = mon_move_id(mon, ja->move_slot);
                 const MoveEntry* mv = staticdb_get_move(db, mv_id);
                 if (!mv) continue;
                 if (ja->mega != 0u) {
@@ -4312,7 +4559,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                             if (cd < 1u) cd = 1u;
                             if (cd > mon->hp) cd = mon->hp;
                             mon->hp = (uint16_t)(mon->hp - (uint16_t)cd);
-                            if (mon->hp == 0u) faint_mon(s, act.side, act.team_idx);
+                            if (mon->hp == 0u) faint_mon(s, act.side, act.team_idx, db);
                             before_move_abort = 1;
                         }
                     }
@@ -4329,7 +4576,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             /* case 'residual'：updateSpeed → fieldEvent('Residual')
              * （handler 排序/倒數/殘留傷害；詳細見 residual_step） */
             update_speed_cache(s, speed_cache, db);
-            residual_step(s, (const int32_t (*)[2])speed_cache);
+            residual_step(s, db, (const int32_t (*)[2])speed_cache);
             break;
         default:
             break;
@@ -4339,7 +4586,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
 
         /* --- runAction 尾段（Gen 9 路徑）--- */
         /* phazing / switchFlag / EmergencyExit：M3b stub */
-        resolve_faints(s);   /* 基礎版（擊倒替換＝battle_replace） */
+        resolve_faints(s, db);   /* 基礎版（擊倒替換＝battle_replace） */
         if (s->game_over) {
             /* battle.js:2377-2379：resolveFaints → checkWin → ended →
              * runAction 直接 return true；turnLoop `if (ended) return`

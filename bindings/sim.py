@@ -91,6 +91,14 @@ class MonState(ctypes.Structure):
         ("stellar_boosted_mask", ctypes.c_uint32),
         ("volatile_flags", ctypes.c_uint64),
         ("vol", VolatileCounters),
+        # M3f Transform／Imposter（state.h 尾端擴充：112B → 128B）
+        ("transformed", ctypes.c_uint8),
+        ("pre_forme_id", ctypes.c_uint8),
+        ("pre_species_id", ctypes.c_uint16),
+        ("pre_ability_id", ctypes.c_uint16),
+        ("saved_pp", ctypes.c_uint8 * MOVE_SLOTS),
+        ("saved_maxpp", ctypes.c_uint8 * MOVE_SLOTS),
+        ("trans_moves", ctypes.c_uint16 * MOVE_SLOTS),
     ]
 
 
@@ -202,9 +210,9 @@ def _assert_abis() -> None:
     期望值 = C 端 offsetof（複驗員以真實標頭 probe 逐一實測核對）。
     任何一條失敗 = sim/include/*.h 變更未同步本鏡像。"""
     sizes = [
-        (MonConfig, 32), (VolatileCounters, 18), (MonState, 112),
+        (MonConfig, 32), (VolatileCounters, 18), (MonState, 128),
         (SideState, 16), (FieldState, 8), (SimRng, 16),
-        (BattleState, 1440), (JointAction, 8), (JointChoice, 32),
+        (BattleState, 1632), (JointAction, 8), (JointChoice, 32),
         (SideActionMask, 8), (RolloutResult, 12), (CrossGameContext, 8),
         (EncodedObservation, ENC_OBS_BYTES),
     ]
@@ -235,6 +243,10 @@ def _assert_abis() -> None:
             "current_item_id": 40, "max_hp": 42, "hp": 44, "stats": 46,
             "boosts": 58, "status": 65, "pp": 66, "maxpp": 70,
             "stellar_boosted_mask": 76, "volatile_flags": 80, "vol": 88,
+            # M3f Transform tail（C offsetof probe 實測）
+            "transformed": 106, "pre_forme_id": 107,
+            "pre_species_id": 108, "pre_ability_id": 110,
+            "saved_pp": 112, "saved_maxpp": 116, "trans_moves": 120,
         },
         SideState: {
             "tailwind_turns": 0, "reflect_turns": 1, "light_screen_turns": 2,
@@ -248,10 +260,10 @@ def _assert_abis() -> None:
             "magic_room_turns": 6, "wonder_room_turns": 7,
         },
         BattleState: {
-            "mons": 0, "active_slots": 1344, "sides": 1348, "field": 1380,
-            "turn": 1388, "revealed_moves": 1390, "rng": 1416,
-            "phase": 1432, "game_over": 1433, "winner": 1434,
-            "reserved": 1435,
+            "mons": 0, "active_slots": 1536, "sides": 1540, "field": 1572,
+            "turn": 1580, "revealed_moves": 1582, "rng": 1608,
+            "phase": 1624, "game_over": 1625, "winner": 1626,
+            "reserved": 1627,
         },
         JointAction: {
             "kind": 0, "move_slot": 1, "target_side": 2, "target_slot": 3,

@@ -259,8 +259,7 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     replay_ids = []
     replay_turns = []
     stats = {
-        "games": 0, "ots": 0, "cts": 0, "no_team": 0, "unsupported": 0,
-        "skipped": 0,
+        "games": 0, "ots": 0, "cts": 0, "no_team": 0, "skipped": 0,
         "accepted_replays": 0, "samples": 0, "turns_simulated": 0,
         "turns_total": 0, "reasons": {}, "obs_mode": obs_mode,
         "mode_samples": {"ots": 0, "cts": 0},
@@ -307,8 +306,6 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                               >= min_turns and rep["turns_simulated"] > 0)
                 if not (ok or partial_ok):
                     stats["skipped"] += 1
-                    if rep.get("status") == "unsupported":
-                        stats["unsupported"] += 1
                     key = (rep["reason"] or rep["status"])[:60]
                     stats["reasons"][key] = stats["reasons"].get(key, 0) + 1
                     continue
@@ -347,10 +344,6 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
     if stats["augmented_ots_replays"]:
         approximations.append(
             "含 OTS 場次之 CTS 遮罩增廣視角（reveal 時序與未揭露欄位近似）")
-    if stats["unsupported"]:
-        approximations.append(
-            "含 Ditto/Transform/Imposter 場次已標記 unsupported 並略過"
-            "（C 模擬器尚未實作動態變身）")
     if n_ots and n_cts:
         is_ots_meta = "mixed"
     elif n_ots:

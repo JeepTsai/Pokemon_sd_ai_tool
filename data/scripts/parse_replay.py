@@ -222,11 +222,16 @@ def parse_log(log: str) -> dict:
     # 真實物種時，把整段揭露改歸戶到真實物種並改寫來源 species。
     active_src = {}
     slot_reveal_idx = {}
+    # slot 變身目標物種（`|-transform|user|target`）：變身期間招式與特性
+    # 揭露實際屬於複製來的目標（例如 Ditto 用 Earthquake），歸戶到目標
+    # 物種避免污染 Ditto 基礎配置；道具/太晶仍歸 Ditto 本人。
+    slot_transform_target = {}
 
     def _set_active_slot(key: tuple, species: str, src: dict) -> None:
         active_species[key] = species
         active_src[key] = src
         slot_reveal_idx[key] = []
+        slot_transform_target.pop(key, None)
 
     def _reveal(kind: str, ident: Optional[str], value: Optional[str]) -> None:
         if not ident or not value:
@@ -236,11 +241,14 @@ def parse_log(log: str) -> dict:
             return
         key = (d["side"], d["pos"])
         species = active_species.get(key)
+        out_side = d["side"]
+        if kind in ("move", "ability") and key in slot_transform_target:
+            out_side, species = slot_transform_target[key]
         if not species:
             return
         out["reveal_events"].append({
             "turn": cur_turn if started else 0,
-            "side": d["side"],
+            "side": out_side,
             "species": species,
             "kind": kind,
             "value": value,
@@ -505,6 +513,21 @@ def parse_log(log: str) -> dict:
                     if len(args) > 1:
                         src["details"] = args[1]
                 active_species[key] = real_sp
+                slot_transform_target.pop(key, None)
+            continue
+
+        if cmd == "-transform":
+            # Transform／Imposter：user 取得 target 當下物種的招式/特性；
+            # `_scan_reveal` 已先把 `[from] ability: Imposter` 歸給 user
+            # （變身前的基礎特性），這裡再標記後續 move/ability 歸戶 target。
+            user = parse_ident(args[0]) if args else None
+            target = parse_ident(args[1]) if len(args) > 1 else None
+            if user and user.get("pos") and target and target.get("pos"):
+                tkey = (target["side"], target["pos"])
+                tgt_sp = active_species.get(tkey)
+                if tgt_sp:
+                    slot_transform_target[(user["side"], user["pos"])] = (
+                        tkey[0], tgt_sp)
             continue
 
         if not cur_turn:

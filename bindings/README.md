@@ -11,13 +11,13 @@ ctypes/cffi 封裝 `sim/` 編譯出的 `.dll` / `.so`。
 
 - **ctypes 鏡像 13 結構**：欄位序/型別逐一面射 `sim/include/*.h`，
   匯入即跑 `_assert_abis()` size 鎖（MonConfig 32B … BattleState
-  1440B … EncodedObservation 2280B）——C 端 ABI 漂移在 import 當下炸。
+  1632B（M3f Transform 尾端擴充：MonState 112→128B） … EncodedObservation 2280B）——C 端 ABI 漂移在 import 當下炸。
 - **零拷貝**：`rollout_batch`/`encode_batch` 以 `numpy.frombuffer`
   structured dtype（offsets 逐一＝C 佈局、itemsize 含 padding——M4-a
   B1 教訓）直接共享 C 緩衝；單欄位索引為 strided view 非 copy。
 - **跨語言確定性鎖**：`Teams.A/B` 與 `sim/tests/api_teams.h` 逐 byte
   相同——經 ctypes 之 256 場 rollout（seed 0xC0FFEE42）聚合指紋必等於
-  C 端 test_api 釘死值 `0x6B9D425E`（M3e batch 2 重釘；`make test-bindings` 驗證，
+  C 端 test_api 釘死值 `0x6A1B5E42`（M3f 重釘；`make test-bindings` 驗證，
   含 OMP_NUM_THREADS=1 子行程）。
 
 ## 用法

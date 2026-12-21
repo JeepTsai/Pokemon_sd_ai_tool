@@ -92,7 +92,7 @@ static void encode_mon(const BattleState* s, const StaticDB* db,
                  ? OBS_TERA_HIDDEN : (int32_t)mon->cfg.tera_type;
     for (int i = 0; i < MOVE_SLOTS; i++) {
         ids[5 + i] = (foe_cts && (reveal & (uint8_t)(1u << i)) == 0u)
-                         ? 0 : (int32_t)mon->cfg.moves[i];
+                         ? 0 : (int32_t)mon_move_id(mon, i);
     }
     ids[9] = (int32_t)mon->cfg.level;
     decode_status(mon->status, &ids[10], &ids[11]);

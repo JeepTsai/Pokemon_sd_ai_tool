@@ -117,9 +117,25 @@ typedef struct {
     uint32_t         stellar_boosted_mask; /* 星晶太晶已消耗首次增幅之屬性遮罩 (bits 0..18) */
     uint64_t         volatile_flags;       /* 64-bit 三分區狀態旗標（見 ids.h §5） */
     VolatileCounters vol;                  /* 多位元易變計數器（sizeof 見 _Static_assert） */
+    /* --- M3f：Transform／Imposter 覆寫狀態（2026-12-21；ABI 尾端擴充）---
+     * Showdown pokemon.js transformInto:890-977（champions clearVolatile
+     * data/mods/champions/scripts.js:260-307）。MonConfig.cfg 永不覆寫；
+     * 變身後之招式 ID 存 trans_moves（mon_move_id() 讀取）、pp/maxpp 覆寫為
+     * min(5, MoveEntry.pp)；變身前 current_* 與 pp/maxpp 存 pre_* / saved_*，
+     * 換下場或倒下時 mon_clear_transform() 完整還原（setSpecies(baseSpecies)
+     * + baseMoveSlots + baseAbility）。transformed 不屬 volatile_flags 三分區
+     * （區段 A 回合末清除、區段 B 換場清除皆非其生命週期；Showdown 僅在
+     * clearVolatile 重置）。 */
+    uint8_t          transformed;          /* 0/1：目前是否處於變身狀態 */
+    uint8_t          pre_forme_id;         /* 變身前 current_forme_id */
+    uint16_t         pre_species_id;       /* 變身前 current_species_id */
+    uint16_t         pre_ability_id;       /* 變身前 current_ability_id（還原目標） */
+    uint8_t          saved_pp[MOVE_SLOTS];     /* 變身前 pp[4] */
+    uint8_t          saved_maxpp[MOVE_SLOTS];  /* 變身前 maxpp[4] */
+    uint16_t         trans_moves[MOVE_SLOTS];  /* 變身後招式 ID（0=空槽） */
 } MonState;
 
-_Static_assert(sizeof(MonState) == 112, "MonState must be 112 bytes (maxpp[4] absorbed the old tail pad; last_move_target absorbed VolatileCounters' pad byte)");
+_Static_assert(sizeof(MonState) == 128, "MonState must be 128 bytes (M3f Transform tail fields +16B; pre-layout 112B)");
 
 /* ------------------------------------------------------------------------- */
 /* 單側陣營狀態（16 bytes）                                                    */

@@ -13,7 +13,7 @@
 | `src/statcalc.c` | 能力值實算、`mon_is_grounded`、速度 | CL stat points 制（非 EV/IV 公式）；`mon_calc_speed` = champions 覆寫（TR 取負） |
 | `src/damage.c` | 傷害公式（getDamage/modifyModify 1:1） | **純函式**：不得改動任何輸入狀態；4096 定點；roll_idx = 15 - random(16) 鏡像 |
 | `src/effects.c` | 傷害相關 hook（特性/道具/場地倍率） | 依 staticdb `event_mask` 快速跳過；**fast-path 修改 = B11 事故區** |
-| `src/turn.c` | 回合引擎（佇列/排序/執行/residual）＋M3e 入場事件/道具觸發 | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區）；`battle_start()` = Showdown `start` 開局（lead SwitchIn/特性/場地/Update/endTurn），`sim_reset` 已呼叫 |
+| `src/turn.c` | 回合引擎（佇列/排序/執行/residual）＋M3e 入場事件/道具觸發＋M3f Transform/Imposter | 全專案最大檔；PRNG 每一骰對齊 dist（B4/B7 事故區）；`battle_start()` = Showdown `start` 開局（lead SwitchIn/特性/場地/Update/endTurn），`sim_reset` 已呼叫；M3f `mon_transform_into/mon_clear_transform` 複製/還原 species/types/ability/stats/boosts/moves/pp（HP 不動），招式消費端統一讀 `mon_move_id()`（`trans_moves` 或 `cfg.moves`） |
 | `src/api.c` | C API 邊界：`sim_reset`/`sim_step`/`sim_legal_actions`/`replace_apply/commit`/`sim_rollout_batch`/`sim_encode*`（含參數界檢、執行緒私有狀態） | `api.h` 是 `bindings/sim.py` ctypes 鏡像契約；`sim_rollout_batch` 指紋 = `test_api` 釘死值；改 API/結構佈局必同步 bindings `_assert_abis()`＋指紋 |
 | `src/encode.c`（`include/encode.h`） | 觀測編碼 schema 1：ids[234]／floats[336]（M4） | **OTS vs CTS 唯一遮罩真相源**：`is_ots=1` 照實（對手不寫 pp）；`is_ots=0` 對 `foe_cts` 依 `revealed_moves` bits0..3 招式/bit4 道具/bit5 特性/bit6 太晶閘控；`cts_mon_visible` = active／fainted／reveal!=0；己方不遮罩（`is_ally`）。schema 變更 → `OBS_SCHEMA_VERSION`＋訓練端 `MON_ID_SPECS`/維度＋重產資料集 |
 
@@ -34,9 +34,10 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 
 - `_Static_assert` 鎖定的尺寸：`VolatileCounters 18`（17 資料 + 1 pad
   ——2026-12-18 M3d-2 批六二 last_move_target 吸收原 pad byte，尺寸不變）、
-  `MonConfig 32`、`MonState 112`、`SideState 16`、`FieldState 8`、
-  `BattleState ≤2048`、`SpeciesEntry 28`、`MoveEntry 28`（schema 2）。
-- 尾部擴充允許；**改既有欄位語意/位移 = 推翻 = 禁止**。
+  `MonConfig 32`、`MonState 128`（M3f Transform 尾端 +16B：transformed/pre_*/saved_pp/saved_maxpp/trans_moves；原 112）、`SideState 16`、`FieldState 8`、
+  `BattleState 1632 ≤2048`（M3f 隨 MonState×12 增大；原 1440）、`SpeciesEntry 28`、`MoveEntry 28`（schema 2）。
+- 尾部擴充允許；**改既有欄位語意/位移 = 推翻 = 禁止**。M3f ABI 變更同步：
+  `bindings/sim.py` `_assert_abis()`、`sim/tests/api_teams.h`/`test_api.c`、`bindings/test_bindings.py`；rollout 指紋因 BattleState FNV 佈局改為 `0x6A1B5E42`（原 `0x6B9D425E`）。
 - `staticdb.bin` 佈局 = `build_static_db.py` 的 `struct.pack` 逐欄位鏡像：
   改任一端必須同時改另一端 + `STATICDB_SCHEMA` 遞增 + 重跑 build +
   `test_staticdb` 過。
@@ -54,8 +55,9 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 | `turn.c` 佇列/排序 | `test_turn`（turn checks=12558） | **全部**（順序 = PRNG 消耗序） |
 | `turn.c` residual | `test_turn` | Stt/Sld/Fld 差分全部 + b4/b5/b6 群 |
 | `turn.c` 入場/道具觸發（M3e） | `test_turn` multiturn（43 案 / 11736 checks）＋ `test_api`（rollout 指紋 E1830608） | 案例 25–43；`S0`/`Itm` 行＋generator remap；擊倒替補 commit 走完整 instaswitch/runSwitch 流程 |
-| `turn.c` 效果層 batch 2（M3e-b2） | `test_turn` multiturn（85 案 / 19678 checks）＋ `test_api`（rollout 指紋 6B9D425E）＋ `test-bindings` | 案例 `mt_b2_*`（42 案）：樹果/抗性果/Weakness Policy/Adrenaline Orb/Rocky Helmet/Rough Skin/Iron Barbs/Focus Band/King's Rock/Scope Lens/Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/Hustle/No Guard/Eviolite/Air Balloon/Sheer Force+Life Orb/Booster Energy(lead+晴天延遲)/Shield Dust+Covert Cloak/Inner Focus+Steadfast；Static/Poison Touch(Pads+fainted source)/Effect Spore+Safety Goggles/Stamina/Weak Armor/Berserk/Moxie/Mold Breaker/Regenerator/Natural Cure/Trace/Download/Protosynthesis/Quark Drive/Swift Swim/狀態免疫/多目標 DamagingHit order、secondary.self vs Covert Cloak/Shield Dust；`SpeciesEntry.species_flags` bit4 NFE、`AbilityEntry.effect_flags` bits3/4 notrace/failskillswap、`MoveEntry.spare[0]` MOVE_SPARE_*（含 SECONDARY_SELF）/`spare[1]` self boosts（build 格式 `<...IIBBBB` 明確寫 spare） |
-| `state.h` 欄位 | 全套 + sanitize-trap | 全部；需同步：產生器 dump 欄位、test 解析器 |
+| `turn.c` 效果層 batch 2（M3e-b2） | `test_turn` multiturn（85 案 / 19678 checks）＋ `test_api`（rollout 指紋隨 M3f ABI 改 `6A1B5E42`）＋ `test-bindings` | 案例 `mt_b2_*`（42 案）：樹果/抗性果/Weakness Policy/Adrenaline Orb/Rocky Helmet/Rough Skin/Iron Barbs/Focus Band/King's Rock/Scope Lens/Wide Lens/Bright Powder/Zoom Lens/Compound Eyes/Hustle/No Guard/Eviolite/Air Balloon/Sheer Force+Life Orb/Booster Energy(lead+晴天延遲)/Shield Dust+Covert Cloak/Inner Focus+Steadfast；Static/Poison Touch(Pads+fainted source)/Effect Spore+Safety Goggles/Stamina/Weak Armor/Berserk/Moxie/Mold Breaker/Regenerator/Natural Cure/Trace/Download/Protosynthesis/Quark Drive/Swift Swim/狀態免疫/多目標 DamagingHit order、secondary.self vs Covert Cloak/Shield Dust；`SpeciesEntry.species_flags` bit4 NFE、`AbilityEntry.effect_flags` bits3/4 notrace/failskillswap、`MoveEntry.spare[0]` MOVE_SPARE_*（含 SECONDARY_SELF）/`spare[1]` self boosts（build 格式 `<...IIBBBB` 明確寫 spare） |
+| M3f Transform/Imposter（`turn.c`/`state.h`/`encode.c`） | `make test`（api 103/encode 63）＋`sanitize-trap`＋`test-bindings`；資料管線 `test_replay_to_sim.py` 18＋`test_build_bc_dataset.py` 6 | 複製/失敗條件對照 `pokemon.js:890-977`；`mon_move_id()` 全消費端；pipeline 端 `-transform` reveal 歸戶目標物種（side+species）、`RevealTracker` 變身招式位元保守清 0、pivot 換人 `_clear_transform_mon()` 還原；已知未建模：Illusion 失敗條件、`notransform` ignoringAbility、preAbility vs baseAbility（見 WORKLOG 2026-12-21 複驗） |
+| `state.h` 欄位 | 全套 + sanitize-trap | 全部；需同步：產生器 dump 欄位、test 解析器、`bindings/sim.py` 鏡像與 `_assert_abis()` |
 | 案例格式行 | 產生器 + C 解析器**同一次交付** | 對應案例檔全部重生成 |
 
 ## §5 volatile_flags 位元表（ids.h §5）——動 bit 前先查佔用
@@ -82,8 +84,8 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 
 | 項目 | 檔案 | 契約／測試 |
 |---|---|---|
-| Python ↔ C 綁定 | `bindings/sim.py`（`Sim`/`MonConfig`/`JointChoice`/`encode`/`legal_actions`/`rollout_batch`） | import 即 `_assert_abis()`：13 結構 size 鎖（MonConfig 32B、MonState 112B、BattleState 1440B、EncodedObservation 2280B）；`bindings/test_bindings.py`（`make test-bindings`） |
-| 綁定說明 | `bindings/README.md` | ctypes 零拷貝 structured dtype；`Teams.A/B` 與 `sim/tests/api_teams.h` 逐 byte 相同；256 場 rollout 聚合指紋 `0x6B9D425E`（M3e-b2） |
+| Python ↔ C 綁定 | `bindings/sim.py`（`Sim`/`MonConfig`/`JointChoice`/`encode`/`legal_actions`/`rollout_batch`） | import 即 `_assert_abis()`：13 結構 size 鎖（MonConfig 32B、MonState 128B、BattleState 1632B、EncodedObservation 2280B）；`bindings/test_bindings.py`（`make test-bindings`） |
+| 綁定說明 | `bindings/README.md` | ctypes 零拷貝 structured dtype；`Teams.A/B` 與 `sim/tests/api_teams.h` 逐 byte 相同；256 場 rollout 聚合指紋 `0x6A1B5E42`（M3f ABI 佈局更新） |
 | C API／rollout | `sim/include/api.h`、`sim/src/api.c`、`sim/tests/test_api.c` | 無狀態 step；`replace_apply/commit`；批次 OpenMP rollout |
 | 觀測編碼 | `sim/include/encode.h`、`sim/src/encode.c`、`sim/tests/test_encode.c` | schema 1；訓練端 `training/bc/train_bc.py` 的 `OBS_ID_DIM=234`/`OBS_FLOAT_DIM=336`/`MON_ID_SPECS` 必須同步 |
 | 觀測遮蔽管線（暫代） | `data/scripts/replay_to_sim.py`（`RevealTracker` 逐回合寫 `state.revealed_moves`）、`data/scripts/build_bc_dataset.py`（`is_ots`） | C 引擎尚未事件驅動寫入 `revealed_moves`；變更 encode 遮罩契約需同步兩端並重跑 `test_encode`/`test_build_bc_dataset` |

@@ -138,12 +138,21 @@ header → 重跑校準產生器 → make test）。
     OTS 視角；訓練 resume 加資料集指紋/模式樣本檢查、cuda RNG best-effort
     （跨 GPU 數/torch 版本）、numpy RandomState 排列（跨 torch 穩定）、
     `best.pt` 自動補複製、is_ots fallback 警告。詳 WORKLOG 2026-12-21 條目。
-  - Ditto/Transform/Imposter：C 引擎無 Transform handler（不得只靠管線
-    假裝支援，會錯種族值/屬性/特性/招式）；`simulate_replay` 偵測 Ditto
-    或 `|-transform|` 一律回 `status="unsupported"`，`summarize_sim`/BC
-    builder 分開計數（不混入 stopped）並記 meta approximations。目前
-    corpus 0 場；未來若 Ditto 進 meta，需先在 `sim/` 實作 Transform
-    （動 ABI/state 要跑 c-sim-verifier 校準）再移除防呆。
+  - Ditto/Transform/Imposter：C 引擎 M3f 已實作（`state.h` MonState 112→128B／
+    BattleState 1440→1632B、`mon_move_id()`、`mon_transform_into/clear`，
+    rollout 指紋 `0x6A1B5E42`；c-sim-verifier 複驗無 C 阻斷）；資料管線已
+    移除 unsupported 防呆。`parse_replay` 對 `|-transform|` 記錄 target
+    `(side,species)`，變身後 move/ability 揭露歸戶目標物種（item/tera 歸
+    Ditto；`[from] ability: Imposter` 在標記前先記為 Ditto 能力），
+    `RevealTracker` 對 `state.mons[side][ti].transformed` 的快照清 bits0..3
+    （招式槽序與 trans_moves 不同，保守隱藏），`_apply_pivot_switch` 呼叫
+    `_clear_transform_mon()` 還原 species/forme/ability/types/stats/pp/
+    maxpp/trans_moves（Pivot 近似不經 C switchIn）。
+  - 第三批 crawl（2026-12-21，regmd +400／bo3 +150 全 OTS）：全 raw 902 場
+    （711 CTS + 191 OTS、6182 回合）→ `--include-partial` samples=12176
+    （OTS 2562 + CTS 9614）、accepted=895、turns=6088/6182（98.5%）、
+    reveal unknown/conflict 0、move_overflow 4（2 場）；合法動作
+    19499/19501（2 筆為 resync pivot/板凳 HP 邊界，訓練端自動排除）。
 
 ## §8 檔案快速定位（data/scripts → 職責 → 測試／文件，2026-12-21 補）
 

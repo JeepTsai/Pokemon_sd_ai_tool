@@ -35,6 +35,7 @@ for p in (HERE, REPO_ROOT):
 import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
 from bindings import Sim, JointChoice, TEAM_SIZE  # noqa: E402
+from bindings.sim import BattleState  # noqa: E402
 from bindings.sim import JOINT_MOVE  # noqa: E402
 
 OTS_HEADER = """|gametype|doubles
@@ -178,33 +179,87 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(rep2["status"], "ok")
         self.assertEqual(rep2["turns_simulated"], 1)
 
-    def test_ditto_transform_unsupported(self):
-        ditto_log = CTS_LOG.replace("|poke|p1|Garchomp, L50, M|",
-                                    "|poke|p1|Ditto, L50, M|")
-        parsed = make_parsed(ditto_log, rid="test-ditto")
-        rep = r2s.simulate_replay(parsed, self.sim, self.tables)
-        self.assertEqual(rep["status"], "unsupported")
-        self.assertIn("Transform", rep["reason"])
-        self.assertEqual(rep["turns_simulated"], 0)
-        # 非 Ditto 物種但 log 出現 |-transform|（例如 Mew 使用 Transform）
-        tr_log = OTS_FULL.replace(
-            "|turn|1\n",
-            "|turn|1\n|-transform|p1a: Garchomp|p2a: Pikachu\n")
-        rep2 = r2s.simulate_replay(
-            make_parsed(tr_log, rid="test-transform"), self.sim, self.tables)
-        self.assertEqual(rep2["status"], "unsupported")
+    def test_cts_ditto_imposter_pivot_and_clear(self):
+        log = """|player|p1|Carol|1|1600
+|player|p2|Dave|2|1550
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|rated|
+|clearpoke
+|poke|p1|Ditto, L50, M|
+|poke|p1|Incineroar, L50, M|
+|poke|p1|Garchomp, L50, M|
+|poke|p2|Gholdengo, L50, G|
+|poke|p2|Rillaboom, L50, M|
+|start
+|switch|p1a: Ditto|Ditto, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
+|switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
+|-transform|p1a: Ditto|p2b: Rillaboom|[from] ability: Imposter
+|turn|1
+|move|p1a: Ditto|U-turn|p2a: Gholdengo
+|-damage|p2a: Gholdengo|90/100
+|switch|p1a: Garchomp|Garchomp, L50, M|100/100|[from] move: U-turn
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|win|Dave
+"""
+        parsed = make_parsed(log, rid="test-cts-ditto")
+        sets, stats = r2s.build_cts_sets(parsed, self.tables)
+        # Ditto 基礎配置：Imposter；複製來的 U-turn 歸戶目標 Rillaboom，
+        # 不污染 Ditto 的 moves
+        self.assertEqual(sets["p1"][0]["species"], "Ditto")
+        self.assertEqual(sets["p1"][0]["ability"], "Imposter")
+        self.assertEqual(sets["p1"][0]["moves"], [])
+        self.assertEqual(sets["p2"][1]["moves"], ["U-turn", "Protect"])
+        self.assertEqual(stats["conflicts"], [])
+        self.assertEqual(stats["move_overflow"], 0)
+        seen = []
+        rep = r2s.simulate_replay(
+            parsed, self.sim, self.tables, hp_tolerance=100, resync=True,
+            keep_state=True, on_turn=seen.append)
+        self.assertEqual(rep["status"], "ok", rep["reason"])
+        self.assertEqual(rep["turns_simulated"], 1)
+        self.assertEqual(rep["mode"], "cts")
+        snap = seen[0]["state_before"]
+        ditto0 = snap.mons[0][0]
+        self.assertEqual(int(ditto0.transformed), 1)
+        self.assertEqual(
+            int(ditto0.current_species_id),
+            self.tables.species_lookup("Rillaboom")[0])
+        self.assertEqual(int(ditto0.trans_moves[0]),
+                         self.tables.move_id("U-turn"))
+        # 變身中招式 reveal bits 保守清除；特性 Imposter bit5 保留
+        m = int(snap.revealed_moves[0][0])
+        self.assertEqual(m & 0x0F, 0)
+        self.assertTrue(m & 0x20)
+        # Pivot 換人後 Ditto 換下並清除變身（species/stats/trans_moves 還原）
+        st = rep["state"]
+        self.assertEqual(int(st.active_slots[0][0]), 2)  # Garchomp
+        ditto = st.mons[0][0]
+        self.assertEqual(int(ditto.transformed), 0)
+        self.assertEqual(int(ditto.current_species_id),
+                         self.tables.species_lookup("Ditto")[0])
+        self.assertEqual([int(ditto.trans_moves[i]) for i in range(4)],
+                         [0, 0, 0, 0])
+        self.assertEqual(int(ditto.stats[0]), 48 + 75)  # Ditto base HP EV0
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, "replays-ditto.jsonl.gz")
             with gzip.open(path, "wt", encoding="utf-8") as fp:
                 fp.write(json.dumps({"id": "ditto-1", "format": "fmt",
                                      "formatid": "fmt", "rating": 1500,
-                                     "log": ditto_log}) + "\n")
-            stats = r2s.summarize_sim([path], sim=self.sim,
-                                      hp_tolerance=100, resync=True)
-            self.assertEqual(stats["unsupported"], 1)
-            self.assertEqual(stats["stopped"], 0)
-            self.assertEqual(stats["ok"], 0)
-            self.assertEqual(stats["turns_simulated"], 0)
+                                     "log": log}) + "\n")
+            stats2 = r2s.summarize_sim([path], sim=self.sim,
+                                       hp_tolerance=100, resync=True)
+            self.assertEqual(stats2["ok"], 1)
+            self.assertEqual(stats2["stopped"], 0)
+            self.assertEqual(stats2["turns_simulated"], 1)
 
     def test_no_team_replay_skipped(self):
         parsed = make_parsed("|player|p1|A|1|\n|player|p2|B|2|\n|start\n",
@@ -411,6 +466,35 @@ class TestReplayToSim(unittest.TestCase):
         b = choice.act[0][1]
         self.assertEqual(b.kind, JOINT_MOVE)
         self.assertEqual((b.target_side, b.target_slot), (0, 0))
+
+    def test_build_choice_uses_transformed_moves(self):
+        # M3f：transformed=1 時 build_choice 讀 trans_moves（非 cfg.moves）
+        st = BattleState()
+        st.active_slots[0][0] = 0
+        mon = st.mons[0][0]
+        mon.cfg.moves[0] = self.tables.move_id("Protect")
+        mon.transformed = 1
+        mon.trans_moves[0] = self.tables.move_id("Tackle")
+        turn = {"actions": [
+            {"kind": "move", "side": "p1", "pos": "a",
+             "actor": "p1a: Ditto", "move": "Tackle",
+             "target_side": "p2", "target_pos": "a"},
+        ]}
+        choice, errors, warnings = r2s.build_choice(
+            turn, st, {}, self.tables)
+        self.assertEqual(errors, [])
+        self.assertEqual(choice.act[0][0].kind, JOINT_MOVE)
+        self.assertEqual(choice.act[0][0].move_slot, 0)
+        self.assertEqual((choice.act[0][0].target_side,
+                          choice.act[0][0].target_slot), (1, 0))
+        # cfg.moves 的 Protect 不在 trans_moves → 應報錯
+        turn2 = {"actions": [
+            {"kind": "move", "side": "p1", "pos": "a",
+             "actor": "p1a: Ditto", "move": "Protect"},
+        ]}
+        _choice2, errors2, _warnings2 = r2s.build_choice(
+            turn2, st, {}, self.tables)
+        self.assertEqual(len(errors2), 1)
 
     def test_summarize_gz_jsonl(self):
         with tempfile.TemporaryDirectory() as td:

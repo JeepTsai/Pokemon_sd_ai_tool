@@ -544,7 +544,10 @@ int main(int argc, char** argv) {
      * 舊 M3e 重釘：0x719B49F0 → 0xE1830608——rollout 中 Gyarados 換入/
      * 擊倒替補 Intimidate 觸發（API_TEAM_A 板凳）＋ switch-in 事件層與
      * 擊倒替補 instaswitch/runSwitch 流程修正；策略未變（同 seed 同
-     * choice 序列，僅引擎新機制改變狀態）。 */
+     * choice 序列，僅引擎新機制改變狀態）。
+     * M3f 重釘：0x6B9D425E → 0x6A1B5E42——BattleState 尾端新增 Transform
+     * 狀態欄（MonState 112→128B、BattleState 1440→1632B）；rollout 行為
+     * 與 choice 序列不變，僅終局 FNV-1a32 涵蓋新佈局。 */
     uint32_t agg256 = 0x811C9DC5u;
     {
         const uint8_t* p = (const uint8_t*)r1;
@@ -554,8 +557,8 @@ int main(int argc, char** argv) {
         }
     }
     printf("  [FINGERPRINT] rollout 256 場聚合指紋 = %08x\n", agg256);
-    check(agg256 == 0x6B9D425Eu,
-          "rollout 256 場聚合指紋釘死（M3e batch 2 重釘；實得 %08x）", agg256);
+    check(agg256 == 0x6A1B5E42u,
+          "rollout 256 場聚合指紋釘死（M3f 重釘；實得 %08x）", agg256);
 
     rc = sim_legal_actions(&st, 2, &ma);
     check(rc == SIM_ERR_ARGS, "side 界外 → -6，實得 %d", rc);
@@ -563,7 +566,298 @@ int main(int argc, char** argv) {
     check(rc == SIM_ERR_ARGS, "state NULL → -6，實得 %d", rc);
 
     /* ------------------------------------------------------------------ */
-    section("6. shutdown 後拒用與可重 init");
+    section("6. Transform / Imposter（M3f；vendor pokemon.js:890-977）");
+    /* ------------------------------------------------------------------ */
+    {
+        /* 自訂隊伍：Ditto（Imposter + Choice Scarf）/ Snorlax / Aerodactyl vs
+         * Garchomp / Dragonite。Imposter.onSwitchIn（abilities.js:2104-2110）
+         * 目標 = foe.active[foe.active.length - 1 - position]（雙打交叉槽）。
+         * 對照 dist：transformInto 複製/失敗條件 pokemon.js:890-977；Transform
+         * onHit data/moves.js:19862-19878；setAbility(...,true,true)
+         * pokemon.js:1427-1461；clearVolatile baseMoveSlots/baseSpecies
+         * data/mods/champions/scripts.js:260-307（與 sim/pokemon.js:1082-1128）。 */
+        MonConfig ta_d[TEAM_SIZE];
+        MonConfig tb_d[TEAM_SIZE];
+        memset(ta_d, 0, sizeof(ta_d));
+        memset(tb_d, 0, sizeof(tb_d));
+        ta_d[0] = (MonConfig)API_MON(132u, 150u, 144u, 182u, 0u, 0u); /* Ditto/Imposter */
+        ta_d[0].item_id = 183u;                                     /* Choice Scarf */
+        ta_d[1] = API_TEAM_A[3];                                    /* Snorlax */
+        ta_d[2] = API_TEAM_A[5];                                    /* Aerodactyl */
+        tb_d[0] = API_TEAM_A[0];                                    /* Garchomp */
+        tb_d[1] = API_TEAM_A[1];                                    /* Dragonite */
+        const int leads_d[4] = {0, 1, 0, 1};
+
+        BattleState td;
+        rc = sim_reset(ta_d, tb_d, leads_d, 0xD1770u, &td);
+        check(rc == SIM_OK, "Ditto(Imposter) reset == 0，實得 %d", rc);
+        MonState* ditto = &td.mons[0][0];
+        const MonState* dnit = &td.mons[1][1];
+        /* (b) Imposter 進場自動變身：slot0 → 敵 slot1 Dragonite */
+        check(ditto->transformed == 1u &&
+                  ditto->current_species_id == 149u &&
+                  ditto->current_forme_id == 0u,
+              "Imposter：進場即 transformed=1 → 敵對位槽 Dragonite(149)");
+        check(ditto->current_types[0] == TYPE_DRAGON &&
+                  ditto->current_types[1] == TYPE_FLYING &&
+                  ditto->current_ability_id == 39u,
+              "Imposter：複製屬性 Dragon/Flying 與特性 Inner Focus(39)");
+        int stats_ok = (ditto->stats[STAT_HP] == ditto->max_hp);
+        for (int st = STAT_ATK; st <= STAT_SPE; st++) {
+            if (ditto->stats[st] != dnit->stats[st]) stats_ok = 0;
+        }
+        check(stats_ok, "(c) 複製 Atk..Spe 能力值；HP（stats[HP]/max_hp）不變");
+        check(ditto->max_hp == 139u && ditto->hp == 139u,
+              "HP 不變：Ditto max_hp/hp 維持 139（不吃 Dragonite maxHP）");
+        int mv_ok = 1;
+        for (int i = 0; i < MOVE_SLOTS; i++) {
+            if (mon_move_id(ditto, i) != tb_d[1].moves[i] ||
+                ditto->pp[i] != 5u || ditto->maxpp[i] != 5u) {
+                mv_ok = 0;
+            }
+        }
+        check(mv_ok, "複製 4 招（Dragonite moves）＋ pp=maxpp=min(5,move.pp)=5");
+        check(ditto->cfg.species_id == 132u && ditto->cfg.moves[0] == 144u &&
+                  ditto->cfg.moves[1] == 182u,
+              "MonConfig.cfg 原 cfg 未被覆寫（species 132 / moves 144,182）");
+        check(ditto->current_item_id == 183u &&
+                  ditto->pre_species_id == 132u &&
+                  ditto->pre_ability_id == 150u,
+              "道具 Choice Scarf(183) 保留；pre_species/pre_ability 存原值");
+        /* (f) legal_actions 與 turn_step 取變身招式（cfg 只有 2 招，應亮 0x0F） */
+        SideActionMask dm;
+        rc = sim_legal_actions(&td, 0, &dm);
+        check(rc == SIM_OK && dm.move_mask[0] == 0x0Fu,
+              "legal_actions：變身後 4 招全可選（move_mask[0]=%02x，實得 %02x）",
+              0x0Fu, (unsigned)dm.move_mask[0]);
+        {
+            BattleState td2 = td;
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* 變身招槽 0 = Waterfall(127) */
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            cj.act[0][1].kind = (uint8_t)JOINT_NONE;
+            cj.act[1][0].kind = (uint8_t)JOINT_NONE;
+            cj.act[1][1].kind = (uint8_t)JOINT_NONE;
+            rc = sim_step(&td2, &cj, NULL);
+            check(rc == 0 && mon_move_id(&td2.mons[0][0], 0) == 127u &&
+                      td2.mons[0][0].pp[0] == 4u,
+                  "turn_step 接受變身招式槽 0（Waterfall）：rc=%d pp=%u", rc,
+                  (unsigned)td2.mons[0][0].pp[0]);
+        }
+
+        /* 敵 slot1 Ditto → 交叉槽敵 slot0 Garchomp */
+        MonConfig ta_d1[TEAM_SIZE];
+        memcpy(ta_d1, ta_d, sizeof(ta_d1));
+        ta_d1[1] = ta_d[0];                       /* Ditto 放 slot1 */
+        ta_d1[0] = API_TEAM_A[3];                 /* Snorlax slot0 */
+        BattleState td_b;
+        rc = sim_reset(ta_d1, tb_d, leads_d, 0xD1771u, &td_b);
+        check(rc == SIM_OK && td_b.mons[0][1].transformed == 1u &&
+                  td_b.mons[0][1].current_species_id == 445u,
+              "Imposter slot1 → 交叉槽敵 slot0 Garchomp(445)（rc=%d sp=%u）",
+              rc, (unsigned)td_b.mons[0][1].current_species_id);
+
+        /* (a)/(c) Transform 招式：Ditto 改 Limber(7)（不自動變身），對 Garchomp */
+        MonConfig ta_mv[TEAM_SIZE];
+        memcpy(ta_mv, ta_d, sizeof(ta_mv));
+        ta_mv[0].ability_id = 7u;                 /* Limber：禁用 Imposter */
+        ta_mv[0].item_id = 0u;
+        BattleState tm;
+        rc = sim_reset(ta_mv, tb_d, leads_d, 0xD1772u, &tm);
+        check(rc == SIM_OK && tm.mons[0][0].transformed == 0u &&
+                  tm.mons[0][0].current_species_id == 132u,
+              "Limber Ditto reset：未變身（species 132）");
+        MonState* md = &tm.mons[0][0];
+        MonState* tg = &tm.mons[1][0];            /* Garchomp */
+        md->hp = 50u;
+        md->boosts[0] = -3;                       /* 應被目標 boosts 覆蓋 */
+        tg->boosts[0] = 2;
+        tg->boosts[4] = -1;
+        tg->boosts[5] = 3;
+        tg->volatile_flags |= VOL_FOCUS_ENERGY;
+        const uint16_t pre_stats[STAT_COUNT] = {
+            md->stats[0], md->stats[1], md->stats[2],
+            md->stats[3], md->stats[4], md->stats[5]
+        };
+        const uint8_t pre_pp[MOVE_SLOTS] = {
+            md->pp[0], md->pp[1], md->pp[2], md->pp[3]
+        };
+        const uint8_t pre_maxpp[MOVE_SLOTS] = {
+            md->maxpp[0], md->maxpp[1], md->maxpp[2], md->maxpp[3]
+        };
+        const uint8_t pre_ability = md->current_ability_id;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;          /* Transform */
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&tm, &cj, NULL);
+        }
+        check(rc == 0 && md->transformed == 1u &&
+                  md->current_species_id == 445u &&
+                  md->current_forme_id == 0u,
+              "(a) Transform 招式成功：species 445 Garchomp，rc=%d", rc);
+        check(md->current_types[0] == TYPE_DRAGON &&
+                  md->current_types[1] == TYPE_GROUND &&
+                  md->current_ability_id == 24u,
+              "(c) Transform 複製屬性 Dragon/Ground 與特性 Rough Skin(24)");
+        int tst_ok = (md->max_hp == pre_stats[STAT_HP] && md->hp == 50u &&
+                      md->stats[STAT_HP] == pre_stats[STAT_HP]);
+        for (int st = STAT_ATK; st <= STAT_SPE; st++) {
+            if (md->stats[st] != tg->stats[st]) tst_ok = 0;
+        }
+        check(tst_ok, "Transform 複製 Atk..Spe；HP 50/max_hp 不變");
+        int bst_ok = 1;
+        for (int b = 0; b < BOOST_STAT_COUNT; b++) {
+            if (md->boosts[b] != tg->boosts[b]) bst_ok = 0;
+        }
+        check(bst_ok && (md->volatile_flags & VOL_FOCUS_ENERGY) != 0u,
+              "Transform 複製 boosts[7]（含 acc+3）與 Focus Energy volatile");
+        int tmv_ok = 1;
+        for (int i = 0; i < MOVE_SLOTS; i++) {
+            if (mon_move_id(md, i) != tb_d[0].moves[i] ||
+                md->pp[i] != 5u || md->maxpp[i] != 5u) {
+                tmv_ok = 0;
+            }
+        }
+        check(tmv_ok, "Transform 複製招式序列與 pp=maxpp=5");
+        check(md->vol.last_move_id == MOVE_TRANSFORM &&
+                  md->cfg.species_id == 132u &&
+                  md->cfg.moves[0] == 144u &&
+                  md->pre_species_id == 132u &&
+                  md->pre_ability_id == pre_ability,
+              "lastMove=Transform；cfg 保留；pre_* 還原資訊已存");
+
+        /* (d) 換下場清除變身：slot0 switch → team2 Aerodactyl */
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_SWITCH;
+            cj.act[0][0].switch_team_idx = 2u;
+            rc = sim_step(&tm, &cj, NULL);
+        }
+        int rest_ok = (rc == 0 && md->transformed == 0u &&
+                       md->current_species_id == 132u &&
+                       md->current_forme_id == 0u &&
+                       md->current_types[0] == TYPE_NORMAL &&
+                       md->current_types[1] == TYPE_NONE &&
+                       md->current_ability_id == pre_ability &&
+                       md->cfg.moves[0] == 144u);
+        for (int i = 0; i < MOVE_SLOTS; i++) {
+            /* Transform 已扣 1 PP 才進 onHit；baseMoveSlots 還原為扣後值 */
+            const uint8_t want_pp = (i == 0) ? (uint8_t)(pre_pp[0] - 1u)
+                                             : pre_pp[i];
+            if (mon_move_id(md, i) != md->cfg.moves[i] ||
+                md->pp[i] != want_pp || md->maxpp[i] != pre_maxpp[i] ||
+                md->trans_moves[i] != 0u) {
+                rest_ok = 0;
+            }
+        }
+        for (int st = 0; st < STAT_COUNT; st++) {
+            if (md->stats[st] != pre_stats[st]) rest_ok = 0;
+        }
+        for (int b = 0; b < BOOST_STAT_COUNT; b++) {
+            if (md->boosts[b] != 0) rest_ok = 0;
+        }
+        check(rest_ok, "換下場 clearVolatile：species/types/ability/stats/moves/pp/boosts 還原");
+
+        /* 複製 Intimidate 之 Start 事件（pokemon.js:957；abilities.js:2104） */
+        MonConfig ta_i[TEAM_SIZE];
+        memcpy(ta_i, ta_mv, sizeof(ta_i));
+        MonConfig tb_i[TEAM_SIZE];
+        memcpy(tb_i, tb_d, sizeof(tb_i));
+        tb_i[0].ability_id = 22u;                 /* Garchomp / Intimidate */
+        BattleState ti;
+        rc = sim_reset(ta_i, tb_i, leads_d, 0xD1773u, &ti);
+        check(rc == SIM_OK, "Intimidate 複製測試 reset == 0");
+        ti.mons[0][0].boosts[0] = 0;
+        ti.mons[0][1].boosts[0] = 0;
+        ti.mons[1][0].boosts[0] = 0;
+        ti.mons[1][1].boosts[0] = 0;
+        ti.mons[1][0].boosts[0] = 2;              /* 被複製之 boosts */
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&ti, &cj, NULL);
+        }
+        check(rc == 0 && ti.mons[0][0].current_ability_id == 22u &&
+                  ti.mons[0][0].boosts[0] == 2 &&
+                  ti.mons[1][0].boosts[0] == 1 &&
+                  ti.mons[1][1].boosts[0] == 0,
+              "Transform 複製 Intimidate → Start 降 Garchomp atk（Dragonite Inner Focus 免疫）"
+              "（rc=%d own=%d tgt=%d dn=%d）",
+              rc, (int)ti.mons[0][0].boosts[0],
+              (int)ti.mons[1][0].boosts[0], (int)ti.mons[1][1].boosts[0]);
+
+        /* Transform 失敗條件：目標替身（pokemon.js:892 gen>=5）→ -fail 但 PP 已扣 */
+        BattleState tf;
+        rc = sim_reset(ta_mv, tb_d, leads_d, 0xD1774u, &tf);
+        check(rc == SIM_OK, "Transform 失敗測試 reset == 0");
+        tf.mons[1][0].volatile_flags |= VOL_SUBSTITUTE;
+        tf.mons[1][0].vol.substitute_hp = 10u;
+        const uint8_t before_pp0 = tf.mons[0][0].pp[0];
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&tf, &cj, NULL);
+        }
+        check(rc == 0 && tf.mons[0][0].transformed == 0u &&
+                  tf.mons[0][0].current_species_id == 132u &&
+                  tf.mons[0][0].pp[0] == (uint8_t)(before_pp0 - 1u) &&
+                  tf.mons[0][0].vol.last_move_id == MOVE_TRANSFORM,
+              "Transform 對替身目標失敗（PP 已扣、不變身、lastMove=Transform）");
+
+        /* Transform 失敗條件：目標已 transformed（pokemon.js:892） */
+        rc = sim_reset(ta_mv, tb_d, leads_d, 0xD1775u, &tf);
+        check(rc == SIM_OK, "Transform 目標已變身測試 reset == 0");
+        tf.mons[1][0].transformed = 1u;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;
+            cj.act[0][0].target_side = 1u;
+            cj.act[0][0].target_slot = 0u;
+            rc = sim_step(&tf, &cj, NULL);
+        }
+        check(rc == 0 && tf.mons[0][0].transformed == 0u &&
+                  tf.mons[0][0].current_species_id == 132u,
+              "Transform 對已 transformed 目標失敗（不變身）");
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("7. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();
     check(sim_db() == NULL && sim_ruleset_active() == 0, "shutdown 清空 handle");

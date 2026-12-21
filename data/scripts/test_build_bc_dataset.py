@@ -338,22 +338,52 @@ class TestBuildBcDataset(unittest.TestCase):
         self.assertEqual(meta["n_replays"], 0)
         self.assertIsNone(meta["is_ots"])
 
-    def test_unsupported_ditto_skipped(self):
-        ditto_log = CTS_LOG.replace("|poke|p1|Garchomp, L50, M|",
-                                    "|poke|p1|Ditto, L50, M|")
+    def test_ditto_transform_accepted(self):
+        ditto_log = """|player|p1|Carol|1|1600
+|player|p2|Dave|2|1550
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|rated|
+|clearpoke
+|poke|p1|Ditto, L50, M|
+|poke|p1|Incineroar, L50, M|
+|poke|p1|Garchomp, L50, M|
+|poke|p2|Gholdengo, L50, G|
+|poke|p2|Rillaboom, L50, M|
+|start
+|switch|p1a: Ditto|Ditto, L50, M|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
+|switch|p2a: Gholdengo|Gholdengo, L50, G|100/100
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
+|-transform|p1a: Ditto|p2b: Rillaboom|[from] ability: Imposter
+|turn|1
+|move|p1a: Ditto|U-turn|p2a: Gholdengo
+|-damage|p2a: Gholdengo|90/100
+|switch|p1a: Garchomp|Garchomp, L50, M|100/100|[from] move: U-turn
+|move|p1b: Incineroar|Protect|p1b: Incineroar
+|-singleturn|p1b: Incineroar|Protect
+|move|p2a: Gholdengo|Protect|p2a: Gholdengo
+|-singleturn|p2a: Gholdengo|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|upkeep
+|win|Dave
+"""
         path = os.path.join(self.td.name, "replays-ditto.jsonl.gz")
         with gzip.open(path, "wt", encoding="utf-8") as fp:
             fp.write(json.dumps({"id": "bc-ditto-1", "format": "fmt",
                                  "formatid": "fmt", "rating": 1500,
                                  "log": ditto_log}) + "\n")
         npz, stats = self._build(path, include_partial=True)
-        self.assertEqual(stats["unsupported"], 1)
-        self.assertEqual(stats["skipped"], 1)
-        self.assertEqual(stats["accepted_replays"], 0)
-        self.assertEqual(stats["samples"], 0)
+        self.assertEqual(stats["accepted_replays"], 1)
+        self.assertEqual(stats["samples"], 2)
+        self.assertEqual(stats["skipped"], 0)
+        self.assertEqual(stats["reveal"]["conflicts"], 0)
+        self.assertEqual(stats["reveal"]["move_overflow"], 0)
+        self.assertEqual(list(npz["is_ots"]), [0, 0])
         meta = json.loads(str(npz["meta_json"]))
-        self.assertTrue(any("Ditto/Transform" in s
-                            for s in meta["approximations"]))
+        self.assertFalse(any("Ditto/Transform" in s
+                             for s in meta["approximations"]))
 
     def test_obs_mode_cts_only_and_both(self):
         cts_path = os.path.join(self.td.name, "replays-cts.jsonl.gz")

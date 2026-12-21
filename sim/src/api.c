@@ -233,7 +233,7 @@ static void fill_action_mask(const BattleState* s, int side,
 
         /* 出招：turn_step -3 條件之鏡像（turn.c 約 2053-2066）＋存在性。 */
         for (int ms = 0; ms < MOVE_SLOTS; ms++) {
-            const uint16_t mv_id = mon->cfg.moves[ms];
+            const uint16_t mv_id = mon_move_id(mon, ms);
             if (mv_id == MOVE_NONE) continue;
             if (mon->pp[ms] == 0u) continue;
             if (mv_id == MOVE_FAKEOUT && mon->vol.active_move_actions != 0u) {
@@ -332,7 +332,7 @@ static void random_choice(const BattleState* s, PCG32_Rng* pr,
             if (prefer_move) {
                 const uint8_t ms = mv_cand[pcg32_bounded(pr, (uint32_t)n_mv)];
                 const MoveEntry* mv =
-                    staticdb_get_move(&g_db, mon->cfg.moves[ms]);
+                    staticdb_get_move(&g_db, mon_move_id(mon, ms));
                 ja->kind = (uint8_t)JOINT_MOVE;
                 ja->move_slot = ms;
                 if (move_needs_foe_target(mv->target)) {

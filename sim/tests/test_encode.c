@@ -17,6 +17,7 @@
 #include "api.h"
 #include "api_teams.h"
 #include "encode.h"
+#include "registry_ids.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -354,6 +355,69 @@ int main(int argc, char** argv) {
     check(rc == SIM_ERR_ARGS, "perspective_sides NULL → -6，實得 %d", rc);
     rc = sim_encode_batch(batch_st, persp, 1, N_B, &bo3, NULL);
     check(rc == SIM_ERR_ARGS, "out_batch NULL → -6，實得 %d", rc);
+
+    /* ------------------------------------------------------------------ */
+    section("7. Transform 觀測編碼（M3f）");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_t[TEAM_SIZE];
+        MonConfig tb_t[TEAM_SIZE];
+        memset(ta_t, 0, sizeof(ta_t));
+        memset(tb_t, 0, sizeof(tb_t));
+        ta_t[0] = (MonConfig)API_MON(132u, 150u, 144u, 182u, 0u, 0u); /* Ditto/Imposter */
+        ta_t[0].item_id = 183u;                                     /* Choice Scarf */
+        ta_t[1] = API_TEAM_A[3];
+        tb_t[0] = API_TEAM_A[0];                                    /* Garchomp */
+        tb_t[1] = API_TEAM_A[1];                                    /* Dragonite */
+        const int leads_t[4] = {0, 1, 0, 1};
+        BattleState ts;
+        rc = sim_reset(ta_t, tb_t, leads_t, 0xE0C0DEu, &ts);
+        check(rc == SIM_OK, "Transform encode reset == 0，實得 %d", rc);
+        const MonState* d = &ts.mons[0][0];
+        const MonState* tgt = &ts.mons[1][1];
+        EncodedObservation ot;
+        rc = sim_encode_observation(&ts, 0, 1, NULL, &ot);
+        check(rc == SIM_OK, "encode(OTS, ally 視角) == 0，實得 %d", rc);
+        const int32_t* ai = mon_ids(&ot, 0, 0);
+        const float* af = mon_fl(&ot, 0, 0);
+        check(ai[0] == 149 && ai[1] == 0 && ai[2] == 39 && ai[3] == 183,
+              "Obs：species=149 Dragonite／forme=0／ability=39／item=183");
+        check(ai[5] == (int32_t)tb_t[1].moves[0] &&
+                  ai[6] == (int32_t)tb_t[1].moves[1] &&
+                  ai[7] == (int32_t)tb_t[1].moves[2] &&
+                  ai[8] == (int32_t)tb_t[1].moves[3],
+              "Obs：moves 取變身後招式（%d,%d,%d,%d）",
+              ai[5], ai[6], ai[7], ai[8]);
+        check(ai[15] == TYPE_DRAGON && ai[16] == TYPE_FLYING,
+              "Obs：types 取變身後屬性 Dragon/Flying（%d/%d）",
+              ai[15], ai[16]);
+        check(af[0] == 1.0f && af[1] == 139.0f &&
+                  af[2] == 139.0f && af[3] == (float)tgt->stats[STAT_ATK],
+              "Obs：hp_ratio/max_hp=139 不變；實算 Atk 取目標 Dragonite");
+        int pp_ok = 1;
+        for (int i = 0; i < MOVE_SLOTS; i++) {
+            if (af[15 + i] != 5.0f || af[19 + i] != 5.0f) pp_ok = 0;
+        }
+        check(pp_ok, "Obs：變身後 ally pp/maxpp = 5");
+        /* CTS 對手視角：species 公開，能力/道具/招式依 reveal 位元閘控 */
+        EncodedObservation oc;
+        rc = sim_encode_observation(&ts, 1, 0, NULL, &oc);
+        check(rc == SIM_OK, "encode(CTS, foe 視角) == 0");
+        const int32_t* fi = mon_ids(&oc, 1, 0);
+        check(fi[0] == 149 && fi[2] == 0 && fi[3] == 0 &&
+                  fi[5] == 0 && fi[6] == 0 && fi[7] == 0 && fi[8] == 0,
+              "CTS 未揭露：species=149 公開、ability/item/moves 遮罩為 0");
+        ts.revealed_moves[0][0] = 0x3Fu;   /* 招式 0..3 + 道具 bit4 + 特性 bit5 */
+        rc = sim_encode_observation(&ts, 1, 0, NULL, &oc);
+        fi = mon_ids(&oc, 1, 0);
+        check(rc == SIM_OK && fi[2] == 39 && fi[3] == 183 &&
+                  fi[5] == (int32_t)tb_t[1].moves[0] &&
+                  fi[8] == (int32_t)tb_t[1].moves[3],
+              "CTS 揭露後：變身後的 ability/item/moves 輸出");
+        check(d->cfg.species_id == 132u && d->cfg.moves[0] == 144u &&
+                  mon_move_id(d, 0) == 127u,
+              "encode 不改 cfg（species 132/moves[0] 144）；mon_move_id=127");
+    }
 
     sim_shutdown();
     check(sim_encode_observation(&st, 0, 1, NULL, &obs) == SIM_ERR_NOT_INIT,

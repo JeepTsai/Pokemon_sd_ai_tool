@@ -151,6 +151,13 @@ int mon_is_grounded(const MonState* mon);
 /* 便捷包裝：取 (side, slot) 之現場個體。 */
 int32_t mon_effective_speed(const BattleState* s, int side, int slot, const StaticDB* db);
 
+/* 有效招式 ID（M3f Transform）：變身狀態讀 trans_moves，否則讀 MonConfig.cfg.moves
+ * （cfg 原樣保留——Showdown moveSlots vs baseMoveSlots）。slot 界外回 MOVE_NONE。 */
+static inline uint16_t mon_move_id(const MonState* mon, int slot) {
+    if (mon == NULL || slot < 0 || slot >= MOVE_SLOTS) return MOVE_NONE;
+    return mon->transformed ? mon->trans_moves[slot] : mon->cfg.moves[slot];
+}
+
 /* 擊倒後替換（M3d-2；Showdown 回合間 switch request 階段之 1:1）。
  * 時機：上一回合 turn_step 結束（resolve_faints 已標 PERM）之後、下一回合
  * turn_step 之前。Oracle 實測（2026-12-18 dbg_faint/複驗 N1）：

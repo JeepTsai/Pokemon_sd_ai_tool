@@ -55,7 +55,7 @@
 
 | 區域 | 狀態（2026-12-21） | 邊界規則 |
 |---|---|---|
-| `bindings/` | **已建（M4-d）**：`sim.py`（13 結構 ctypes 鏡像＋`_assert_abis()`）、`test_bindings.py`、`README.md` | C ABI 尺寸/欄位變更必同步 `bindings/sim.py` `_assert_abis()`、`sim/tests/api_teams.h` 與 rollout 指紋 `0x6B9D425E`；詳 `map-sim-engine.md` §7。2026-12-21 前原表「未建」為過期狀態 |
+| `bindings/` | **已建（M4-d；M3f ABI 已同步）**：`sim.py`（13 結構 ctypes 鏡像＋`_assert_abis()`）、`test_bindings.py`、`README.md` | C ABI 尺寸/欄位變更必同步 `bindings/sim.py` `_assert_abis()`、`sim/tests/api_teams.h` 與 rollout 指紋（M3f＝`0x6A1B5E42`，原 `0x6B9D425E`）；詳 `map-sim-engine.md` §7。2026-12-21 前原表「未建」為過期狀態 |
 | `training/` | **部分已建**：`training/bc/train_bc.py`（Entity-Transformer BC，checkpoint/resume）＋`training/bc/README.md`＋`requirements-cloud.txt`；`selfplay/`、`lora/` 仍規劃中 | 鐵則 #2 本機禁訓練（只准 `py_compile`）；上雲前 code-reviewer 審（鐵則 #6）；checkpoint 續訓必備（鐵則 #3）；雲端流程見 `training/bc/README.md` 與 `map-data-pipeline.md` §7 |
 | `deploy/` | **僅 README 藍圖**（`onnx/`、`inference/`、`showdown/`、`expectimax/` 尚無程式） | 實作時新增對應 OKF map 並同步 `index.md` |
 | Reg M-D 賽季資料 | 靜態層已含 ruleset_reg_md | 全圖鑑預留制（鐵則 #1）：任何「賽季限定編號」改動 = 禁止 |

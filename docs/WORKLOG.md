@@ -5,6 +5,30 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜M3f Ditto／Transform／Imposter C 實作＋c-sim-verifier 複驗＋管線整合＋第三批 crawl（902 場／12176 樣本）
+
+- **背景**：使用者要求先擴增 replay、再開子代理處理 Ditto C 實作。general 子代理完成 M3f 後，c-sim-verifier 複驗 C 端無阻斷；依其 B1/B2/B3 建議補齊管線端（pivot 還原變身、`-transform` reveal 歸戶、移除 unsupported 防呆）並重建資料集。
+- **C 模擬器 M3f（未 commit 子代理變更，本次一併提交）**：
+  - `sim/include/state.h`：`MonState` 尾端 +16B（`transformed/pre_forme_id/pre_species_id/pre_ability_id/saved_pp/saved_maxpp/trans_moves`）112→128B；`BattleState` 1440→1632B（≤2048，未改既有欄位位移）。
+  - `sim/src/turn.c`：`mon_transform_into()`（Transform/Imposter 複製 species/forme/types/ability/stats 除 HP/boosts/moves/pp=maxpp=min(5,pp)/Focus Energy；失敗條件對照 vendor `pokemon.js:890-977`）、`mon_clear_transform()`（換下/倒下還原）、`mon_ability_end_volatiles()`、Imposter switch-in 交叉槽目標、`MOVE_TRANSFORM` 特判；`switch_in`/`faint_mon` 清 transform。
+  - `sim/include/turn.h`：`mon_move_id()`（變身讀 `trans_moves` 否則 `cfg.moves`）；`api.c`/`encode.c`/`turn.c` 所有招式消費端同步。
+  - `bindings/sim.py`/`test_bindings.py`/`README.md`：MonState 128B／BattleState 1632B offsets/size 鎖與 rollout 指紋更新。
+  - 測試：`test_api` 新增 §6 Transform/Imposter（103 PASS）、`test_encode` §7 變身後 OTS/CTS 編碼（63 PASS）。
+- **c-sim-verifier 複驗結果**：`mingw32-make -B test` 全 PASS（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 103、encode 63）、`sanitize-trap` 全 PASS、`test-bindings` 26 PASS、256 場 rollout 指紋 **`0x6A1B5E42`**（含 OMP_NUM_THREADS=1）、8 threads bench 47,619 場/秒；C 端無阻斷。非阻斷：Illusion 失敗條件/notransform ignoringAbility/preAbility vs baseAbility/Roost addedType 未建模；已記 OKF §4。
+- **資料管線整合**：
+  - `data/scripts/parse_replay.py`：`-transform` 記錄 user slot→target `(side,species)`；變身後 move/ability 揭露歸戶目標物種/側（`[from] ability: Imposter` 在標記前先記為 Ditto 基礎特性），item/tera 仍歸 Ditto；`_set_active_slot`/`replace` 清除 transform target。
+  - `data/scripts/replay_to_sim.py`：移除 Ditto `unsupported` 防呆與統計；`StaticTables` 載入 species types/base_stats 與 nature mods；`_clear_transform_mon()`/`_recalc_stats_py()` 供 pivot 近似換人還原變身（B1）；快照對 `transformed` 個體清招式 reveal bits 0..3（避免槽序錯位，保留道具/特性/太晶位元）（B2）。
+  - `data/scripts/build_bc_dataset.py`：移除 unsupported 統計與 Ditto meta 註記（B3）。
+  - 測試：`test_replay_to_sim.py` 以 CTS Ditto+Imposter+U-turn pivot 正向案例取代 unsupported（18 tests）；`test_build_bc_dataset.py` Ditto replay 可收樣本（6 tests）。
+- **第三批 crawl（背景完成）**：regmd +400（含 21 OTS）、bo3 +150（全 OTS）；全 raw 可解析 **902 場（711 CTS + 191 OTS、6182 回合）**。
+- **重建資料集（`--include-partial`）**：`samples=12176`（OTS 2562 + CTS 9614）、`accepted_replays=895`、`turns_simulated=6088/6182（98.5%）`、`skipped=7`（4 場棄權 0 回合＋3 場 duplicate action）；reveal unknown/conflict 0、move_overflow 4（2 場近似邊界）；玩家動作 19499/19501 落於合法遮罩（2 筆 resync 邊界由訓練端 `in_legal` 排除）。
+- **文件**：更新 `.okf/map-sim-engine.md`（MonState 128/BattleState 1632/指紋/M3f 影響矩陣）、`.okf/map-data-pipeline.md` §7、`.okf/map-docs-authority.md` §5、`data/README.md`、`.opencode/plans/003-post-bc-roadmap.md` baseline、`sim/Makefile` 舊指紋註解、`bindings/README.md`。
+- **驗證**：parse 11 OK、replay_to_sim 18 OK、build_bc_dataset 6 OK；`py_compile` OK；repo_guard/check_worklog/git diff --check 見 commit 前檢查。未動 `.opencode/opencode.json`（既有使用者變更）。
+- **待辦 / 風險**：新 12176 樣本資料集待重新上傳 Kaggle 並以同超參數續訓/重訓；20 場 stopped 中部分為模擬器未支援機制（Illusion/Encore/Struggle/replace_apply rc 等）或 resync 邊界，維持 include-partial 收集；已知 C 非阻斷項待未來解禁 Paradox 等再補。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜新增 Post-BC 計畫 `.opencode/plans/003-post-bc-roadmap.md`（合理算力／檢討／組隊配點為主軸）
 
 - **背景**：使用者確認核心需求＝合理算力下達到足夠高勝率，並能協助對局檢討、組隊與配點建議；要求保留計畫、不需要的演算法不加入（例如模型前蒙地卡羅動作過濾先暫緩，改用 `sim.legal_actions` 精確遮罩）。

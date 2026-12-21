@@ -131,11 +131,16 @@ replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disa
   Trace 複製特性不覆寫後，reveal unknown/overflow/conflict 全 0；
   `--resync` 全量 **ok=346/352、turns_simulated=2324/2354（98.7%）**，
   5 場 stopped（各保留部分回合）＋1 場開局前棄權（0 回合）。
-- Ditto／Transform／Imposter 防呆（2026-12-21）：C 模擬器尚無動態變身
-  handler；`simulate_replay` 偵測 `poke` 含 Ditto 或 log 有 `|-transform|`
-  即回傳 `status="unsupported"`（不計入 stopped），`summarize_sim` 統計
-  `unsupported`，BC builder 亦單獨計數並在 meta approximations 註明。
-  目前 352 場 corpus 為 0 場受影響。
+- Ditto／Transform／Imposter（M3f，2026-12-21）：C 模擬器已實作
+  Transform／Imposter（見 `sim/` 與 `map-sim-engine.md` §4），資料管線
+  移除 unsupported 防呆；`parse_replay` 對 `|-transform|` 把變身後招式/
+  特性揭露歸戶目標物種（`[from] ability: Imposter` 保留為 Ditto 基礎
+  特性），`RevealTracker` 變身中招式位元保守清 0，pivot 換人近似會
+  還原變身狀態。
+- 第三批 crawl 後（2026-12-21，共 902 場可解析＝711 CTS + 191 OTS、
+  6182 回合）：`--include-partial` → `samples=12176`（OTS 2562 + CTS
+  9614）、`accepted_replays=895`、`turns_simulated=6088/6182（98.5%）`、
+  `reveal` unknown/conflict 0、move_overflow 4（2 場，屬近似揭露邊界）。
 
 ## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
 

@@ -21,15 +21,17 @@
   - 訓練：Kaggle 免費 GPU 單次 < 2–4 小時；不做本機訓練（鐵則 #2）。
 - **不做沒有必要的東西**：見 §7「明確暫緩」；先完成 BC＋工具閉環，再視證據加搜尋／自我對弈。
 
-## 1. 現況 Baseline（2026-12-21）
+## 1. 現況 Baseline（2026-12-21 更新）
 
-- C 模擬器：M3e 效果層＋M4 ABI／bindings／encode（obs schema 1）；`sim.legal_actions` 精確遮罩。
-- 資料：352 場可解析（332 CTS + 20 OTS）→ `bc_npz_v1` 4648 樣本（OTS 252／CTS 4396），
-  reveal unknown/overflow/conflict 全 0；動作 7405/7406 落於合法遮罩。
-- BC：Entity-Transformer 0.91M 參數，Kaggle T4 跑通 smoke→resume→660 steps；
-  最佳 epoch 4：val loss 1.8101、val action_acc 0.5913（CTS 0.6386／OTS 0.2500，OTS val 僅 52 樣本）；
-  後期過擬合 → 需擴大資料量並以 `best.pt` 為準。
-- 進行中（背景）：replay 增爬；Ditto／Transform／Imposter C 實作（子代理完成後跑 c-sim-verifier）。
+- C 模擬器：M3e 效果層＋M3f Transform／Imposter＋M4 ABI／bindings／encode（obs schema 1）；
+  `sim.legal_actions` 精確遮罩；c-sim-verifier 複驗通過（MonState 128B／BattleState 1632B、
+  rollout 指紋 `0x6A1B5E42`）。
+- 資料：第三批 crawl 後 902 場可解析（711 CTS + 191 OTS、6182 回合）→ `bc_npz_v1`
+  12176 樣本（OTS 2562／CTS 9614），accepted 895、turns 6088/6182（98.5%）。
+- BC：Entity-Transformer 0.91M 參數，Kaggle T4 跑通 smoke→resume→660 steps（舊 4648 樣本）；
+  最佳 epoch 4：val loss 1.8101、val action_acc 0.5913；後期過擬合 → 新資料集 12176 樣本
+  待重新訓練（同組超參數、使用 `best.pt`）。
+- 進行中：新資料集重建完成，待推送 Kaggle 正式訓練。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：資料擴增與 BC 穩定化（最高優先）
