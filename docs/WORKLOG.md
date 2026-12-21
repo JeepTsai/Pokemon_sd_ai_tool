@@ -16,7 +16,7 @@
 - **變更**：`training/bc/README.md` ablation 紀錄、`.opencode/plans/003-post-bc-roadmap.md` 現況同步；程式碼已於 `413718c`（canonical/分層/mode-embed/ots-repeat/pointer-head）。
 - **驗證**：Kernel v8/v9/v10 皆 COMPLETE；metrics 22 行/次、checkpoint 與 val 分模式指標正常。
 - **待辦 / 風險**：背景 regmd +300 crawl 完成後重建資料集並以 v10 設定重訓；目前仍缺可重現胜率評估（為 Phase 2.5 gate 必要項），OTS acc 0.338 仍偏低；Phase 2.6 工具依指示延後。
-- **Commit**：`待填`
+- **Commit**：`8da6aa8`。
 
 ---
 
