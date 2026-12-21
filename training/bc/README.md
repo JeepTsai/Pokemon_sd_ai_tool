@@ -150,6 +150,16 @@ python training/bc/train_bc.py \
     （CTS 0.5732／OTS **0.3033**）、target_acc 0.5044、value_acc 0.6445；
     後期 CTS/OTS acc 最高 0.59/0.34 但 val loss 回升（過擬合），取 `best.pt`。
     結論：pointer head 有效，下一輪搭配 1,600 場／21,404 樣本（OTS 5,484）重訓。
+- **ablation（2026-12-21，21,404 樣本；val 159 replays／2,140 樣本：
+  val_ots_n 586／val_cts_n 1554）**：
+  - v8 `--pointer-head`：best epoch6 val loss 1.9261、acc 0.5089
+    （CTS 0.5818／OTS 0.3175）、target_acc 0.5017、value_acc 0.6407。
+  - v9 `--pointer-head --mode-embed --ots-repeat 2`：best epoch6 val loss **1.9029**、
+    acc **0.5187**（CTS **0.5888**／OTS **0.3348**）、target_acc 0.5209、value_acc 0.6079。
+  - v10 v9＋`--dropout 0.2 --weight-decay 0.03`：best epoch6 val loss **1.8921**、
+    acc **0.5119**（CTS 0.5781／OTS **0.3380**）、target_acc 0.5288、value_acc 0.5986；
+    後期 val loss 維持較低（epoch19 約 1.967）→ 正則化有效、過擬合減緩。
+    目前採用 v10 設定為最佳 baseline（`checkpoints/bc_v1_mixed/best.pt`）。
 
 資源 / OOM 注意：
 - 模型約 0.9M 參數、序列長度 15、batch 256 → 單張 8GB GPU 綽綽有餘；

@@ -5,6 +5,21 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜21,404 樣本 pointer/mode/OTS 重複/正則化 ablation（v8–v10）：目前最佳 v10 val loss 1.8921、OTS acc 0.338
+
+- **背景**：1,600 場／21,404 樣本（CTS 15,920／OTS 5,484）上續做模型 ablation；目標降低過擬合、縮小 OTS/CTS 差距。
+- **實驗（Kaggle T4，pointer head 已含 canonical moves＋分層 val；val 159 replays／2,140 樣本：val_ots_n 586／val_cts_n 1554）**：
+  - v8 `--pointer-head`：best epoch6 val loss 1.9261、val action_acc 0.5089（CTS 0.5818／OTS 0.3175）、target_acc 0.5017、value_acc 0.6407。
+  - v9 `--pointer-head --mode-embed --ots-repeat 2`：best val loss 1.9029、action_acc 0.5187（CTS 0.5888／OTS 0.3348）、target_acc 0.5209、value_acc 0.6079。
+  - v10 v9＋`--dropout 0.2 --weight-decay 0.03`：best epoch6 val loss **1.8921**、action_acc 0.5119（CTS 0.5781／OTS **0.3380**）、target_acc 0.5288、value_acc 0.5986；後期 val loss 約 1.967（相比 v9 2.069 過擬合減緩）。
+  - 採用 v10 設定為目前最佳 baseline；`checkpoints/bc_v1_mixed/best.pt`/`latest.pt`/`metrics.jsonl` 已更新為 v10。
+- **變更**：`training/bc/README.md` ablation 紀錄、`.opencode/plans/003-post-bc-roadmap.md` 現況同步；程式碼已於 `413718c`（canonical/分層/mode-embed/ots-repeat/pointer-head）。
+- **驗證**：Kernel v8/v9/v10 皆 COMPLETE；metrics 22 行/次、checkpoint 與 val 分模式指標正常。
+- **待辦 / 風險**：背景 regmd +300 crawl 完成後重建資料集並以 v10 設定重訓；目前仍缺可重現胜率評估（為 Phase 2.5 gate 必要項），OTS acc 0.338 仍偏低；Phase 2.6 工具依指示延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜模型完善實驗：canonical 排序＋分層切分＋mode embed／OTS repeat 負結果＋pointer head 有效＋資料擴至 1600 場／21404 樣本
 
 - **背景**：依使用者指示先全力完善模型（工具延後）；分析發現 CTS 首次使用順序造成 move slot 分布偏誤（slot0 54%）、OTS 均勻，OTS val acc≈多數類 baseline，且原 val split 未分模式分層。

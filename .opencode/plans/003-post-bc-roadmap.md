@@ -36,9 +36,12 @@
   turns 10,702/10,941（97.8%）、合法動作 34,337/34,341。
 - BC 實驗（18,648 樣本 canonical＋分層 val）：fixed-slot baseline v5 val loss 1.9231／
   acc 0.5023（CTS 0.5408／OTS 0.2796）；`--mode-embed --ots-repeat 2` v6 無改善；
-  `--pointer-head` v7 **val loss 1.8750、acc 0.5334（CTS 0.5732／OTS 0.3033）** 有效。
-  仍過擬合（後期 val loss 回升），需正則化/early stop 與更多資料。
-- 進行中：以 1,600 場／21,404 樣本＋pointer head 重訓，再做正則化與模式組合實驗；
+  `--pointer-head` v7 val loss 1.8750、acc 0.5334（CTS 0.5732／OTS 0.3033）有效。
+- BC 實驗（21,404 樣本）：v8 pointer val loss 1.9261／acc 0.5089（CTS 0.5818／OTS 0.3175）；
+  v9 pointer+mode-embed+OTS×2 val loss 1.9029／acc 0.5187（CTS 0.5888／OTS 0.3348）；
+  v10 v9+dropout0.2+wd0.03 val loss **1.8921**／acc 0.5119（CTS 0.5781／OTS **0.3380**），
+  後期 val loss 1.967（正則化減緩過擬合）。目前最佳 baseline＝v10 設定。
+- 進行中：背景再爬 regmd +300 補 CTS 至 ~1,500 場；之後以最佳設定重訓並補可重現胜率評估。
   Phase 2.6 工具依指示延後至模型穩定後或等資料/GPU 空檔。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
