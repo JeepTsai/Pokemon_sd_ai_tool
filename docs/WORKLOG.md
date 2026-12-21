@@ -20,7 +20,7 @@
   - **決策**：不採用 prior features；**checkpoint 維持 v27**（meta vs v21 OTS 56.5%／CTS 50.5%，obs_blend search OTS 65%／CTS 61%）。
 - **檢討**：censored reveal 統計（只看到使用過的招式）＋ 13,454 pair delta 噪音大，直接注入敵方 token 可能干擾學習；模型可能已隱性學到物種先驗。未來 CTS belief 方向：PU auxiliary move-set prediction、搜尋層粒子 belief（只用可見資訊）、建立含 tech 的 CTS 評估池；不要直接用 OTS 頻率當 CTS prior。
 - **文件**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
-- **Commit**：`待填`（將連同 GitHub 推送一起提交）
+- **Commit**：`893eac9`。
 
 ---
 
