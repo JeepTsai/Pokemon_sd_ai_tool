@@ -15,7 +15,7 @@
   - Promotion gate vs v31（50 matchups＝200 場/模式、雙側 obs_blend）：**CTS meta 53.0%（106–94）**、**OTS meta 46.5%（93–107）**；CTS tech 50 matchups（300 場）**49.7%**（tech_wp_aj 48%／control 52%／av 49%）。
   - **結論**：CTS meta 正向、tech 持平，但 OTS meta 低於 50/未達 gate → **不採用，維持 v31 checkpoint**。三次 AWR 迭代（AWR1 成功、AWR2/AWR3 混合）顯示離線 filtered/weighted BC 配方對勝率敏感且振盪；下一步進 Stage 3.2 PPO/league（on-policy、多 checkpoint 對手池、獨立 critic 校準）或改做 Showdown socket/天梯驗收。
 - **文件**：`.opencode/plans/004-self-play-rl.md`。
-- **Commit**：`待填`
+- **Commit**：`3bc9ab7`。
 
 ---
 
