@@ -12,7 +12,7 @@
 - **修正**：`agent.fallback_choice_from_request`：當 mirror fail 或 allowed 空時，直接從 Showdown request JSON 挑選可用最強攻擊招（有 target class 則指定對手 loc 1；無招才 pass），不再送 `default`；新增 unit test（16 tests OK）。這仍屬通用 client 防呆，不依賴特定隊伍。
 - **方向**：依使用者指示，team382 live 到此為 smoke；後續主線轉向跨隊伍驗證、通用 policy 訓練/評估，不再圍繞 team382 微調。
 - **變更檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`d1a96b1`（本批）
 
 ---
 
