@@ -131,6 +131,11 @@ replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disa
   Trace 複製特性不覆寫後，reveal unknown/overflow/conflict 全 0；
   `--resync` 全量 **ok=346/352、turns_simulated=2324/2354（98.7%）**，
   5 場 stopped（各保留部分回合）＋1 場開局前棄權（0 回合）。
+- Ditto／Transform／Imposter 防呆（2026-12-21）：C 模擬器尚無動態變身
+  handler；`simulate_replay` 偵測 `poke` 含 Ditto 或 log 有 `|-transform|`
+  即回傳 `status="unsupported"`（不計入 stopped），`summarize_sim` 統計
+  `unsupported`，BC builder 亦單獨計數並在 meta approximations 註明。
+  目前 352 場 corpus 為 0 場受影響。
 
 ## BC 資料集（`scripts/build_bc_dataset.py`，Phase 2）
 

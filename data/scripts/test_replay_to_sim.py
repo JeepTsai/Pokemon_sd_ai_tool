@@ -178,6 +178,34 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(rep2["status"], "ok")
         self.assertEqual(rep2["turns_simulated"], 1)
 
+    def test_ditto_transform_unsupported(self):
+        ditto_log = CTS_LOG.replace("|poke|p1|Garchomp, L50, M|",
+                                    "|poke|p1|Ditto, L50, M|")
+        parsed = make_parsed(ditto_log, rid="test-ditto")
+        rep = r2s.simulate_replay(parsed, self.sim, self.tables)
+        self.assertEqual(rep["status"], "unsupported")
+        self.assertIn("Transform", rep["reason"])
+        self.assertEqual(rep["turns_simulated"], 0)
+        # 非 Ditto 物種但 log 出現 |-transform|（例如 Mew 使用 Transform）
+        tr_log = OTS_FULL.replace(
+            "|turn|1\n",
+            "|turn|1\n|-transform|p1a: Garchomp|p2a: Pikachu\n")
+        rep2 = r2s.simulate_replay(
+            make_parsed(tr_log, rid="test-transform"), self.sim, self.tables)
+        self.assertEqual(rep2["status"], "unsupported")
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "replays-ditto.jsonl.gz")
+            with gzip.open(path, "wt", encoding="utf-8") as fp:
+                fp.write(json.dumps({"id": "ditto-1", "format": "fmt",
+                                     "formatid": "fmt", "rating": 1500,
+                                     "log": ditto_log}) + "\n")
+            stats = r2s.summarize_sim([path], sim=self.sim,
+                                      hp_tolerance=100, resync=True)
+            self.assertEqual(stats["unsupported"], 1)
+            self.assertEqual(stats["stopped"], 0)
+            self.assertEqual(stats["ok"], 0)
+            self.assertEqual(stats["turns_simulated"], 0)
+
     def test_no_team_replay_skipped(self):
         parsed = make_parsed("|player|p1|A|1|\n|player|p2|B|2|\n|start\n",
                              rid="test-noteam")

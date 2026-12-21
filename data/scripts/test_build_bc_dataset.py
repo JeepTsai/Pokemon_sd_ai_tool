@@ -338,6 +338,23 @@ class TestBuildBcDataset(unittest.TestCase):
         self.assertEqual(meta["n_replays"], 0)
         self.assertIsNone(meta["is_ots"])
 
+    def test_unsupported_ditto_skipped(self):
+        ditto_log = CTS_LOG.replace("|poke|p1|Garchomp, L50, M|",
+                                    "|poke|p1|Ditto, L50, M|")
+        path = os.path.join(self.td.name, "replays-ditto.jsonl.gz")
+        with gzip.open(path, "wt", encoding="utf-8") as fp:
+            fp.write(json.dumps({"id": "bc-ditto-1", "format": "fmt",
+                                 "formatid": "fmt", "rating": 1500,
+                                 "log": ditto_log}) + "\n")
+        npz, stats = self._build(path, include_partial=True)
+        self.assertEqual(stats["unsupported"], 1)
+        self.assertEqual(stats["skipped"], 1)
+        self.assertEqual(stats["accepted_replays"], 0)
+        self.assertEqual(stats["samples"], 0)
+        meta = json.loads(str(npz["meta_json"]))
+        self.assertTrue(any("Ditto/Transform" in s
+                            for s in meta["approximations"]))
+
     def test_obs_mode_cts_only_and_both(self):
         cts_path = os.path.join(self.td.name, "replays-cts.jsonl.gz")
         with gzip.open(cts_path, "wt", encoding="utf-8") as fp:

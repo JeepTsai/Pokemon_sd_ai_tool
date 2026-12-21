@@ -138,6 +138,12 @@ header → 重跑校準產生器 → make test）。
     OTS 視角；訓練 resume 加資料集指紋/模式樣本檢查、cuda RNG best-effort
     （跨 GPU 數/torch 版本）、numpy RandomState 排列（跨 torch 穩定）、
     `best.pt` 自動補複製、is_ots fallback 警告。詳 WORKLOG 2026-12-21 條目。
+  - Ditto/Transform/Imposter：C 引擎無 Transform handler（不得只靠管線
+    假裝支援，會錯種族值/屬性/特性/招式）；`simulate_replay` 偵測 Ditto
+    或 `|-transform|` 一律回 `status="unsupported"`，`summarize_sim`/BC
+    builder 分開計數（不混入 stopped）並記 meta approximations。目前
+    corpus 0 場；未來若 Ditto 進 meta，需先在 `sim/` 實作 Transform
+    （動 ABI/state 要跑 c-sim-verifier 校準）再移除防呆。
 
 ## §8 檔案快速定位（data/scripts → 職責 → 測試／文件，2026-12-21 補）
 

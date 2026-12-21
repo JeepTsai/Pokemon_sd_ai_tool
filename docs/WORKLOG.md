@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜Ditto／Transform／Imposter 管線防呆（明確標記 unsupported）
+
+- **背景**：使用者詢問 Ditto 是否有問題；確認 352 場 raw 中 0 場 Ditto/Transform/Imposter，但 C 模擬器完全沒有 Transform/Imposter handler（只有靜態表 species/ability），若未來賽季/爬蟲遇到會產生錯誤軌跡。決議先在資料管線補明確防呆，待日後在 `sim/` 實作動態變身再移除。
+- **變更**：
+  - `data/scripts/replay_to_sim.py`：新增 `_uses_transform(parsed)` 偵測 `poke` 含 Ditto 或 pre/turn events 有 `-transform`/`transform`；`simulate_replay` 於隊伍建構前回傳 `status="unsupported"`, `reason="Ditto/Transform/Imposter unsupported by C sim"`, `turns_simulated=0`；`summarize_sim` 統計 `unsupported` 且不混入 `stopped`。
+  - `data/scripts/build_bc_dataset.py`：stats 新增 `unsupported` 計數（skipped 以外另計），meta `approximations` 含 Ditto 場次時加註「已標記 unsupported 並略過」。
+  - 測試：`test_replay_to_sim.py` 新增 Ditto poke 與 `|-transform|` 事件兩案例＋summarize 統計（17 tests）；`test_build_bc_dataset.py` 新增 unsupported 略過與 meta 註記（6 tests）。
+  - 文件：`data/README.md`、`.okf/map-data-pipeline.md` §7 補防呆說明。
+- **驗證**：parse 11 OK、replay_to_sim 17 OK、build_bc_dataset 6 OK；`build_bc_dataset.py --include-partial` 重跑 352 場：`samples=4648`、`accepted_replays=351`、`unsupported=0`（與修正前一致）；`py_compile` OK。
+- **待辦 / 風險**：真正支援 Ditto 需在 C 引擎實作 Transform/Imposter（會動 `state.h`/`turn.c`/`effects.c` ABI 與校準案例，需 c-sim-verifier）；目前防呆確保不污染資料集。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜第二波 crawl（352 場）＋code-reviewer 修正（B1/N 級）＋Illusion/Trace/reveal 精修＋BC 資料集 4648 樣本
 
 - **背景**：增量 crawl 下載 250 場（含 13 OTS），全 raw 可解析 352 場（332 CTS + 20 OTS），擴充後暴露出 Illusion/Zoroark、Trace 複製特性、volatile move 誤揭露與 OTS/CTS mixed 邊界；code-reviewer（free deepseek）審查本次 CTS 管線與雲端訓練，回報 1 阻斷 B1＋多項 N 級建議。

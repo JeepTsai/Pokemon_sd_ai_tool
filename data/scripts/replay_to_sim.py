@@ -773,6 +773,22 @@ def build_choice(turn: dict, state, sets_by_side: dict,
     return choice, errors, warnings
 
 
+def _uses_transform(parsed: dict) -> bool:
+    """偵測 Ditto／Transform／Imposter（C 引擎未支援的動態變身機制）。"""
+    poke = parsed.get("poke", {})
+    for side in ("p1", "p2"):
+        for p in poke.get(side) or []:
+            if pr.to_id((p or {}).get("species", "")) == "ditto":
+                return True
+    ev_lists = [parsed.get("pre_turn_events") or []]
+    ev_lists.extend(t.get("events") or [] for t in parsed.get("turns", []))
+    for evs in ev_lists:
+        for ev in evs:
+            if ev and ev[0] in ("-transform", "transform"):
+                return True
+    return False
+
+
 def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0),
                     seed: Optional[int] = None, keep_state: bool = False,
@@ -793,6 +809,13 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         "mode": None,
         "reveal_stats": None,
     }
+    if _uses_transform(parsed):
+        # 品質防呆（2026-12-21）：C 模擬器無 Transform/Imposter handler，
+        # 動態變身會改種族值/屬性/特性/招式；與其產生錯誤軌跡，不如明確
+        # 標記 unsupported 並在資料集統計分開計數（不混入 stopped）。
+        report["status"] = "unsupported"
+        report["reason"] = "Ditto/Transform/Imposter unsupported by C sim"
+        return report
     has_showteam = (bool(parsed.get("ots"))
                     and bool(parsed.get("showteam", {}).get("p1"))
                     and bool(parsed.get("showteam", {}).get("p2")))
@@ -1220,6 +1243,7 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                   sim: Optional[Sim] = None, resync: bool = False) -> dict:
     stats = {
         "games": 0, "ots": 0, "cts": 0, "no_team": 0, "ok": 0, "stopped": 0,
+        "unsupported": 0,
         "turns_simulated": 0, "turns_total": 0, "reasons": {},
         "outcome_matches": 0, "outcome_mismatches": 0,
     }
@@ -1255,6 +1279,8 @@ def summarize_sim(paths, assume_evs=(0, 0, 0, 0, 0, 0),
                     stats["stopped"] += 1
                     key = _reason_key(rep["reason"])
                     stats["reasons"][key] = stats["reasons"].get(key, 0) + 1
+                elif rep["status"] == "unsupported":
+                    stats["unsupported"] += 1
     finally:
         if own_sim:
             sim.shutdown()
