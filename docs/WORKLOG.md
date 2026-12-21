@@ -17,7 +17,7 @@
   - 本地吞吐（v30 ONNX、obs_blend、tech 15%）：OTS 40 場 warm 單 process **15.1 games/sec**（167 turns/sec、~11 turns/game）；4 process **14.9 games/sec**（CPU ONNX 執行緒已吃滿，多 process 無增益）。
 - **下一步**：依 promo gate 在 Kaggle GPU 做 Stage 3.1（先量測 PyTorch/ONNX 批次自對戰吞吐，再實作 AWR/filtered-BC+KLD 訓練/checkpoint）。
 - **文件**：`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
-- **Commit**：`待填`
+- **Commit**：`42d4368`。
 
 ---
 
