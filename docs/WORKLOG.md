@@ -13,7 +13,7 @@
   - Helping Hand 等 ally-only status 招維持可指定 ally；normal 招的 ally 仍需 target logit。
 - 驗證：`test_showdown_client.py` 17 tests OK（既有 friendly-fire regression 仍過；一般 damaging move 不會打 ally，但 trigger ally 被允許）。
 - **變更檔案**：`deploy/inference/policy.py`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`524ba54`（本批）
 
 ---
 
