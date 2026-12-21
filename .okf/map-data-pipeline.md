@@ -193,3 +193,9 @@ header → 重跑校準產生器 → make test）。
 - data/scripts/audit_human_replays.py：高 rating replay NPZ + SQLite rating
   的離線策略對照（action top-1、Protect/switch/Fake Out 行為、Fake Out
   target heuristic mismatch）。新下載資料需先重跑 build_bc_dataset 產生新 NPZ。
+
+- data/scripts/audit_recent_replays.py：抽出最近 N 小時新下載高分 replay →
+  build_bc_dataset（infer SP/obs auto/include partial）→ audit_human_replays；
+  已掛 6 小時一次 prompt subagent automation ut_29968a52e001wgNjKoWUdK0Rrw。
+  每小時 crawl automation 為 ut_2996651340017oZ5F61jNUuTov（首次下載 118 筆
+  >=1500，公開 replay showteam=0 全 CTS）。

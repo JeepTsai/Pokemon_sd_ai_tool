@@ -5,6 +5,27 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜6 小時高分 replay 分析 subagent 排程（automation）
+
+- 新增 `data/scripts/audit_recent_replays.py`：從 `replay_index.sqlite` 撈最近
+  `--since-hours` 新下載且 rating>=1500 的 replay（依 rating 取前 150），由
+  gzip chunks 抽出暫存 jsonl.gz → `build_bc_dataset.py`（infer SP, obs auto,
+  include partial）→ `audit_human_replays.py`，輸出
+  `%TEMP%/opencode/replay_audit_6h/<timestamp>/human_audit.md`。已用 2 筆
+  rating>=1600 replay 測試成功（28 samples）。
+- 建立兩個自動排程：
+  - 每小時 shell：`aut_2996651340017oZ5F61jNUuTov` 跑 `watch_replays.py`
+    （pages 6、min-rating 1500、max-downloads 200）；首次手動跑下載 118 筆
+    >=1500 replay（`showteam=0`，目前公開 high-rating replay 幾乎全 CTS）。
+  - 每 6 小時 prompt→general subagent：`aut_29968a52e001wgNjKoWUdK0Rrw`，
+    跑 `audit_recent_replays.py` 並回報模型 top-1/Protect/Fake Out/switch
+    統計與優先問題；下次 06:21（Asia/Taipei）。
+- 待辦：live fix3 batch 結果回填；新下載 partial replay 需注意 build_bc_dataset
+  的 `--include-partial` 可能略影響樣本統計。
+- **Commit**：（本 commit）
+
+---
+
 ## 2026-12-22｜自動 replay 批判器／高 rating 人類 replay 對照／每小時增量 watcher
 
 - **新工具**：
