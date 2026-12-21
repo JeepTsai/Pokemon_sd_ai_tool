@@ -283,6 +283,12 @@
     （`checkpoints/bc_v1_mixed/best.pt`/`latest.pt`，備份 v32 為
     `best_v32.pt`/`latest_v32.pt`）；ONNX `kaggle_export/output_ppo3/bc_v34.onnx`
     （`ppo3_i50.onnx` 同檔）。client 維持 prior Mega。
+- **SP-aware PPO r4（負結果，維持 v34）**：從 v34（`ppo3_i50.pt`）初始化、
+  相同 60 iter×512 games 配方（`--mega 0 --stat-points infer`）。初篩 i60
+  vs v34（50/10）OTS 52.5／CTS 57.5／tech 50.0 PASS；但三組大規模複驗
+  （100/20）全 FAIL：seed777 50.5／55.2／50.0、seed2024 46.3／48.2／41.7、
+  seed31415 46.5／51.0／45.8 → **不升 v35，維持 v34**。PPO 連續迭代已出現
+  邊際報酬遞減與 seed 變異，下一步優先真實天梯資料回流／隊伍與 preview 改進。
 
 ## 7. 下一步具體工作（順序）
 

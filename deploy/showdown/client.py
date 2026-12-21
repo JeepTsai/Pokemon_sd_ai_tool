@@ -316,6 +316,7 @@ class ShowdownClient:
         self.games_done = 0
         self.results = {"win": 0, "loss": 0, "draw": 0}
         self.search_started = None
+        self.joined_rooms = set()
         self.output_fp = None
         self.stop_after_current = False
 
@@ -488,13 +489,23 @@ class ShowdownClient:
         elif line.startswith("|popup|"):
             print("[popup]", line[len("|popup|"):][:400], flush=True)
         elif line.startswith("|updatesearch|"):
-            if self.verbose:
-                js = line[len("|updatesearch|"):]
-                try:
-                    d = json.loads(js)
-                    print("[updatesearch]", json.dumps(d)[:300], flush=True)
-                except json.JSONDecodeError:
-                    pass
+            js = line[len("|updatesearch|"):]
+            try:
+                d = json.loads(js)
+            except json.JSONDecodeError:
+                d = None
+            if self.verbose and d is not None:
+                print("[updatesearch]", json.dumps(d)[:300], flush=True)
+            # 新對局房間可能不會自動收到 room 訊息（多場連打時），
+            # 看到 updatesearch.games 就顯式 /join 一次。
+            if isinstance(d, dict):
+                games = d.get("games")
+                if isinstance(games, dict):
+                    for rid in games:
+                        if (rid.startswith("battle-")
+                                and rid not in self.joined_rooms):
+                            self.joined_rooms.add(rid)
+                            await self.send(f"|/join {rid}")
         elif line.startswith("|error|"):
             print("[global error]", line[:300], flush=True)
         elif line.startswith("|queryresponse|"):

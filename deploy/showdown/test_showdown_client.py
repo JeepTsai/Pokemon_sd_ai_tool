@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
@@ -38,6 +39,7 @@ from policy import OnnxPolicy, load_move_targets  # noqa: E402
 from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
                    choose_team_preview, format_choice_from_actions)
+from client import ShowdownClient  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
 from team import (StaticNames, choose_team_order,  # noqa: E402
                   meta_team_to_sets, team_to_packed)
@@ -361,6 +363,27 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         agent2 = self._agent(FakePolicy(), team_order=[2, 0, 3, 1])
         self.assertEqual(choose_team_preview(agent2, tp_req, lines),
                          "team 3142")
+
+    def test_updatesearch_joins_new_battle_room_once(self):
+        cli = object.__new__(ShowdownClient)
+        cli.verbose = False
+        cli.joined_rooms = set()
+        sent = []
+
+        async def _send(text):
+            sent.append(text)
+
+        cli.send = _send
+        line = ('|updatesearch|{"searching": [], "games": '
+                '{"battle-gen9-abc": "Battle"}}')
+        asyncio.run(cli._handle_global_line(line))
+        asyncio.run(cli._handle_global_line(line))
+        self.assertEqual(sent, ["|/join battle-gen9-abc"])
+        line2 = ('|updatesearch|{"searching": [], "games": '
+                 '{"battle-gen9-def": "Battle"}}')
+        asyncio.run(cli._handle_global_line(line2))
+        self.assertEqual(sent, ["|/join battle-gen9-abc",
+                                "|/join battle-gen9-def"])
 
 
 if __name__ == "__main__":

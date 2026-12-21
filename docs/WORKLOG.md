@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜PPO r4 複驗失敗（維持 v34）＋天梯多場房間 `/join` 修正＋v34 天梯初測（2–4）
+
+- **SP-aware PPO r4（負結果）**：`kaggle_ppo_v34` 從 v34（`ppo3_i50.pt`）初始化，同一配方 60 iter×512 games（`--mega 0 --stat-points infer`）；iter60 KL 0.0937、entropy 0.6453、value_loss 0.4574、`mega_used=0`。初篩 `ppo4_i60.onnx` vs v34（50/10）：OTS 52.5%（105–95）／CTS 57.5%（115–85）／tech 50.0%（30–30）PASS；但三組大規模複驗（100/20）全 FAIL：seed777 50.5／55.2／50.0、seed2024 46.3／48.2／41.7、seed31415 46.5／51.0／45.8 → **不升 v35，維持 v34**。
+- **Showdown client 修正**：多場連打時新 battle room 可能沒被處理（實測 5 場只在 2 場後停住）；`deploy/showdown/client.py` 在 `|updatesearch|` 的 `games` 看到新 `battle-*` room 時顯式送 `|/join <room>`（`joined_rooms` 去重），並新增 `test_updatesearch_joins_new_battle_room_once`；`test_showdown_client.py` 8 tests OK。修正後 v34 連續完成 5 場（含取得新房間、forceSwitch、error_retry default）。
+- **真實天梯紀錄（gitignored `data/raw/showdown_live/`）**：
+  - v32（舊 run）：`live_first` 0–1、`live_run2` 2 場皆敗後卡住（0–2）→ 共 0–3。
+  - v34 team 0：`live_v34_run1` 0–1（dx17 1071）；`live_v34_run2` 5 場 **2–3**（勝 s180 1000、Noaplasma 1000；敗 RyoBasslineMX 1110、Chocochip306、jda246 1088）；全部決策 `sim_ok=True`、`source=model`（除一次 teamPreview error_retry default）。
+  - v34 合計 2–4；全帳號累計 2–7（elo 約 1000–1040）。
+- **隊伍測試**：以 v34 SP infer OTS prior Mega 對 meta pool（20 matchups×雙邊＝40 場/隊）：team 0 **67.5%**、team 62 65.0%、team 17 57.5%、team 159 52.5%、team 307 52.5%、team 86 50.0%、team 335 27.5%；短期維持 team 0，另已背景啟動 team 62（Charizard Y／Whimsicott／Regidrago／Sneasler／Kingambit／Basculegion）5 場天梯對照。
+- **驗證**：`py_compile deploy/showdown/client.py` OK；`python deploy/showdown/test_showdown_client.py` → Ran 8 tests OK；v34 ONNX 推論與天梯實戰正常。
+- **變更檔案**：`deploy/showdown/client.py`、`deploy/showdown/test_showdown_client.py`、`deploy/showdown/README.md`、`.opencode/plans/004-self-play-rl.md`、`docs/WORKLOG.md`。
+- **待辦 / 風險**：天梯 winrate 仍不足（需更高勝率才能衝 Top 500）；team 62 真實天梯對照結果待回報；累積更多真實 replay 後回流 BC/PPO；可改進 team preview heuristic 或用 policy value 選先發；client 對舊殘留 battle room 仍可能 `/join`（目前無害，後續可只 join 最新 room）。
+- **Commit**：待回填。
+
+---
+
 ## 2026-12-21｜SP-aware PPO r3（v34）：iter50 通過 SP-aware gate，升為現任 checkpoint
 
 - **程式修改**：`training/selfplay/train_ppo.py` 新增 `--stat-points infer|zero`（預設 `infer`），rollout 的 meta/tech 隊伍池套用 `replay_to_sim.infer_stat_points` 推估 Champions SP（species/nature → 32/32/2）；`ppo_bundle.zip`（temp Kaggle dataset 來源）補入 `data/scripts/{replay_to_sim,parse_replay}.py`、`data/static/{species,abilities,items}.csv`、`data/raw/showdown_dex.json`、`data/static/mega_timing_prior_v1.json`、`training/bc/type_chart.json`。
