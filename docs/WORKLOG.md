@@ -19,7 +19,7 @@
   - `training/bc/README.md`：補 type vocab 說明與 Kaggle smoke 驗證備註。
 - **驗證**：`py_compile training/bc/train_bc.py` OK；Kaggle Kernel v2 status=COMPLETE（smoke 20→resume 60）；本機資料管線測試與前次 commit 不變。
 - **待辦 / 風險**：正式訓練可移除 `--max-steps` 跑滿 660 steps（同組超參直接 resume；目前資料集仍僅 352 場，可再擴大 crawl）；模型為初步 baseline，尚未做 ONNX 匯出／天梯實戰評估。
-- **Commit**：`待填`
+- **Commit**：`ef1c03e`。
 
 ---
 
