@@ -18,7 +18,7 @@
   - `training/bc/README.md`：新增「已驗證 Kaggle GPU 執行」段落（環境、流程、best/overfit 指標與 `best.pt` 使用建議）。
 - **驗證**：Kaggle Kernel v3 COMPLETE；`metrics.jsonl` 22 epoch 記錄完整、分模式指標/val_n 正常；本機 checkpoints 已下載（未進 git）。repo_guard/check_worklog/git diff --check 見 commit 前檢查。
 - **待辦 / 風險**：目前僅 352 場（332 CTS＋20 OTS）→ 4648 樣本，OTS val 僅 52 樣本（噪音大）、CTS 仍為近似軌跡；建議再 crawl 至 800–1500 場並考慮 regularization/early-stop（best.pt 已保存），下一步 ONNX 匯出與推理端介面、或雲端自我對弈（Phase 3）。
-- **Commit**：`待填`
+- **Commit**：`e1029a2`。
 
 ---
 
