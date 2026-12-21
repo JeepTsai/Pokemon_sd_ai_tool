@@ -81,8 +81,12 @@
   → `bc_npz_v1` **33,948 樣本（CTS 25,892／OTS 8,056）**；`--obs-mode both`
   增廣版 42,004 樣本（CTS 33,948／OTS 8,056）。**v24（`--ots-repeat 3`）**：
   best epoch11 acc 0.5589（OTS 0.3574）、action_loss 1.1079 → 負結果，維持
-  repeat 2。v25（v21 設定＋新資料集 33,948）與 v26（＋both 增廣 42,004）執行中；
-  下一輪依結果選 checkpoint、持續正式化評估與精確傷害/命中特徵；Phase 2.6 延後。
+  repeat 2。v25（v21 設定＋33,948 新資料集）：best epoch7 acc 0.5516（新 val
+  OTS 0.3959），乾淨 held-out 新 OTS 15 場 v21 0.4221→v25 0.4545，但 meta
+  池 h2h v25 vs v21 OTS 52%／CTS 43% → 未優於 v21，不更換。v26（`both`
+  42,004 增廣）：acc 0.5176 → 有害，不採用。目前 checkpoint 維持 **v21**；
+  下一輪：精確傷害/命中特徵、更多樣化評估（pool 擴大/更多 matchups）、
+  搜尋層評估；Phase 2.6 工具延後。
 - 尚未有：ONNX 匯出正式化、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
 ## 2. Phase 2.5：模型完善（最高優先；全力進行）

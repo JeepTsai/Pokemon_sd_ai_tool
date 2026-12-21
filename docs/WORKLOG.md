@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜v25（新 33,948 資料集）與 v26（both 增廣 42,004）未優於 v21；維持 v21 checkpoint
+
+- **v25（v21 設定＋`bc_v1_mixed.npz` 33,948 樣本，Kernel 27 COMPLETE）**：val 253 replays／3,372 樣本（OTS 744／CTS 2,628）；best epoch7 action_loss 1.1166、acc **0.5516**（CTS 0.5967／OTS 0.3959）、target 0.5031、value 0.5979、switch recall 0.204／precision 0.571；後期 epoch19 acc 0.5594（CTS 0.6060／OTS 0.3984）。val 集因新增 OTS replay 與舊 v21 val 不同，不能直接比 action_acc。
+- **乾淨 held-out 新 OTS 檢查**（只取新 crawl 148 場 bo3 中落在 val 的 15 場／180 樣本；v21 訓練未見過）：v21 ONNX acc 0.4221（move 0.4682／switch 0.122）；**v25 acc 0.4545**（move 0.5131／switch 0.0732）→ 新 OTS 資料對同分佈新對局有提升。
+- **v26（同設定＋`--obs-mode both` 42,004 樣本；Kernel 28 COMPLETE）**：val 4,376 樣本（OTS 820／CTS 3,556）；best epoch4 acc **0.5176**（CTS 0.5477／OTS 0.3879）、action_loss 1.2078、value 0.5606 → OTS→CTS 增廣明顯有害，不採用。
+- **meta 池 h2h（v25 vs v21，ONNX greedy，25 matchups＝100 games/模式，pool 437 隊）**：OTS **52%**（52–48）、CTS **43%**（43–57）→ 整體未優於 v21；維持 **v21 checkpoint**（`checkpoints/bc_v1_mixed/` 未覆蓋）。
+- **文件更新**：`training/bc/README.md`、`.opencode/plans/003-post-bc-roadmap.md`。
+- **待辦 / 風險**：v21 仍是目前最佳（val overall 0.5662 舊 val、meta 池對 v17 OTS 60%）；下一輪方向：更精確傷害/命中特徵、更多 meta 池 matchups、搜尋層評估；Phase 2.6 工具延後。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜第七批 bo3 資料擴增（33,948 樣本）、v24 ots-repeat 3 負結果、meta pool 更新＋bias 消融
 
 - **資料擴增（bo3 crawl）**：新增 148 場全 OTS replay（bo3 共 498 場）；總 raw **2,548 場（1,950 CTS＋598 OTS）**。

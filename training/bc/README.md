@@ -253,6 +253,15 @@ python training/bc/train_bc.py \
 - **v24 負結果**（v21 設定＋`--ots-repeat 3`，32,038 舊資料集）：best epoch11
   action_loss 1.1079、acc 0.5589（CTS 0.6015／OTS 0.3574）、value 0.6282；
   OTS 過度重複反而變差（v21 OTS 0.3991）→ 維持 `--ots-repeat 2`。
+- **v25／v26（第七批新資料集測試）**：
+  - v25（v21 設定＋`bc_v1_mixed.npz` 33,948 樣本）：best epoch7 action_loss
+    1.1166、acc 0.5516（CTS 0.5967／OTS 0.3959，新 val 253 replays／3,372
+    樣本：OTS 744／CTS 2,628）；後期 epoch19 acc 0.5594（CTS 0.6060／OTS
+    0.3984）。乾淨 held-out（只用新 crawl 148 場 bo3 中落在 val 的 15 場／
+    180 樣本）：v21 acc 0.4221 vs **v25 0.4545**（move 0.5131）；但 meta 池
+    h2h v25 vs v21：OTS 52%、**CTS 43%** → 整體未優於 v21，不更換 checkpoint。
+  - v26（`--obs-mode both` 42,004 增廣）：best epoch4 acc 0.5176（CTS 0.5477／
+    OTS 0.3879）、action_loss 1.2078 → 增廣有害，不採用。
 - **meta 隊伍池胜率評估（2026-12-21）**：`data/scripts/build_meta_team_pool.py`
   從 OTS showteam 建 pool（最新 **446 隊**，`data/static/meta_teams_ots.json`），
   `deploy/eval/eval_meta.py` 用隊伍×側別 2×2 對稱 ONNX greedy 對戰：
