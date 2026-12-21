@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-21｜優先序調整：先全力完善模型，使用者工具延後（只在等資料／等 GPU 空檔開發）
+
+- **使用者指示**：工具都等模型完善之後再準備；先全力完善模型，除非中間有等資料蒐集或 GPU 運作空檔再開發工具。
+- **變更**：更新 `.opencode/plans/003-post-bc-roadmap.md`：明訂優先序（Phase 2.5 模型完善最高優先；Phase 2.6 ONNX/檢討/組隊配點工具延後、只在空檔做）；Phase 2.5 增列 OTS/CTS 差距診斷（模式條件輸入/過採樣/分模式 loss/adapter）、val 分模式分層、正則化超參 ablation（dropout/weight decay/epochs early stop）、輔助任務（有增益才加）、可重現胜率評估；明定模型完善 gate（OTS/CTS 分模式穩定改善＋胜率評估）後才進工具/Phase 3。
+- **現況提醒**：902 場／12176 樣本，best epoch 4 val_acc 0.5943（CTS 0.6734／OTS 0.2680），後期過擬合；OTS 為主要缺口。下一步先擴資料並做模式差距診斷與正則化實驗（GPU 訓練空檔才做工具）。
+- **驗證**：純計畫文件；repo_guard/check_worklog/git diff --check 見 commit 前檢查。
+- **Commit**：`待填`
+
+---
+
 ## 2026-12-21｜902 場／12176 樣本重訓（Kaggle Kernel v4）：best epoch 4 val action_acc 0.5943（CTS 0.6734／OTS 0.2680）
 
 - **背景**：M3f Ditto 管線整合＋第三批 crawl 後重建 12176 樣本資料集（711 CTS + 191 OTS），以同組超參數（batch 128、epochs 20、lr 3e-4、warmup 50、val_frac 0.1、seed 42）推送 Kaggle Kernel v4（phase1 max20 → phase2 resume max60 → phase3 resume full 1740 steps）。

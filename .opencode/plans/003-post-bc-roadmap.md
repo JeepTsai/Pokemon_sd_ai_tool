@@ -11,6 +11,11 @@
 2. 能**協助檢討**：給定 replay 或對局，指出關鍵回合、失誤、替代動作與勝率／傷害／速度線原因。
 3. 能**協助組隊與配點**：依核心寶可夢、環境隊伍池與使用者偏好，產出隊友組合、EV／性格（配點）建議與對局 matchup 報告。
 
+**優先序（2026-12-21 使用者確認）**：
+- **先全力完善模型**（資料擴增、BC 訓練／正則化／模式差異與評估），不先做使用者工具。
+- **工具延後**：ONNX 匯出／本地推理、Replay 檢討、組隊／配點工具只在中間「等資料爬取或等 GPU 執行」的空檔再開發；除非模型需要，不先花主線時間。
+- **模型完善 gate**：OTS/CTS 分模式表現穩定大幅提升（不再只有 CTS 高、OTS 0.27），有可重現胜率評估且不明顯過擬合後，才進工具與進階搜尋。
+
 **設計原則（避免過度工程）**：
 - **精確規則先行**：合法性／傷害／速度線／狀態一律由 C 模擬器精確算；不用蒙地卡羅做「動作前過濾」。
 - **先度量再加演算法**：每個新演算法（搜尋、belief、自我對弈）都必須有可量化胜率或檢討品質增益；無增益就不加入主線。
@@ -34,27 +39,39 @@
 - 進行中：Phase 2.5 資料已達 902 場 gate；下一步 Phase 2.6 ONNX 匯出／檢討／組隊工具（可再視需要擴資料與 regularize）。
 - 尚未有：ONNX 匯出／推理端、檢討工具、組隊／配點工具、搜尋層、自我對弈。
 
-## 2. Phase 2.5：資料擴增與 BC 穩定化（最高優先）
+## 2. Phase 2.5：模型完善（最高優先；全力進行）
 
-**目的**：先讓 BC 模型有足夠覆蓋與穩定胜率；沒有好的先驗，搜尋只會放大錯誤。
+**目的**：先讓 BC 模型有足夠覆蓋、正則化與可重現胜率評估；沒有好的先驗，搜尋只會放大錯誤。
+**現況（2026-12-21）**：902 場／12176 樣本，best epoch 4 val loss 1.8642、val action_acc 0.5943
+（CTS 0.6734／OTS 0.2680），後期過擬合；OTS 明顯落後、仍缺胜率評估。
 
-- 資料擴增：
-  - 以 `crawl_replays.py` 增量抓 Reg M-D（CTS 為主）與 bo3／OTS 少量；目標累積 **800–1500 場**
-    有效軌跡（優先提高 OTS 場次，讓 OTS 驗證不只有 52 樣本）。
-  - 每次重建資料集記錄：games / accepted / turns / reveal stats / unsupported / 近似清單。
-  - 新增資料品質檢查腳本（或現有 builder stats）：合法動作率、每場回合覆蓋率、模式分布、
-    team/species 覆蓋、重複 replay 去重。
-  - Ditto／Transform 子代理完成 → c-sim-verifier 複驗 → 移除 `replay_to_sim` 的 unsupported
-    防呆並補 CTS/OTS 測試；若 C 實作暫不完整則維持防呆。
-- 訓練與模型（不先加複雜架構）：
-  - 用同一超參數（batch 128、epochs 20–40、lr 3e-4、warmup 上限 10%、cosine 5% floor）
-    以 `best.pt` 早停；視 val loss 再調 dropout / weight decay。
-  - 持續輸出整體與 `ots_*`/`cts_*` 分模式指標；必要時改 replay 分層切分（至少各留 OTS 場次）。
-  - 監控 overfitting、value 校準（win log loss）、mega/tera 稀疏正例（必要時 pos_weight）。
-- 驗收 gate：資料量達標、BC 在 OTS/CTS val 都穩定、以本地推理對簡單基準（隨機／啟發式／自我）
-  可重現評測流程。**未達 gate 不進 Phase 3 自我對弈。**
+- **資料擴增與品質**：
+  - 以 `crawl_replays.py` 增量抓 Reg M-D／bo3；目標累積 **1500+ 場**有效軌跡（優先提高 OTS
+    場次與高分段 replay 覆蓋）。
+  - 每次重建記錄 games/accepted/turns/reveal stats/legal action rate/重複去重/模式分布；
+    針對 new-data stop reasons（Illusion、Encore、Struggle、replace_apply rc）優先修可修者。
+  - Ditto／Transform 已整合（M3f）；持續注意 C 引擎未支援機制對軌跡品質影響。
+- **模型診斷與實驗（依序做最小 ablations，以分模式 val 指標＋胜率評估為準）**：
+  1. **OTS/CTS 差距診斷**：統計兩模式 action 分布、合法遮罩大小、turn 長度與模型混淆；
+     檢查是否因模式樣本不平衡（OTS ~21%）、觀測分布差異（OTS 對手全透明 vs CTS 遮罩）
+     或驗證集抽樣造成。候選修法：模式條件輸入（不變更 obs schema，可將 is_ots 作額外
+     global token 輸入或 mode embedding；需更新資料集/checkpoint 版本）、OTS 過採樣/
+     分模式 loss 加權、或分模式 adapter（LoRA 後置）。
+  2. **驗證集分層**：train/val 依模式分層切分，確保兩模式 val 有足夠樣本與穩定指標。
+  3. **正則化／超參數**：dropout 0.1→0.15–0.2、weight_decay 0.01→0.03–0.05、
+     epochs 6–10（或 early stop）避免後期過擬合；label smoothing 小範圍 ablation；
+     batch/lr 微調；模型容量是否過大（0.9M 對 12k 樣本）。
+  4. **輔助任務（有增益才加）**：隱藏對手配置（道具/特性/太保/招式）或速度線/擊殺線輔助預測、
+     mega/tera 稀疏正例 pos_weight、value 校準（win log loss）。
+  5. **胜率評估**：建立可重現的輕量評估（C 模擬器 vs 基準 policy：合法隨機／啟發式／
+     目前 BC；必要時才做最小 ONNX/PyTorch 本地推理）——不能只看 action_acc。
+- **驗收 gate**：資料量達標、OTS/CTS val 都穩定改善、無明顯過擬合、可重現胜率評估流程。
+  **未達 gate 不進 Phase 3 自我對弈，也不先做完整使用者工具。**
 
-## 3. Phase 2.6：可用的檢討與組隊／配點工具（與 Phase 2.5 並行，優先交付使用者價值）
+## 3. Phase 2.6：使用者工具（延後；只在等資料／等 GPU 的空檔開發）
+
+> 依 2026-12-21 使用者指示：模型完善優先；本節為空檔填充工作，不佔主線。
+> 先做最小可用 CLI，等功能與模型穩定後再擴充。
 
 ### 3.1 本地推理與 ONNX 匯出
 - 將 `best.pt` 匯出 ONNX（`deploy/onnx/`），固定 obs schema 1（ids 234／floats 336）與
@@ -62,6 +79,8 @@
 - 本地推理端先做 Python（onnxruntime CPU）CLI，之後需要更低延遲再包 C／C++；
   輸出每槽 action/target/mega/tera 機率與 value（勝率），全程套 `sim.legal_actions` 遮罩。
 - 單位測試：同一 `BattleState` 經 C encode → PyTorch 模型與 ONNX 推論輸出在容差內一致。
+- ⚠️ 例外：若模型完善階段需要本地推論來量測胜率，可先做**評估用最小載入器**；完整使用端
+  工具仍等模型穩定後再做。
 
 ### 3.2 對局檢討工具（Replay Review，`deploy/analyze/`）
 - 輸入：Showdown replay log（或使用者存檔）→ `parse_replay` → `replay_to_sim(resync=True)` 取得
