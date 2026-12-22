@@ -19,7 +19,7 @@
 - **Template holdout**：v49 action .4795/target .4011；e0 .4477/.3825；e1 .4670/.4226；e2 .4795/.4327（e0/e1 action 退；e2 追平/升）。
 - **判定**：依事前 gate 不升 v53a、維持 v49a_e2 official；v53a ablation artifacts 不部署（client_health：未上線，eval step_fail/retry=0）。特徵顯著改善 target slot 選擇（foe targeting）但 raw target head 在 rare visible trigger ally slots 仍 0/5；下一步可 review 後嘗試 target-cand features + mechanism-gated ally-trigger weight（v52 機制監督與新特徵組合），或針對 rare 資料補齊。
 - **OKF**：`.okf/map-data-pipeline.md` 加入 Mega 單屬性類型平方、ONNX bitwise/dynamic batch export 陷阱。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`b42381e`（本批；backfill 於下一 commit）
 
 ---
 
