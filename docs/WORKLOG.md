@@ -15,7 +15,7 @@
   - Per-archetype OTS/CTS：balance .571/.537、snow .688/.562；rain .438/.375、sand .469/.344、trick_room .371/.396。
 - 判讀：v47 的 raw 優勢（0.525）在兩側都套用機制評分後消失（v47 OTS +1.7pp，但 CTS -1.5pp，合併 CI 跨 0.5）；且 v47 rare_action/dmg_target 低於 v41。依事前決策規則（需合併 >0.5 且 CI 下界 >0.5 才升版）：**不升 v47，維持 v41 為正式 checkpoint**。
 - 驗證/更新：`docs/DIAGNOSTICS.md` §7.3、`.okf/lessons-process.md`；`check_worklog.py` PASS。未修改推論程式碼（本次僅確認評估）。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`44af9c6`（本批；backfill 於下一 commit）
 
 ---
 
