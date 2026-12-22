@@ -16,7 +16,7 @@
 - `tactic_matrix.py` 修正 `parting_shot_ally_pivot` 對手第二位改為 Soundproof Kommo-o（原 Archaludon 可被 Parting Shot 合法選為 foe，測資不嚴謹）；v44 CTS 可點隊友，OTS 目標頭仍選 foe1。
 - client fallback 修正（67963e0 / c5ee493）：mirror-fail fallback 依未倒 active 數封頂，18 tests OK。
 - **變更檔案**：`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`7b9a3e4`（本批；backfill 於下一 commit）
 
 ---
 
