@@ -13,7 +13,7 @@
 - **驗證（v49a_e2 ONNX）**：opt-in rare deployed `tactical_target_recall .0256 (1/39)`、`tactical_mech_target_recall .2000 (1/5 WP)`（raw/legacy 0/5）；tactic matrix OTS 20→21/27、CTS 16→17/27；cross-team policy ablation（同 ONNX candidate opt-in vs baseline legacy override0）seeds 4242/9001/7777/8888 合計 2025-2069-2 = .4946（CI 約 .479–.510，neutral/未達 non-inferiority）；quick 128 games 64-64。因 default-on 未有 non-inferiority 證據，維持 default off / opt-in（避免未驗證改動影響 live/eval consumers）。
 - **測試**：`python -m unittest deploy/inference/test_mech.py` 8 OK（含 WP bias vs parity、visible Mega Lightning Rod + mega-used flag、lethal/nonlethal）；`deploy/eval/test_eval_cross_team.py` 3 OK。
 - **檔案**：`deploy/inference/mech.py`、`deploy/inference/policy.py`、`deploy/inference/test_mech.py`、`deploy/eval/eval_cross_team.py`、`data/scripts/rare_tactic_eval.py`、`deploy/README.md`、`docs/DIAGNOSTICS.md §7.20`、`docs/WORKLOG.md`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`18bc2f2`（本批；backfill 於下一 commit）
 
 ---
 
