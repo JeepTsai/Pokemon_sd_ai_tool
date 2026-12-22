@@ -214,6 +214,56 @@ class TestHelpers(unittest.TestCase):
 
 
 class TestParseLog(unittest.TestCase):
+    def test_called_move_not_duplicate_action(self):
+        log = """|player|p1|A|1|1600
+|player|p2|B|2|1600
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|start
+|switch|p1a: Doncho|Dondozo, L50, M|100/100
+|switch|p2a: Heatran|Heatran, L50, M|100/100
+|turn|1
+|move|p1a: Doncho|Sleep Talk|p1a: Doncho
+|move|p1a: Doncho|Order Up|p2a: Heatran|[from] move: Sleep Talk
+|-damage|p2a: Heatran|60/100
+|upkeep
+|win|A
+"""
+        p = pr.parse_log(log)
+        moves = [a for a in p["turns"][0]["actions"]
+                 if a.get("kind") == "move"]
+        self.assertEqual(len(moves), 1)
+        self.assertEqual(moves[0]["move"], "Sleep Talk")
+
+    def test_ally_switch_maps_preturn_slots(self):
+        log = """|player|p1|A|1|1600
+|player|p2|B|2|1600
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|start
+|switch|p1a: Ceruledge|Ceruledge, L50, M|100/100
+|switch|p1b: Ninetales|Ninetales, L50, F|100/100
+|switch|p2a: Staraptor|Staraptor, L50, M|100/100
+|switch|p2b: Sylveon|Sylveon, L50, F|100/100
+|turn|1
+|move|p1a: Ceruledge|Ally Switch|p1a: Ceruledge
+|swap|p1a: Ceruledge|1|[from] move: Ally Switch
+|move|p2a: Staraptor|Close Combat|p1b: Ceruledge
+|-immune|p1b: Ceruledge
+|move|p1a: Ninetales|Blizzard|p2a: Staraptor|[spread] p2a,p2b
+|upkeep
+|win|A
+"""
+        p = pr.parse_log(log)
+        moves = [a for a in p["turns"][0]["actions"]
+                 if a.get("kind") == "move"]
+        self.assertEqual([(m["actor"].split(": ")[1], m["pos"])
+                          for m in moves],
+                         [("Ceruledge", "a"), ("Staraptor", "a"),
+                          ("Ninetales", "b")])
+        st = [m for m in moves if "Staraptor" in m["actor"]][0]
+        self.assertEqual((st["target_side"], st["target_pos"]), ("p1", "a"))
+
     def test_ots_game(self):
         p = pr.parse_log(OTS_LOG)
         self.assertEqual(p["gen"], 9)

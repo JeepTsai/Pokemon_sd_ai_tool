@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正 parse_replay：called move 與 Ally Switch |swap| 造成重複 action（live mirror fail + 資料漏收）
+
+- 根因 1：Showdown log 的 called/triggered move（`|move|...|Sleep Talk` 後接 `|move|...|Order Up|...|[from] move: Sleep Talk`、Magic Bounce／Dancer／Instruct 等）被 `parse_replay.py` 當成另一個 `kind=move` action append，造成 live mirror `duplicate action same slot` 與 BC build skip。
+- 根因 2：Ally Switch 的 `|swap|p1a: Ceruledge|1|[from] move: Ally Switch` 未更新 active slot mapping；swap 後 log 以新位置標示 `p1a: Ninetales|Blizzard`，與原 `p1a: Ceruledge|Ally Switch` 撞同一 slot key → 41/434 chunk5 replays duplicate action；live game `2732608746` turn8 Sleep Talk 也是 mirror_fail 來源。
+- 修正 `data/scripts/parse_replay.py`：
+  - `cmd == "move"` 若 `args[3:]` 含 `[from]`（called/triggered move）保留在 events/reveal、但不 append action。
+  - 新增 `|swap|` 處理：交換 active_species／active_src／slot_reveal_idx／slot_transform_target 及 per-turn `pre_slot` mapping；後續 move 的 actor/target pos 及 mega/tera/cant pos 映射回 pre-turn slot（C sim 以 turn 初站位執行），消除 duplicate action 並修正 target 位置。
+- 測試：`test_parse_replay.py` 新增 `test_called_move_not_duplicate_action`、`test_ally_switch_maps_preturn_slots` → **13 tests OK**；chunk5 duplicate games 從 41 → 0。
+- 重建 chunk5（434 場最新 watcher 增量）`data/datasets/bc_v2_chunk5_aux_sp.npz`：387 accepted / 5312 samples（`reveal` conflicts 14→0、move_overflow 30→0）；仍剩 47 skips 是 C sim 未實作 Ally Switch swap 造成後續回合 `move not in active moves`，列為 sim 待補（不阻塞 parse/mirror 修正）。
+- **變更檔案**：`data/scripts/parse_replay.py`、`data/scripts/test_parse_replay.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v44（Parting Shot ally＋平衡 protect/switch）評估：不升，維持 v41
 
 - v44（init v41、4 epochs、lr 3e-5、KL 0.1、seed 49、`bc_v2_synth_v44.npz` 70,222 rows，synth 25,442 含 `parting_shot_ally` 250 variants、protect 600 w2.0、switch 500 w1.5、protect_stall_tr 150）：

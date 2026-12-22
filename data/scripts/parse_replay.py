@@ -217,6 +217,9 @@ def parse_log(log: str) -> dict:
     # 逐回合 revealed_moves 遮罩。active_species 由 switch/drag/replace/
     # detailschange 維護（Mega 形態以 species_id 回查，見 replay_to_sim）。
     active_species = {}
+    # Ally Switch / |swap| swaps active positions mid-turn; map current log
+    # position back to the pre-turn slot used by action choices and the C sim.
+    pre_slot = {"p1": {"a": "a", "b": "b"}, "p2": {"a": "a", "b": "b"}}
     # 每個 slot 目前 active 來源紀錄（leads / switch action / replacement）
     # 與該來源開始後的 reveal_events 索引；Illusion 的 `|replace|` 揭露
     # 真實物種時，把整段揭露改歸戶到真實物種並改寫來源 species。
@@ -403,6 +406,8 @@ def parse_log(log: str) -> dict:
                 saw_upkeep = False
                 saw_move = False
                 pending_move_act = None
+                pre_slot = {"p1": {"a": "a", "b": "b"},
+                            "p2": {"a": "a", "b": "b"}}
             continue
         if cmd == "upkeep":
             saw_upkeep = True
@@ -433,6 +438,37 @@ def parse_log(log: str) -> dict:
         else:
             out["pre_turn_events"].append(ev)
         _scan_reveal(ev)
+
+        if cmd == "swap":
+            ident = parse_ident(args[0]) if args else None
+            if ident and ident.get("pos") and len(args) > 1:
+                side = ident["side"]
+                cur = ident["pos"]
+                try:
+                    idx = int(args[1])
+                except (TypeError, ValueError):
+                    idx = None
+                tgt = "a" if idx == 0 else ("b" if idx == 1 else None)
+                if tgt:
+                    for dct in (active_species, active_src, slot_reveal_idx,
+                                slot_transform_target):
+                        k1 = (side, cur)
+                        k2 = (side, tgt)
+                        sentinel = object()
+                        v1 = dct.get(k1, sentinel)
+                        v2 = dct.get(k2, sentinel)
+                        if v2 is sentinel:
+                            dct.pop(k1, None)
+                        else:
+                            dct[k1] = v2
+                        if v1 is sentinel:
+                            dct.pop(k2, None)
+                        else:
+                            dct[k2] = v1
+                    ps = pre_slot.get(side, {})
+                    if cur in ps and tgt in ps:
+                        ps[cur], ps[tgt] = ps[tgt], ps[cur]
+            continue
 
         if cmd in ("switch", "drag"):
             ident = parse_ident(args[0]) if args else None
@@ -539,19 +575,30 @@ def parse_log(log: str) -> dict:
             ident = parse_ident(args[0]) if args else None
             if not ident:
                 continue
+            # Called / triggered moves (Sleep Talk, Instruct, Magic Bounce,
+            # Dancer, ...) are extra |move| events, not the chosen action for
+            # that slot.  Keep them in events/reveal but do not append a second
+            # action (which breaks build_choice / live mirror with
+            # "duplicate action same slot").
+            if any(a and a.startswith("[from]") for a in args[3:]):
+                continue
             target = parse_ident(args[2]) if len(args) > 2 and args[2] else None
+            pre_pos = pre_slot.get(ident["side"], {}).get(
+                ident["pos"], ident["pos"])
             act = {
                 "kind": "move",
                 "side": ident["side"],
-                "pos": ident["pos"],
+                "pos": pre_pos,
                 "actor": args[0],
                 "move": args[1] if len(args) > 1 else "",
                 "move_id": to_id(args[1]) if len(args) > 1 else "",
                 "target": args[2] if len(args) > 2 else None,
             }
             if target:
+                t_pre = pre_slot.get(target["side"], {}).get(
+                    target["pos"], target["pos"])
                 act["target_side"] = target["side"]
-                act["target_pos"] = target["pos"]
+                act["target_pos"] = t_pre
             ent["actions"].append(act)
             pending_move_act = act if target is None else None
         elif cmd == "-anim":
@@ -571,7 +618,9 @@ def parse_log(log: str) -> dict:
             if ident:
                 ent["actions"].append({
                     "kind": "mega", "side": ident["side"],
-                    "pos": ident["pos"], "actor": args[0],
+                    "pos": pre_slot.get(ident["side"], {}).get(
+                        ident["pos"], ident["pos"]),
+                    "actor": args[0],
                     "species": args[1] if len(args) > 1 else None,
                     "item": args[2] if len(args) > 2 else None,
                 })
@@ -580,7 +629,9 @@ def parse_log(log: str) -> dict:
             if ident:
                 ent["actions"].append({
                     "kind": "tera", "side": ident["side"],
-                    "pos": ident["pos"], "actor": args[0],
+                    "pos": pre_slot.get(ident["side"], {}).get(
+                        ident["pos"], ident["pos"]),
+                    "actor": args[0],
                     "tera_type": args[1] if len(args) > 1 else None,
                 })
         elif cmd == "cant":
@@ -588,7 +639,9 @@ def parse_log(log: str) -> dict:
             if ident:
                 ent["actions"].append({
                     "kind": "cant", "side": ident["side"],
-                    "pos": ident["pos"], "actor": args[0],
+                    "pos": pre_slot.get(ident["side"], {}).get(
+                        ident["pos"], ident["pos"]),
+                    "actor": args[0],
                     "reason": args[1] if len(args) > 1 else None,
                 })
 
