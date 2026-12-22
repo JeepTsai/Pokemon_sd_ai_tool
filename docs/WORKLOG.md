@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v58a switch threat features 結果：switch recall 未達門檻，reject
+
+- **訓練/匯出**：code-reviewer PASS；`pokemon-vgc-v58-bc` v1 COMPLETE（v47 data、3 epochs、唯一軸 `--switch-threat-features` zero-init `switch_threat_head`）；val 幾乎與 v56a 相同（action .5128/.5161/.5153、sw_rec .2425/.2215/.2343）；ckpt e0/e1/e2 `f13fc93d...`/`e7e4807c...`/`00d8f376...`；ONNX e0 `843e0547...`、e1 `a4ef0d05...`、e2 `ae81a7ae...`。
+- **Holdout_v2**：action .5922/.5960/.5941；target .7331/.7441/.7477；value .7250/.7257/.7262；**switch recall .1913/.1748/.1846（全部 < .21，baseline .184）**、precision .5278/.5743/.5412；依事前 switch 專項直接 reject，未再花時間跑 4v4/6v6 primary；official 維持 v49a_e2。
+- **解讀**：零初始化的小 residual head + 3 epochs lr2.5e-5 未學會 voluntary switch 決策；switch context 特徵訊號不足以改變 action。下一步改往更有監督/結構的軸（auxiliary switch 監督/資料平衡或 team preview/陣容與 live-policy 隔離），不繼續加同型特徵。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.27`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜Gate protocol 修訂：4v4-only primary、6v6 降 diagnostic（v58a 評估前）
 
 - **使用者同意**：VGC 實際是 bring 4 / lead 2；6v6 非 live 格式且舊 6v6 證據曾受 side-swap bug 影響；v56a_e2 已通過 4v4 gate（.5264 CI .5047-.5479；4-seed .5203 CI .5050-.5355）與全部 guardrails 卻被 legacy 6v6（.5156 CI .4940-.5372）擋下。同意移除 6v6 硬 gate。
