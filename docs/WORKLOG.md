@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v63a clean live-like CTS 資料結果：多項 guardrail fail，reject（維持 v49a_e2）
+
+- **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v63-bc` COMPLETE（55,844 rows/8,021 replays；val action .403/.406/.406、val sw_rec .087/.104/.113、best_val 3.4142）；ckpt/ONNX e0/e1/e2 `0c995ac6…`/`545901c6…`/`5b048560…`。
+- **新 clean CTS hi gate（v49 baseline action .4115/tgt .5555/val .6665/sw .1774/.3561/prot .2571/status .2699）**：e0/e1/e2 action **.4278/.4298/.4325**（+1.6~2.1pp pass）、target .6672/.7009/.7001（<.7204 fail）、value .6495/.6627/.6508（<.6665 fail）、switch recall .0755/.1019/.1057（<.21 fail）、precision .3636/.4426/.4000（<.45 fail）、protect .2237/.2057/.2031（<.2571 fail）、status .2605/.2402/.2465（<.2699 fail）。
+- **既有 guardrails**：holdout_v2 action .5917/.5918/.5908（<.5940 fail）、OTS .432/.420/.407、target .718/.745/.745、value .705/.704/.702、sw recall .161/.169/.172（<.21 fail）；CTS v4 action .5985/.6006/.5976（e2<.5981）、target .721/.735/.734、sw .172/.179/.181 fail；OTS v4 action .4288/.4279/.4260 pass、protect e0 .1918 pass/e1 .1824、e2 .1887 fail、status .248/.240/.250 pass、sw .073/.094/.098 fail；OTS v5 action .447/.462/.460 pass、target .698/.727/.744、value .735/.735/.739、sw .065/.129/.129 fail；tactic matrix OTS 20/27 pass、CTS 15/27 fail；template action .433/.444/.457 fail（target e1/e2 pass、e0 .388 fail）；rare .4615/.4359/.4359 fail diagnostic。
+- **判定**：依 §7.36 gate reject，未跑 primary，official 維持 v49a_e2；v63 ONNX 不部署/live。正面：clean data 令 clean CTS action +1.6~2.1pp、target +11~14pp vs v49、OTS v4/v5 action/target 改善；但 3 epochs/1503 steps 對 clean 資料 underfit（train action .416）且 switch/protect/status/template 退。
+- **下一步**：v64a 單軸 = 同 clean data 改長 schedule（8 epochs/lr4e-5/warmup150/KL.10，v48/v62 style；其他 flags 不變），沿用 §7.36 門檻；需 pre-register + reviewer PASS 後上雲。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.37`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v63 clean live-like CTS 資料預註冊＋protocol 新增 clean CTS holdout
 
 - **前置**：Phase A §7.35 發現 v47/v61 leaky CTS rows（whole-game reveal、己方僅曾用招式、未來資訊），clean CTS hi baseline 全部模型 action 僅 .41、switch prec .32-.40（v49 .4115/.5555/value .6665/switch .1774/.3561；v56 .4119/.7204/.6665/.1774/.3588；v61 .4151/.7084/.6677/.1434/.4000）。使用者同意 protocol 修訂＋clean CTS 路線；v62a kernel 作廢（已完成但不 export）。
