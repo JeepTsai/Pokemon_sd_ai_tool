@@ -316,3 +316,23 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
     3. Tactic matrix OTS ≥20/27 且 CTS ≥16/27；holdout_v2 action ≥.5940 / target ≥.5734；CTS v4 action ≥.5981 / target ≥.5846；OTS v4 action ≥.4057 且 protect/status 不下降（並列 OTS v5_fresh action ≥.4397）；template action ≥.4795 / target ≥.4011；rare holdout 列 diagnostic（rare_action/rare_target/mech、不得單獨 gate）；audit step_fail/retry=0、friendly_fire_dmg 與 pred_ally_when_foe ≤2× baseline。
     4. 若離線 gate 通過才進 live：依上列 Top-500 floor 分數線站穩規則驗證（不是固定 200 場高勝率）。
 - **Harness bug 與修正（2026-12-22，formalize 4v4 gate 時抓到）**：舊 `deploy/eval/eval_cross_team.py` 6v6 的 `cand_side=1` 分支呼叫 `run_game(cfgs[j], cfgs[i], ..., pol_c, pol_b, ..., candidate_side=1)`，candidate ONNX（pol_c）仍控 side0 但結果用 side1（pol_b baseline）勝負計 candidate 勝，導致「candidate 越強、swap 場次反而被算輸」，兩場合計把實力差抵消至期望 ≈0.50；且 per_team/per_archetype/audit 亦錯歸屬。歷史 6v6 cross-team 數字（含 v49a_e2 升 official 的證據、v53a/v54a/v55a gate）不可再當實力證據，gate #1 必須以修正後 harness 重新量測 baseline；§7.23 的 4v4 診斷用當時獨立 temp script（swap 正確）故仍有效。已修正 6v6/4v4 的 candidate side0/1 policy 映射與 candidate team/archetype 歸屬，新增 `--bring4 --cand-preview/--base-preview {heur,fixed,random}`、JSON `cand_order/base_order`、`cand_team/base_team/cand_arch/base_arch`，新增 `deploy/eval/summarize_cross_team.py`（manifest params 相容檢查＋pooled Wilson CI）、`test_eval_cross_team.py` 7 tests（含 side-swap、candidate team attribution、bring4 order、summarizer 驗證）。Gate #2 命令：兩個 manifest seeds 4242/9001，各 `--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`（每 seed OTS 512 + CTS 512 = 1024；合計 2,048），tactical 兩側，再以 summarize_cross_team.py pool 後 CI 判定。註：repo harness 沿用歷史 `rng_game=np.random.default_rng(seed+7)` 並用獨立 preview rng；§7.23 的 temp script 用 `RandomState(seed+7)`，故同一小樣本 4v4 數字可略有差異（v55e2 vs v49 seed4242 OTS repo harness 為 276-236=.539 vs temp .510）；gate 以 repo harness 重測 v49 baseline 為準。
+
+### 7.24 v56a 可觀察 action 傷害特徵結果（2026-12-23；嚴格雙 gate 未全過，維持 v49a_e2）
+- **訓練/匯出**：Kaggle `jeeptsai/pokemon-vgc-v56-bc`：v1 因 test fixture `ids.view(1,12,17)` 未切掉 global ids（234 vs 204）fail-fast（test-only 修正 commit `3d2f339`）；v2 COMPLETE（10 tests OK、partial init v41_best zero-init `action_dmg_head`、資料 v47 76,796 rows / val 7,988）。3 epochs steps 593/1,186/1,779，best val_loss 2.9083（e2）；val action .5127/.5161/.5155、val_ots .4117/.4140/.4149、val_cts .5410/.5447/.5437、val target .581/.599/.608、val value .691/.688/.688。ckpt e0 `5c64ff48...`、e1 `deecee7f...`、e2 `42810983...`；ONNX e0 `9f926ffd...`、e1 `cb102d33...`、e2 `e7cf8cec...`。
+- **修正後 cross-team gate（vs v49a_e2，tactical 兩側，每格為兩 seeds pooled；n=2,048 except 6v6 draw）**：
+  | epoch | 6v6 historical pooled | 4v4 live-aligned pooled | 判定 |
+  |---|---|---|---|
+  | e0 | 1028-1020-0 = .5020（CI .4803–.5236） | 1045-1003-0 = .5103（CI .4886–.5318） | fail |
+  | e1 | 1065-983-0 = .5200（CI .4984–.5416） | 1061-987-0 = .5181（CI .4964–.5396） | fail |
+  | e2 | 1055-991-2 = .5156（CI .4940–.5372；OTS .5156/CTS .5156） | **1078-970-0 = .5264（CI .5047–.5479；OTS .5156 CI .4851–.5461 / CTS .5371 CI .5065–.5674）** | 4v4 pass、6v6 fail |
+  e2 4v4 per-archetype OTS/CTS：balance .5806/.6118、rain .3750/.3542、sand .4375/.3594、snow .4688/.6562、sun .3438/.4062、trick_room .4231/.3990（rain/sand/sun/tr 仍弱）。6v6 e2：balance .5987/.5789、rain .4167/.3958、sand .4062/.3281、snow .4219/.5000、sun .4062/.2188、trick_room .3750/.4663。
+- **e2 guardrails（全部達標、零退步）**：
+  - Tactic matrix OTS **20/27**、CTS **16/27**（=v49）。
+  - Holdout_v2：action **.5940**（=v49）、target **.7477**（v49 .5734）、value .7262、ally 42-111/pred_ally_when_foe 29 同；OTS action .3704、OTS target .6667（v49 .5）。
+  - CTS v4：action **.5989**（≥.5981）、target **.7308**（≥.5846）、value .7249、pred_ally 8 same。
+  - OTS v4：action **.4076**（≥.4057）、protect .192/status .225（同）、target **.7134**（v49 .5680）、value .6164、switch recall .188 same。
+  - OTS v5_fresh：action **.4397**（=）、target **.7442**（v49 .6453）、value .7538。
+  - Template holdout：action **.4795**（=v49）、target **.4327**（v49 .4011）。
+  - Rare diagnostic：rare_action .4872（=v49）、rare_target 0/5、mech_action .4、tactical 不變。
+  - Audit：6v6 兩 manifests friendly_fire_dmg=0、4v4=6、step_fail/retry=0；holdout pred_ally_when_foe 29/8/7/0 ≤ baseline 29/8/8/1。
+- **裁決**：事前 gate 要求 6v6 與 4v4 兩個 primary 均 CI 低界>0.5；e0/e1/e2 全部未同時通過，依規則 **不升 v56a、official 維持 v49a_e2**。但 e2 是首個在 live-aligned 4v4 gate 達標（.5264 CI .5047–.5479）且所有 guardrails 持平/改善的版本；下一步可（a）以 v56a_e2 做非 official 的 live Top-500 分數線站穩驗證，或（b）以新 seeds 做 confirmatory 4v4 manifests 後再議，不得事後改寫本次 strict gate。另註：歷史 6v6 cross-team 證據受 side-swap bug 影響不可用，v49a_e2 自身的 6v6 優勢亦需修正 harness 重測。

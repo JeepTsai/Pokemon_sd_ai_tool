@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v56a 訓練/匯出完成、修正 harness 完整評估（strict gate 未全過，維持 v49a_e2）
+
+- **訓練/匯出**：v56 kernel v1 因 test fixture `ids.view(1,12,17)` 未切掉 30 維 global ids fail-fast（test-only 修正 `3d2f339`；code dataset version + kernel v2）。v2 COMPLETE：10 tests OK；3 epochs steps 593/1,186/1,779；best val_loss 2.9083（e2）；val action .5127/.5161/.5155、val_ots .4117/.4140/.4149、val_cts .5410/.5447/.5437、target .581/.599/.608、value .691/.688/.688。ckpt e0 `5c64ff48...`、e1 `deecee7f...`、e2 `42810983...`；ONNX e0 `9f926ffd...`、e1 `cb102d33...`、e2 `e7cf8cec...`（`jeeptsai/pokemon-sd-bc-v56-ckpts` + export kernel COMPLETE）。
+- **Cross-team（修正 harness，vs v49a_e2，tactical 兩側；每格兩 seeds pooled n=2,048）**：
+  - 6v6：e0 1028-1020-0=.5020（CI .4803-.5236）；e1 1065-983-0=.5200（CI .4984-.5416）；e2 1055-991-2=.5156（CI .4940-.5372）。
+  - 4v4 live-aligned：e0 1045-1003-0=.5103（CI .4886-.5318）；e1 1061-987-0=.5181（CI .4964-.5396）；e2 **1078-970-0=.5264（CI .5047-.5479；OTS .5156 / CTS .5371 CI .5065-.5674）**。
+  - 無 epoch 同時通過 6v6 與 4v4 兩 primary gate（事前要求皆 CI 低界>0.5）。
+- **e2 guardrails 全達標/零退步**：tactic matrix OTS 20/CTS 16；holdout_v2 action .5940/target .7477/value .7262/OTS target .6667；CTS v4 action .5989/target .7308/value .7249；OTS v4 action .4076/protect .192/status .225/target .7134/value .6164；OTS v5 action .4397/target .7442/value .7538；template action .4795/target .4327；rare_action .4872/rare_target 0、tactical 不變；audit step_fail/retry=0、friendly_fire 6v6=0/4v4=6、pred_ally_when_foe 29/8/7/0 ≤ baseline。
+- **決策**：依事前 gate **不升 v56a、official 維持 v49a_e2**。e2 是首個 4v4 live gate 達標（.5264，CI 低界 .5047）且 guardrails 全持平/改善的版本；但 6v6 gate 未過且 rain/sand/sun/trick_room archetype 仍弱。下一步待決：以 v56a_e2 做非 official 的 live Top-500 分數線站穩驗證，或新 seeds confirmatory 4v4 manifests 後再議；不得事後改寫 strict gate。
+- **紀錄/檔案**：`docs/DIAGNOSTICS.md §7.24`、`.okf/map-data-pipeline.md`、`training/bc/test_train_bc_weighting.py`（test fix）、`deploy/eval/*`（harness）。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v56a 上雲訓練＋eval_cross_team side-swap/4v4 gate harness 修正
 
 - **v56a**：`code-reviewer` 對訓練程式碼 PASS（zero-init `action_dmg_head`/partial init/ref KL/ONNX/AMP/checkpoint 均核對；無 OOM/洩漏阻塞）。已上傳 `pokemon-sd-bc-v56-code`（train_bc sha `7512e721...`、test sha `6370a7e3...`）與 `pokemon-sd-bc-v56-data`（`bc_v2_synth_v47.npz` sha `046b4140...`），push `jeeptsai/pokemon-vgc-v56-bc`（v1），背景 watcher 等完成。
