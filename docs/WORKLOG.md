@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v49a_e2 + sim preview live pilot：2W–6L、elo 1014、停止 live；開始離線敗因診斷
+
+- **Live 結果（8 場，teams [154,344,195,368]×2）**：2W–6L–0（1 勝為對手 t1 投降、1 真勝 game2 1089；敗場 1000–1185）。preview sim 只覆蓋 **2/8**（OTS showteam 可用；elapsed 2.58s/1.58s，無 timeout），其餘 6 場 heuristic fallback（2 場對手 reject OTS + 4 場 5s 內未 accept）。決策來源：teamPreview sim 2/heur 6、model 54、force_switch 13；voluntary switch 仍僅 2（皆 sim 場 t1）、Protect 18/Helping Hand 17。client health：0 mirror_fail/fallback/default/Invalid；1 次 `|error|` 為對手先 reject OTS 後我方仍送 accept 的 protocol 訊息（可後續抑制）。
+- **Rating**：elo 1071.91→1014.48（-57.4）、rpr 1300.23→1298.92、profile W51/L109→W53/L115（本輪 2W–6L）、gxe 25.6；Top-500 floor 重抓 `T=elo 1541.05`（防守 1491.05、fail 1441.05），距 T 526.6。三批 live 均負向 → 依分數線規則停止 live，official 維持 v49a_e2。輸出 `data/raw/showdown_live/live_v49a_e2_simpreview_multiteam.jsonl`。
+- **初步敗因診斷**：(a) `mirror.build_mirror_state` 逐回合重建 game2/3/5/6 前 6 回合與 live logged classes/targets/mega 完全一致（terrain/HP/turn 正常），非 mirror 走鐘；(b) live vs gate parity：live `play.py` 用 `mega_mode=prior` + `assign_ev_spreads`，`eval_cross_team`/tactic_matrix 預設 `mega_mode=off` + `apply_stat_points`，gate 未量到 live Mega/EV 配置；(c) C sim 缺 Psychic Terrain 擋 priority 機制（game6 t1 Fake Out 打 grounded Indeedee 被真實 Showdown 擋下，sim/mech 未計入），rollout/自對弈與 live 機制不一致。下一步先做絕對強度/配置 parity 與機制覆蓋診斷，再決定單軸改進。
+- **檔案**：`docs/DIAGNOSTICS.md §7.30`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **Commit**：`b677748`（code/metadata）；live 結果 docs commit 待回填（下一 commit）。
+
+---
+
 ## 2026-12-23｜Preview search review PASS＋官方 v49a_e2 live pilot 啟動
 
 - **Reviewer**：初版 `1f8415f` FAIL（B1 moves 未 canonical 排序、B2 對手 SP 用 species-only 與 live mirror 不同）；已修 `c1221f8`：`_dicts_to_cfgs` move id 升冪、`_opponent_cfgs` deepcopy→`mirror._default_spread_for_set`→`_canonicalize_moves`→team_from_sets(infer=False)；另補 per-game rng、10s budget、max_choose/隊伍長度驗證、last_preview_info、decision JSONL preview metadata (`b677748`)；`test_showdown_client.py` 26 tests OK；reviewer 複審 PASS。
