@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v47（Ally Switch 回收 real＋修正 synth win=-1）評估：不升，維持 v41
+
+- 資料：C sim Ally Switch 修復後，chunk5 前 434 場重建為 `data/datasets/bc_v2_chunk5_v2_aux_sp.npz`：accepted **434/434**、samples **6,072**（原 387/434、5,312、skipped 47）；合併 `bc_v2_mixed_aux_sp.npz` 44,780（2,692 replays）→ `bc_v2_real_v47_aux_sp.npz` **50,852 rows / 3,126 replays**；與修正後 `synth_v47` 25,944（`win=-1`、replay_turns 對齊）以 0.35 合併 → `bc_v2_synth_v47.npz` **76,796 rows / 10,076 replays**（OTS 20,960 / CTS 55,836；chunk6 凍結 holdout 179 replays/2,472 rows 未入訓練）。
+- 送出前 code-reviewer PASS（資料 shape/win/replay_turns/無溢出、checkpoint/resume、OOM、超參與通用性全過；無硬規則/隊伍特例）。Kaggle v47（init v41、3 epochs、lr 2.5e-5、KL 0.15、seed 52、2,055 steps、約 156.5s）：best_val **2.9294**；匯出 `output_v47/v47.onnx`。
+- 評估（v41 baseline 同場對照）：
+  - fresh1 unseen（120 場/1,722 samples）：v47 all **0.6062** / OTS **0.4324** / CTS **0.6086**（v41 0.6036 / 0.4865 / 0.6052）→ CTS +0.34pp，OTS −5.4pp。
+  - chunk6 凍結 unseen holdout（179 場/2,472 samples）：v47 all **0.5997** / OTS 0.4000 / CTS **0.6008**（v41 0.5912 / 0.4000 / 0.5923）→ CTS +0.85pp、all +0.85pp；bucket 1450-1599 0.6583 vs 0.6450、1600-1699 0.5871 vs 0.5818、>=1700 0.5928 vs 0.5789。
+  - rare_tactic_eval（`bc_v2_real_v47_aux_sp` 50,852；rare slots 235 / dmg 83）：v47 action 0.5525 / rare_action 0.4426 / rare_target 0.2128 / dmg_target 0.0361（v41 0.5473 / 0.4553 / 0.2128 / 0.0602）→ action 微升，rare_action/dmg 降。
+  - tactic_matrix：OTS **12/27**（同 v41 總分但項目轉移：`parting_shot_normal_foe` PASS、`parting_shot_perish_ally` PASS OTS、`protect_stall_tr_last_turn` PASS；`parting_shot_blocked_response` FAIL（選 Parting Shot→foe1 仍被 Good as Gold 擋）、`ally_trigger` 0/7、lightning_rod/expanding_force 退步）；CTS **11/27**（normal_foe PASS、perish_ally/blocked FAIL、wide_guard/trick_room/fakeout_armor_tail PASS、lightning_rod/last_respects/expanding 退步）。
+  - cross_team_eval（8 teams × OTS/CTS × 2 seeds = 128 games）v47 vs v41：**62–66（wr 0.484）**；per-team：T4/T7 較佳、T0/T1/T5/T6 偏弱（各隊 OTS/CTS 分項見 temp `cross_team_v47_vs_v41.json`）；audit ally_target=0、friendly_fire_dmg=0、step_fail/retry=0。
+- 判讀：回收 Ally Switch 真實資料與 synth value mask 讓 chunk6 與 fresh CTS 小升，但 OTS、rare target/dmg、tactic_matrix 與 cross-team 對 v41 未過 gate；**不升 v47，維持 v41 正式 checkpoint**。後續不再做純資料改動微調，v48 需往通用機制特徵（move blocked/immunity/effectiveness per state）與 1-ply/value 重排搜尋著手，並持續用 chunk6 frozen holdout 監測。
+- **變更檔案**：`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜C sim 原生 Ally Switch Swap＋重播管線配合（c-sim-verifier B1/B2 PASS、chunk5 434/434）
 
 - 背景：Step 0 審計 chunk5 前 434 場有 47 skips（44 場 Ally Switch，C 引擎無 Swap 語意）；本次補齊 C 引擎與重播管線，正式 checkpoint 仍維持 v41（尚未訓練 v47）。
