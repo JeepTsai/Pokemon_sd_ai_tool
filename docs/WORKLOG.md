@@ -19,7 +19,7 @@
 - 判讀：加入 normal-foe 正樣本後 Parting Shot 會被拉去免疫對手（blocked scenario 浪費回合）；不應以硬規則（HP 分攻擊/換人、禁用/強制目標）補救，下一版需用一般狀態/negative target 或 value/search 方式學免疫與 pivot 時機，並以多隊 cross-team 及 OTS/CTS 分項 gate 判斷。
 - 背景：v46 訓練/匯出完成；無進行中的背景訓練或 live；watcher/6h audit automations 照常。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`f28e99e`（本批；backfill 於下一 commit）
 
 ---
 
