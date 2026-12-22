@@ -82,8 +82,26 @@ class MechScoringTest(unittest.TestCase):
             np.random.RandomState(0), ids, floats, WEIGHTS)
         self.assertEqual((ts, tsl), (0, 0))
 
+    def test_nonlethal_damaged_ally_trigger_positive(self):
+        # protect_low_hp has ally0 at ~30% max HP; Aqua Jet hurls ~74% of
+        # CURRENT HP (not lethal; old unit bug mis-flagged it via hp_ratio).
+        st, our, _opp = self._state("protect_low_hp")
+        ids, floats = self.sim.encode(st, perspective=0, is_ots=True)
+        ms, mid = _move_slot(our[1], "Aqua Jet")
+        _u, b = mech.target_effect(ids, floats, 0, 0, 1, ms, mid, 0, 0,
+                                   WEIGHTS)
+        self.assertFalse(b.get("lethal"))
+        self.assertEqual(b.get("benefit"), 1.2)
+        comp = mech.move_components(ids, floats, 0, 0, 1, ms, mid, st,
+                                    WEIGHTS)
+        self.assertGreater(comp["ally_bonus"], 0.0)
+
     def test_lethal_ally_hit_does_not_grant_trigger_bonus(self):
         st, our, _opp = self._state("protect_low_hp")
+        # Lower ally0 to 10% max HP so predicted damage >= 97% current HP.
+        ti = int(st.active_slots[0][0])
+        mon = st.mons[0][ti]
+        mon.hp = max(1, int(mon.max_hp * 10 // 100))
         ids, floats = self.sim.encode(st, perspective=0, is_ots=True)
         ms, mid = _move_slot(our[1], "Aqua Jet")
         _u, b = mech.target_effect(ids, floats, 0, 0, 1, ms, mid, 0, 0,

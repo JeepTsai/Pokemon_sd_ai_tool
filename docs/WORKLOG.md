@@ -5,6 +5,14 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v52a 複審 PASS＋test_mech lethal 測試同步修正，啟動 v52 訓練
+
+- **複審**：code-reviewer 對 fa37c7d 與新版 staging 實測 **PASS**（B1 valid_move/clamp/sentinel、B2 eff>0/Weak Armor physical/lethal ds>=0.97 與 mask counts 4,743 total/4,300 train 均獨立驗證；gate/staging/asset shas 全對）。殘留非阻斷項：`deploy/inference/test_mech.py` 舊測試仍編碼 unit bug；已修正為非 lethal 30% HP 情境（benefit 1.2/ally_bonus>0）＋新增 10% HP truly lethal 情境（benefit 0/ally_bonus 0）；`python -m unittest deploy/inference/test_mech.py` 6 tests OK。
+- **推播**：v52a training kernel 已 push（`jeeptsai/pokemon-vgc-v52-bc`，code dataset `pokemon-sd-bc-v52-code` 新 version；data v47，唯一加 `--target-mech-weight 3.0`）；3 epoch-end ckpts 保留。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v52a code-reviewer FAIL（B1/B2）修正並送複審
 
 - **B1 sentinel/missing move crash**：`train_bc.py` mechanism mask 在 switch/NONE 行（move_id=0、move_type=19）直接索引 19 欄表會 IndexError；已加 `valid_move=(mid>0)&(raw_mt<19)`、`mtype.clamp(0,18)`、非 move slot 取 0、`wp_id/air_balloon_id` 缺項 sentinel=-1；`test_target_mech_weight` 覆蓋 missing move id 不 crash。
@@ -13,7 +21,7 @@
 - **測試/前檢強化**：`test_target_mech_weight` fixture 改為 attacker slot1→ally slot0（非 self），覆蓋 Storm Drain、non-trigger ability 0、Weakness Policy super-effective (Water vs Fire/Rock)、status move 排除、missing move id；`kaggle_v52/train_v52_kaggle.py` 加 existence+sha assert `abilities.csv`/`items.csv`/`moves.csv`/`type_chart.json`、更新 code/test sha（staging code dataset 已 version 上傳）。移除 repo root 意外複製的 untracked code/CSV 檔。
 - **OKF**：`.okf/map-data-pipeline.md` 新增「BC training mask / supervision 陷阱」（sentinel OOB、id0 碰撞、lethal 單位、mask 稽核紀律）。
 - **驗證**：py_compile OK；rare_tactic_eval v49 mech_n=5；weighting test 本機無 torch skip（Kaggle 先跑）；`.git status` 僅 `.opencode/opencode.json` 既有變更除外的本批檔案。待 code-reviewer 複審 PASS 才推 v52 kernel。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`fa37c7d`（本批；backfill 於下一 commit）
 
 ---
 
@@ -24,7 +32,7 @@
 - **v52a 單軸預註冊**：資料 `bc_v2_synth_v47.npz` 與 v49a 配方/seed52/v41_best init+ref/3 epochs/全部 flags 不變，唯一加 `--target-mech-weight 3.0`：只對「合法 ally target 標籤 + damaging move + 目標 ally 可見對應通用觸發 ability/item」的 target CE ×3.0（`train_bc.py` 由 ids/CSV/type chart 計算，無 species/team whitelist，不硬禁用任何合法 target/action、不改模型架構或推論碼）。`test_train_bc_weighting.py` 新增 mask/加權手算/非觸發零權重測試；code dataset v52 需加 `abilities.csv`/`items.csv`。
 - **Gate**：固定 2×1,024 manifests vs official v49a_e2（tactical 兩側）wr>0.5 且 CI 低>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 且 protect/status 不降；template action≥.4795；audit step_fail/retry=0、friendly_fire_dmg 與 pred_ally_when_foe 不超過 baseline 2×；rare mech_target_recall >0（diagnostic）。v5_fresh prospective diagnostic 不單獨決定 gate；未達維持 v49a_e2。
 - **檔案**：`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`training/bc/README.md`、`data/scripts/rare_tactic_eval.py`、`docs/DIAGNOSTICS.md §7.14`、`docs/WORKLOG.md`、local `kaggle_v52/*` 與 `kaggle_v52_code/*`。本機 py_compile/weighting test skip（torch 僅雲端）、rare eval mech_n=5 已驗；待 code-reviewer PASS 後推 v52 kernel。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`dd3c5c5`（本批；backfill 於下一 commit）
 
 ---
 
