@@ -33,7 +33,7 @@
 - **決策**：v48 在 human replay/target/value/synthetic templates 全面改善，但對 v47 cross-team 明顯退步且對 v41 僅 neutral，依 gate **不升 v48**；正式 checkpoint 維持 **v41**。保留 `mech.py` 機制評分為推論預設（tactic matrix +5~10、同模型對局 neutral）；下次 v49 從 v47 或短 schedule 初始化、以 cross-team manifests early-stop/選 checkpoint、加 rare damaging ally-target 資料，不可只看 BC/target 指標。
 - **新增/修改檔案**：`deploy/inference/mech.py`、`deploy/inference/test_mech.py`、`deploy/inference/policy.py`、`deploy/eval/eval_cross_team.py`、`data/scripts/tactic_matrix.py`、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`.okf/lessons-process.md`。
 - **驗證**：`python -m py_compile` 全過；`deploy/inference/test_mech.py` 5 tests OK；`deploy/showdown/test_showdown_client.py` 18 tests OK；`eval_cross_team.py` 1024× manifests 實跑；`diag_model_errors.py` 三 holdout 實跑；`tactic_matrix.py` OTS/CTS 實跑；`eval_synthetic_templates.py` 實跑；`check_worklog.py` PASS。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`514c696`（本批；backfill 於下一 commit）
 
 ---
 
