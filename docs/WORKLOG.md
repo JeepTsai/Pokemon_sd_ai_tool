@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v56a_e2 事後 confirmatory 4v4（4 seeds, 4,096 games）
+
+- 新增 seeds 7777/8888（非事後改寫預註冊 gate）：e2 vs v49 為 530-494-0=.5176、523-501-0=.5107；與 4242/9001 合併 **2131-1965-0 = .5203（CI .5050–.5355，n=4,096）**；OTS .5112（CI .4896–.5328）、CTS .5293（CI .5077–.5508）；per-archetype OTS/CTS：balance .5414/.5779、rain .3594/.3828、sand .5764/.5347、snow .5250/.7125、sun .4792/.4167、trick_room .4471/.4062；audit friendly_fire_dmg=19、step_fail/retry=0。
+- 解讀：4v4 小優勢跨 4 seeds 仍達顯著（CI 低 .505），但幅度約 +2pp 且雨/TR 弱；strict 6v6+4v4 dual gate 仍未過、official 維持 v49a_e2。下一步待決：以 v56a_e2 做非 official live Top-500 分數線站穩驗證（需 Showdown 帳號/環境變數），或繼續離線下一軸。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.24`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v56a 訓練/匯出完成、修正 harness 完整評估（strict gate 未全過，維持 v49a_e2）
 
 - **訓練/匯出**：v56 kernel v1 因 test fixture `ids.view(1,12,17)` 未切掉 30 維 global ids fail-fast（test-only 修正 `3d2f339`；code dataset version + kernel v2）。v2 COMPLETE：10 tests OK；3 epochs steps 593/1,186/1,779；best val_loss 2.9083（e2）；val action .5127/.5161/.5155、val_ots .4117/.4140/.4149、val_cts .5410/.5447/.5437、target .581/.599/.608、value .691/.688/.688。ckpt e0 `5c64ff48...`、e1 `deecee7f...`、e2 `42810983...`；ONNX e0 `9f926ffd...`、e1 `cb102d33...`、e2 `e7cf8cec...`（`jeeptsai/pokemon-sd-bc-v56-ckpts` + export kernel COMPLETE）。
@@ -15,7 +24,7 @@
 - **e2 guardrails 全達標/零退步**：tactic matrix OTS 20/CTS 16；holdout_v2 action .5940/target .7477/value .7262/OTS target .6667；CTS v4 action .5989/target .7308/value .7249；OTS v4 action .4076/protect .192/status .225/target .7134/value .6164；OTS v5 action .4397/target .7442/value .7538；template action .4795/target .4327；rare_action .4872/rare_target 0、tactical 不變；audit step_fail/retry=0、friendly_fire 6v6=0/4v4=6、pred_ally_when_foe 29/8/7/0 ≤ baseline。
 - **決策**：依事前 gate **不升 v56a、official 維持 v49a_e2**。e2 是首個 4v4 live gate 達標（.5264，CI 低界 .5047）且 guardrails 全持平/改善的版本；但 6v6 gate 未過且 rain/sand/sun/trick_room archetype 仍弱。下一步待決：以 v56a_e2 做非 official 的 live Top-500 分數線站穩驗證，或新 seeds confirmatory 4v4 manifests 後再議；不得事後改寫 strict gate。
 - **紀錄/檔案**：`docs/DIAGNOSTICS.md §7.24`、`.okf/map-data-pipeline.md`、`training/bc/test_train_bc_weighting.py`（test fix）、`deploy/eval/*`（harness）。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`a2fb151`
 
 ---
 
