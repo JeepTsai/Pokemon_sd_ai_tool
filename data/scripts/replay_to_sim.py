@@ -612,7 +612,7 @@ def _hp_token_percent(token) -> Optional[int]:
     return max(1, hp * 100 // mx)
 
 
-def _apply_hp_event(log_hp: dict, ev: list) -> None:
+def _apply_hp_event(log_hp: dict, ev: list, flip_pos: bool = False) -> None:
     """把單一 parsed event 的 HP 變化寫入 log_hp[(side_i,slot_i)]。"""
     if not ev:
         return
@@ -621,16 +621,98 @@ def _apply_hp_event(log_hp: dict, ev: list) -> None:
         key = _ident_slot(ev[1])
         pct = _hp_token_percent(ev[2])
         if key is not None and pct is not None:
+            if flip_pos:
+                key = (key[0], 1 - key[1])
             log_hp[key] = pct
     elif cmd == "faint" and len(ev) >= 2:
         key = _ident_slot(ev[1])
         if key is not None:
+            if flip_pos:
+                key = (key[0], 1 - key[1])
             log_hp[key] = 0
     elif cmd == "switch" and len(ev) >= 4:
         key = _ident_slot(ev[1])
         pct = _hp_token_percent(ev[3])
         if key is not None and pct is not None:
+            if flip_pos:
+                key = (key[0], 1 - key[1])
             log_hp[key] = pct
+
+
+def _apply_turn_log_hp(log_hp: dict, events: list) -> None:
+    """套用一回合（upkeep 前）HP events，並把 Ally Switch swap 前 event
+    位置映射到回合末 final slot（C sim 已即時 swap active_slots）。
+
+    Log ident 位置是事件當下位置；對某事件而言，剩餘 swap 數為奇數即 flip
+    該側 slot 0/1，讓同一隻寶可夢的事件落在回合末正確的 active_slot。"""
+    evs = []
+    totals = [0, 0]
+    for ev in events:
+        if not ev:
+            continue
+        if ev[0] == "upkeep":
+            break
+        evs.append(ev)
+        if ev[0] == "swap" and len(ev) > 1:
+            ident = pr.parse_ident(ev[1])
+            if ident and ident.get("side") in ("p1", "p2"):
+                totals[0 if ident["side"] == "p1" else 1] += 1
+    seen = [0, 0]
+    for ev in evs:
+        if ev[0] == "swap":
+            ident = pr.parse_ident(ev[1]) if len(ev) > 1 else None
+            if ident and ident.get("side") in ("p1", "p2"):
+                seen[0 if ident["side"] == "p1" else 1] += 1
+            continue
+        key = _ident_slot(ev[1]) if len(ev) > 1 else None
+        flip = False
+        if key is not None:
+            side_i = key[0]
+            flip = ((totals[side_i] - seen[side_i]) & 1) == 1
+        _apply_hp_event(log_hp, ev, flip_pos=flip)
+
+
+def _ally_switch_override(turn: dict) -> dict:
+    """replay resync 用：由 log 判斷本回合各側 Ally Switch 結果，回傳
+    {side_i: mode}（mode 1=強制 PrepareHit 失敗、2=強制成功、3=強制成功但
+    onHit 失敗/NOT_FAIL；寫入 SideState.reserved[0] bits0..1）。
+
+    重播沒有真實 PRNG seed（crc32 近似），連續 Ally Switch 的 1/3^n 檢定
+    可能與實機 log 相反；以 log 結果覆寫才能維持事件位置對齊。
+    N2 限制：每側僅 2 bits，同側同回合多發 Ally Switch 僅記最後一個。"""
+    swap_sides = set()
+    onhit_fail_sides = set()
+    for ev in turn.get("events", []):
+        if not ev:
+            continue
+        if ev[0] == "swap" and len(ev) > 1:
+            ident = pr.parse_ident(ev[1])
+            if ident and ident.get("side") in ("p1", "p2"):
+                swap_sides.add(ident["side"])
+        elif (ev[0] == "-fail" and len(ev) > 2
+              and "ally switch" in str(ev[2]).lower()):
+            ident = pr.parse_ident(ev[1])
+            if ident and ident.get("side") in ("p1", "p2"):
+                onhit_fail_sides.add(ident["side"])
+    modes = {}
+    for a in turn.get("actions", []):
+        if a.get("kind") != "move":
+            continue
+        mid = str(a.get("move_id") or "").lower()
+        if mid not in ("allyswitch", "ally switch"):
+            continue
+        side = a.get("side")
+        if side not in ("p1", "p2"):
+            continue
+        side_i = 0 if side == "p1" else 1
+        if side in swap_sides:
+            mode = 2
+        elif side in onhit_fail_sides:
+            mode = 3
+        else:
+            mode = 1
+        modes[side_i] = mode
+    return modes
 
 
 def _clone_struct(struct):
@@ -1078,7 +1160,17 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                 ],
                 "reveal_masks": tracker.snapshot(),
             }
+        ally_override = _ally_switch_override(turn)
+        if ally_override:
+            for side_i, mode in ally_override.items():
+                cur = int(state.sides[side_i].reserved[0])
+                state.sides[side_i].reserved[0] = (
+                    (cur & ~0x03) | (int(mode) & 0x03))
         rc = sim.step(state, choice)
+        if ally_override:
+            for side_i in ally_override:
+                cur = int(state.sides[side_i].reserved[0])
+                state.sides[side_i].reserved[0] = cur & ~0x03
         if rec is not None:
             rec["rc"] = rc
             on_turn(rec)
@@ -1089,11 +1181,9 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         report["turns_simulated"] += 1
 
         # 1) 以 log 事件更新 log_hp（只到 upkeep 為止；upkeep 後是擊倒替換
-        #    換入，另行由 replacements 更新）。
-        for ev in turn.get("events", []):
-            if ev[0] == "upkeep":
-                break
-            _apply_hp_event(log_hp, ev)
+        #    換入，另行由 replacements 更新）。Ally Switch swap 前事件映射到
+        #    回合末 slot（C 引擎已在 swap 行動即時交換 active_slots）。
+        _apply_turn_log_hp(log_hp, turn.get("events", []))
         # 2) HP 百分比交叉驗證（模擬 active vs log 最後回報 HP）。
         mismatch = None
         for side_i in range(2):

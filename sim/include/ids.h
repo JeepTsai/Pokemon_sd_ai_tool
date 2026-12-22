@@ -342,7 +342,11 @@ enum {
 #define VOL_BEAK_BLAST_CHARGE    (1ULL << 19)
 #define VOL_FOCUS_PUNCH_CHARGE   (1ULL << 20)
 #define VOL_KINGSSHIELD          (1ULL << 21)
-/* bits 22..23 reserved */
+/* Ally Switch volatile（condition duration 2；bit22=active, bit23=fresh/used
+ * this turn：residual 第一次清 fresh（duration 2→1），下一回合 residual 清
+ * active（duration 1→0）；counter bits 存於 vol.thrash_charge_info bits5..7） */
+#define VOL_ALLY_SWITCH          (1ULL << 22)
+#define VOL_ALLY_SWITCH_FRESH    (1ULL << 23)
 
 /* --- 區段 B：換下場自動清除（bits 24..55） --- */
 #define VOL_CONFUSION            (1ULL << 24)

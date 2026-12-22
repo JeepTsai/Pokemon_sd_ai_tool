@@ -224,3 +224,11 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
   才不會 sim_reset 回 -5 而沿用前一個 state）。
 - 殘留 N：Steam Engine 未實作、Neutralizing Gas/Ability Shield 未建模、
   statcalc/turn 雙份 Liquid Voice 判定未來補 Neutralizing Gas 時需統一。
+
+## §11 Ally Switch Swap、NOT_FAIL 與 residual duration handler（2026-12-22；c-sim-verifier B1/B2）
+
+- **實作**：C sim 518 Ally Switch：onPrepareHit volatile/counter（`VOL_ALLY_SWITCH` bit22、`VOL_ALLY_SWITCH_FRESH` bit23、counter exponent 在 `thrash_charge_info` bits5..7；首次 counter=3 不擲骰，連用 `randomChance(1,3^e)` 失敗清 volatile、成功 e++ 至 6）；phase C onHit 確認另一 active 存活後即時 swap `active_slots`/`speed_cache`、以 team_idx 重映射佇列同側 TA_MOVE 的 slot；`parse_replay.py` actor 仍用 pre_slot 回 pre-turn slot、target_pos 保持 raw slot index（targetLoc 為執行當下絕對 slot）；`replay_to_sim.py` 依 swap parity 把回合 HP events 重映射到 final slot。
+- **B1（已修）**：Ally Switch onHit 無效（隊友已倒）在 Showdown 回 `NOT_FAIL`（空字串，非 false）→ `combineResults` 令 damage=0，hit loop 仍跑 inner Update ×2 + AfterMoveSecondary*；C 不可落入 `eff_ok=0`/hit_failed 早退，否則同速 Update 平局洗牌少 2 draws。改為保留 volatile、不換位、不計 eff_fail；oracle end seed `54274,43667,37867,24894`（起始 words `43514,9542,40559,8561`、同速 122、Fake Out KO 隊友）。
+- **B2（已修）**：duration-only volatile（allyswitch duration 2）必須在 residual_step handler 收集時加入 `kind=9`（order=0/subOrder=2/speed=speed_cache）參與 speedSort 平局洗牌；只在尾部獨立倒數 loop 會漏掉與同速 flinch handler 的 tie-shuffle 1 draw。或 oracle end seed `30954,58228,1566,4235`；test_api (16) 已錨定 B1/B2 seed。
+- **N1/N2**：replay resync override 放 `SideState.reserved[0]` bits0..1（不可佔 `BattleState.reserved` bits1..4——那是 battle_replace_apply 槽位 mask）；mode1=PrepareHit fail、2=force success、3=force success + onHit NOT_FAIL。限制：每側 2 bits，同回合多發只記最後一個；pivot 後 swap parity（N4）與 Swap event（Healing Wish/Lunar Dance slotCondition，N3）尚未建模。
+- **驗證**：make test（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 135、encode 63）、test-bindings 26、sanitize-trap 全綠、rollout fingerprint `0x6A1B5E42`；chunk5 first434 rebuild 434/434、samples 6072、skipped 0（原 387/434、5312、47）；bench 1T 9.4–11.3k / 8T 57–58k games/s、agg_fnv `c192ac2`。

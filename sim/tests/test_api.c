@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "registry_ids.h"
+#include "rng.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -1290,6 +1291,262 @@ int main(int argc, char** argv) {
               "(t0 hp %u -> %u, stormdrain spa=%d)",
               (unsigned)sd_hp0, (unsigned)lvc.mons[1][0].hp,
               (int)lvc.mons[1][1].boosts[2]);
+
+        /* (13) Ally Switch: priority +2 立即 swap active_slots；佇列後續
+         * action 仍以 team_idx 執行（Dragonite Swords Dance 換槽後成功）；
+         * 對手目標 slot 依 swap 後站位命中（Shadow Ball slot a -> Dragonite）；
+         * volatile duration 2：使用回合末清 fresh、次回合末清 active。 */
+        MonConfig ta_as[TEAM_SIZE];
+        MonConfig tb_as[TEAM_SIZE];
+        memcpy(ta_as, API_TEAM_A, sizeof(ta_as));
+        memcpy(tb_as, API_TEAM_B, sizeof(tb_as));
+        ta_as[0] = (MonConfig)API_MON(445u, 24u, MOVE_ALLYSWITCH,
+                                      MOVE_SWORDSDANCE, 182u, 0u);
+        ta_as[1] = (MonConfig)API_MON(149u, 39u, MOVE_SWORDSDANCE, 182u, 0u, 0u);
+        tb_as[0] = (MonConfig)API_MON(1000u, 283u, 263u, 94u, 202u, 182u);
+        BattleState as;
+        rc = sim_reset(ta_as, tb_as, leads_g, 0x6A6E0u, &as);
+        uint16_t as_drag_hp0 = as.mons[0][1].hp;
+        uint16_t as_garch_hp0 = as.mons[0][0].hp;
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* Ally Switch */
+            cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][1].move_slot = 0u;   /* Swords Dance */
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 0u;   /* Shadow Ball */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 0u;
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 1 &&
+                  as.active_slots[0][1] == 0 &&
+                  as.mons[0][1].boosts[0] == 2 &&
+                  as.mons[0][1].hp < as_drag_hp0 &&
+                  as.mons[0][0].hp == as_garch_hp0 &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) != 0u &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH_FRESH) == 0u,
+              "Ally Switch swaps active slots, queued partner acts, target slot "
+              "hits swapped-in mon (slots %d/%d, drag boost=%d hp %u->%u, "
+              "garch hp %u)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1],
+              (int)as.mons[0][1].boosts[0], (unsigned)as_drag_hp0,
+              (unsigned)as.mons[0][1].hp, (unsigned)as_garch_hp0);
+
+        /* Turn 2 pass → residual 倒數結束：VOL_ALLY_SWITCH 清除。 */
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) == 0u,
+              "Ally Switch volatile duration 2 到期清除（flags=%llx）",
+              (unsigned long long)as.mons[0][0].volatile_flags);
+
+        /* (14) replay override SideState.reserved[0] bits0..1：
+         * mode2 強制成功（免 1/3 roll）、mode1 強制失敗（不換槽並清 volatile）、
+         * mode3 強制成功但 onHit 失敗（NOT_FAIL：不換槽、保留 volatile）。 */
+        rc = sim_reset(ta_as, tb_as, leads_g, 0x6A6E1u, &as);
+        as.sides[0].reserved[0] = (uint8_t)(
+            (as.sides[0].reserved[0] & ~0x03u) | 2u);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* Ally Switch */
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 1 &&
+                  as.active_slots[0][1] == 0 &&
+                  (as.sides[0].reserved[0] & 0x03u) == 0u,
+              "Ally Switch force-success override swaps once and clears bits "
+              "(slots %d/%d reserved=%u)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1],
+              (unsigned)as.sides[0].reserved[0]);
+        rc = sim_reset(ta_as, tb_as, leads_g, 0x6A6E2u, &as);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* Ally Switch turn1 (normal) */
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 1 &&
+                  as.active_slots[0][1] == 0,
+              "Ally Switch turn1 normal swap (slots %d/%d)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1]);
+        as.sides[0].reserved[0] = (uint8_t)(
+            (as.sides[0].reserved[0] & ~0x03u) | 1u);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][1].move_slot = 0u;   /* Ally Switch turn2 (force fail) */
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 1 &&
+                  as.active_slots[0][1] == 0 &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) == 0u &&
+                  (as.sides[0].reserved[0] & 0x03u) == 0u,
+              "Ally Switch force-fail override keeps slots and clears volatile "
+              "(slots %d/%d flags=%llx reserved=%u)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1],
+              (unsigned long long)as.mons[0][0].volatile_flags,
+              (unsigned)as.sides[0].reserved[0]);
+
+        /* (15) B1：onHit 無效（隊友已倒）回 NOT_FAIL——不換槽、保留 volatile、
+         * 不落入 eff_fail 早退；另有 mode3 覆寫 onHit 失敗。 */
+        rc = sim_reset(ta_as, tb_as, leads_g, 0x6A6E3u, &as);
+        as.sides[0].reserved[0] = (uint8_t)(
+            (as.sides[0].reserved[0] & ~0x03u) | 3u);
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* Ally Switch mode3 */
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 0 &&
+                  as.active_slots[0][1] == 1 &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) != 0u &&
+                  (as.sides[0].reserved[0] & 0x03u) == 0u,
+              "Ally Switch mode3 NOT_FAIL keeps slots/volatile and clears override "
+              "(slots %d/%d flags=%llx)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1],
+              (unsigned long long)as.mons[0][0].volatile_flags);
+
+        MonConfig tb_fo[TEAM_SIZE];
+        memcpy(tb_fo, tb_as, sizeof(tb_fo));
+        tb_fo[0] = API_TEAM_A[4];   /* Kangaskhan Fake Out (+3) */
+        rc = sim_reset(ta_as, tb_fo, leads_g, 0x6A6E4u, &as);
+        as.mons[0][1].hp = 1u;      /* Dragonite 1 HP：Fake Out 先擊倒 */
+        {
+            JointChoice cj;
+            memset(&cj, 0, sizeof(cj));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cj.act[s2][k2].target_side = 0xFFu;
+            cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[0][0].move_slot = 0u;   /* Ally Switch (+2) after ally KO */
+            cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cj.act[1][0].move_slot = 0u;   /* Fake Out (+3) */
+            cj.act[1][0].target_side = 0u;
+            cj.act[1][0].target_slot = 1u;
+            rc = sim_step(&as, &cj, NULL);
+        }
+        check(rc == 0 && as.active_slots[0][0] == 0 &&
+                  as.active_slots[0][1] == 1 &&
+                  as.mons[0][1].hp == 0u &&
+                  (as.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) != 0u,
+              "Ally Switch onHit ally KO uses NOT_FAIL path (slots %d/%d ally_hp=%u "
+              "flags=%llx)",
+              (int)as.active_slots[0][0], (int)as.active_slots[0][1],
+              (unsigned)as.mons[0][1].hp,
+              (unsigned long long)as.mons[0][0].volatile_flags);
+
+        /* (16) B1/B2 oracle PRNG regression（Showdown seed [1,2,3,4]、同速 122）：
+         * 起始 post-start words 43514,9542,40559,8561；p1 Garchomp(Ally Switch/
+         * Bulk Up)+Dragonite(Bulk Up, Spe ev22, HP=100/1)，p2 Kangaskhan(Fake Out/
+         * Bulk Up)+Snorlax(Bulk Up)。HP=100 驗 B2（flinch+swap residual tie），
+         * HP=1 驗 B1（Fake Out KO 後 onHit NOT_FAIL）。 */
+        MonConfig ta_o[TEAM_SIZE];
+        MonConfig tb_o[TEAM_SIZE];
+        memcpy(ta_o, API_TEAM_A, sizeof(ta_o));
+        memcpy(tb_o, API_TEAM_B, sizeof(tb_o));
+        memset(&ta_o[0], 0, sizeof(ta_o[0]));
+        ta_o[0].species_id = 445u; ta_o[0].ability_id = 46u;
+        ta_o[0].moves[0] = MOVE_ALLYSWITCH; ta_o[0].moves[1] = MOVE_BULKUP;
+        ta_o[0].level = 50u; ta_o[0].nature_id = 23u;
+        for (int i = 0; i < 6; i++) ta_o[0].ivs[i] = 31u;
+        memset(&ta_o[1], 0, sizeof(ta_o[1]));
+        ta_o[1].species_id = 149u; ta_o[1].ability_id = 46u;
+        ta_o[1].moves[0] = MOVE_BULKUP;
+        ta_o[1].level = 50u; ta_o[1].nature_id = 23u;
+        for (int i = 0; i < 6; i++) ta_o[1].ivs[i] = 31u;
+        ta_o[1].evs[5] = 22u;
+        memset(&tb_o[0], 0, sizeof(tb_o[0]));
+        tb_o[0].species_id = 115u; tb_o[0].ability_id = 46u;
+        tb_o[0].moves[0] = MOVE_FAKEOUT; tb_o[0].moves[1] = MOVE_BULKUP;
+        tb_o[0].level = 50u; tb_o[0].nature_id = 23u;
+        for (int i = 0; i < 6; i++) tb_o[0].ivs[i] = 31u;
+        memset(&tb_o[1], 0, sizeof(tb_o[1]));
+        tb_o[1].species_id = 143u; tb_o[1].ability_id = 46u;
+        tb_o[1].moves[0] = MOVE_BULKUP;
+        tb_o[1].level = 50u; tb_o[1].nature_id = 23u;
+        for (int i = 0; i < 6; i++) tb_o[1].ivs[i] = 31u;
+        const int leads_o[4] = {0, 1, 0, 1};
+        for (int pass2 = 0; pass2 < 2; pass2++) {
+            BattleState os;
+            const uint16_t ally_hp = (pass2 == 0) ? 100u : 1u;
+            rc = sim_reset(ta_o, tb_o, leads_o, 1u, &os);
+            gen5_seed(&os.rng.gen5, 43514u, 9542u, 40559u, 8561u);
+            os.mons[0][1].hp = ally_hp;
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++) {
+                        cj.act[s2][k2].target_side = 0xFFu;
+                        cj.act[s2][k2].target_slot = 0xFFu;
+                    }
+                cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][0].move_slot = 0u;   /* Ally Switch */
+                cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][1].move_slot = 0u;   /* Bulk Up */
+                cj.act[1][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][0].move_slot = 0u;   /* Fake Out */
+                cj.act[1][0].target_side = 0u;
+                cj.act[1][0].target_slot = 1u;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;   /* Bulk Up */
+                rc = sim_step(&os, &cj, NULL);
+            }
+            uint32_t ow[4];
+            gen5_get_words(&os.rng.gen5, ow);
+            if (pass2 == 0) {
+                check(rc == 0 && ow[0] == 30954u && ow[1] == 58228u &&
+                          ow[2] == 1566u && ow[3] == 4235u &&
+                          os.active_slots[0][0] == 1u &&
+                          os.active_slots[0][1] == 0u &&
+                          (os.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) != 0u,
+                      "B2 oracle PRNG flinch+Ally Switch same-speed residual tie "
+                      "(%u,%u,%u,%u)",
+                      (unsigned)ow[0], (unsigned)ow[1],
+                      (unsigned)ow[2], (unsigned)ow[3]);
+            } else {
+                check(rc == 0 && ow[0] == 54274u && ow[1] == 43667u &&
+                          ow[2] == 37867u && ow[3] == 24894u &&
+                          os.active_slots[0][0] == 0u &&
+                          os.active_slots[0][1] == 1u &&
+                          os.mons[0][1].hp == 0u &&
+                          (os.mons[0][0].volatile_flags & VOL_ALLY_SWITCH) != 0u,
+                      "B1 oracle PRNG onHit NOT_FAIL same-speed updates "
+                      "(%u,%u,%u,%u)",
+                      (unsigned)ow[0], (unsigned)ow[1],
+                      (unsigned)ow[2], (unsigned)ow[3]);
+            }
+        }
 
     }
 

@@ -595,10 +595,14 @@ def parse_log(log: str) -> dict:
                 "target": args[2] if len(args) > 2 else None,
             }
             if target:
-                t_pre = pre_slot.get(target["side"], {}).get(
-                    target["pos"], target["pos"])
+                # With native C-sim Ally Switch swapping active slots at
+                # execution time, target positions in log are absolute slot
+                # indices (targetLoc) at resolution; keep raw current pos so
+                # both C-sim targeting and BC target labels use slot indices.
+                # Actor positions still use pre_slot to map actions back to
+                # the pre-turn slot index used by JointChoice.
                 act["target_side"] = target["side"]
-                act["target_pos"] = t_pre
+                act["target_pos"] = target["pos"]
             ent["actions"].append(act)
             pending_move_act = act if target is None else None
         elif cmd == "-anim":

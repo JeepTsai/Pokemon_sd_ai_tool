@@ -50,7 +50,9 @@ typedef struct {
     uint8_t  disable_info;        /* bits0..2:剩餘回合；bits4..5:禁用招式槽 */
     uint8_t  perish_yawn;         /* bits0..2:滅歌倒數；bits4..5:哈欠倒數 */
     uint8_t  trap_throat_syrup;   /* bits0..2:束縛回合；bits3..4:地獄突刺回合；bits5..7:糖漿炸彈回合 */
-    uint8_t  thrash_charge_info;  /* bits0..1:逆鱗類剩餘回合；bits2..4:蓄力目標槽位 */
+    uint8_t  thrash_charge_info;  /* bits0..1:逆鱗類剩餘回合；bits2..4:蓄力目標槽位；
+                                     bits5..7:Ally Switch counter exponent（1..6 → 3^e；
+                                     未來逆鱗/蓄力寫入須保留 0x1F 高位遮罩） */
     uint8_t  cud_chew_berry_arg;  /* 反芻待重播之樹果參數 */
     uint8_t  active_move_actions; /* 本回合內行動次數（M3d-1）：runMove 進入即 ++（含中止）、
                                       switchIn 歸 0、endTurn 不歸零——champions fakeout
@@ -151,7 +153,10 @@ typedef struct {
     uint8_t  side_turn_flags;     /* 單回合陣營狀態：廣域防守 / 快速防守 / 戲法防守等 */
     uint8_t  team_mechanic_flags; /* bit0:本隊已使用太晶化, bit1:本隊已使用 Mega 進化 */
     uint8_t  selected_order[4];   /* Team Preview 6 選 4 帶出之隊伍索引 (0..5) */
-    uint8_t  reserved[3];         /* 湊滿 16 bytes */
+    uint8_t  reserved[3];         /* 湊滿 16 bytes；reserved[0] bits0..1:
+                                     replay resync Ally Switch 覆寫（1=強制
+                                     PrepareHit 失敗、2=強制成功、3=強制成功但
+                                     onHit 失敗/NOT_FAIL；live/RL 永遠 0） */
 } SideState;
 
 _Static_assert(sizeof(SideState) == 16, "SideState must be 16 bytes");
@@ -189,7 +194,8 @@ typedef struct {
     uint8_t    reserved;           /* bit0: replace_pending（M3d-2 複驗 N1——
                                       battle_replace_apply 成功時設位、commit
                                       消耗清除；commit 無 pending → -5 不動狀態）；
-                                      其餘位元保留 */
+                                      bits1..4: battle_replace_apply 已套用替換槽
+                                      mask（side*2+slot；commit 清除）；其餘保留 */
 } BattleState;
 
 _Static_assert(sizeof(BattleState) <= 2048, "BattleState must stay cache-friendly (<= 2 KB)");

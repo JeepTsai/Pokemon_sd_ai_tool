@@ -2728,6 +2728,48 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         !will_act_after) {
         return;
     }
+    /* --- Ally Switch onPrepareHit（vendor data/moves.ts allyswitch）---
+     * onPrepareHit: addVolatile('allyswitch')；首次 onStart counter=3；
+     * 連續使用（volatile 尚在）onRestart：randomChance(1, counter)，失敗刪除
+     * volatile 並使招式失敗（無 hit steps）；成功且 counter<729 → counter*=3、
+     * duration 重設 2。counter 以 thrash_charge_info bits5..7 存指數 e（1..6）。 */
+    if (mv->move_id == MOVE_ALLYSWITCH) {
+        static const uint32_t ALLY_POW3[7] = {1u, 3u, 9u, 27u, 81u, 243u, 729u};
+        /* SideState.reserved[0] bits0..1（replay resync 用；live/RL 恆 0）：
+         * 0=正常 RNG、1=強制 PrepareHit 失敗（刪 volatile）、2=強制 PrepareHit
+         * 成功、3=強制 PrepareHit 成功但 onHit 失敗（NOT_FAIL、保留 volatile）。
+         * mode1/2 於此消費清除；mode3 留待 phase C onHit 消費。 */
+        uint8_t* sres = &s->sides[act->side].reserved[0];
+        const int oc = (int)(*sres & 0x03u);
+        if (oc == 1 || oc == 2) {
+            *sres = (uint8_t)(*sres & ~0x03u);
+        }
+        int e = (int)((attacker->vol.thrash_charge_info >> 5) & 0x07u);
+        if (oc == 1) {   /* replay 強制失敗：onRestart randomChance fail → 刪 volatile */
+            attacker->volatile_flags &= ~(VOL_ALLY_SWITCH |
+                                          VOL_ALLY_SWITCH_FRESH);
+            attacker->vol.thrash_charge_info &= (uint8_t)0x1Fu;
+            return;
+        }
+        if ((attacker->volatile_flags & VOL_ALLY_SWITCH) != 0u) {
+            if (e < 1 || e > 6) e = 1;   /* 正常路徑不可達；fallback counter=3（N7） */
+            if (oc != 2 && oc != 3) {
+                if (pr_random(s, ALLY_POW3[e]) != 0u) {   /* randomChance(1, counter) 失敗 */
+                    attacker->volatile_flags &= ~(VOL_ALLY_SWITCH |
+                                                  VOL_ALLY_SWITCH_FRESH);
+                    attacker->vol.thrash_charge_info &= (uint8_t)0x1Fu;
+                    return;
+                }
+            }
+            if (e < 6) e++;                          /* counter < 729 → *=3 */
+        } else {
+            e = 1;                                   /* onStart: counter=3 */
+            attacker->volatile_flags |= VOL_ALLY_SWITCH;
+        }
+        attacker->volatile_flags |= VOL_ALLY_SWITCH_FRESH;  /* duration=2 */
+        attacker->vol.thrash_charge_info = (uint8_t)(
+            (attacker->vol.thrash_charge_info & 0x1Fu) | (uint8_t)(e << 5));
+    }
 
     /* --- hitStepTryHitEvent → hitStepTypeImmunity → hitStepTryImmunity →
      * hitStepAccuracy：四階段逐目標（複驗員 B2：引擎各 step 皆「先跑完全部
@@ -3274,6 +3316,49 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     s, db, attacker, act->side, (int)act->slot,
                     target, t_side,
                     (const int32_t (*)[2])speed_cache);
+            } else if (mv->move_id == MOVE_ALLYSWITCH) {
+                /* Ally Switch.onHit（vendor data/moves.ts allyswitch）：
+                 * 己方另一槽須存在且未瀕死，否則 -fail（NOT_FAIL，不換位）。
+                 * 成功 → swapPosition(this, newPosition='[from] move: Ally Switch')：
+                 * active_slots[side][0/1] 立即互換；執行後續動作以個體 team_idx
+                 * 查位置，故同步更新佇列中同側 TA_MOVE 的 slot；speed_cache
+                 * 槽位速度一併交換（重導向/殘留排序以現場位置索引）。 */
+                const int a_side = (int)act->side;
+                const int other = 1 - (int)act->slot;
+                const int8_t oti = s->active_slots[a_side][other];
+                uint8_t* sres_hit = &s->sides[a_side].reserved[0];
+                const int oc_hit = (int)(*sres_hit & 0x03u);
+                if (oc_hit == 3) {
+                    *sres_hit = (uint8_t)(*sres_hit & ~0x03u);
+                }
+                const int ally_invalid =
+                    (oti < 0 || s->mons[a_side][oti].hp == 0u ||
+                     (s->mons[a_side][oti].volatile_flags & MON_PERM_FAINTED) != 0u);
+                if (oc_hit == 3 || ally_invalid) {
+                    /* vendor onHit 失敗回 NOT_FAIL（''）→ combineResults 使
+                     * damage[i]=0（非 false）：不換位、保留 volatile，但 hit
+                     * loop 仍照常跑 inner Update ×2 + AfterMoveSecondary*
+                     * （複驗員 B1：不可落入 eff_ok=0／hit_failed 早退）。 */
+                } else {
+                    const int8_t t0 = s->active_slots[a_side][0];
+                    const int8_t t1 = s->active_slots[a_side][1];
+                    s->active_slots[a_side][0] = t1;
+                    s->active_slots[a_side][1] = t0;
+                    if (speed_cache != NULL) {
+                        const int32_t sp = speed_cache[a_side][0];
+                        speed_cache[a_side][0] = speed_cache[a_side][1];
+                        speed_cache[a_side][1] = sp;
+                    }
+                    if (q != NULL) {
+                        for (int qi = 0; qi < q->count; qi++) {
+                            TurnAction* qa = &q->list[qi];
+                            if (qa->side != (int8_t)a_side ||
+                                qa->kind != TA_MOVE) continue;
+                            if (qa->team_idx == t0) qa->slot = 1;
+                            else if (qa->team_idx == t1) qa->slot = 0;
+                        }
+                    }
+                }
             } else if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
             } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
@@ -3982,7 +4067,7 @@ static void residual_step(BattleState* s, const StaticDB* db,
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
-            if (n + 12 > RES_HANDLER_MAX) continue;   /* 邊界保護（B1；單 slot 最多 12 handler） */
+            if (n + 16 > RES_HANDLER_MAX) continue;   /* 邊界保護（B1/B2；單 slot 最多 16 handler） */
             const MonState* mon = &s->mons[side][ti];
             /* status handler（onResidual callback；order/subOrder 依 conditions.ts；
              * effectType 'Status' 無 effectTypeOrder 預設 → subOrder 0（N4）） */
@@ -4009,9 +4094,10 @@ static void residual_step(BattleState* s, const StaticDB* db,
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
             /* volatile handlers（duration 存在即收集；守住家族/endure/followme/
-             * ragepowder/flinch dur 1、stall dur 2；收集序 = volatile 建立序之
-             * 固定近似：守住家族 → endure → followme → ragepowder → flinch → stall；
-             * 同持有者多 handler 平局洗牌由排序結構處理） */
+             * ragepowder/flinch dur 1、helpinghand dur 1、allyswitch dur 2、
+             * stall dur 2；收集序 = volatile 建立序之固定近似：守住家族 →
+             * endure → followme → ragepowder → flinch → helpinghand →
+             * allyswitch → stall；同持有者多 handler 平局洗牌由排序結構處理） */
             if ((mon->volatile_flags & VOL_PROTECT_FAMILY) != 0u) {
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
@@ -4044,6 +4130,15 @@ static void residual_step(BattleState* s, const StaticDB* db,
             if ((mon->vol.protect_streak >> 4) != 0u) {   /* stall 剩餘回合 > 0 */
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
+            /* Ally Switch volatile（condition duration 2；fieldEvent Residual
+             * getKey='duration' 會收集 duration handler → 必須參與 speedSort
+             * 平局洗牌；否則同速時少 1 次 PRNG draw——複驗員 B2）。 */
+            if ((mon->volatile_flags & VOL_ALLY_SWITCH) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 0u; h[n].sub_order = 2u; h[n].kind = 9u;
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
@@ -4165,6 +4260,20 @@ static void residual_step(BattleState* s, const StaticDB* db,
                     mon->vol.protect_streak =
                         (uint8_t)((mon->vol.protect_streak & 0x07u) | (turns << 4));
                 }
+            }
+            continue;
+        }
+        if (rh->kind == 9u) {
+            /* Ally Switch volatile duration 2：使用當回合清 FRESH（2→1），
+             * 下一回合清 ACTIVE 與 counter（1→0，結束）。 */
+            MonState* am = &s->mons[rh->side][rh->slot];
+            if ((am->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if ((am->volatile_flags & VOL_ALLY_SWITCH) == 0u) continue;
+            if ((am->volatile_flags & VOL_ALLY_SWITCH_FRESH) != 0u) {
+                am->volatile_flags &= ~VOL_ALLY_SWITCH_FRESH;
+            } else {
+                am->volatile_flags &= ~VOL_ALLY_SWITCH;
+                am->vol.thrash_charge_info &= (uint8_t)0x1Fu;
             }
             continue;
         }
@@ -4664,8 +4773,19 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             }
             {
                 int before_move_abort = 0;
+                /* replay resync：log 顯示 Ally Switch 成功時，模擬 PRNG 的
+                 * sleep/frz/flinch/confusion/par 可能誤判中止；SideState
+                 * reserved[0] mode 2/3 僅略過 BeforeMove 中止判定（連帶略過
+                 * 回合倒數更新，屬 replay 近似）；PrepareHit 仍消費覆寫。 */
+                const int ally_oc =
+                    (int)(s->sides[act.side].reserved[0] & 0x03u);
+                const int ally_force_ok =
+                    (act.move_id == MOVE_ALLYSWITCH) &&
+                    (ally_oc == 2 || ally_oc == 3);
                 const uint8_t st_bits = mon->status & 0xF8u;
-                if (st_bits == 0u && (mon->status & STATUS_SLEEP_TURNS_MASK) != 0u) {
+                if (ally_force_ok) {
+                    /* skip RNG/status before-move abort checks (replay only) */
+                } else if (st_bits == 0u && (mon->status & STATUS_SLEEP_TURNS_MASK) != 0u) {
                     /* slp（無旗標 + 計數>0） */
                     uint8_t t = (uint8_t)(mon->status & STATUS_SLEEP_TURNS_MASK);
                     t--;
@@ -4702,6 +4822,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                         }
                     }
                 }
+                if (!ally_force_ok) {
                 if (!before_move_abort && (mon->volatile_flags & VOL_FLINCH) != 0u) {
                     /* flinch condition onBeforeMove（priority 8）：cant 中止；
                      * volatile 留待 residual 清除（duration 1）；onBeforeMove 內
@@ -4739,6 +4860,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 }
                 if (!before_move_abort && (mon->status & STATUS_PAR) != 0u) {
                     if (pr_random(s, 8u) < 1u) before_move_abort = 1;   /* 完全麻痹（1/8） */
+                }
                 }
                 if (before_move_abort) break;   /* 中止 → 尾段照常 */
             }

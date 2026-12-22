@@ -262,7 +262,9 @@ class TestParseLog(unittest.TestCase):
                          [("Ceruledge", "a"), ("Staraptor", "a"),
                           ("Ninetales", "b")])
         st = [m for m in moves if "Staraptor" in m["actor"]][0]
-        self.assertEqual((st["target_side"], st["target_pos"]), ("p1", "a"))
+        # Target slot index (targetLoc) is absolute; post-swap Close Combat
+        # targets slot b (where Ceruledge moved), not Ceruledge's pre-turn slot.
+        self.assertEqual((st["target_side"], st["target_pos"]), ("p1", "b"))
 
     def test_ots_game(self):
         p = pr.parse_log(OTS_LOG)

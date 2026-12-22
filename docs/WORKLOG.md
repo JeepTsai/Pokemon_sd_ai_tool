@@ -5,6 +5,28 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜C sim 原生 Ally Switch Swap＋重播管線配合（c-sim-verifier B1/B2 PASS、chunk5 434/434）
+
+- 背景：Step 0 審計 chunk5 前 434 場有 47 skips（44 場 Ally Switch，C 引擎無 Swap 語意）；本次補齊 C 引擎與重播管線，正式 checkpoint 仍維持 v41（尚未訓練 v47）。
+- **C 引擎（`sim/`）實作**：
+  - `ids.h`：新增 `VOL_ALLY_SWITCH` bit22、`VOL_ALLY_SWITCH_FRESH` bit23（原 reserved bits）；`state.h`：`thrash_charge_info` bits5..7 存 Ally Switch counter exponent，`SideState.reserved[0]` bits0..1 replay override 註解；`BattleState.reserved` 補回 replace mask 註解；struct 尺寸/ABI 不變（BattleState 1632）。
+  - `turn.c`：Ally Switch onPrepareHit（首次 counter=3、duration 2 不擲骰；連用 `randomChance(1,3^e)`，失敗清 volatile，成功 e++ 至 6=729）；phase C onHit 己方另一槽需存活，成功即時 swap `active_slots`/`speed_cache` 並依 team_idx 更新佇列同側 TA_MOVE slot；onHit 失敗走 Showdown `NOT_FAIL` 語意（不換位、保留 volatile、不落入 eff_fail 早退）；residual 加入 duration-only handler（kind=9，order 0/sub 2，參與 speedSort 平局洗牌）取代尾端獨立倒數 loop；replay 覆寫 modes 1/2/3（PrepareHit fail / force success / force success+onHit NOT_FAIL）置於 `SideState.reserved[0]`，BeforeMove 僅在 mode2/3 略過 RNG/status 中止判定。
+  - `parse_replay.py`：actor 仍以 pre_slot 回 pre-turn slot；target_pos 改保留 raw log slot index（targetLoc 絕對 slot，與 C 引擎 positions 一致）；`test_parse_replay.py` 期望更新。
+  - `replay_to_sim.py`：`_apply_turn_log_hp` 依 swap parity 把回合 HP events 映射到 final slot；`_ally_switch_override` 由 log swap / `-fail|...|move: Ally Switch` / plain fail 判 mode1/2/3，step 前設、step 後清 `SideState.reserved[0]`。
+  - `test_api.c`：新增 Ally Switch swap/queue/target、duration 2、replay modes、onHit ally KO NOT_FAIL、B1/B2 oracle PRNG（起始 words 43514/9542/40559/8561；B2 end 30954/58228/1566/4235；B1 end 54274/43667/37867/24894）→ test_api 135 PASS。
+- **c-sim-verifier 複驗**：第 1 輪抓 B1（onHit NOT_FAIL 少 2 次 Update/PRNG）、第 2 輪抓 B2（residual 漏收 allyswitch duration handler 少 1 draw），修正後第 3 輪 **PASS**（無 B 級；B1/B2 oracle PRNG 逐字一致）。
+- **驗證**：
+  - `cd sim && mingw32-make clean && mingw32-make test`：0 warning；staticdb **189 PASS**、damage **409/13056**、turn **12558**、multiturn **19678**、api **135**、encode **63**、rollout 指紋 **0x6A1B5E42**；`test-bindings` 26 PASS；`sanitize-trap` 全 PASS（MinGW 無 libasan，依規定 trap 模式）。
+  - Python：`test_parse_replay.py` 13 OK、`test_replay_to_sim.py` 20 OK、`test_build_bc_dataset.py` 6 OK。
+  - 重播回收：chunk5 前 434 場重建 `accepted 434/434`、samples **6072**（CTS 6072/OTS 0）、skipped **0**、reveal conflicts/overflow 0（原 387/434、5312、skipped 47）。
+  - bench_throughput 20k games：1T 9.4–11.3k、4T ~32–36k、8T ~57–58k games/s；agg_fnv `c192ac2` 不變。
+- **剩餘 N 級（非阻斷）**：N2 同側同回合多次 Ally Switch 僅記最後 mode；N3 Swap event handler（Healing Wish/Lunar Dance slotCondition 未來實作時補）；N4 同回合 pivot 後 swap 的 replacement slot parity 邊界；N7 fallback counter=3 正常不可達。
+- **待辦**：下一版 v47 使用 `bc_v2_synth_v47.npz`（corrected value `win=-1`）與凍結 chunk6 holdout；必要時再重建含 recovery 的 real BC 資料集。
+- **變更檔案**：`sim/include/ids.h`、`sim/include/state.h`、`sim/src/turn.c`、`sim/tests/test_api.c`、`data/scripts/parse_replay.py`、`data/scripts/replay_to_sim.py`、`data/scripts/test_parse_replay.py`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜Step 0：chunk6 凍結 holdout、C sim 拒收審計、合成資料 win/replay_turns 修正
 
 - **Chunk6 凍結 unseen holdout**：watcher 新下載但未進訓練的 replay = raw `00005` 第 434 行之後（66 筆）＋ `00006` 全 113 筆，共 179 場 → `data/datasets/bc_v2_chunk6_aux_sp.npz`（sha256 `C6A9CCEE444C691CB950EC7A2F54066204C92A691B8F8C2AA84C90C205859986`）。
