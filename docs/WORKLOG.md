@@ -15,7 +15,7 @@
 - 確認修正有效：parse_replay called move + Ally Switch swap mapping 解決 live mirror fail；fallback_choice_from_request 未倒 active 計數解決 invalid choice error_retry。
 - 目前正式 checkpoint：**v41**；v45 不升；無進行中的背景訓練／live 工作，定時 watcher/6h audit automations 照常運作。
 - **變更檔案**：`docs/WORKLOG.md`、`.okf/lessons-process.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`1987e16`（本批；backfill 於下一 commit）
 
 ---
 
