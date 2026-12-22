@@ -11,7 +11,7 @@
 - **Mask 同步 Mega**：`_mechanism_ally_target_mask` 新增 visible Mega ability trigger（species/forme/item megaStone mapping + side global team_mechanic_flags bit1 gate；單屬性 neutral t1；與 target-candidate features 同表，lethal 排除/immune ds 不計）；預期 mask 4,743 + visible Mega ~4 slots（精確值待 reviewer 核）；`test_target_candidate_mega_features` 新增 mask mega true / mega-used flag false 回歸。
 - **Gate**：固定 2×1,024 manifests vs v49a_e2 wr>0.5 & CI低>0.5；tactic matrix OTS/CTS≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 protect/status不降；template action≥.4795/target≥.4011；rare mech_target_recall>0 且 rare_action≥.4872；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe≤2×baseline；v5_fresh diagnostic。未達維持 v49a_e2。
 - **檔案/staging**：`training/bc/train_bc.py`（hash `21025b4a...`）、`test_train_bc_weighting.py`（hash `80b124c3...`）、`README.md`、`docs/DIAGNOSTICS.md §7.18`、local `kaggle_v54/*` + `kaggle_v54_code/*` + `kaggle_export_v54/*`；待 code-reviewer pre-flight PASS 後上傳 v54-code dataset 並啟動訓練。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`d0c0709`（本批；backfill 於下一 commit）
 
 ---
 
