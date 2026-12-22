@@ -5,11 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v52a 機制式 ally-trigger 加權結果：不升版，維持 v49a_e2（高 rating OTS v5_fresh 已累積）
+
+- **訓練**：Kaggle `jeeptsai/pokemon-vgc-v52-bc`（code v52-code 新 version；6 tests OK；唯一 `--target-mech-weight 3.0`，data v47 其餘同 v49a）；steps 593/1,186/1,779，val_loss 2.9529/2.9441/2.9442，val_ots .4144/.4176/.4172、val_cts .5405/.5442/.5438、target .4603/.4563/.4586；3 epoch-end ckpt 匯出 ONNX e0 sha `0116a424...`、e1 `a2d4d602...`、e2 `6f8b74a6...`（ckpt e2 `899a8c34...`）。
+- **固定 2×1,024 manifests vs official v49a_e2（tactical 兩側，修正後 mech.py 對雙方）**：e0 1020-1028-0=.4980 CI .4764.. .5197（OTS .4912/CTS .5049）；e1 1028-1019-1=.5022 CI .4806.. .5238（OTS .5010/CTS .5034）；e2 999-1049-0=.4878 CI .4662.. .5094（OTS .5078/CTS .4678）。全未達主 gate。e1 audit step_fail/retry=0、friendly_fire_dmg=3、ally_target 1617、protect 8839、guard 66、fake_out 1541；e0/e2 friendly_fire_dmg=4、step_fail/retry=0。
+- **Tactic matrix**：v49 20/16 → e0 20/15、e1 20/15、e2 20/16（e0/e1 CTS 退；e2 主 gate 仍敗）。
+- **Holdout v2**：v49 .5940/.5734/ally 42-111(pred 29)/.7262/.1765；e0 .5913/.5783/39-111(38)/.7248/.1781；e1 .5954/.5691/41-111(35)/.7254/.1769；e2 .5936/.5731/40-111(33)/.7267/.1765。e1 audit all .5954（OTS .3580/CTS .5964）vs v49 .5940（.3704/.5950）；Fake Out mismatch 224/559 vs 241/559。
+- **OTS v4**：v49 .4057/.5680/.6149/protect .192/status .225；e1 .4090/.5516/.6089/.189/.221（target/value/protect 降）；e0 .3973/.5663/.6074；e2 .4076/.5671/.6156。**CTS v4**：v49 .5981/.5846/.7252；e0 .5958/.5832；e1 .5997/.5788；e2 .5976/.5813（target 全降、pred_ally 8→10-12）。**v5_fresh**（prospective 19 replays/260 rows）：v49 .4397/.6453/.7538；e1 .4447/.6512/.7500；e2 .4397/.6512/.7538。
+- **Rare holdout v2**：v49 rare_action .4872/mech_target 0(n=5)；e1/e2 rare_action .4872、e0 .4359；**三者 mech_target 仍 0.0000**。**Template holdout**：v49 action .4795/target .4011；e0 .4489/.2923；e1 .4693/.2951；e2 .4761/.2923（target 崩 -10.6pp、action 退）。
+- **判定**：依事前 gate 不升 v52a、維持 v49a_e2；v52a 不部署（推論未上線，client_health live smoke 不適用；eval step_fail/retry=0、`test_mech.py` 6 tests OK）。mech.py lethal/WeakArmor bug fix 保留（tactic matrix baseline 仍 20/16）。根因：target head 缺顯式 target-candidate 機制特徵，loss 加權只放大 ally bias/synthetic shortcut；下一步需設計 target-candidate 機制特徵（type eff/trigger ability-item/HP lethal）之架構改動（另案 review）。
+- **高 rating OTS 累積**：v5_fresh 凍結 19 replays/260 rows（sha `7e56e4a8...`，與 train/舊 holdout 交集 0）；watch bo3 min-rating 1300 新下載 20 筆全 >=1300（6 >=1330 accepted）。後續持續定期 watch/prospective holdout。
+- **檔案**：`docs/DIAGNOSTICS.md §7.15`、`docs/WORKLOG.md`、`deploy/inference/mech.py`/`test_mech.py`；無訓練推論新程式變更留存。驗證：check_worklog/repo_guard PASS、rare eval/mech tests OK。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v52a 複審 PASS＋test_mech lethal 測試同步修正，啟動 v52 訓練
 
 - **複審**：code-reviewer 對 fa37c7d 與新版 staging 實測 **PASS**（B1 valid_move/clamp/sentinel、B2 eff>0/Weak Armor physical/lethal ds>=0.97 與 mask counts 4,743 total/4,300 train 均獨立驗證；gate/staging/asset shas 全對）。殘留非阻斷項：`deploy/inference/test_mech.py` 舊測試仍編碼 unit bug；已修正為非 lethal 30% HP 情境（benefit 1.2/ally_bonus>0）＋新增 10% HP truly lethal 情境（benefit 0/ally_bonus 0）；`python -m unittest deploy/inference/test_mech.py` 6 tests OK。
 - **推播**：v52a training kernel 已 push（`jeeptsai/pokemon-vgc-v52-bc`，code dataset `pokemon-sd-bc-v52-code` 新 version；data v47，唯一加 `--target-mech-weight 3.0`）；3 epoch-end ckpts 保留。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`a0925dd`（本批；backfill 於下一 commit）
 
 ---
 
