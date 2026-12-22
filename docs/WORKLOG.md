@@ -14,7 +14,7 @@
   - report：`C:\Users\jepk0\AppData\Local\Temp\opencode\audit_v41_live.md`。
 - 待辦：audit action_diff 部分可能因 mirror/request brought-4 差異，需逐場檢查 mirror_fail／force_switch 與 live error_retry 來源；v43 不升（過度換人）；v41 維持正式 checkpoint。
 - **變更檔案**：`data/scripts/audit_replays.py`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`6760d35`（本批；backfill 於下一 commit）
 
 ---
 
