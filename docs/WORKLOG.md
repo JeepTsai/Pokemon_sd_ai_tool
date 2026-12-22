@@ -5,13 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Gate protocol 修訂：4v4-only primary、6v6 降 diagnostic（v58a 評估前）
+
+- **使用者同意**：VGC 實際是 bring 4 / lead 2；6v6 非 live 格式且舊 6v6 證據曾受 side-swap bug 影響；v56a_e2 已通過 4v4 gate（.5264 CI .5047-.5479；4-seed .5203 CI .5050-.5355）與全部 guardrails 卻被 legacy 6v6（.5156 CI .4940-.5372）擋下。同意移除 6v6 硬 gate。
+- **新 protocol（v58a 及後續，尚未看 v58a 評估結果）**：primary = 4v4 live-aligned，對官方 v49a_e2 兩個固定 manifests（seeds 4242/9001、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`，每 seed 1,024 場合計 2,048），tactical 兩側，wr>0.5 且 Wilson CI 低界>0.5，報 OTS/CTS 與 per-archetype 不崩塌。**6v6 降為 diagnostic-only**（可跑但不擋升版）。所有 holdout/tactic matrix/template/rare/switch/audit guardrails 維持；switch 專項 holdout recall≥.21 & precision≥.45；任一 epoch 全過才升版；通過才 live。
+- **檔案**：`docs/DIAGNOSTICS.md §7.27`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v58a 單軸預註冊：context-aware switch threat features
 
 - **依據**：v57a switch-weight 1.5 過度換人（precision .401-.446、action/protect/status/template 全退）；live tactical batch voluntary switch=0。現有 switch_features 23 維缺 opponent active 可見招式對 candidate 的 incoming ds/lethal 與 candidate outgoing ds。
 - **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX 不變）＋ `--switch-threat-features`（zero-init `switch_threat_head` residual on switch logits，輸入 `[slot_out, ally_token, 10維 observable incoming/outgoing ds/lethal/safe features]`；無 switch loss weight；不改 gate/action/target/ONNX 介面；不需 species whitelist）。
 - **Gate**：strict dual 4v4 + 6v6 2×1,024 vs v49 均 wr>0.5 & Wilson CI 低界>0.5；全部 v57a guardrails 維持（tactic 20/16、holdout_v2 action≥.5940/target≥.5734、CTS v4 .5981/.5846、OTS v4 .4057/protect.192/status.225、OTS v5 .4397、template .4795/.4011、rare 不退）；switch 專項 recall≥.21 且 precision≥.45；任一 epoch 全過才升版，通過才 live。
 - **檔案**：`training/bc/train_bc.py`（`--switch-threat-features`、`_switch_threat_features`、partial init）、`training/bc/test_train_bc_weighting.py`（`test_switch_threat_features`）、`training/bc/README.md`、`docs/DIAGNOSTICS.md §7.27`。本地 py_compile OK；待 code-reviewer preflight PASS 後 staging/上雲。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`022c0ee`
 
 ---
 
