@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v50a `--target-ally-weight 2.5` 結果（不升版，維持 v49a_e2）＋CTS holdout v4
+
+- **v50a 訓練**：Kaggle `jeeptsai/pokemon-vgc-v50-bc`（code `pokemon-sd-bc-v50-code`；review FAIL B1 label_smoothing 測試已修，recheck PASS；train_bc sha `c47cff7e...`、test `09d69e11...`；3 epochs/1,779 steps，val_loss 2.9503→2.9406→2.9402；3 epoch-end ckpt 全匯出 `output_v50/v50a_e0/e1/e2.onnx`；export kernel 首次因 temp 檔 BOM 失敗，去 BOM 後重跑成功）。
+- **對 v49a_e2 2×1,024 manifests（tactical on 兩側）**：e0 1014-1034-0 = .4951（CI .4735.. .5167）、e1 1025-1023-0 = .5005（CI .4789.. .5221）、e2 1047-1000-1 = **.5115（CI .4898.. .5331；OTS .5049 / CTS .5181）**。最佳 e2 未達事前 gate（CI 下界 <0.5、對 v49a_e2 未顯著勝出）。
+- **e2 其他指標**：tactic matrix OTS 19/27（v49a_e2 20/27，退）、CTS 16/27（同）；holdout_v2 action .5948（同）、target .5719（v49 .5736）、ally_ok 52/106（v49 42）但 pred_ally_when_foe 68（v49 29）；OTS v3（低 rating diagnostic）ally_ok 10/13、pred_ally 39（v49 11）；CTS v4 action .5976（v49 .5981）、target .5773（v49 .5846）、ally_ok 12/26、pred_ally 17（v49 8）；rare holdout_v2 rare_action .4615（v49 .4872）、rare_target .0769（v49 0）、dmg_target 仍 0/18；audit step_fail/retry=0、friendly_fire_dmg=10。結論：weight 2.5 造成 ally 過度預測（precision 降、pred_ally_when_foe 2–3×），未解 rare damaging ally target，且 tactic OTS 退步 → **不升 v50a、維持 v49a_e2 official**；v50a_e2 ONNX sha `79398eb5...` 僅留作 ablation artifact。
+- **Rating 基準拆分（使用者補充）**：OTS top500 約 1330；高參考 >=1300；CTS 1500。`diag_model_errors.py` 已改 mode-specific `--min-rating-ots`(1300)/`--min-rating-cts`(1500) 與真實 bucket（`<1300 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700`），`audit_human_replays.py` 同步；`test_diag_model_errors.py` 2 OK。v3 OTS 114 replays 全部 <1300/unknown（0 個 >=1300），只能作低 rating diagnostic。
+- **新 CTS 高 rating holdout v4**：`data/datasets/bc_v2_cts_holdout_v4_aux_sp.npz`（raw chunk7 386 → accepted 376、4,876 rows 全 CTS、sha `0ec9c524ab63e01209effd55ade13d78d17f6f64dd94f167ec752fe3af066704`；與 train/舊 holdouts 交集 0）；CTS>=1500 選 3,122 rows/4,757 slots：action v41 .5888/v47 .6000/v49a_e2 .5981、target .5663/.5880/.5846、value .7175/.7268/.7252。近期 main 高 rating 下載 150 筆 showteam=0，新 high-OTS 仍缺，持續補抓。
+- **檔案/驗證**：`docs/DIAGNOSTICS.md §7.9/§7.10`、`data/scripts/diag_model_errors.py`、`audit_human_replays.py`、`test_diag_model_errors.py`、`training/bc/*`；`check_worklog.py`/`repo_guard`/eval tests 通過；無新推論程式碼變更。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜Rating 基準拆分（OTS top500 ~1330）、v50a review B1 修正
 
 - **使用者補充**：目前 OTS 約 1330 即進前 500；OTS >=1300 的 replay 是高參考價值資料，OTS/CTS 分數基準需拆開。
