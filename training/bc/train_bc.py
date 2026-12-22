@@ -159,6 +159,7 @@ class ModelConfig:
     move_target_head: bool = False
     target_cand_features: bool = False
     action_dmg_features: bool = False
+    switch_threat_features: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -509,6 +510,7 @@ def _load_target_cand_tables():
 
 TARGET_CAND_FEAT_DIM = 21
 ACTION_DMG_FEAT_DIM = 10
+SWITCH_THREAT_FEAT_DIM = 10
 
 
 def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
@@ -849,6 +851,19 @@ class EntityTransformerPolicy(nn.Module):
             )
         else:
             self.switch_scorer = None
+        if cfg.switch_threat_features:
+            if not cfg.pointer_head:
+                raise ValueError(
+                    "--switch-threat-features requires --pointer-head")
+            self.switch_threat_head = nn.Sequential(
+                nn.Linear(cfg.d_model * 2 + SWITCH_THREAT_FEAT_DIM, 64),
+                nn.GELU(),
+                nn.Linear(64, 1),
+            )
+            nn.init.zeros_(self.switch_threat_head[2].weight)
+            nn.init.zeros_(self.switch_threat_head[2].bias)
+        else:
+            self.switch_threat_head = None
         self.value_head = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_model),
             nn.GELU(),
@@ -971,6 +986,163 @@ class EntityTransformerPolicy(nn.Module):
             best_eff_f,
         ], dim=-1)
         return feat
+
+    def _switch_threat_features(self, mon_ids: torch.Tensor,
+                                raw_f: torch.Tensor) -> torch.Tensor:
+        """Observable switch candidate threat features [B,6,10].
+
+        For each team member (including bench): best stat-based incoming
+        damage fraction from each active foe's visible damaging moves, and
+        best outgoing damage fraction to each active foe; plus lethal flags,
+        best matchup difference, and safe-incoming indicator. Works in both
+        OTS (full moves) and CTS (visible/revealed moves only; zeros for
+        unknown). No species/team whitelist; uses only ids/floats + static
+        move/type tables.
+        """
+        b = mon_ids.shape[0]
+        ally_ids = mon_ids[:, :TEAM_SIZE, :]
+        ally_f = raw_f[:, :TEAM_SIZE, :]
+        foe_ids = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+        foe_f = raw_f[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+
+        def _stage(x):
+            bb = x.clamp(-6.0, 6.0)
+            neg_den = (2.0 - bb).clamp(min=0.5)
+            return torch.where(bb >= 0.0, (2.0 + bb) / 2.0, 2.0 / neg_den)
+
+        fmask = torch.stack(
+            [(foe_ids[:, :, 12] == 0), (foe_ids[:, :, 12] == 1)],
+            dim=1).float()                              # [B,2,6]
+        foe_tok = (foe_ids.float().unsqueeze(1)
+                   * fmask.unsqueeze(-1)).sum(dim=2).long()  # [B,2,17]
+        foe_act_f = (foe_f.unsqueeze(1)
+                     * fmask.unsqueeze(-1)).sum(dim=2)   # [B,2,28]
+        foe_present = ((foe_tok[:, :, 0] > 0)
+                       & (foe_act_f[:, :, 0] > 0))       # [B,2]
+        cand_present = ((ally_ids[:, :, 0] > 0)
+                        & (ally_f[:, :, 0] > 0)).float()  # [B,6]
+
+        # Candidate outgoing move metadata [B,6,4].
+        c_mid = ally_ids[:, :, 5:9].long().clamp(0, 1279)
+        c_raw_mt = self.move_type_buf[c_mid]
+        c_valid = (ally_ids[:, :, 5:9] > 0) & (
+            c_raw_mt < len(_TYPE_NAMES))
+        c_mt = c_raw_mt.clamp(0, len(_TYPE_NAMES) - 1)
+        c_num = self.move_num_buf[c_mid]                # [B,6,4,6]
+        c_dmg = (((c_num[..., 2] + c_num[..., 3]) > 0.0)
+                 & (c_num[..., 0] > 0.0) & c_valid)
+        c_phys = c_num[..., 2] > 0.5
+        c_bp = c_num[..., 0] * 250.0
+        c_hit = c_num[..., 5]
+        c_atk_phys = (ally_f[:, :, 3].unsqueeze(-1)
+                      * _stage(ally_f[:, :, 8]).unsqueeze(-1))
+        c_atk_spec = (ally_f[:, :, 5].unsqueeze(-1)
+                      * _stage(ally_f[:, :, 10]).unsqueeze(-1))
+        c_atk = torch.where(c_phys, c_atk_phys, c_atk_spec)
+        c_t0 = ally_ids[:, :, 15].clamp(0, 20).view(b, TEAM_SIZE, 1)
+        c_t1 = ally_ids[:, :, 16].clamp(0, 20).view(b, TEAM_SIZE, 1)
+        c_stab = torch.where((c_mt == c_t0) | (c_mt == c_t1),
+                             torch.full_like(c_bp, 1.5),
+                             torch.ones_like(c_bp))
+
+        # Outgoing best ds vs each active foe [B,6,2].
+        f_def_phys = foe_act_f[:, :, 4] * _stage(foe_act_f[:, :, 9])
+        f_def_spec = foe_act_f[:, :, 6] * _stage(foe_act_f[:, :, 11])
+        f_t0 = foe_tok[:, :, 15].clamp(0, 20).view(b, 1, 1, 2)
+        f_t1 = foe_tok[:, :, 16].clamp(0, 20).view(b, 1, 1, 2)
+        c_mte = c_mt.unsqueeze(-1)
+        eff_out = (self.type_chart_buf[f_t0, c_mte]
+                   * self.type_chart_buf[f_t1, c_mte])   # [B,6,4,2]
+        def_out = torch.where(
+            c_phys.unsqueeze(-1),
+            f_def_phys.view(b, 1, 1, 2),
+            f_def_spec.view(b, 1, 1, 2)).clamp(min=1.0)
+        out_dmg = ((22.0 * c_bp.unsqueeze(-1)
+                    * c_atk.unsqueeze(-1) / def_out) / 50.0 + 2.0) \
+            * c_stab.unsqueeze(-1) * eff_out
+        f_hp_eff = (foe_act_f[:, :, 0].view(b, 1, 1, 2)
+                    * foe_act_f[:, :, 1].view(b, 1, 1, 2)
+                    ).clamp(min=1.0)
+        frac_out = out_dmg / f_hp_eff
+        over_out = (frac_out - 1.0).clamp(min=0.0)
+        ds_out = c_hit.unsqueeze(-1) * (
+            frac_out.clamp(max=1.0)
+            + 0.25 * (frac_out >= 1.0).float()
+            - 0.10 * (over_out / (1.0 + over_out)))
+        valid_out = (c_dmg.unsqueeze(-1) & (eff_out > 0.0)
+                     & foe_present.view(b, 1, 1, 2)
+                     & (cand_present.view(b, TEAM_SIZE, 1, 1) > 0.5))
+        ds_out = torch.where(valid_out, ds_out, torch.zeros_like(ds_out))
+        best_out = ds_out.max(dim=2).values             # [B,6,2]
+
+        # Incoming best ds from active foe visible moves [B,6,2].
+        f_mid = foe_tok[:, :, 5:9].long().clamp(0, 1279)
+        f_raw_mt = self.move_type_buf[f_mid]
+        f_valid = (foe_tok[:, :, 5:9] > 0) & (
+            f_raw_mt < len(_TYPE_NAMES))
+        f_mt = f_raw_mt.clamp(0, len(_TYPE_NAMES) - 1)
+        f_num = self.move_num_buf[f_mid]                # [B,2,4,6]
+        f_dmg = (((f_num[..., 2] + f_num[..., 3]) > 0.0)
+                 & (f_num[..., 0] > 0.0) & f_valid)
+        f_phys = f_num[..., 2] > 0.5
+        f_bp = f_num[..., 0] * 250.0
+        f_hit = f_num[..., 5]
+        f_atk_phys = (foe_act_f[:, :, 3].unsqueeze(-1)
+                      * _stage(foe_act_f[:, :, 8]).unsqueeze(-1))
+        f_atk_spec = (foe_act_f[:, :, 5].unsqueeze(-1)
+                      * _stage(foe_act_f[:, :, 10]).unsqueeze(-1))
+        f_atk = torch.where(f_phys, f_atk_phys, f_atk_spec)
+        f_t0s = foe_tok[:, :, 15].clamp(0, 20).unsqueeze(-1)
+        f_t1s = foe_tok[:, :, 16].clamp(0, 20).unsqueeze(-1)
+        f_stab = torch.where((f_mt == f_t0s) | (f_mt == f_t1s),
+                             torch.full_like(f_bp, 1.5),
+                             torch.ones_like(f_bp))
+        c_t0e = ally_ids[:, :, 15].clamp(0, 20).view(
+            b, TEAM_SIZE, 1, 1)
+        c_t1e = ally_ids[:, :, 16].clamp(0, 20).view(
+            b, TEAM_SIZE, 1, 1)
+        f_mte = f_mt.view(b, 1, 2, 4)
+        eff_in = (self.type_chart_buf[c_t0e, f_mte]
+                  * self.type_chart_buf[c_t1e, f_mte])    # [B,6,2,4]
+        c_def_phys = (ally_f[:, :, 4] * _stage(ally_f[:, :, 9])
+                      ).view(b, TEAM_SIZE, 1, 1)
+        c_def_spec = (ally_f[:, :, 6] * _stage(ally_f[:, :, 11])
+                      ).view(b, TEAM_SIZE, 1, 1)
+        f_phys_e = f_phys.view(b, 1, 2, 4)
+        def_in = torch.where(f_phys_e, c_def_phys, c_def_spec).clamp(
+            min=1.0)
+        in_dmg = ((22.0 * f_bp.view(b, 1, 2, 4)
+                   * f_atk.view(b, 1, 2, 4) / def_in) / 50.0 + 2.0) \
+            * f_stab.view(b, 1, 2, 4) * eff_in
+        c_hp_eff = (ally_f[:, :, 0].view(b, TEAM_SIZE, 1, 1)
+                    * ally_f[:, :, 1].view(b, TEAM_SIZE, 1, 1)
+                    ).clamp(min=1.0)
+        frac_in = in_dmg / c_hp_eff
+        over_in = (frac_in - 1.0).clamp(min=0.0)
+        ds_in = f_hit.view(b, 1, 2, 4) * (
+            frac_in.clamp(max=1.0)
+            + 0.25 * (frac_in >= 1.0).float()
+            - 0.10 * (over_in / (1.0 + over_in)))
+        valid_in = (f_dmg.view(b, 1, 2, 4) & (eff_in > 0.0)
+                    & foe_present.view(b, 1, 2, 1)
+                    & (cand_present.view(b, TEAM_SIZE, 1, 1) > 0.5))
+        ds_in = torch.where(valid_in, ds_in, torch.zeros_like(ds_in))
+        best_in = ds_in.max(dim=-1).values              # [B,6,2]
+
+        lethal_in = (best_in >= 0.97).float()
+        lethal_out = (best_out >= 0.97).float()
+        in_max = best_in.max(dim=-1).values
+        out_max = best_out.max(dim=-1).values
+        safe_in = ((in_max <= 0.25) & (cand_present > 0.5)).float()
+        feats = torch.stack([
+            best_in[..., 0], best_in[..., 1],
+            lethal_in[..., 0], lethal_in[..., 1],
+            best_out[..., 0], best_out[..., 1],
+            lethal_out[..., 0], lethal_out[..., 1],
+            (out_max - in_max).clamp(-1.0, 1.0),
+            safe_in,
+        ], dim=-1)
+        return feats * cand_present.view(b, TEAM_SIZE, 1)
 
     def _target_candidate_features(self, ids_l: torch.Tensor,
                                    floats_raw: torch.Tensor,
@@ -1519,6 +1691,17 @@ class EntityTransformerPolicy(nn.Module):
                     sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
                 switch_logits = torch.einsum(
                     "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
+            if self.switch_threat_head is not None:
+                st_feat = self._switch_threat_features(
+                    mon_ids, raw_f)                     # [B,6,10]
+                st_ctx = torch.cat([
+                    slot_out.unsqueeze(2).expand(
+                        -1, -1, TEAM_SIZE, -1),
+                    ally_tokens.unsqueeze(1).expand(-1, 2, -1, -1),
+                    st_feat.unsqueeze(1).expand(-1, 2, -1, -1),
+                ], dim=-1)
+                switch_logits = switch_logits + self.switch_threat_head(
+                    st_ctx).squeeze(-1)
             gate_logit = None
             if self.gate_head is not None:
                 # 因子化 switch gate：10-way softmax 中給 switch 族一個
@@ -2594,7 +2777,8 @@ def train(args: argparse.Namespace) -> int:
         mega_action_head=args.mega_action_head,
         move_target_head=args.move_target_head,
         target_cand_features=args.target_cand_features,
-        action_dmg_features=args.action_dmg_features)
+        action_dmg_features=args.action_dmg_features,
+        switch_threat_features=args.switch_threat_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -2620,7 +2804,8 @@ def train(args: argparse.Namespace) -> int:
         _diff_keys = {k for k in _cur_cfg_d
                       if _init_cfg_d.get(k) != _cur_cfg_d[k]}
         _optional_partial = {"mega_action_head", "move_target_head",
-                             "target_cand_features", "action_dmg_features"}
+                             "target_cand_features", "action_dmg_features",
+                             "switch_threat_features"}
         if _diff_keys and _diff_keys <= _optional_partial:
             # 允許從舊 checkpoint 初始化新增 head（mega_action / move_target
             # / target_cand_features）：共用權重載入，新模組權重保留初始化。
@@ -2631,7 +2816,8 @@ def train(args: argparse.Namespace) -> int:
                                      "mega_action_bias",
                                      "move_target_head.",
                                      "target_cand_head.",
-                                     "action_dmg_head."))]
+                                     "action_dmg_head.",
+                                     "switch_threat_head."))]
             if _res.unexpected_keys or _bad_missing:
                 raise ValueError(
                     "init_from partial load 失敗："
@@ -2656,7 +2842,8 @@ def train(args: argparse.Namespace) -> int:
         _ref_d = dataclasses.asdict(_ref_mcfg)
         _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
         if _diff_ref - {"mega_action_head", "move_target_head",
-                        "target_cand_features", "action_dmg_features"}:
+                        "target_cand_features", "action_dmg_features",
+                        "switch_threat_features"}:
             raise ValueError(
                 "ref_ckpt model_config 與目前 args 不一致："
                 f"diff={_diff_ref}")
@@ -3100,6 +3287,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                          "（attacker/defender stats+boosts+HP+type 推估 ds/"
                          "lethal/免疫，OTS/CTS 都有效，不依賴 CTS 全零的 "
                          "move_damage）；需 --pointer-head --move-features")
+    ap.add_argument("--switch-threat-features",
+                    action=argparse.BooleanOptionalAction, default=False,
+                    help="switch head 加 observable context 威脅特徵"
+                         "（每個 candidate 對 active foe 的 incoming/outgoing "
+                         "ds/lethal/safe 10 維；含 CTS visible moves fallback）；"
+                         "zero-init residual switch_threat_head；需 --pointer-head")
     ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"

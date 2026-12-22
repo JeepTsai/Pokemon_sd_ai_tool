@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v58a 單軸預註冊：context-aware switch threat features
+
+- **依據**：v57a switch-weight 1.5 過度換人（precision .401-.446、action/protect/status/template 全退）；live tactical batch voluntary switch=0。現有 switch_features 23 維缺 opponent active 可見招式對 candidate 的 incoming ds/lethal 與 candidate outgoing ds。
+- **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX 不變）＋ `--switch-threat-features`（zero-init `switch_threat_head` residual on switch logits，輸入 `[slot_out, ally_token, 10維 observable incoming/outgoing ds/lethal/safe features]`；無 switch loss weight；不改 gate/action/target/ONNX 介面；不需 species whitelist）。
+- **Gate**：strict dual 4v4 + 6v6 2×1,024 vs v49 均 wr>0.5 & Wilson CI 低界>0.5；全部 v57a guardrails 維持（tactic 20/16、holdout_v2 action≥.5940/target≥.5734、CTS v4 .5981/.5846、OTS v4 .4057/protect.192/status.225、OTS v5 .4397、template .4795/.4011、rare 不退）；switch 專項 recall≥.21 且 precision≥.45；任一 epoch 全過才升版，通過才 live。
+- **檔案**：`training/bc/train_bc.py`（`--switch-threat-features`、`_switch_threat_features`、partial init）、`training/bc/test_train_bc_weighting.py`（`test_switch_threat_features`）、`training/bc/README.md`、`docs/DIAGNOSTICS.md §7.27`。本地 py_compile OK；待 code-reviewer preflight PASS 後 staging/上雲。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v57a switch loss weight 1.5 結果：guardrails 退步，reject（維持 v49a_e2）
 
 - **訓練/匯出**：code-reviewer PASS；`pokemon-vgc-v57-bc` v1 COMPLETE（v47 data、8 tests OK、唯一改動 `--switch-weight 1.5`）；val `sw_rec` .321/.293/.307、`sw_pre` .404/.435/.408、val action .5065/.5122/.5101（val_loss 為加權後不可與 v56a 比）；ckpt hashes `b19be8fb...`/`96e62692...`/`66fb4eeb...`；ONNX e0 `962e954d...`、e1 `30d8f6da...`、e2 `13fca9a7...`。

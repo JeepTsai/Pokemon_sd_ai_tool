@@ -391,6 +391,73 @@ else:
                 m_batch, tv, tsd, tsl, ismv, msl)
             self.assertFalse(bool(m1[0, 0]))
 
+        def test_switch_threat_features(self):
+            mcfg = train_bc.ModelConfig(
+                d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,
+                mode_embed=True, pointer_head=True, move_features=True,
+                switch_features=True, switch_threat_features=True)
+            model = train_bc.EntityTransformerPolicy(mcfg)
+            ids = torch.zeros(1, train_bc.OBS_ID_DIM, dtype=torch.long)
+            floats = torch.zeros(1, train_bc.OBS_FLOAT_DIM,
+                                 dtype=torch.float32)
+            elec = int(torch.nonzero(
+                (model.move_type_buf == 3)
+                & (model.move_num_buf[:, 0] > 0)
+                & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
+            # Team member 1: Water, very low HP -> Electric hit lethal.
+            ids[0, 1 * 17 + 0] = 25
+            ids[0, 1 * 17 + 15] = 2
+            ids[0, 1 * 17 + 16] = 19
+            floats[0, 1 * 28 + 0] = 0.05
+            floats[0, 1 * 28 + 1] = 100.0
+            floats[0, 1 * 28 + 4] = 50.0
+            floats[0, 1 * 28 + 6] = 50.0
+            # Team member 2: Ground, full HP -> immune to Electric, safe.
+            ids[0, 2 * 17 + 0] = 25
+            ids[0, 2 * 17 + 15] = 8
+            ids[0, 2 * 17 + 16] = 19
+            floats[0, 2 * 28 + 0] = 1.0
+            floats[0, 2 * 28 + 1] = 100.0
+            floats[0, 2 * 28 + 4] = 50.0
+            floats[0, 2 * 28 + 6] = 50.0
+            # Active foe slot0 (team index 6), Electric attacker with move.
+            fb = train_bc.TEAM_SIZE * train_bc.OBS_MON_FLOATS
+            ib = train_bc.TEAM_SIZE * train_bc.OBS_MON_IDS
+            ids[0, ib + 0 * 17 + 0] = 134
+            ids[0, ib + 0 * 17 + 12] = 0
+            ids[0, ib + 0 * 17 + 15] = 3
+            ids[0, ib + 0 * 17 + 16] = 19
+            ids[0, ib + 0 * 17 + 5] = elec
+            floats[0, fb + 0 * 28 + 0] = 1.0
+            floats[0, fb + 0 * 28 + 1] = 100.0
+            floats[0, fb + 0 * 28 + 3] = 200.0
+            floats[0, fb + 0 * 28 + 5] = 200.0
+            mon_ids = ids[:, :train_bc.NUM_MONS
+                          * train_bc.OBS_MON_IDS].reshape(
+                1, train_bc.NUM_MONS, train_bc.OBS_MON_IDS)
+            raw_f = floats.view(1, train_bc.NUM_MONS,
+                                train_bc.OBS_MON_FLOATS)
+            feats = model._switch_threat_features(mon_ids, raw_f)
+            self.assertEqual(
+                tuple(feats.shape),
+                (1, 6, train_bc.SWITCH_THREAT_FEAT_DIM))
+            self.assertGreater(float(feats[0, 1, 0]), 0.9)   # Water fragile
+            self.assertEqual(float(feats[0, 1, 2]), 1.0)     # lethal in
+            self.assertEqual(float(feats[0, 1, 9]), 0.0)     # not safe
+            self.assertEqual(float(feats[0, 2, 0]), 0.0)     # Ground immune
+            self.assertEqual(float(feats[0, 2, 2]), 0.0)
+            self.assertEqual(float(feats[0, 2, 9]), 1.0)     # safe
+            self.assertEqual(float(feats[0, 0, 0]), 0.0)     # empty slot
+            self.assertEqual(int(torch.count_nonzero(
+                model.switch_threat_head[2].weight)), 0)
+            self.assertEqual(int(torch.count_nonzero(
+                model.switch_threat_head[2].bias)), 0)
+            out = model(ids, floats,
+                        is_ots=torch.zeros(1, dtype=torch.long),
+                        move_damage=torch.zeros(1, 2, 4, 2, 5))
+            self.assertEqual(tuple(out["action"].shape), (1, 2, 10))
+            self.assertTrue(torch.isfinite(out["action"]).all())
+
         def test_action_dmg_features(self):
             mcfg = train_bc.ModelConfig(
                 d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,
