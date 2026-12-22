@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v56a_e2 live 第一批 1W–7L、client recharge bug 修正
+
+- **Live 第一批（8 場，teams [154,344,195,368] ×2，帳號 MDBotVGC）**：**1W–7L–0**（team154 0-2、344 0-2、195 0-2、368 1-1）。Battle rating 1091→1000；最後一勝後 profile **elo=1040**（起點 1090.54，-50.5）、rpr=1301.03（起點 1310.55，W49/L103）。事前評分口徑更正：Showdown 顯示/battle rating 是 **elo**；Top-500 floor 是 #500 **elo=1540.19**（非 rpr 1657.19），防守線 1490.19、fail 線 1440.19；@1090 離線仍差 ~450。8 場樣本小但方向向下。
+- **Client health**：mirror_fail=0；但 1 場 team344 Hyper Beam recharge 回合 request 只有 locked pseudo-move `{move:"Recharge",id:"recharge"}`，無 target 且不在 moves.csv，fallback 送 `move recharge` → `[Invalid choice] Can't move: recharge needs a target` → `/choose default`（error_retry=1/default=1）；另 2 場 opponent 先 reject open team sheets，server `|error|An opponent has already rejected open team sheets.`（外部 protocol，非 action fallback）。決策來源 heuristic=8/model=54/force_switch=14/fallback_req=1/default=1；audit flags action_diff=45, force_switch=14, mega_diff=7, target_suboptimal=2, error_retry=1。
+- **修正**：`deploy/showdown/agent.py` fallback 對 request 無 `target` 的偽/鎖定招（recharge 或已知 move 的 dex target 屬 choosable）補 ` 1`；新增 test 覆蓋 `move recharge 1`；`test_showdown_client.py` 19 tests OK（commit pending）。已更新 `docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`（elo vs rpr 口徑、recharge/locked move、OTS reject 記帳分開、live 8 場負向）。
+- **決策/下一步**：official 維持 v49a_e2；因 client health 未全乾淨且 rating 向下，暫停 live 續打；待使用者決定是否修好後續打更大 batch，或先停 live 回 offline 分析敗因/改進 policy。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v56a_e2 Live 分數線驗證啟動（非 official）
 
 - **使用者選擇**：先對 v56a_e2 做 live 天梯分數線站穩驗證；official 維持 v49a_e2。
@@ -12,7 +22,7 @@
 - **第一批**：teams [154,344,195,368] ×2 場 = 8 場，v56a_e2 ONNX、預設 obs_blend/tactical、**不用 --team-order** 走 live 4 帶 2 heuristic preview；輸出 `data/raw/showdown_live/live_v56a_e2_multiteam.jsonl`（gitignored），logs `live_v56a_e2_multiteam_*.log`。背景 shell ID `sh_29e9aadc8001OF3jDWxiTauq1e`。
 - **判準**：先看 client_health 全乾淨與 rating 方向；正常續打至 50+ 場；達 T 後 30–50 場維持 ≥T-50（最好 ≥T）、無連續 20 場破防守線；100 場仍低於 T-100 或回撤>100 且輸低分對手則 rollback/audit。8 場不宣稱成功。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.25`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ae7b6ce`
 
 ---
 

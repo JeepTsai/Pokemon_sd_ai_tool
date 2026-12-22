@@ -279,7 +279,15 @@ def fallback_choice_from_request(agent, request: dict):
             parts.append("pass")
             continue
         _sc, mid_txt, tgt = pick
-        if tgt in SHOWDOWN_CHOOSABLE_TARGETS:
+        mid_id = names.move_by_id.get(mid_txt)
+        tgt_cls = tgt if tgt else (
+            tables.move_target.get(mid_id, "") if mid_id is not None else "")
+        # Locked/recharge requests may omit `target` (e.g. pseudo-move
+        # "Recharge"); targetless Showdown moves with a choosable dex target
+        # still require a target location in `/choose`.
+        if tgt_cls in SHOWDOWN_CHOOSABLE_TARGETS or (
+                not tgt and (mid_id is None
+                             or tgt_cls in SHOWDOWN_CHOOSABLE_TARGETS)):
             parts.append(f"move {mid_txt} 1")
         else:
             parts.append(f"move {mid_txt}")

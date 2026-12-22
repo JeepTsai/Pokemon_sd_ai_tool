@@ -495,6 +495,22 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertEqual(fallback_choice_from_request(agent, req2),
                          "move leafstorm 1")
 
+    def test_fallback_recharge_pseudo_move_gets_target(self):
+        agent = self._agent(FakePolicy(), team_order=None)
+        req = {
+            "active": [
+                {"moves": [{"move": "Recharge", "id": "recharge",
+                            "pp": 1, "maxpp": 1}]},
+                {"moves": [{"move": "Heat Wave", "id": "heatwave",
+                            "pp": 10, "target": "allAdjacentFoes"}]},
+            ],
+            "side": {"id": "p1", "pokemon": []},
+        }
+        ch = fallback_choice_from_request(agent, req)
+        self.assertIsNotNone(ch)
+        self.assertIn("move recharge 1", ch)
+        self.assertIn("move heatwave", ch)
+
     def test_single_mega_suffix_never_duplicated(self):
         mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-1",
                                  self._base_lines())
