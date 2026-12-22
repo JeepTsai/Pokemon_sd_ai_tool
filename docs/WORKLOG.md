@@ -5,6 +5,21 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜避免 Parting Shot 擋招情境學成「只會換人不進攻」
+
+- 使用者指出風險：若把「對手 Good as Gold／Soundproof 擋 Parting Shot」的合成資料一律 label 成換人，模型可能學成遇到擋 Parting Shot 就不進攻、只會換人。
+- 修正：
+  - `gen_tactic_dataset.py`：`gen_parting_shot_blocked_switch` 改為 `gen_parting_shot_blocked_response`：
+    - 對手擋 Parting Shot 時，約 50% 高 HP（70–100%）label 用**攻擊招式打對手**；約 50% 低 HP（20–40%）label **直接換人**；兩者都不用 Parting Shot（不浪費回合打無效目標）。
+    - 不再固定 label 換人；避免 over-switch bias。
+  - `tactic_matrix.py`：`parting_shot_blocked_switch` 改為 `parting_shot_blocked_response`：pass 條件為 **攻擊對手 或 換人**（拒絕 Parting Shot 打擋招對手／打隊友），不再要求必須換人。
+  - 保留 `parting_shot_normal_foe`（正常打對手）與 `parting_shot_perish_ally`（滅歌特殊情況打隊友）。
+- 測試：v41 在此 scenario PASS（Fake Out→foe1）；v44 FAIL（Parting Shot→foe1 被擋）；下一步 v46 用修正後 synth 訓練。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正 Parting Shot 對免疫對手：直接換人，不要硬點隊友
 
 - 使用者再澄清：對手有 Soundproof／Good as Gold 時，若非必要最後下場，直接換人就好，不需要 Parting Shot 打隊友；Parting Shot→ally 只保留滅歌／必要 forced-pivot 等特殊情況。

@@ -909,12 +909,12 @@ def gen_parting_shot_perish_ally():
     return our, opp, acts, mutate, 1.2, "parting_shot_perish_ally"
 
 
-def gen_parting_shot_blocked_switch():
-    """Foes block status/sound (Good as Gold / Soundproof): just switch out.
+def gen_parting_shot_blocked_response():
+    """Foes block Parting Shot (Good as Gold / Soundproof): either attack or
+    switch depending on HP/state -- do NOT waste Parting Shot on ally/foe and
+    do NOT force a switch when attacking is fine.
 
-    Do NOT waste Parting Shot on an ally; user clarified that ally-target
-    Parting Shot is only for Perish Song / forced-pivot special cases, not
-    merely because foes are immune.
+    High HP -> label a damaging move at a foe; low HP -> label direct switch.
     """
     user_slot = int(rng.integers(0, 2))
     partner_slot = 1 - user_slot
@@ -923,9 +923,33 @@ def gen_parting_shot_blocked_switch():
     partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
     while partner_sp == user_sp:
         partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    user_moves = _random_moveset(required=[tm.MV_ID["parting shot"]])
+    # Ensure at least one damaging explicit-target move for the attack case.
+    dmg_choices = []
+    for ms, mid in enumerate(user_moves):
+        info = MOVE_META.get(int(mid))
+        if (info and info["target"] in ("normal", "any", "alladjacentfoes")
+                and info["cat"] != "status" and info["bp"] > 0
+                and int(mid) != tm.MV_ID["parting shot"]):
+            dmg_choices.append((ms, int(mid)))
+    if not dmg_choices:
+        # replace last non-Parting-Shot slot with a random damaging move
+        cand = [m for m in STANDARD_MOVES
+                if MOVE_META.get(m, {}).get("cat") != "status"
+                and MOVE_META.get(m, {}).get("bp", 0) > 0
+                and MOVE_META.get(m, {}).get("target") in ("normal", "any",
+                                                            "alladjacentfoes")]
+        if cand:
+            rep = int(cand[int(rng.integers(0, len(cand)))])
+            for ms in range(3, -1, -1):
+                if int(user_moves[ms]) != tm.MV_ID["parting shot"]:
+                    user_moves[ms] = rep
+                    break
+            dmg_choices = [(ms, rep)
+                           for ms, mid in enumerate(user_moves)
+                           if int(mid) == rep]
     active = [None, None]
-    active[user_slot] = _mk_mon(
-        user_sp, _random_moveset(required=[tm.MV_ID["parting shot"]]))
+    active[user_slot] = _mk_mon(user_sp, user_moves)
     active[partner_slot] = _mk_mon(partner_sp, _random_moveset())
     our = _fill_team(active, rng)
     opp_mons = [
@@ -934,10 +958,37 @@ def gen_parting_shot_blocked_switch():
     ]
     rng.shuffle(opp_mons)
     opp = _fill_team(opp_mons, rng)
-    bench_idx = 2 + int(rng.integers(0, 4))
+    do_switch = rng.random() < 0.5
     acts = [_pass(), _pass()]
-    acts[user_slot] = _switch_action(bench_idx)
-    return our, opp, acts, None, 1.2, "parting_shot_blocked_switch"
+    if do_switch:
+        bench_idx = 2 + int(rng.integers(0, 4))
+        acts[user_slot] = _switch_action(bench_idx)
+        hp_frac = 0.20 + 0.20 * float(rng.random())
+        desc = "parting_shot_blocked_switch_lowhp"
+    else:
+        if not dmg_choices:
+            bench_idx = 2 + int(rng.integers(0, 4))
+            acts[user_slot] = _switch_action(bench_idx)
+            hp_frac = 0.30 + 0.15 * float(rng.random())
+            desc = "parting_shot_blocked_switch_fallback"
+        else:
+            ms, mid = dmg_choices[int(rng.integers(0, len(dmg_choices)))]
+            info = MOVE_META.get(mid, {})
+            if info.get("target") in ("normal", "any"):
+                acts[user_slot] = _move_action(
+                    our, user_slot, mid,
+                    target_side=1, target_slot=int(rng.integers(0, 2)))
+            else:
+                acts[user_slot] = _move_action(our, user_slot, mid)
+            hp_frac = 0.70 + 0.30 * float(rng.random())
+            desc = "parting_shot_blocked_attack"
+
+    def mutate(st):
+        ti = int(st.active_slots[0][user_slot])
+        mon = st.mons[0][ti]
+        mon.hp = max(1, int(mon.max_hp * hp_frac))
+
+    return our, opp, acts, mutate, 1.0, desc
 
 
 def gen_protect_stall_tr():
@@ -976,7 +1027,7 @@ TEMPLATES = [
     ("fakeout_target", gen_fakeout_target),
     ("double_fakeout", gen_double_fakeout),
     ("protect_stall_tr", gen_protect_stall_tr),
-    ("parting_shot_blocked_switch", gen_parting_shot_blocked_switch),
+    ("parting_shot_blocked_response", gen_parting_shot_blocked_response),
     ("parting_shot_perish_ally", gen_parting_shot_perish_ally),
     ("parting_shot_foe", gen_parting_shot_foe),
 ]
