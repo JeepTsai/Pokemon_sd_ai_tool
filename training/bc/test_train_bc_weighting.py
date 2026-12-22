@@ -206,6 +206,67 @@ else:
                 s1["target_loss_sum"] / s1["target_n"], exp1, places=5)
             self.assertNotAlmostEqual(exp0, exp1, places=4)
 
+        def test_target_mech_weight(self):
+            batch = self._batch()
+            ids = batch["ids"]
+            # Realistic ally active tokens: reset active positions then set
+            # token 0 active slot 0, token 1 active slot 1 (both rows).
+            for m in range(6):
+                ids[:, m * 17 + 12] = -1
+            ids[:, 0 * 17 + 12] = 0
+            ids[:, 1 * 17 + 12] = 1
+            ids[:, 0 * 17 + 0] = 25
+            ids[:, 1 * 17 + 0] = 25
+            t = train_bc._mechanism_tensors(ids.device)
+            meta = train_bc._load_mechanism_meta()
+            water_id = int(torch.nonzero(
+                (t["move_type"] == 2) & t["move_dmg"])[0, 0].item())
+            storm_id = int(meta["ability_ids"]["storm drain"])
+            # Attacker slot1's move slot1 is Water vs ally target token1.
+            ids[:, 1 * 17 + 5 + 1] = water_id
+            ids[:, 1 * 17 + 2] = storm_id
+            model = _DummyModel(1.0)
+            t0 = train_bc.TrainConfig(target_mech_weight=1.0)
+            t1 = train_bc.TrainConfig(target_mech_weight=2.5)
+            _, s0 = train_bc.compute_loss_and_stats(model, batch, t0)
+            _, s1 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertEqual(int(s1["target_mech_n"]), 1)
+            # One positive mechanism ally slot (row0 slot1): weight 2.5.
+            tgt = model.out["target"]
+            move_slot = batch["action_move_slot"].long()
+            tgt_side = batch["action_target_side"].long()
+            tgt_slot = batch["action_target_slot"].long()
+            sw = batch["sample_weight"]
+            ce, w0, w1 = [], [], []
+            for b in range(2):
+                for sl in range(2):
+                    if int(batch["action_kind"][b, sl]) != 1:
+                        continue
+                    ms = int(move_slot[b, sl])
+                    lab = int(tgt_side[b, sl] * 2 + tgt_slot[b, sl])
+                    ce.append(float(F.cross_entropy(
+                        tgt[b, sl, ms].reshape(1, -1),
+                        torch.tensor([lab]),
+                        label_smoothing=float(t0.label_smoothing))))
+                    base_w = float(sw[b])
+                    w0.append(base_w)
+                    is_mech = (b == 0 and sl == 1 and
+                               int(tgt_side[b, sl]) == 0)
+                    w1.append(base_w * (2.5 if is_mech else 1.0))
+            exp0 = sum(c * w for c, w in zip(ce, w0)) / sum(w0)
+            exp1 = sum(c * w for c, w in zip(ce, w1)) / sum(w1)
+            self.assertAlmostEqual(
+                s0["target_loss_sum"] / s0["target_n"], exp0, places=5)
+            self.assertAlmostEqual(
+                s1["target_loss_sum"] / s1["target_n"], exp1, places=5)
+            self.assertNotAlmostEqual(exp0, exp1, places=4)
+            # Non-trigger ability (0) gives zero mechanism-positive slots.
+            ids[:, 1 * 17 + 2] = 0
+            _, s2 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertEqual(int(s2["target_mech_n"]), 0)
+            self.assertAlmostEqual(
+                s2["target_loss_sum"] / s2["target_n"], exp0, places=5)
+
     _ = WeightingTest
 
 if __name__ == "__main__":

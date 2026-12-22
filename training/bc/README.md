@@ -97,6 +97,13 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   - `--target-ally-weight`（預設 1.0）：target CE 對 ally target
     （`action_target_side=0`）乘上權重（建議 2.0~3.0 做單軸 ablation）；
     只用於強化隊友目標監督，不移除任何合法 action/target、不對 species/team 特判。
+  - `--target-mech-weight`（預設 1.0）：機制式 ally-trigger 監督；只對
+    「傷害招 + 目標 ally 在 obs 可見對應觸發特性/道具（Storm Drain/
+    Lightning Rod/Justified/Stamina/Weak Armor/Weakness Policy/吸收道具等，
+    由 `abilities.csv`/`items.csv`/`moves.csv`/type chart 通用表判定）」的
+    合法 ally target 標籤乘上權重；不改變任何合法 action/target，也不對
+    一般 ally status/非觸發 ally target 加權。訓練需在 code dataset 同目錄
+    放 `abilities.csv`/`items.csv`（與 `moves.csv`/`type_chart.json` 同）。
   指標新增 `switch_recall`/`switch_precision`（依 overall action argmax 計算）
   與 `gate_acc`/`gate_loss`/`move_aux_loss`/`switch_aux_loss`。
 - label smoothing 僅在**合法動作子集**上平滑（手動 log-softmax 遮罩，

@@ -25,6 +25,7 @@ for _p in (REPO, os.path.join(REPO, "deploy", "inference")):
         sys.path.insert(0, _p)
 
 from policy import load_move_targets, load_obs_tables  # noqa: E402
+import mech  # noqa: E402
 
 
 def ally_target_slots(z):
@@ -77,6 +78,34 @@ def main(argv=None):
     lsw = z["legal_switch_mask"]
     N = len(ids)
     rare = ally_target_slots(z)
+    # Subset of genuine visible mechanism triggers (e.g. Weakness Policy/
+    # Weak Armor, Stamina, absorb abilities): damaging ally-target label where
+    # static table + obs show a matching trigger benefit. Redirection-only
+    # mislabels without visible trigger are excluded from this breakdown.
+    mech_keys = []
+    for i, sl, dmg, rel, ams_i in rare:
+        if not dmg:
+            continue
+        ids_i = ids[i]
+        aoff = -1
+        for m in range(6):
+            if int(ids_i[m * 17 + 12]) == int(sl):
+                aoff = m * 17
+                break
+        if aoff < 0:
+            continue
+        mid_i = int(ids_i[aoff + 5 + int(ams_i)])
+        info = mech.move_info(mid_i)
+        if info is None:
+            continue
+        tsl = int(z["action_target_slot"][i, sl])
+        persp_i = int(z["perspective"][i])
+        u, b = mech.target_effect(
+            ids_i, floats[i], persp_i, side=persp_i, slot=int(sl),
+            move_slot=int(ams_i), mid=mid_i, tside=persp_i, tslot=tsl,
+            weights={}, info=info)
+        if float(b.get("benefit", 0.0)) > 0.0:
+            mech_keys.append((i, int(sl), rel, int(ams_i)))
     # Build legal mask and labels
     legal = np.zeros((N, 2, 10), dtype=bool)
     for sl in range(2):
@@ -87,8 +116,9 @@ def main(argv=None):
     label = np.where(
         ak == 1, ams,
         np.where(ak == 2, 4 + asi, 0)).astype(np.int64)
-    print("[rare] samples=%d rare_ally_slots=%d (damaging=%d)" % (
-        N, len(rare), sum(1 for x in rare if x[2])))
+    print("[rare] samples=%d rare_ally_slots=%d (damaging=%d) "
+          "mech_trigger_slots=%d" % (
+              N, len(rare), sum(1 for x in rare if x[2]), len(mech_keys)))
     for path in args.onnx:
         sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
         pred = np.zeros((N, 2), dtype=np.int64)
@@ -131,12 +161,22 @@ def main(argv=None):
                 rare_act_dmg += a_ok
                 rare_tgt_dmg += t_ok
         nr = max(1, len(rare))
+        mech_act = mech_tgt = 0
+        for i, sl, rel, ams_i in mech_keys:
+            mech_act += int(pred[i, sl] == int(ams_i))
+            tv = tgt[i, sl]
+            if tv.ndim == 2:
+                tv = tv[int(ams_i)]
+            mech_tgt += int(np.argmax(tv) == rel)
+        nm = max(1, len(mech_keys))
         print("[rare] %s: action_acc=%.4f rare_action_recall=%.4f "
               "rare_target_recall=%.4f dmg_target_recall=%.4f "
-              "(rare_n=%d dmg_n=%d)" % (
+              "mech_action_recall=%.4f mech_target_recall=%.4f "
+              "(rare_n=%d dmg_n=%d mech_n=%d)" % (
                   os.path.basename(path), acc, rare_act / nr,
                   rare_tgt / nr, rare_tgt_dmg / max(1, dmg_cnt),
-                  len(rare), dmg_cnt))
+                  mech_act / nm, mech_tgt / nm,
+                  len(rare), dmg_cnt, len(mech_keys)))
 
 
 if __name__ == "__main__":

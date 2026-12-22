@@ -247,11 +247,165 @@ def _load_move_feature_tables(base_dir: str):
     return move_type, move_num, chart
 
 
+_MECH_META = None
+_MECH_DEV_TENSORS: Dict[str, Dict[str, "torch.Tensor"]] = {}
+
+
+def _load_mechanism_meta():
+    """Load generic mechanism trigger ability/item tables (names -> IDs).
+
+    All rules are static-table/type-generic (no species/team names): a
+    damaging single-target move aimed at an ally with a matching visible
+    trigger ability/item is mechanism-positive supervision.
+    """
+    global _MECH_META
+    if _MECH_META is not None:
+        return _MECH_META
+    base = os.path.dirname(os.path.abspath(__file__))
+    ab_path = _find_asset(base, "abilities.csv", "data/static/abilities.csv")
+    it_path = _find_asset(base, "items.csv", "data/static/items.csv")
+    ab_names: Dict[str, int] = {}
+    with io.open(ab_path, encoding="utf-8-sig", newline="") as fp:
+        for row in csv.DictReader(fp):
+            nm = (row.get("name") or "").strip().lower()
+            if not nm:
+                continue
+            try:
+                ab_names[nm] = int(row.get("ability_id") or 0)
+            except ValueError:
+                continue
+    it_names: Dict[str, int] = {}
+    with io.open(it_path, encoding="utf-8-sig", newline="") as fp:
+        for row in csv.DictReader(fp):
+            nm = (row.get("name") or "").strip().lower()
+            if not nm:
+                continue
+            try:
+                it_names[nm] = int(row.get("item_id") or 0)
+            except ValueError:
+                continue
+    ab_max = max(ab_names.values(), default=0) + 2
+    it_max = max(it_names.values(), default=0) + 2
+    ab_trig = torch.zeros((ab_max, len(_TYPE_NAMES)), dtype=torch.bool)
+    it_trig = torch.zeros((it_max, len(_TYPE_NAMES)), dtype=torch.bool)
+
+    def _mark(table, names, ability_name, types):
+        idx = names.get(ability_name)
+        if idx is None or not (0 <= idx < table.shape[0]):
+            return
+        for t in types:
+            ti = _TYPE_INDEX.get(t)
+            if ti is not None:
+                table[idx, ti] = True
+
+    all_dmg_types = tuple(_TYPE_NAMES[:-1])  # 0..18
+    # Generic trigger abilities (mirrors deploy/inference/mech.py rules).
+    _mark(ab_trig, ab_names, "weak armor", all_dmg_types)
+    _mark(ab_trig, ab_names, "stamina", all_dmg_types)
+    for nm, types in (
+        ("storm drain", ("water",)),
+        ("water absorb", ("water",)),
+        ("dry skin", ("water",)),
+        ("water compaction", ("water",)),
+        ("steam engine", ("water", "fire")),
+        ("lightning rod", ("electric",)),
+        ("motor drive", ("electric",)),
+        ("volt absorb", ("electric",)),
+        ("flash fire", ("fire",)),
+        ("well-baked body", ("fire",)),
+        ("thermal exchange", ("fire",)),
+        ("sap sipper", ("grass",)),
+        ("earth eater", ("ground",)),
+        ("justified", ("dark",)),
+        ("rattled", ("bug", "dark", "ghost")),
+    ):
+        _mark(ab_trig, ab_names, nm, types)
+    for nm, types in (
+        ("absorb bulb", ("water",)),
+        ("luminous moss", ("water",)),
+        ("cell battery", ("electric",)),
+        ("snowball", ("ice",)),
+    ):
+        _mark(it_trig, it_names, nm, types)
+    _MECH_META = {
+        "ab_trig": ab_trig,
+        "it_trig": it_trig,
+        "wp_id": int(it_names.get("weakness policy") or 0),
+        "ability_ids": ab_names,
+        "item_ids": it_names,
+    }
+    return _MECH_META
+
+
+def _mechanism_tensors(device):
+    key = str(device)
+    if key in _MECH_DEV_TENSORS:
+        return _MECH_DEV_TENSORS[key]
+    base = os.path.dirname(os.path.abspath(__file__))
+    move_type, move_num, chart = _load_move_feature_tables(base)
+    move_dmg = ((move_num[:, 2] + move_num[:, 3]) > 0.0) & (
+        move_num[:, 0] > 0.0)
+    meta = _load_mechanism_meta()
+    tensors = {
+        "move_type": move_type.to(device),
+        "move_dmg": move_dmg.to(device),
+        "ab_trig": meta["ab_trig"].to(device),
+        "it_trig": meta["it_trig"].to(device),
+        "wp_id": meta["wp_id"],
+        "chart": chart.to(device),
+    }
+    _MECH_DEV_TENSORS[key] = tensors
+    return tensors
+
+
+def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
+                                tgt_valid: "torch.Tensor",
+                                tgt_side: "torch.Tensor",
+                                tgt_slot: "torch.Tensor",
+                                is_move: "torch.Tensor",
+                                move_slot: "torch.Tensor"
+                                ) -> "torch.Tensor":
+    """Boolean [B,2] mask: valid ally-target label of a damaging move whose
+    target ally token has a visible matching trigger ability/item.
+    """
+    if batch.get("ids") is None:
+        return torch.zeros_like(tgt_valid, dtype=torch.bool)
+    ids = batch["ids"].long()
+    b = int(ids.shape[0])
+    mon = ids[:, :NUM_MONS * OBS_MON_IDS].reshape(b, NUM_MONS, OBS_MON_IDS)
+    ally = mon[:, :TEAM_SIZE, :].float()            # [B,6,17]
+
+    def _slot_tok(slot: int):
+        m = (ally[:, :, 12] == float(slot)).unsqueeze(-1).float()
+        return (ally * m).sum(dim=1).long()        # [B,17]
+
+    active = torch.stack([_slot_tok(0), _slot_tok(1)], dim=1)  # [B,2,17]
+    cand_moves = active[:, :, 5:9]                  # [B,2,4] (slot, move)
+    ms = move_slot.clamp(0, NUM_MOVE_SLOTS - 1)
+    mid = cand_moves.gather(2, ms.unsqueeze(-1)).squeeze(-1).clamp(0, 1279)
+    tsel = tgt_slot.clamp(0, 1).unsqueeze(-1).expand(-1, -1, OBS_MON_IDS)
+    tgt_tok = torch.gather(active, 1, tsel)         # [B,2,17]
+    t = _mechanism_tensors(ids.device)
+    mtype = t["move_type"][mid]                     # [B,2]
+    dmg = t["move_dmg"][mid]                        # [B,2]
+    abil = tgt_tok[:, :, 2].clamp(0, t["ab_trig"].shape[0] - 1)
+    item = tgt_tok[:, :, 3].clamp(0, t["it_trig"].shape[0] - 1)
+    t0 = tgt_tok[:, :, 15].clamp(0, 20)
+    t1 = tgt_tok[:, :, 16].clamp(0, 20)
+    eff = t["chart"][t0, mtype] * t["chart"][t1, mtype]
+    ab_hit = t["ab_trig"][abil, mtype]
+    it_hit = t["it_trig"][item, mtype]
+    wp_hit = (item == int(t["wp_id"])) & (eff > 1.0)
+    return (tgt_valid & is_move & (tgt_side == 0) & dmg
+            & (ab_hit | it_hit | wp_hit))
+
+
 @dataclass
 class TrainConfig:
     label_smoothing: float = 0.02
     target_weight: float = 0.5
     target_ally_weight: float = 1.0
+    target_mech_weight: float = 1.0
     mega_weight: float = 0.2
     tera_weight: float = 0.2
     value_weight: float = 0.5
@@ -896,6 +1050,19 @@ def compute_loss_and_stats(
             tgt_side == 0,
             torch.full_like(tgt_w, ally_w),
             torch.ones_like(tgt_w))
+    mech_w = float(tcfg.target_mech_weight)
+    mech_mask = None
+    if mech_w != 1.0:
+        # 機制式 ally-trigger 監督：只加權「傷害招 + 目標隊友可見對應
+        # 觸發特性/道具(WP/吸收/Stamina 等)」的合法 ally target 標籤；
+        # 不硬禁用/改動任何合法 target，也不對一般 ally status/非觸發加權。
+        mech_mask = _mechanism_ally_target_mask(
+            batch, tgt_valid, tgt_side, tgt_slot,
+            is_move | is_target_only, move_slot)
+        tgt_w = tgt_w * torch.where(
+            mech_mask,
+            torch.full_like(tgt_w, mech_w),
+            torch.ones_like(tgt_w))
     target_ce_sum = (tgt_ce_el * tgt_w).sum()
     target_n = tgt_valid.sum()
     target_loss = target_ce_sum / tgt_w.sum().clamp(min=1e-8)
@@ -1091,6 +1258,7 @@ def compute_loss_and_stats(
             "target_loss_sum": float(target_loss.detach()) * int(target_n),
             "target_n": int(target_n),
             "target_correct": int(target_correct),
+            "target_mech_n": int(mech_mask.sum()) if mech_mask is not None else 0,
             "mega_sum": float(mega_sum.detach()),
             "mega_n": int(mega_n),
             "mega_action_sum": float(ma_sum_t.detach()),
@@ -1161,6 +1329,7 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "action_acc": _div("action_correct", "action_n"),
         "target_loss": _div("target_loss_sum", "target_n"),
         "target_acc": _div("target_correct", "target_n"),
+        "target_mech_rate": _div("target_mech_n", "target_n"),
         "mega_loss": _div("mega_sum", "mega_n"),
         "mega_action_loss": _div("mega_action_sum", "mega_action_n"),
         "mega_action_acc": _div("mega_action_correct", "mega_action_n"),
@@ -1679,6 +1848,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--switch-weight 必須 > 0")
     if args.target_ally_weight <= 0:
         raise ValueError("--target-ally-weight 必須 > 0")
+    if args.target_mech_weight <= 0:
+        raise ValueError("--target-mech-weight 必須 > 0")
     if args.factorized_head and not args.pointer_head:
         raise ValueError("--factorized-head 需同時開啟 --pointer-head")
     if args.switch_features and not args.pointer_head:
@@ -1791,6 +1962,7 @@ def train(args: argparse.Namespace) -> int:
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
         target_ally_weight=args.target_ally_weight,
+        target_mech_weight=args.target_mech_weight,
         mega_weight=args.mega_weight,
         tera_weight=args.tera_weight,
         value_weight=args.value_weight,
@@ -2289,6 +2461,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-ally-weight", type=float, default=1.0,
                     help="target CE 對 ally target (target_side=0) 的權重；"
                          "預設 1，>1 強化隊友目標學習但不移除任何合法 target")
+    ap.add_argument("--target-mech-weight", type=float, default=1.0,
+                    help="機制式 ally-trigger 監督：只對『傷害招 + ally 目標"
+                         "可見對應觸發特性/道具(Storm Drain/Justified/"
+                         "Stamina/Weakness Policy 等)』的合法 ally target 標籤"
+                         "乘上此權重；不改變任何合法 target/action")
     ap.add_argument("--mega-weight", type=float, default=0.2)
     ap.add_argument("--tera-weight", type=float, default=0.2)
     ap.add_argument("--value-weight", type=float, default=0.5)

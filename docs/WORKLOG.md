@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜高 rating OTS holdout v5_fresh＋v52a 機制式 ally-trigger 監督預註冊
+
+- **高 rating OTS 持續累積**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 40 --min-rating 1300 --max-downloads 100` 新抓 20 筆 unseen >=1300 bo3（7 筆 >=1330，最高 1427）；build accepted 19/20（1 筆 resync skip）→ `bc_v2_ots_holdout_v5_fresh_aux_sp.npz` 260 rows 全 OTS，sha256 `7e56e4a88fc7edbd4c459551bc8db596e5577726a5ab958eaf4f5b67654d57bf`；與 train/v47、holdout_v2、OTS v4、CTS v4 交集 0，凍結作 prospective untouched holdout（不進訓練）。v49 baseline action .4397/top3 .8417/target .6453/value .7538（1300-1329 .413、1330-1499 .500）；v51a_e0 .4548/.8568/.6337/.7615。
+- **Rare 機制診斷**：holdout_v2 39 ally slots/18 dmg 中僅 5 dmg slots 有可見對應觸發（Stamina×4、Weak Armor+WP×1）；其餘含 redirection/非觸發，因此 `rare_tactic_eval.py` 新增 mech 子指標（v49 mech_n=5、mech_action .4000、mech_target 0.0000；全部 5 個 logits 都偏好 foe，ally-vs-foe gap 2.7–3.4）。v47 訓練 visible-trigger ally dmg slots 共 4,447（synthetic 4,422 / real 僅 25：Weak Armor 21、Stamina 2、Lightning Rod 1、Water Compaction 1）。
+- **v52a 單軸預註冊**：資料 `bc_v2_synth_v47.npz` 與 v49a 配方/seed52/v41_best init+ref/3 epochs/全部 flags 不變，唯一加 `--target-mech-weight 3.0`：只對「合法 ally target 標籤 + damaging move + 目標 ally 可見對應通用觸發 ability/item」的 target CE ×3.0（`train_bc.py` 由 ids/CSV/type chart 計算，無 species/team whitelist，不硬禁用任何合法 target/action、不改模型架構或推論碼）。`test_train_bc_weighting.py` 新增 mask/加權手算/非觸發零權重測試；code dataset v52 需加 `abilities.csv`/`items.csv`。
+- **Gate**：固定 2×1,024 manifests vs official v49a_e2（tactical 兩側）wr>0.5 且 CI 低>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 且 protect/status 不降；template action≥.4795；audit step_fail/retry=0、friendly_fire_dmg 與 pred_ally_when_foe 不超過 baseline 2×；rare mech_target_recall >0（diagnostic）。v5_fresh prospective diagnostic 不單獨決定 gate；未達維持 v49a_e2。
+- **檔案**：`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`training/bc/README.md`、`data/scripts/rare_tactic_eval.py`、`docs/DIAGNOSTICS.md §7.14`、`docs/WORKLOG.md`、local `kaggle_v52/*` 與 `kaggle_v52_code/*`。本機 py_compile/weighting test skip（torch 僅雲端）、rare eval mech_n=5 已驗；待 code-reviewer PASS 後推 v52 kernel。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v51a（+199 OTS 資料單軸）結果：不升版，維持 v49a_e2 official
 
 - **訓練**：Kaggle `jeeptsai/pokemon-vgc-v51-bc`（code v50-code sha assert train `c47cff7e...`/test `09d69e11...`；data v51 `b129be4e...`；weighting test PASS）；632/1,264/1,896 steps，val_loss 2.9919/2.9818/2.9815，val action .5095/.5111/.5105、val_ots .4092/.4130/.4115、val_cts .5435/.5444/.5441；3 epoch-end ckpts 全匯出 ONNX：e0 sha `2be4f4c1...`、e1 `3820ab5d...`、e2 `a4a1796d...`（ckpt e2 sha `2d2e4816...`）。
