@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v52a code-reviewer FAIL（B1/B2）修正並送複審
+
+- **B1 sentinel/missing move crash**：`train_bc.py` mechanism mask 在 switch/NONE 行（move_id=0、move_type=19）直接索引 19 欄表會 IndexError；已加 `valid_move=(mid>0)&(raw_mt<19)`、`mtype.clamp(0,18)`、非 move slot 取 0、`wp_id/air_balloon_id` 缺項 sentinel=-1；`test_target_mech_weight` 覆蓋 missing move id 不 crash。
+- **B2 lethal/semantics 對齊**：`mech.target_effect` lethal guard 原把 `ds`（當前 HP 比例）錯乘 `hp_r`；已改 `hp_r>0 and ds>=0.97`（`deploy/inference/mech.py`），Weak Armor 改僅物理招（`move_cat==0`）；training mask 同步向量化計算 ally 傷害 proxy，排除 eff==0/免疫外之 lethal（ds>=0.97）與非物理 Weak Armor，且要求 eff>0。rare mech 子指標仍 5 slots（v49 mech_action .4000/mech_target 0）。
+- **實際 mask 計數（最終版）**：v47 全資料 4,743 slots（synthetic 4,718 / real 25）；seed52 train split 4,300（syn 4,280 / real 20）、val 443；trigger_raw 5,167，其中 lethal 排除 424；約 7.5% train valid target slots（以 reviewer 複核為準）。舊 4,447 是 pre-fix mech benefit 診斷，非 trainer 計數。
+- **測試/前檢強化**：`test_target_mech_weight` fixture 改為 attacker slot1→ally slot0（非 self），覆蓋 Storm Drain、non-trigger ability 0、Weakness Policy super-effective (Water vs Fire/Rock)、status move 排除、missing move id；`kaggle_v52/train_v52_kaggle.py` 加 existence+sha assert `abilities.csv`/`items.csv`/`moves.csv`/`type_chart.json`、更新 code/test sha（staging code dataset 已 version 上傳）。移除 repo root 意外複製的 untracked code/CSV 檔。
+- **OKF**：`.okf/map-data-pipeline.md` 新增「BC training mask / supervision 陷阱」（sentinel OOB、id0 碰撞、lethal 單位、mask 稽核紀律）。
+- **驗證**：py_compile OK；rare_tactic_eval v49 mech_n=5；weighting test 本機無 torch skip（Kaggle 先跑）；`.git status` 僅 `.opencode/opencode.json` 既有變更除外的本批檔案。待 code-reviewer 複審 PASS 才推 v52 kernel。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜高 rating OTS holdout v5_fresh＋v52a 機制式 ally-trigger 監督預註冊
 
 - **高 rating OTS 持續累積**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 40 --min-rating 1300 --max-downloads 100` 新抓 20 筆 unseen >=1300 bo3（7 筆 >=1330，最高 1427）；build accepted 19/20（1 筆 resync skip）→ `bc_v2_ots_holdout_v5_fresh_aux_sp.npz` 260 rows 全 OTS，sha256 `7e56e4a88fc7edbd4c459551bc8db596e5577726a5ab958eaf4f5b67654d57bf`；與 train/v47、holdout_v2、OTS v4、CTS v4 交集 0，凍結作 prospective untouched holdout（不進訓練）。v49 baseline action .4397/top3 .8417/target .6453/value .7538（1300-1329 .413、1330-1499 .500）；v51a_e0 .4548/.8568/.6337/.7615。

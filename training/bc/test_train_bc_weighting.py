@@ -209,8 +209,7 @@ else:
         def test_target_mech_weight(self):
             batch = self._batch()
             ids = batch["ids"]
-            # Realistic ally active tokens: reset active positions then set
-            # token 0 active slot 0, token 1 active slot 1 (both rows).
+            # Realistic ally active tokens: token0 slot0, token1 slot1.
             for m in range(6):
                 ids[:, m * 17 + 12] = -1
             ids[:, 0 * 17 + 12] = 0
@@ -221,10 +220,17 @@ else:
             meta = train_bc._load_mechanism_meta()
             water_id = int(torch.nonzero(
                 (t["move_type"] == 2) & t["move_dmg"])[0, 0].item())
+            status_id = int(torch.nonzero(
+                (~t["move_dmg"]) & (t["move_num"][:, 4] > 0.5))[0, 0].item())
             storm_id = int(meta["ability_ids"]["storm drain"])
-            # Attacker slot1's move slot1 is Water vs ally target token1.
+            wp_id = int(meta["wp_id"])
+            # Attacker slot1 move1 = Water; ally target slot0 has Storm Drain.
             ids[:, 1 * 17 + 5 + 1] = water_id
-            ids[:, 1 * 17 + 2] = storm_id
+            ids[:, 0 * 17 + 2] = storm_id
+            ids[:, 0 * 17 + 15] = 2
+            ids[:, 0 * 17 + 16] = 2
+            # row0 slot1 attacker (slot1) -> ally slot0 (not self-target).
+            batch["action_target_slot"][0, 1] = 0
             model = _DummyModel(1.0)
             t0 = train_bc.TrainConfig(target_mech_weight=1.0)
             t1 = train_bc.TrainConfig(target_mech_weight=2.5)
@@ -261,11 +267,27 @@ else:
                 s1["target_loss_sum"] / s1["target_n"], exp1, places=5)
             self.assertNotAlmostEqual(exp0, exp1, places=4)
             # Non-trigger ability (0) gives zero mechanism-positive slots.
-            ids[:, 1 * 17 + 2] = 0
+            ids[:, 0 * 17 + 2] = 0
             _, s2 = train_bc.compute_loss_and_stats(model, batch, t1)
             self.assertEqual(int(s2["target_mech_n"]), 0)
             self.assertAlmostEqual(
                 s2["target_loss_sum"] / s2["target_n"], exp0, places=5)
+            # Weakness Policy branch: super-effective Water vs Fire/Rock ally.
+            ids[:, 0 * 17 + 3] = wp_id
+            ids[:, 0 * 17 + 15] = 1
+            ids[:, 0 * 17 + 16] = 12
+            _, s3 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertEqual(int(s3["target_mech_n"]), 1)
+            self.assertAlmostEqual(
+                s3["target_loss_sum"] / s3["target_n"], exp1, places=5)
+            # Status move (Protect/etc.) is not mechanism-damaging supervision.
+            ids[:, 1 * 17 + 5 + 1] = status_id
+            _, s4 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertEqual(int(s4["target_mech_n"]), 0)
+            # Missing move id (0) rows must not crash / must stay masked false.
+            ids[:, 1 * 17 + 5 + 1] = 0
+            _, s5 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertEqual(int(s5["target_mech_n"]), 0)
 
     _ = WeightingTest
 

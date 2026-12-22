@@ -288,6 +288,7 @@ def _load_mechanism_meta():
     it_max = max(it_names.values(), default=0) + 2
     ab_trig = torch.zeros((ab_max, len(_TYPE_NAMES)), dtype=torch.bool)
     it_trig = torch.zeros((it_max, len(_TYPE_NAMES)), dtype=torch.bool)
+    ab_immune = torch.zeros((ab_max, len(_TYPE_NAMES)), dtype=torch.bool)
 
     def _mark(table, names, ability_name, types):
         idx = names.get(ability_name)
@@ -300,7 +301,7 @@ def _load_mechanism_meta():
 
     all_dmg_types = tuple(_TYPE_NAMES[:-1])  # 0..18
     # Generic trigger abilities (mirrors deploy/inference/mech.py rules).
-    _mark(ab_trig, ab_names, "weak armor", all_dmg_types)
+    # Weak Armor is physical-only (handled separately in the mask via move cat).
     _mark(ab_trig, ab_names, "stamina", all_dmg_types)
     for nm, types in (
         ("storm drain", ("water",)),
@@ -321,16 +322,35 @@ def _load_mechanism_meta():
     ):
         _mark(ab_trig, ab_names, nm, types)
     for nm, types in (
+        ("water absorb", ("water",)),
+        ("storm drain", ("water",)),
+        ("dry skin", ("water",)),
+        ("volt absorb", ("electric",)),
+        ("lightning rod", ("electric",)),
+        ("motor drive", ("electric",)),
+        ("flash fire", ("fire",)),
+        ("well-baked body", ("fire",)),
+        ("sap sipper", ("grass",)),
+        ("earth eater", ("ground",)),
+        ("levitate", ("ground",)),
+    ):
+        _mark(ab_immune, ab_names, nm, types)
+    for nm, types in (
         ("absorb bulb", ("water",)),
         ("luminous moss", ("water",)),
         ("cell battery", ("electric",)),
         ("snowball", ("ice",)),
     ):
         _mark(it_trig, it_names, nm, types)
+    wp = it_names.get("weakness policy")
+    air_balloon = it_names.get("air balloon")
     _MECH_META = {
         "ab_trig": ab_trig,
         "it_trig": it_trig,
-        "wp_id": int(it_names.get("weakness policy") or 0),
+        "ab_immune": ab_immune,
+        "wp_id": int(wp) if wp is not None else -1,
+        "air_balloon_id": int(air_balloon) if air_balloon is not None else -1,
+        "weak_armor_id": int(ab_names.get("weak armor", -1)),
         "ability_ids": ab_names,
         "item_ids": it_names,
     }
@@ -349,9 +369,13 @@ def _mechanism_tensors(device):
     tensors = {
         "move_type": move_type.to(device),
         "move_dmg": move_dmg.to(device),
+        "move_num": move_num.to(device),
         "ab_trig": meta["ab_trig"].to(device),
         "it_trig": meta["it_trig"].to(device),
+        "ab_immune": meta["ab_immune"].to(device),
         "wp_id": meta["wp_id"],
+        "air_balloon_id": meta["air_balloon_id"],
+        "weak_armor_id": meta["weak_armor_id"],
         "chart": chart.to(device),
     }
     _MECH_DEV_TENSORS[key] = tensors
@@ -366,7 +390,9 @@ def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
                                 move_slot: "torch.Tensor"
                                 ) -> "torch.Tensor":
     """Boolean [B,2] mask: valid ally-target label of a damaging move whose
-    target ally token has a visible matching trigger ability/item.
+    target ally token has a visible matching trigger ability/item, excluding
+    lethal ally hits (which cannot yield the intended trigger/boost) and
+    type/ability-immune hits. All rules are static generic tables.
     """
     if batch.get("ids") is None:
         return torch.zeros_like(tgt_valid, dtype=torch.bool)
@@ -374,30 +400,86 @@ def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
     b = int(ids.shape[0])
     mon = ids[:, :NUM_MONS * OBS_MON_IDS].reshape(b, NUM_MONS, OBS_MON_IDS)
     ally = mon[:, :TEAM_SIZE, :].float()            # [B,6,17]
+    ap = ally[:, :, 12]
+    floats = batch.get("floats")
+    if floats is None:
+        floats = torch.zeros((b, OBS_FLOAT_DIM), dtype=torch.float32,
+                             device=ids.device)
+    else:
+        floats = floats.float()
+    fl = floats.reshape(b, NUM_MONS, OBS_MON_FLOATS)
+    ally_f = fl[:, :TEAM_SIZE, :]
 
     def _slot_tok(slot: int):
-        m = (ally[:, :, 12] == float(slot)).unsqueeze(-1).float()
+        m = (ap == float(slot)).unsqueeze(-1).float()
         return (ally * m).sum(dim=1).long()        # [B,17]
 
+    def _slot_f(slot: int):
+        m = (ap == float(slot)).unsqueeze(-1).float()
+        return (ally_f * m).sum(dim=1)             # [B,28]
+
     active = torch.stack([_slot_tok(0), _slot_tok(1)], dim=1)  # [B,2,17]
+    active_f = torch.stack([_slot_f(0), _slot_f(1)], dim=1)    # [B,2,28]
     cand_moves = active[:, :, 5:9]                  # [B,2,4] (slot, move)
-    ms = move_slot.clamp(0, NUM_MOVE_SLOTS - 1)
+    valid_action = is_move
+    ms = torch.where(valid_action, move_slot.clamp(0, NUM_MOVE_SLOTS - 1),
+                     torch.zeros_like(move_slot))
     mid = cand_moves.gather(2, ms.unsqueeze(-1)).squeeze(-1).clamp(0, 1279)
-    tsel = tgt_slot.clamp(0, 1).unsqueeze(-1).expand(-1, -1, OBS_MON_IDS)
+    tsl = tgt_slot.clamp(0, 1)
+    tsel = tsl.unsqueeze(-1).expand(-1, -1, OBS_MON_IDS)
     tgt_tok = torch.gather(active, 1, tsel)         # [B,2,17]
+    fsel = tsl.unsqueeze(-1).expand(-1, -1, OBS_MON_FLOATS)
+    tgt_f = torch.gather(active_f, 1, fsel)         # [B,2,28]
     t = _mechanism_tensors(ids.device)
-    mtype = t["move_type"][mid]                     # [B,2]
-    dmg = t["move_dmg"][mid]                        # [B,2]
+    raw_mt = t["move_type"][mid]                    # may be 19 (unknown id)
+    valid_move = (mid > 0) & (raw_mt < len(_TYPE_NAMES))
+    mtype = raw_mt.clamp(0, len(_TYPE_NAMES) - 1)   # safe for table indexing
+    dmg = t["move_dmg"][mid]
+    mnum = t["move_num"][mid]                       # [B,2,6]
+    phys = mnum[:, :, 2] > 0.5
     abil = tgt_tok[:, :, 2].clamp(0, t["ab_trig"].shape[0] - 1)
     item = tgt_tok[:, :, 3].clamp(0, t["it_trig"].shape[0] - 1)
     t0 = tgt_tok[:, :, 15].clamp(0, 20)
     t1 = tgt_tok[:, :, 16].clamp(0, 20)
+    a0 = active[:, :, 15].long()
+    a1 = active[:, :, 16].long()
     eff = t["chart"][t0, mtype] * t["chart"][t1, mtype]
-    ab_hit = t["ab_trig"][abil, mtype]
+    wa_hit = (abil == int(t["weak_armor_id"])) & phys
+    ab_hit = t["ab_trig"][abil, mtype] | wa_hit
     it_hit = t["it_trig"][item, mtype]
     wp_hit = (item == int(t["wp_id"])) & (eff > 1.0)
-    return (tgt_valid & is_move & (tgt_side == 0) & dmg
-            & (ab_hit | it_hit | wp_hit))
+    trigger = dmg & valid_move & (eff > 0.0) & (ab_hit | it_hit | wp_hit)
+    # 排除會 KO 隊友的攻擊（與 deploy/inference/mech.py 的 lethal guard
+    # 同義：估算傷害 frac 對「當前 HP」；ds>=0.97 視為 lethal；免疫觸發不算）。
+    ground_idx = _TYPE_INDEX["ground"]
+    immune = t["ab_immune"][abil, mtype] | (
+        (item == int(t["air_balloon_id"])) & (mtype == ground_idx))
+    hp_ratio = tgt_f[:, :, 0]
+    max_hp = tgt_f[:, :, 1]
+    hp = (hp_ratio * max_hp).clamp(min=1.0)
+
+    def _stage(boost):
+        bb = boost.clamp(-6.0, 6.0)
+        return torch.where(bb >= 0.0, (2.0 + bb) / 2.0, 2.0 / (2.0 - bb))
+
+    atk_stat = torch.where(
+        phys, active_f[:, :, 3] * _stage(active_f[:, :, 8]),
+        active_f[:, :, 5] * _stage(active_f[:, :, 10]))
+    def_stat = torch.where(
+        phys, tgt_f[:, :, 4] * _stage(tgt_f[:, :, 9]),
+        tgt_f[:, :, 6] * _stage(tgt_f[:, :, 11])).clamp(min=1.0)
+    stab = torch.where((mtype == a0) | (mtype == a1),
+                       torch.full_like(eff, 1.5), torch.ones_like(eff))
+    bp = mnum[:, :, 0] * 250.0
+    dmg_est = ((22.0 * bp * atk_stat / def_stat) / 50.0 + 2.0) * stab * eff
+    frac = dmg_est / hp
+    capped = frac.clamp(max=1.0)
+    over = (frac - 1.0).clamp(min=0.0)
+    guar = (frac >= 1.0).float()
+    hit = mnum[:, :, 5]
+    ds = hit * (capped + 0.25 * guar) - 0.10 * (over / (1.0 + over))
+    lethal = (eff > 0.0) & (~immune) & (hp_ratio > 0.0) & (ds >= 0.97)
+    return (tgt_valid & valid_action & (tgt_side == 0) & trigger & (~lethal))
 
 
 @dataclass

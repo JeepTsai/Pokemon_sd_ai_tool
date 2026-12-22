@@ -209,3 +209,9 @@ header → 重跑校準產生器 → make test）。
   3. 新 holdout 應即時凍結 manifest（replay_ids 清單+sha256）且不可再從相同來源 chunk 併入 training；下一版 train dataset 若要加新 raw chunk，必須明確排除所有 eval manifest IDs。
   4. 重複子集（如 chunk6⊂holdout_v2）只報母集，不得當第二個獨立驗證集灌指標。
 - v51a 起重算 gate 清單移除 fresh1/chunk6；改用 holdout_v2（含 OTS 高 rating 子集）+ CTS holdout v4 + OTS holdout v4 + template holdout + 固定 2×1,024 manifests。
+
+## BC training mask / supervision 陷阱（2026-12-22 v52a code-reviewer B1/B2）
+- **Move sentinel OOB**：`moves.csv` 無 move_id=0，`_load_move_feature_tables` 把未知 move 的 `move_type` 設為 19（sentinel），但 `ab_trig`/`it_trig` 只有 19 欄（index 0..18）。任何 loss mask 在索引前必須先算 `valid_move = (mid>0) & (raw_mt < 19)`，並把 `mtype` clamp 到合法範圍，再做 bool-table indexing；非 move 行（switch/NONE、target-only 無 move）不可拿 255 slot 去查表。空 ids（all-zero dummy test）也常落入此路徑，需保證回傳全 false 掩碼而非 crash。
+- **Sentinel id 0 碰撞**：CSV 查無名稱（例如 Weakness Policy/Air Balloon）時不可回傳 0 當 ID——0 代表無道具，會讓所有超效攻擊被誤判成 WP。查表缺項一律用 -1。
+- **Lethal guard 單位**：`policy._obs_damage_score_generic` 的 `ds` 是「當前 HP 的比例」（frac 以 `hp=hp_ratio*max_hp` 算），不是 max-HP 比例；不可寫 `ds >= hp_r*0.97`（會把已受傷隊友大量誤判 lethal）。正確 lethal 判定用 `hp_r>0` 且 `ds>=0.97`（非免疫）；training mask 與 mech.py/rare_tactic_eval 必須同一語意並排除會 KO 隊友的 ally-target 加權。Weak Armor 只對物理傷害觸發（`move_cat==0`）。
+- **Mask/監督實作紀律**：任何 mechanism-gated supervision 必須同時（1）用通用 static table（ability/item/move type/chart），無 species/team whitelist；（2）先以實際 NPZ 計算 mask 覆蓋率與 real/synthetic 分佈、記錄可重現數字；（3）code-reviewer 實測/核對後才上雲；（4）新增測試覆蓋 sentinel/missing move、非觸發、status、WP super-effective、lethal/免疫等分支。

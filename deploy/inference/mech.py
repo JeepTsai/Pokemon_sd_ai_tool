@@ -177,7 +177,7 @@ STAGE = {"atk": 0.30, "def": 0.15, "spa": 0.30, "spd": 0.15, "spe": 0.22}
 
 
 def trigger_effect(ids, floats, perspective, move_type_idx, is_dmg,
-                   super_eff, abil, item):
+                   super_eff, abil, item, move_cat=None):
     A = load_tables()[1]
     I = load_tables()[2]
     t = (_TYPE_NAMES[int(move_type_idx)]
@@ -202,7 +202,9 @@ def trigger_effect(ids, floats, perspective, move_type_idx, is_dmg,
     elif abil == A.get("justified") and t == "dark":
         benefit += 0.50
     elif abil == A.get("weak armor"):
-        benefit += 0.35
+        # In-game Weak Armor activates only on physical damaging hits.
+        if move_cat is None or int(move_cat) == 0:
+            benefit += 0.35
     elif abil == A.get("stamina"):
         benefit += 0.18
     elif abil == A.get("water compaction") and t == "water":
@@ -281,9 +283,12 @@ def target_effect(ids, floats, perspective, side, slot, move_slot, mid,
                                         tside, tslot)
         ds = float(txt if txt is not None else 0.0) * spread_factor
     trig = trigger_effect(ids, floats, perspective, info["type_idx"],
-                          is_dmg, eff > 1.0, abil, item)
+                          is_dmg, eff > 1.0, abil, item,
+                          move_cat=info.get("cat"))
     hp_r = float(floats[tidx_m * 28 + 0])
-    lethal = bool(is_dmg and not immune and ds >= max(0.0, hp_r * 0.97))
+    # ds from policy._obs_damage_score_generic is a fraction of the target's
+    # CURRENT hp (capped near 1; overkill penalty), not max-hp fraction.
+    lethal = bool(is_dmg and not immune and hp_r > 0.0 and ds >= 0.97)
     if lethal:
         trig = 0.0
     if is_ally:
