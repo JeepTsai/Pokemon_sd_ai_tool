@@ -13,7 +13,7 @@
 - **Rating 基準拆分（使用者補充）**：OTS top500 約 1330；高參考 >=1300；CTS 1500。`diag_model_errors.py` 已改 mode-specific `--min-rating-ots`(1300)/`--min-rating-cts`(1500) 與真實 bucket（`<1300 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700`），`audit_human_replays.py` 同步；`test_diag_model_errors.py` 2 OK。v3 OTS 114 replays 全部 <1300/unknown（0 個 >=1300），只能作低 rating diagnostic。
 - **新 CTS 高 rating holdout v4**：`data/datasets/bc_v2_cts_holdout_v4_aux_sp.npz`（raw chunk7 386 → accepted 376、4,876 rows 全 CTS、sha `0ec9c524ab63e01209effd55ade13d78d17f6f64dd94f167ec752fe3af066704`；與 train/舊 holdouts 交集 0）；CTS>=1500 選 3,122 rows/4,757 slots：action v41 .5888/v47 .6000/v49a_e2 .5981、target .5663/.5880/.5846、value .7175/.7268/.7252。近期 main 高 rating 下載 150 筆 showteam=0，新 high-OTS 仍缺，持續補抓。
 - **檔案/驗證**：`docs/DIAGNOSTICS.md §7.9/§7.10`、`data/scripts/diag_model_errors.py`、`audit_human_replays.py`、`test_diag_model_errors.py`、`training/bc/*`；`check_worklog.py`/`repo_guard`/eval tests 通過；無新推論程式碼變更。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`c4877a6`（本批；backfill 於下一 commit）
 
 ---
 
