@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v55a code-reviewer PASS＋資料上傳完成＋Kernel 已 push（等待訓練）
+
+- **Reviewer 複審**：首次 FAIL 僅 B1（`train_v55_kaggle.py` EXPECTED_TEST_SHA 仍為舊 `312fdddc…`，實際 staged/repo test 為 `7ad6cea7…36ebf`）；修正後 reviewer 確認 PASS，資料完整性/holdout 0 overlap/seed52 split 保留/recipe/checkpoint/OOM 均無阻斷。並依 note 於 `docs/DIAGNOSTICS.md §7.21` 加註 rating metadata unknown/provenance 風險與 `ots_repeat 2` 權重說明。
+- **上傳**：`jeeptsai/pokemon-sd-bc-v55-code`、`jeeptsai/pokemon-sd-bc-v55-data` 建立並 ready；hash 與 `kaggle_v55_code`/`kaggle_v55_data` expected 一致（train_bc `21025b4a…`、test `7ad6cea7…`、npz `fed0896…`）。
+- **Kernel**：`jeeptsai/pokemon-vgc-v55-bc` version 1 已 push，狀態 QUEUED；使用 v53a recipe（`--target-cand-features`，3 epochs，3 個 epoch-end checkpoints，sources mixed-v1 + v55-code + v55-data）。
+- **下一步**：等訓練完成 → 檢查 kernel log/ckpt 數量 → 建 v55 ckpts dataset → push export kernel → 下載 ONNX → 依 §7.21 gate 評估固定 manifests、holdouts、tactic matrix 與 audit。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜P1 targeted bo3 OTS crawl（294 accepted/4,188 rows）＋v55a 預註冊
 
 - **P0**：v53a e0 額外 manifests 7777 536-488-0、8888 506-518-0；4 manifests 合計 2099-1997-0=.5125 CI .4971.. .5277（OTS .5146/CTS .5103）；點估計正向但 CI 跨 0.5；保留 v53a target-candidate 特徵架構作 base，official 仍 v49a_e2。
