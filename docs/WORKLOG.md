@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜4v4 preview 診斷、live 分數線 gate 修訂、v56a 單軸預註冊
+
+- **4v4 live-aligned 診斷**：原 `eval_cross_team.py` 用 6 隻全上，不是 live 的 4 帶 2；建 4-mon cfg 重跑：v49 heuristic vs fixed 兩 seeds 合計 523-501 (.5107)；heuristic vs random 271-241 (.5293, 512)；value-head preview vs heuristic 248-264 (.4844, 512，無效)。v55a_e2 vs v49 4v4 heuristic 兩側：OTS 513-511 (.5010)、CTS 548-476 (.5352)、合計 1061-987 (.5181，CI 仍跨 .5) → 與 6v6 結論一致未達 gate，但後續必須同時報 4v4。
+- **Live gate 修訂（使用者）**：不要求 1–200 場維持高勝率；改用當季 Top500 floor `T`（動態抓官方 ladder API；現時 main 約 1657）站穩判定：≥50 場 placement、RD≤60–70 後曾達 `T`，達線後至少 30–50 場維持 `>=T-50`、期末 `>=T-50`（最好 `>=T`），無連續 20 場破防守線；報 peak/median/min/final、W-L、場數、RD、對手平均 rating；100 場仍未近 `T-100` 或回撤 >100 且輸低分對手 → rollback/audit。
+- **v56a 單軸預註冊**：證據為 CTS 樣本 `move_damage` 全零（v55 CTS 55,836 rows 非零 0 列；OTS 25,148 全非零），action head 在 CTS 冇精準傷害/KO 訊號。於 v53a recipe（`bc_v2_synth_v47.npz`、v41 init/ref、3 epochs 等全同、`--target-cand-features`）加唯一軸 `--action-dmg-features`：zero-init `action_dmg_head` 使用可見 stats/boosts/HP/type 推估每 foe ds/lethal/immune 等 10 維 observable 特徵；partial init 保留新 head 零初始化，不改 target/action 合法空間/推論介面。
+- **Gate**：歷史 6v6 2×1,024 vs v49 合併 wr>0.5 且 CI 低界>0.5；4v4 live-aligned 兩 seeds OTS/CTS 合計 2,048 同樣 wr>0.5 & CI 低界>0.5；tactic matrix OTS≥20/CTS≥16、holdout_v2 action≥.5940/target≥.5734、CTS v4 action≥.5981/target≥.5846、OTS v4 action≥.4057/protect/status 不降、OTS v5≥.4397、template action≥.4795/target≥.4011、rare diagnostic、audit clean；任一 epoch 全過才升版，否則維持 v49a_e2；通過才進 live 分數線驗證。
+- **檔案**：`training/bc/train_bc.py`（`action_dmg_features`/`_action_dmg_features`/partial init/CLI）、`training/bc/test_train_bc_weighting.py`（`test_action_dmg_features`）、`training/bc/README.md`、`docs/DIAGNOSTICS.md §7.23`。本地 `py_compile` OK；待 code-reviewer preflight PASS 後 staging/上雲。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v55a 訓練完成與完整評估（不升版，維持 official v49a_e2）
 
 - **訓練/匯出**：`jeeptsai/pokemon-vgc-v55-bc` v1 COMPLETE（8 tests OK；3 epochs、steps 653/1,306/1,959、best val_loss 2.9722；train/val 83,470/8,370 rows）；ckpt e0/e1/e2 sha `2491eebf...`/`3989260c...`/`9fc5f1c8...`；上傳 `jeeptsai/pokemon-sd-bc-v55-ckpts` 後 export kernel `jeeptsai/pokemon-vgc-v55-export` COMPLETE → ONNX e0 `59cbbb76...`、e1 `fad84b0e...`、e2 `391a16e7...`。

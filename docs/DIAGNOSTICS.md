@@ -300,3 +300,18 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - Rare holdout v2（diagnostic）：v49 rare_action .4872/rare_target 0/dmg 0/mech_action .4000/mech_target 0（n=39/dmg18/mech5）；v55 三 epoch rare_action **.4359**，其餘 0/0/.4000/0、tactical 不變。rare_target 仍 0/5。
   - Audit：三個 epoch step_fail/step_retry=0；friendly_fire_dmg e0/e1/e2 = 2/2/3（兩 manifests）；pred_ally_when_foe 在 holdout/CTS/OTS 多數持平或下降，未超過 baseline 2×。
 - **決策**：主 gate 與 tactic matrix/OTS v4 protect/template action 多項 guardrail 未達，依事前規則 **拒絕 v55a（全部 epoch），official 維持 v49a_e2**；不部署 v55 ONNX。保留 v53a target-candidate 特徵作後續 target 改善基礎，但停止純 OTS 資料量擴充（本次只改資料仍無法帶動 action/跨隊穩定過關），下一版需聚焦 action/policy 或 team preview 的單軸介入並重新預註冊。
+
+### 7.23 4 帶 2 先發（4v4）preview 診斷、天梯驗證改採分數線、v56a 預註冊（2026-12-22）
+- **發現：原 cross-team 評估是 6 隻全上，不是 live 的 4 帶 2。** 以 meta pool 建 4-mon cfg（selected 4 依 preview 順序放 0..3，leads 固定 0/1，其餘兩 slot 空）重跑 v49a_e2 自對弈診斷（512 games 除註明）：
+  - OTS `choose_team_order` heuristic vs fixed order：seed4242 279-233-0 = .5449、seed9001 244-268-0 = .4766；合計 523-501-0 = **.5107**（≈.48–.54）。
+  - OTS heuristic vs random preview：271-241-0 = .5293（512）；C-sim value-head 選 180 種 preview vs heuristic：248-264-0 = **.4844**（512）。→ 現有 heuristic 略優於 fixed/random，但 value head 直接排序 preview 無效。
+  - v55a_e2 vs official v49a_e2，4v4 + heuristic 兩側：seed4242 OTS 261-251=.5098 / CTS 280-232=.5469；seed9001 OTS 252-260=.4922 / CTS 268-244=.5234；合計 OTS 513-511=.5010 / CTS 548-476=**.5352** / overall 1061-987=**.5181**（仍與 6v6 結論一致未達 CI 低 >.5）。→ 後續 gate 必須同時報 4v4 live-aligned 結果，不能只看 6v6。
+- **Live 驗證 gate 修訂（使用者指示）**：不再要求 1–200 場維持高勝率；改用 Showdown 官方分數線「站穩」：先抓當季格式 Top 500 floor `T`（動態；結算時 main ladder API 顯示約 1657，bo3 約 1705，以測試當日 API 為準）；累積 ≥50 場 placement、RD 降到合理範圍（約 ≤60–70）後，曾達 `rating >= T`，達線後至少 30–50 場維持 `>= T - 50` 且期末 `>= T - 50`（最好 `>= T`），無連續 20 場破防守線；同時報 peak/median/min/final rating、W-L、場數、RD、對手平均 rating。100 場後仍未接近 `T-100`、或 peak 回撤 >100 且 replays 顯示輸低分對手 → rollback/audit。
+- **v56a 單軸預註冊（action observable damage features）**：
+  - **問題證據**：CTS 訓練/評測資料 `move_damage` 全為 0（v55 資料 CTS 55,836 rows 非零 0 列；OTS 25,148 rows 全非零），即 majority CTS 樣本的 action head 冇任何 C 層精準傷害/KO 特徵；v53 target-candidate 特徵用同一組可見 stats/HP/type 估 ds 已令 target 大幅改善，但 action head 未受惠。預期把相同 types/visible stats/HP 推估的 ds/lethal/immune 特徵加進 action head 可改善 CTS/OTS action ranking。
+  - **唯一軸**：在 v53a recipe（`bc_v2_synth_v47.npz`、seed52 split、v41_best init/ref、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、ots_repeat2、pointer/move_features/damage_features/aux_move/factorized/switch_features/move_target/**target-cand-features** 全同）上加 `--action-dmg-features`：zero-init `action_dmg_head`（64 hidden）輸入 `[slot_out, m_key, 10 維 observable damage feat]`（per foe ds/lethal/immune、best_ds、ds_sum、lethal_cnt、is_dmg）；partial init v41_best 保留新 head 初始化，不改 target/推論介面/合法動作空間。3 epoch-end checkpoint 全匯出 ONNX。
+  - **事前 gate**（至少一個 epoch 全部通過才升版，否則維持 v49a_e2）：
+    1. 歷史 6v6：固定 2×1,024 manifests（seed4242+9001）vs official v49a_e2，tactical 兩側，合併 wr>0.5 且 CI 低界>0.5；並報 per-archetype。
+    2. 4v4 live-aligned：同兩 seeds、heuristic preview 兩側、OTS/CTS 各 512（合計 2,048），wr>0.5 且 CI 低界>0.5，OTS/CTS 分項報告。
+    3. Tactic matrix OTS ≥20/27 且 CTS ≥16/27；holdout_v2 action ≥.5940 / target ≥.5734；CTS v4 action ≥.5981 / target ≥.5846；OTS v4 action ≥.4057 且 protect/status 不下降（並列 OTS v5_fresh action ≥.4397）；template action ≥.4795 / target ≥.4011；rare holdout 列 diagnostic（rare_action/rare_target/mech、不得單獨 gate）；audit step_fail/retry=0、friendly_fire_dmg 與 pred_ally_when_foe ≤2× baseline。
+    4. 若離線 gate 通過才進 live：依上列 Top-500 floor 分數線站穩規則驗證（不是固定 200 場高勝率）。

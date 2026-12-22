@@ -107,6 +107,14 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
     `target_cand_head` 初始輸出層 zero-init（partial init 舊 checkpoint 時
     等價原模型），需 code dataset 同目錄含 `species.csv`（與 abilities/items/
     moves/type_chart 同）；不改合法 target 空間、無 species/team whitelist。
+  - `--action-dmg-features`（預設 False，需 `--pointer-head --move-features`）：
+    action pointer head 加 zero-init residual head `action_dmg_head`，輸入
+    `[slot_out, move_key, 10 維 observable 傷害特徵]`，特徵由可見
+    ids/floats 的 attacker/defender stats、能力階級、HP、type chart 即時估算
+    (per foe ds/lethal/immune、best_ds、ds_sum、lethal_cnt、is_dmg)。重點是
+    CTS 訓練資料 `move_damage` 全為 0，原本 action head 在 CTS 沒有任何傷害/KO
+    訊號；此 head 讓 OTS/CTS 都有通用的 stat-based damage/KO 特徵，partial
+    init 舊 checkpoint 時新 head 零初始化，不改合法動作空間或推論介面。
   - `--target-ally-weight`（預設 1.0）：target CE 對 ally target
     （`action_target_side=0`）乘上權重（建議 2.0~3.0 做單軸 ablation）；
     只用於強化隊友目標監督，不移除任何合法 action/target、不對 species/team 特判。

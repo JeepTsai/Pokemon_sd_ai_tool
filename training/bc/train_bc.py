@@ -158,6 +158,7 @@ class ModelConfig:
     mega_action_head: bool = False
     move_target_head: bool = False
     target_cand_features: bool = False
+    action_dmg_features: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -507,6 +508,7 @@ def _load_target_cand_tables():
 
 
 TARGET_CAND_FEAT_DIM = 21
+ACTION_DMG_FEAT_DIM = 10
 
 
 def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
@@ -768,6 +770,20 @@ class EntityTransformerPolicy(nn.Module):
             nn.init.zeros_(self.target_cand_head[2].bias)
         else:
             self.target_cand_head = None
+        if cfg.action_dmg_features:
+            if not (cfg.pointer_head and cfg.move_features):
+                raise ValueError(
+                    "--action-dmg-features requires --pointer-head and "
+                    "--move-features")
+            self.action_dmg_head = nn.Sequential(
+                nn.Linear(cfg.d_model + 32 + ACTION_DMG_FEAT_DIM, 64),
+                nn.GELU(),
+                nn.Linear(64, 1),
+            )
+            nn.init.zeros_(self.action_dmg_head[2].weight)
+            nn.init.zeros_(self.action_dmg_head[2].bias)
+        else:
+            self.action_dmg_head = None
         # 候選打分 pointer head：招式槽由「實際 move ID embedding」打分、
         # 換人槽由 ally 6 隻 mon entity token 打分；消除 OTS/CTS 間招式槽
         # 順序/截斷造成的 slot 位置偏誤。
@@ -1173,6 +1189,116 @@ class EntityTransformerPolicy(nn.Module):
         ], dim=-1)
         return feats
 
+    def _action_dmg_features(self, mon_ids: torch.Tensor,
+                             raw_f: torch.Tensor,
+                             cand_move_ids: torch.Tensor
+                             ) -> torch.Tensor:
+        """Observable stat/HP/type damage features [B,2,4move,10].
+
+        Mirrors the generic stat-based damage proxy used by
+        `_target_candidate_features` so the action head has damage/KO
+        context in BOTH OTS and CTS (dataset `move_damage` is all-zero in
+        CTS).  Uses only visible ids/floats and static move/type tables.
+        Features per move slot:
+          ds_f0, ds_f1, lethal_f0, lethal_f1, immune_f0, immune_f1,
+          best_ds, ds_sum, lethal_cnt, is_dmg
+        """
+        b = mon_ids.shape[0]
+        ally_ids = mon_ids[:, :TEAM_SIZE, :]
+        ally_f = raw_f[:, :TEAM_SIZE, :]
+        foe_ids = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+        foe_f = raw_f[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+
+        def _slot_feat(side_ids, side_f, slot):
+            m = (side_ids[:, :, 12] == float(slot)).float().unsqueeze(-1)
+            tok = (side_ids.float() * m).sum(dim=1).long()
+            ff = (side_f * m).sum(dim=1)
+            return tok, ff
+
+        atk_toks, atk_fs = [], []
+        for s in (0, 1):
+            tk, ff = _slot_feat(ally_ids, ally_f, s)
+            atk_toks.append(tk)
+            atk_fs.append(ff)
+        atk_tok = torch.stack(atk_toks, dim=1)          # [B,2,17]
+        atk_f = torch.stack(atk_fs, dim=1)              # [B,2,28]
+        tgt_toks, tgt_fs = [], []
+        for s in (0, 1):
+            tk, ff = _slot_feat(foe_ids, foe_f, s)
+            tgt_toks.append(tk)
+            tgt_fs.append(ff)
+        tgt_tok = torch.stack(tgt_toks, dim=1)          # [B,2,17]
+        tgt_f = torch.stack(tgt_fs, dim=1)              # [B,2,28]
+
+        mraw = cand_move_ids.long().clamp(0, 1279)      # [B,2,4]
+        raw_mt = self.move_type_buf[mraw]
+        valid_move = (mraw > 0) & (raw_mt < len(_TYPE_NAMES))
+        mt = raw_mt.clamp(0, len(_TYPE_NAMES) - 1)      # [B,2,4]
+        mnum = self.move_num_buf[mraw]                  # [B,2,4,6]
+        is_dmg = (((mnum[..., 2] + mnum[..., 3]) > 0.0)
+                  & (mnum[..., 0] > 0.0) & valid_move)
+        phys = mnum[..., 2] > 0.5
+        bp = mnum[..., 0] * 250.0
+        hit = mnum[..., 5]
+
+        def _stage(x):
+            bb = x.clamp(-6.0, 6.0)
+            neg_den = (2.0 - bb).clamp(min=0.5)
+            return torch.where(bb >= 0.0, (2.0 + bb) / 2.0, 2.0 / neg_den)
+
+        # Attacker stats/boosts per active slot, broadcast over move slots.
+        atk_phys = (atk_f[:, :, 3].unsqueeze(-1)
+                    * _stage(atk_f[:, :, 8]).unsqueeze(-1))
+        atk_spec = (atk_f[:, :, 5].unsqueeze(-1)
+                    * _stage(atk_f[:, :, 10]).unsqueeze(-1))
+        atk_stat = torch.where(phys, atk_phys, atk_spec)   # [B,2,4]
+        atk_t0 = atk_tok[:, :, 15].clamp(0, 20).unsqueeze(-1)
+        atk_t1 = atk_tok[:, :, 16].clamp(0, 20).unsqueeze(-1)
+        stab = torch.where((mt == atk_t0) | (mt == atk_t1),
+                           torch.full_like(bp, 1.5), torch.ones_like(bp))
+
+        # Defender stats/types/HP per foe active slot -> [B,1,1,T].
+        tf_phys = (tgt_f[:, :, 4].unsqueeze(1).unsqueeze(2)
+                   * _stage(tgt_f[:, :, 9]).unsqueeze(1).unsqueeze(2))
+        tf_spec = (tgt_f[:, :, 6].unsqueeze(1).unsqueeze(2)
+                   * _stage(tgt_f[:, :, 11]).unsqueeze(1).unsqueeze(2))
+        def_stat = torch.where(
+            phys.unsqueeze(-1), tf_phys, tf_spec).clamp(min=1.0)
+        t0 = tgt_tok[:, :, 15].clamp(0, 20).view(b, 1, 1, 2)
+        t1 = tgt_tok[:, :, 16].clamp(0, 20).view(b, 1, 1, 2)
+        mt_e = mt.unsqueeze(-1)
+        eff = (self.type_chart_buf[t0, mt_e]
+               * self.type_chart_buf[t1, mt_e])            # [B,2,4,2]
+        hp_re = tgt_f[:, :, 0].view(b, 1, 1, 2)
+        max_hp = tgt_f[:, :, 1].view(b, 1, 1, 2)
+        present = ((tgt_tok[:, :, 0].view(b, 1, 1, 2) > 0)
+                   & (hp_re > 0.0))
+        hp_eff = (hp_re * max_hp).clamp(min=1.0)
+        hit_e = hit.unsqueeze(-1)
+        dmg_est = ((22.0 * bp.unsqueeze(-1) * atk_stat.unsqueeze(-1)
+                    / def_stat) / 50.0 + 2.0) \
+            * stab.unsqueeze(-1) * eff
+        frac = dmg_est / hp_eff
+        capped = frac.clamp(max=1.0)
+        over = (frac - 1.0).clamp(min=0.0)
+        raw_ds = hit_e * (capped + 0.25 * (frac >= 1.0).float()
+                          - 0.10 * (over / (1.0 + over)))
+        valid_hit = is_dmg.unsqueeze(-1) & present & (eff > 0.0)
+        ds = torch.where(valid_hit, raw_ds, torch.zeros_like(raw_ds))
+        lethal = (valid_hit & (ds >= 0.97)).float()
+        immune = (is_dmg.unsqueeze(-1) & present
+                  & (eff <= 0.0)).float()
+        best_ds = ds.max(dim=-1).values
+        ds_sum = ds.sum(dim=-1).clamp(max=1.5)
+        lethal_cnt = lethal.sum(dim=-1)
+        is_dmg_f = (is_dmg & valid_move).float()
+        return torch.stack([
+            ds[..., 0], ds[..., 1],
+            lethal[..., 0], lethal[..., 1],
+            immune[..., 0], immune[..., 1],
+            best_ds, ds_sum, lethal_cnt, is_dmg_f,
+        ], dim=-1)
+
     def forward(self, ids: torch.Tensor,
                 floats: torch.Tensor,
                 is_ots: Optional[torch.Tensor] = None,
@@ -1357,6 +1483,16 @@ class EntityTransformerPolicy(nn.Module):
             q = self.action_query(slot_out)             # [B,2,32]
             scale = 32.0 ** 0.5
             move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
+            if self.action_dmg_head is not None:
+                adf = self._action_dmg_features(
+                    mon_ids, raw_f, cand_move_ids)   # [B,2,4,10]
+                ad_ctx = torch.cat([
+                    slot_out.unsqueeze(2).expand(
+                        -1, -1, NUM_MOVE_SLOTS, -1),
+                    m_key, adf,
+                ], dim=-1)
+                move_logits = move_logits + self.action_dmg_head(
+                    ad_ctx).squeeze(-1)
             if self.mega_action_query is not None:
                 mq = self.mega_action_query(slot_out)   # [B,2,32]
                 mega_action_logits = (
@@ -2457,7 +2593,8 @@ def train(args: argparse.Namespace) -> int:
         switch_features=args.switch_features,
         mega_action_head=args.mega_action_head,
         move_target_head=args.move_target_head,
-        target_cand_features=args.target_cand_features)
+        target_cand_features=args.target_cand_features,
+        action_dmg_features=args.action_dmg_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -2483,7 +2620,7 @@ def train(args: argparse.Namespace) -> int:
         _diff_keys = {k for k in _cur_cfg_d
                       if _init_cfg_d.get(k) != _cur_cfg_d[k]}
         _optional_partial = {"mega_action_head", "move_target_head",
-                             "target_cand_features"}
+                             "target_cand_features", "action_dmg_features"}
         if _diff_keys and _diff_keys <= _optional_partial:
             # 允許從舊 checkpoint 初始化新增 head（mega_action / move_target
             # / target_cand_features）：共用權重載入，新模組權重保留初始化。
@@ -2493,7 +2630,8 @@ def train(args: argparse.Namespace) -> int:
                 if not k.startswith(("mega_action_query.",
                                      "mega_action_bias",
                                      "move_target_head.",
-                                     "target_cand_head."))]
+                                     "target_cand_head.",
+                                     "action_dmg_head."))]
             if _res.unexpected_keys or _bad_missing:
                 raise ValueError(
                     "init_from partial load 失敗："
@@ -2518,7 +2656,7 @@ def train(args: argparse.Namespace) -> int:
         _ref_d = dataclasses.asdict(_ref_mcfg)
         _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
         if _diff_ref - {"mega_action_head", "move_target_head",
-                        "target_cand_features"}:
+                        "target_cand_features", "action_dmg_features"}:
             raise ValueError(
                 "ref_ckpt model_config 與目前 args 不一致："
                 f"diff={_diff_ref}")
@@ -2956,6 +3094,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="target head 加通用 target-candidate 機制特徵"
                          "（屬性相剋/觸發 ability-item/HP lethal/可見 Mega "
                          "形態能力與屬性）；需 --pointer-head --move-target-head")
+    ap.add_argument("--action-dmg-features",
+                    action=argparse.BooleanOptionalAction, default=False,
+                    help="action pointer head 加 observable 狀態傷害特徵"
+                         "（attacker/defender stats+boosts+HP+type 推估 ds/"
+                         "lethal/免疫，OTS/CTS 都有效，不依賴 CTS 全零的 "
+                         "move_damage）；需 --pointer-head --move-features")
     ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"
