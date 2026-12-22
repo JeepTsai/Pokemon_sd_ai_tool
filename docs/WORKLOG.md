@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v53a 預註冊：target-candidate 機制特徵（含可見 Mega ability/type）＋OTS watch 改 2 小時
+
+- **OTS replay 頻率**：`automation.list` 在本 session/project 為空（先前 6h OTS script 不在 registry）；已建立 shell automation `OTS bo3 high-rating replay watch (2h)` `aut_29d4a0fbb001PpehlujIA21Mi4`，trigger every 2 hours，command `watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 10 --min-rating 1300 --max-downloads 50`（6h → 2h）。
+- **v53a 架構單軸**：`train_bc.py` 新增 `--target-cand-features`（需 pointer+move_target_head）；新增 target-candidate 特徵 [B,2,4move,4target,21]：valid/ally/self/hp/type eff/super-eff/immune/dmg/estimated ds/lethal/current ability benefit/item benefit/trigger benefit、**visible Mega potential**、Mega type eff/super/immune/Mega ability trigger benefit/Mega ds/Mega lethal/safe trigger。Mega 由 species.csv+items.csv megaStone mapping（93 items、多形態）以 target species/forme+item 匹配、再以 obs global `team_mechanic_flags` bit1（Mega 未使用）gate；涵蓋 Sceptile-Mega Lightning Rod/Heatran-Mega Water Compaction/Baxcalibur-Mega Thermal Exchange/Zeraora-Mega Volt Absorb 等 Mega ability 改變與 Mega types。新 `target_cand_head` 輸出層 zero-init；partial init 允許 `target_cand_features`，ref 舊 cfg 供 action KL；無 species/team whitelist、不改合法 target/action、ONNX 輸入輸出介面不變；code dataset 需加 species.csv。
+- **訓練設定**：data v47、seed52、v41_best init+ref、v49a 全部 flags/hyperparams，唯一加 `--target-cand-features`；不啟用 v52 target-mech-weight（default1.0）。保留 3 epoch-end ckpts。
+- **Gate**：固定 2×1,024 manifests vs v49a_e2 wr>0.5 & CI低>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 且 protect/status 不降；template action≥.4795/target≥.4011；rare mech_target_recall>0 且 rare_action≥.4872；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe ≤2×baseline；v5_fresh diagnostic only。未達維持 v49a_e2。
+- **測試/檔案**：`training/bc/train_bc.py`、`test_train_bc_weighting.py` 新增 test_target_candidate_mega_features（base Sceptile+Sceptilite Electric -> mega_possible/mega trigger>0、mega-used flag 關閉、forward output shape）、`README.md`、`docs/DIAGNOSTICS.md §7.16`、local `kaggle_v53/*` + `kaggle_v53_code/*`（含 species.csv）。本機 py_compile OK；torch test 將於 Kaggle preflight 先跑；待 code-reviewer PASS 才推 v53 kernel。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v52a 機制式 ally-trigger 加權結果：不升版，維持 v49a_e2（高 rating OTS v5_fresh 已累積）
 
 - **訓練**：Kaggle `jeeptsai/pokemon-vgc-v52-bc`（code v52-code 新 version；6 tests OK；唯一 `--target-mech-weight 3.0`，data v47 其餘同 v49a）；steps 593/1,186/1,779，val_loss 2.9529/2.9441/2.9442，val_ots .4144/.4176/.4172、val_cts .5405/.5442/.5438、target .4603/.4563/.4586；3 epoch-end ckpt 匯出 ONNX e0 sha `0116a424...`、e1 `a2d4d602...`、e2 `6f8b74a6...`（ckpt e2 `899a8c34...`）。

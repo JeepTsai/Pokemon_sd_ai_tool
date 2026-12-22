@@ -157,6 +157,7 @@ class ModelConfig:
     switch_features: bool = False
     mega_action_head: bool = False
     move_target_head: bool = False
+    target_cand_features: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -344,10 +345,53 @@ def _load_mechanism_meta():
         _mark(it_trig, it_names, nm, types)
     wp = it_names.get("weakness policy")
     air_balloon = it_names.get("air balloon")
+    # Numeric mechanism benefit tables shared with candidate features
+    # (mirrors deploy/inference/mech.trigger_effect; Weak Armor handled via
+    # physical category separately).
+    ab_benefit = torch.zeros((ab_max, len(_TYPE_NAMES)), dtype=torch.float32)
+    it_benefit = torch.zeros((it_max, len(_TYPE_NAMES)), dtype=torch.float32)
+
+    def _mark_b(table, names, ability_name, types, val):
+        idx = names.get(ability_name)
+        if idx is None or not (0 <= idx < table.shape[0]):
+            return
+        for t in types:
+            ti = _TYPE_INDEX.get(t)
+            if ti is not None:
+                table[idx, ti] = float(val)
+
+    _mark_b(ab_benefit, ab_names, "stamina", all_dmg_types, 0.18)
+    for nm, types, val in (
+        ("storm drain", ("water",), 0.40),
+        ("water absorb", ("water",), 0.35),
+        ("dry skin", ("water",), 0.35),
+        ("water compaction", ("water",), 0.30),
+        ("steam engine", ("water", "fire"), 0.50),
+        ("lightning rod", ("electric",), 0.40),
+        ("motor drive", ("electric",), 0.30),
+        ("volt absorb", ("electric",), 0.35),
+        ("flash fire", ("fire",), 0.45),
+        ("well-baked body", ("fire",), 0.30),
+        ("thermal exchange", ("fire",), 0.35),
+        ("sap sipper", ("grass",), 0.35),
+        ("earth eater", ("ground",), 0.35),
+        ("justified", ("dark",), 0.50),
+        ("rattled", ("bug", "dark", "ghost"), 0.25),
+    ):
+        _mark_b(ab_benefit, ab_names, nm, types, val)
+    for nm, types, val in (
+        ("absorb bulb", ("water",), 0.40),
+        ("luminous moss", ("water",), 0.20),
+        ("cell battery", ("electric",), 0.35),
+        ("snowball", ("ice",), 0.35),
+    ):
+        _mark_b(it_benefit, it_names, nm, types, val)
     _MECH_META = {
         "ab_trig": ab_trig,
         "it_trig": it_trig,
         "ab_immune": ab_immune,
+        "ab_benefit": ab_benefit,
+        "it_benefit": it_benefit,
         "wp_id": int(wp) if wp is not None else -1,
         "air_balloon_id": int(air_balloon) if air_balloon is not None else -1,
         "weak_armor_id": int(ab_names.get("weak armor", -1)),
@@ -380,6 +424,78 @@ def _mechanism_tensors(device):
     }
     _MECH_DEV_TENSORS[key] = tensors
     return tensors
+
+
+_TARGET_CAND_META = None
+
+
+def _load_target_cand_tables():
+    """Generic visible Mega/form + mechanism tables for target-candidate
+    features (no species/team whitelist; maps item+species/forme -> mega
+    ability/types from static CSVs)."""
+    global _TARGET_CAND_META
+    if _TARGET_CAND_META is not None:
+        return _TARGET_CAND_META
+    base = os.path.dirname(os.path.abspath(__file__))
+    sp_path = _find_asset(base, "species.csv", "data/static/species.csv")
+    it_path = _find_asset(base, "items.csv", "data/static/items.csv")
+    by_name = {}
+    with io.open(sp_path, encoding="utf-8-sig", newline="") as fp:
+        for row in csv.DictReader(fp):
+            nm = (row.get("name") or "").strip().lower()
+            if not nm:
+                continue
+            sp = int(row.get("species_id") or 0)
+            forme = int(row.get("forme_id") or 0)
+            abil_raw = (row.get("abilities") or "").split("/")
+            abil = int(abil_raw[0]) if abil_raw and abil_raw[0] else 0
+            types = [t for t in (row.get("types") or "").split("/") if t]
+            t0 = _TYPE_INDEX.get(types[0].strip().lower(), 0) if types else 0
+            t1 = _TYPE_INDEX.get(types[1].strip().lower(), t0) if len(types) > 1 else (t0 if types else 0)
+            by_name[nm] = [sp, forme, abil, t0, t1]
+    rows = []  # item_id, base_sp, base_forme, mega_forme, mega_abil, mt0, mt1
+    with io.open(it_path, encoding="utf-8-sig", newline="") as fp:
+        for row in csv.DictReader(fp):
+            ms_raw = (row.get("megaStone") or "").strip()
+            if not ms_raw or ms_raw == "{}":
+                continue
+            try:
+                ms = json.loads(ms_raw)
+            except Exception:
+                continue
+            try:
+                item_id = int(row.get("item_id") or 0)
+            except ValueError:
+                continue
+            for base_nm, mega_nm in ms.items():
+                b = by_name.get(str(base_nm).strip().lower())
+                m = by_name.get(str(mega_nm).strip().lower())
+                if b is None or m is None:
+                    continue
+                rows.append([item_id, b[0], b[1], m[1], m[2], m[3], m[4]])
+    if not rows:
+        rows.append([-1, -1, -1, -1, 0, 0, 0])
+    cols = list(zip(*rows))
+    meta = _load_mechanism_meta()
+    _TARGET_CAND_META = {
+        "mega_item": torch.tensor(cols[0], dtype=torch.long),
+        "mega_base_sp": torch.tensor(cols[1], dtype=torch.long),
+        "mega_base_forme": torch.tensor(cols[2], dtype=torch.long),
+        "mega_forme": torch.tensor(cols[3], dtype=torch.long),
+        "mega_ability": torch.tensor(cols[4], dtype=torch.long),
+        "mega_t0": torch.tensor(cols[5], dtype=torch.long),
+        "mega_t1": torch.tensor(cols[6], dtype=torch.long),
+        "ab_benefit": meta["ab_benefit"],
+        "it_benefit": meta["it_benefit"],
+        "ab_immune": meta["ab_immune"],
+        "wp_id": int(meta["wp_id"]),
+        "air_balloon_id": int(meta["air_balloon_id"]),
+        "weak_armor_id": int(meta["weak_armor_id"]),
+    }
+    return _TARGET_CAND_META
+
+
+TARGET_CAND_FEAT_DIM = 21
 
 
 def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
@@ -580,6 +696,34 @@ class EntityTransformerPolicy(nn.Module):
             nn.init.zeros_(self.move_target_head[2].bias)
         else:
             self.move_target_head = None
+        if cfg.target_cand_features:
+            if not (cfg.pointer_head and cfg.move_target_head):
+                raise ValueError(
+                    "--target-cand-features requires --pointer-head and "
+                    "--move-target-head")
+            _tcm = _load_target_cand_tables()
+            self.register_buffer("tc_mega_item", _tcm["mega_item"], persistent=False)
+            self.register_buffer("tc_mega_base_sp", _tcm["mega_base_sp"], persistent=False)
+            self.register_buffer("tc_mega_base_forme", _tcm["mega_base_forme"], persistent=False)
+            self.register_buffer("tc_mega_forme", _tcm["mega_forme"], persistent=False)
+            self.register_buffer("tc_mega_ability", _tcm["mega_ability"], persistent=False)
+            self.register_buffer("tc_mega_t0", _tcm["mega_t0"], persistent=False)
+            self.register_buffer("tc_mega_t1", _tcm["mega_t1"], persistent=False)
+            self.register_buffer("tc_ab_benefit", _tcm["ab_benefit"], persistent=False)
+            self.register_buffer("tc_it_benefit", _tcm["it_benefit"], persistent=False)
+            self.register_buffer("tc_ab_immune", _tcm["ab_immune"], persistent=False)
+            self.tc_wp_id = int(_tcm["wp_id"])
+            self.tc_air_id = int(_tcm["air_balloon_id"])
+            self.tc_wa_id = int(_tcm["weak_armor_id"])
+            self.target_cand_head = nn.Sequential(
+                nn.Linear(cfg.d_model + 32 + TARGET_CAND_FEAT_DIM, 64),
+                nn.GELU(),
+                nn.Linear(64, 1),
+            )
+            nn.init.zeros_(self.target_cand_head[2].weight)
+            nn.init.zeros_(self.target_cand_head[2].bias)
+        else:
+            self.target_cand_head = None
         # 候選打分 pointer head：招式槽由「實際 move ID embedding」打分、
         # 換人槽由 ally 6 隻 mon entity token 打分；消除 OTS/CTS 間招式槽
         # 順序/截斷造成的 slot 位置偏誤。
@@ -767,6 +911,221 @@ class EntityTransformerPolicy(nn.Module):
             best_eff_f,
         ], dim=-1)
         return feat
+
+    def _target_candidate_features(self, ids_l: torch.Tensor,
+                                   floats_raw: torch.Tensor,
+                                   cand_move_ids: torch.Tensor
+                                   ) -> torch.Tensor:
+        """Generic target-candidate mechanism features [B,2,4move,4tgt,F].
+
+        Uses only observable ids/floats + static tables (ability/item/move/
+        type + Mega stone/form mapping). Includes visible Mega evolution
+        potential (ability + types) gated by global side mega-used bit.
+        """
+        b = int(ids_l.shape[0])
+        dev = ids_l.device
+        mon_ids = ids_l[:, :NUM_MONS * OBS_MON_IDS].reshape(
+            b, NUM_MONS, OBS_MON_IDS)
+        mon_f = floats_raw.float()[:, :NUM_MONS * OBS_MON_FLOATS].reshape(
+            b, NUM_MONS, OBS_MON_FLOATS)
+        ally_ids = mon_ids[:, :TEAM_SIZE, :]
+        foe_ids = mon_ids[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+        ally_f = mon_f[:, :TEAM_SIZE, :]
+        foe_f = mon_f[:, TEAM_SIZE:2 * TEAM_SIZE, :]
+
+        def _slot_tok(side_ids, side_f, slot):
+            m = (side_ids[:, :, 12] == float(slot)).float().unsqueeze(-1)
+            tok = (side_ids.float() * m).sum(dim=1).long()
+            ff = (side_f * m).sum(dim=1)
+            return tok, ff
+
+        toks, fs, atk_toks, atk_fs = [], [], [], []
+        for s in (0, 1):
+            tk, ff = _slot_tok(ally_ids, ally_f, s)
+            atk_toks.append(tk)
+            atk_fs.append(ff)
+            toks.append(tk)
+            fs.append(ff)
+        for s in (0, 1):
+            tk, ff = _slot_tok(foe_ids, foe_f, s)
+            toks.append(tk)
+            fs.append(ff)
+        tgt_tok = torch.stack(toks, dim=1)          # [B,4,17]
+        tgt_f = torch.stack(fs, dim=1)              # [B,4,28]
+        atk_tok = torch.stack(atk_toks, dim=1)      # [B,2,17]
+        atk_f = torch.stack(atk_fs, dim=1)          # [B,2,28]
+        glob = ids_l[:, NUM_MONS * OBS_MON_IDS:]    # [B,30]
+        ally_mega_used = (glob[:, 8] & 2) != 0
+        foe_mega_used = (glob[:, 17] & 2) != 0
+        mega_used = torch.stack([
+            ally_mega_used, ally_mega_used,
+            foe_mega_used, foe_mega_used], dim=1)   # [B,4]
+
+        tsp = tgt_tok[:, :, 0]
+        tforme = tgt_tok[:, :, 1]
+        titem_raw = tgt_tok[:, :, 3]
+        tabil = tgt_tok[:, :, 2].clamp(
+            0, self.tc_ab_benefit.shape[0] - 1)
+        titem = titem_raw.clamp(0, self.tc_it_benefit.shape[0] - 1)
+        ttyp0 = tgt_tok[:, :, 15].clamp(0, 20)
+        ttyp1 = tgt_tok[:, :, 16].clamp(0, 20)
+        thp_ratio = tgt_f[:, :, 0]
+        tmax_hp = tgt_f[:, :, 1]
+
+        # Visible Mega potential: item + base species/forme -> mega ability/types.
+        kk = int(self.tc_mega_item.shape[0])
+        match = ((tsp.unsqueeze(-1) == self.tc_mega_base_sp.view(1, 1, kk))
+                 & (tforme.unsqueeze(-1) == self.tc_mega_base_forme.view(1, 1, kk))
+                 & (titem_raw.unsqueeze(-1) == self.tc_mega_item.view(1, 1, kk)))
+        mf = match.float()
+        any_mega = match.any(dim=-1)
+        mega_forme_sel = (mf * self.tc_mega_forme.view(1, 1, kk).float()
+                          ).sum(dim=-1).long()
+        mega_abil_sel = (mf * self.tc_mega_ability.view(1, 1, kk).float()
+                         ).sum(dim=-1).long().clamp(
+            0, self.tc_ab_benefit.shape[0] - 1)
+        mega_t0_sel = (mf * self.tc_mega_t0.view(1, 1, kk).float()
+                       ).sum(dim=-1).long().clamp(0, 20)
+        mega_t1_sel = (mf * self.tc_mega_t1.view(1, 1, kk).float()
+                       ).sum(dim=-1).long().clamp(0, 20)
+        mega_possible = (any_mega & (~mega_used) & (tsp > 0)
+                         & (thp_ratio > 0) & (tforme != mega_forme_sel))
+
+        mraw = cand_move_ids.long().clamp(0, 1279)  # [B,2,4]
+        raw_mt = self.move_type_buf[mraw]
+        valid_move = (mraw > 0) & (raw_mt < len(_TYPE_NAMES))
+        mt = raw_mt.clamp(0, len(_TYPE_NAMES) - 1)  # [B,2,4]
+        mnum = self.move_num_buf[mraw]              # [B,2,4,6]
+        is_dmg = (((mnum[..., 2] + mnum[..., 3]) > 0.0)
+                  & (mnum[..., 0] > 0.0) & valid_move)
+        phys = mnum[..., 2] > 0.5
+        bp = mnum[..., 0] * 250.0
+        hit = mnum[..., 5]
+
+        def _c4(x):
+            return x[:, None, None, :]
+
+        def _a4(x):
+            return x.unsqueeze(2).unsqueeze(3)
+
+        mt4 = mt.unsqueeze(-1)                      # [B,2,4,1]
+        dmg4 = is_dmg.unsqueeze(-1)
+        phys4 = phys.unsqueeze(-1)
+        bp4 = bp.unsqueeze(-1)
+        hit4 = hit.unsqueeze(-1)
+        t0e = _c4(ttyp0)
+        t1e = _c4(ttyp1)
+        able = _c4(tabil)
+        iteme = _c4(titem)
+        mt0e = _c4(mega_t0_sel)
+        mt1e = _c4(mega_t1_sel)
+        mable = _c4(mega_abil_sel)
+        mpos_e = _c4(mega_possible)
+        hp_re = _c4(thp_ratio)
+        hp_eff = (_c4(thp_ratio) * _c4(tmax_hp)).clamp(min=1.0)
+
+        eff_cur = (self.type_chart_buf[t0e, mt4]
+                   * self.type_chart_buf[t1e, mt4])  # [B,2,4,4]
+        eff_mega = (self.type_chart_buf[mt0e, mt4]
+                    * self.type_chart_buf[mt1e, mt4])
+        wa_cur = ((able == int(self.tc_wa_id)) & phys4).float() * 0.35
+        ab_ben_cur = self.tc_ab_benefit[able, mt4] + wa_cur
+        it_ben_cur = (self.tc_it_benefit[iteme, mt4]
+                      + ((iteme == int(self.tc_wp_id))
+                         & (eff_cur > 1.0)).float() * 1.20)
+        ab_ben_mega = (self.tc_ab_benefit[mable, mt4]
+                       + ((mable == int(self.tc_wa_id)) & phys4).float() * 0.35)
+        abil_trig_cur = torch.where(dmg4 & (eff_cur > 0.0),
+                                    ab_ben_cur, torch.zeros_like(ab_ben_cur))
+        item_trig_cur = torch.where(dmg4 & (eff_cur > 0.0),
+                                    it_ben_cur, torch.zeros_like(it_ben_cur))
+        trig_cur = abil_trig_cur + item_trig_cur
+        mega_trig = torch.where(mpos_e & dmg4 & (eff_mega > 0.0),
+                                ab_ben_mega, torch.zeros_like(ab_ben_mega))
+        type_imm_cur = eff_cur == 0.0
+        ab_imm_cur = self.tc_ab_immune[able, mt4]
+        balloon_imm = ((iteme == int(self.tc_air_id))
+                       & (mt4 == _TYPE_INDEX["ground"]))
+        immune_cur = type_imm_cur | ab_imm_cur | balloon_imm
+        immune_mega = ((eff_mega == 0.0) | self.tc_ab_immune[mable, mt4])
+
+        # Stat-based damage proxy (same current-HP fraction semantics as mech)
+        mt_a = mt                                  # [B,2,4]
+        a0 = atk_tok[:, :, 15].unsqueeze(2)        # [B,2,1]
+        a1 = atk_tok[:, :, 16].unsqueeze(2)
+        stab_m = torch.where((mt_a == a0) | (mt_a == a1),
+                             torch.full_like(bp, 1.5), torch.ones_like(bp))
+        stab4 = stab_m.unsqueeze(-1)
+
+        def _stage(x):
+            bb = x.clamp(-6.0, 6.0)
+            neg_den = (2.0 - bb).clamp(min=0.5)
+            return torch.where(bb >= 0.0, (2.0 + bb) / 2.0, 2.0 / neg_den)
+
+        atk_stat = torch.where(
+            phys4,
+            _a4(atk_f[:, :, 3]) * _stage(_a4(atk_f[:, :, 8])),
+            _a4(atk_f[:, :, 5]) * _stage(_a4(atk_f[:, :, 10])))
+        def_stat = torch.where(
+            phys4,
+            _c4(tgt_f[:, :, 4]) * _stage(_c4(tgt_f[:, :, 9])),
+            _c4(tgt_f[:, :, 6]) * _stage(_c4(tgt_f[:, :, 11]))).clamp(min=1.0)
+
+        def _ds_for(eff):
+            dmg_est = ((22.0 * bp4 * atk_stat / def_stat) / 50.0 + 2.0) \
+                * stab4 * eff
+            frac = dmg_est / hp_eff
+            capped = frac.clamp(max=1.0)
+            over = (frac - 1.0).clamp(min=0.0)
+            guar = (frac >= 1.0).float()
+            ds = hit4 * (capped + 0.25 * guar) - 0.10 * (over / (1.0 + over))
+            return torch.where(dmg4 & (eff > 0.0), ds, torch.zeros_like(ds))
+
+        ds_cur = _ds_for(eff_cur)
+        ds_mega = _ds_for(eff_mega)
+        lethal_cur = (dmg4 & (eff_cur > 0.0) & (~immune_cur)
+                      & (hp_re > 0.0) & (ds_cur >= 0.97))
+        lethal_mega = (mpos_e & dmg4 & (eff_mega > 0.0) & (~immune_mega)
+                       & (hp_re > 0.0) & (ds_mega >= 0.97))
+        safe_trig = (((trig_cur > 0.0) & (eff_cur > 0.0) & (~lethal_cur))
+                     | (mpos_e & (mega_trig > 0.0) & (eff_mega > 0.0)
+                        & (~lethal_mega))).float()
+
+        z = torch.zeros_like(eff_cur)
+        rel = torch.arange(NUM_TARGETS, device=dev).view(1, 1, 1, NUM_TARGETS)
+        sl_idx = torch.arange(2, device=dev).view(1, 2, 1, 1)
+        eff_log = torch.where(
+            eff_cur > 0.0,
+            torch.log(eff_cur.clamp(min=0.125)) / math.log(2.0),
+            torch.full_like(eff_cur, -4.0))
+        eff_mega_log = torch.where(
+            mpos_e & (eff_mega > 0.0),
+            torch.log(eff_mega.clamp(min=0.125)) / math.log(2.0),
+            torch.zeros_like(eff_mega))
+        feats = torch.stack([
+            _c4((((tsp > 0) & (thp_ratio > 0)).float())) + z,
+            ((rel < 2).float() + z),
+            (((rel == sl_idx) & (rel < 2)).float() + z),
+            (hp_re + z),
+            eff_log,
+            (eff_cur > 1.0).float(),
+            immune_cur.float(),
+            (dmg4.float() + z),
+            ds_cur,
+            lethal_cur.float(),
+            abil_trig_cur,
+            item_trig_cur,
+            trig_cur,
+            (mpos_e.float() + z),
+            eff_mega_log,
+            (mpos_e & (eff_mega > 1.0)).float(),
+            (mpos_e & immune_mega).float(),
+            mega_trig,
+            torch.where(mpos_e, ds_mega, torch.zeros_like(ds_mega)),
+            lethal_mega.float(),
+            safe_trig,
+        ], dim=-1)
+        return feats
 
     def forward(self, ids: torch.Tensor,
                 floats: torch.Tensor,
@@ -1003,6 +1362,18 @@ class EntityTransformerPolicy(nn.Module):
             ], dim=-1)
             resid = self.move_target_head(ctx)          # [B,2,4move,4tgt]
             target_logits = target_logits.unsqueeze(2) + resid
+        if self.target_cand_head is not None:
+            if move_key_for_target is None:
+                raise ValueError("target_cand_features requires move keys")
+            cand_feat = self._target_candidate_features(
+                ids_l, floats, cand_move_ids)            # [B,2,4,4,F]
+            ctx_s = slot_out.unsqueeze(2).unsqueeze(3).expand(
+                -1, -1, NUM_MOVE_SLOTS, NUM_TARGETS, -1)
+            ctx_m = move_key_for_target.unsqueeze(3).expand(
+                -1, -1, -1, NUM_TARGETS, -1)
+            ctx_c = torch.cat([ctx_s, ctx_m, cand_feat], dim=-1)
+            cand_resid = self.target_cand_head(ctx_c).squeeze(-1)
+            target_logits = target_logits + cand_resid
         mega_logit = head[..., off + NUM_TARGETS]
         tera_logit = head[..., off + NUM_TARGETS + 1]
         value_logit = self.value_head(tokens[:, NUM_MONS, :]).squeeze(-1)
@@ -2039,7 +2410,8 @@ def train(args: argparse.Namespace) -> int:
         factorized_head=args.factorized_head,
         switch_features=args.switch_features,
         mega_action_head=args.mega_action_head,
-        move_target_head=args.move_target_head)
+        move_target_head=args.move_target_head,
+        target_cand_features=args.target_cand_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -2064,25 +2436,24 @@ def train(args: argparse.Namespace) -> int:
         _init_cfg_d = dataclasses.asdict(_init_mcfg)
         _diff_keys = {k for k in _cur_cfg_d
                       if _init_cfg_d.get(k) != _cur_cfg_d[k]}
-        if (_diff_keys
-                in ({"mega_action_head"}, {"move_target_head"},
-                    {"mega_action_head", "move_target_head"})
-                and (not _init_mcfg.mega_action_head or not mcfg.mega_action_head)
-                and (not _init_mcfg.move_target_head or not mcfg.move_target_head)):
-            # 允許從舊 checkpoint（無 action-conditioned mega head）初始化：
-            # 共用權重載入，新 mega_action_query/bias 隨機初始化
+        _optional_partial = {"mega_action_head", "move_target_head",
+                             "target_cand_features"}
+        if _diff_keys and _diff_keys <= _optional_partial:
+            # 允許從舊 checkpoint 初始化新增 head（mega_action / move_target
+            # / target_cand_features）：共用權重載入，新模組權重保留初始化。
             _res = model.load_state_dict(_init_ck["model"], strict=False)
             _bad_missing = [
                 k for k in _res.missing_keys
                 if not k.startswith(("mega_action_query.",
                                      "mega_action_bias",
-                                     "move_target_head."))]
+                                     "move_target_head.",
+                                     "target_cand_head."))]
             if _res.unexpected_keys or _bad_missing:
                 raise ValueError(
                     "init_from partial load 失敗："
                     f"missing={_bad_missing} unexpected={_res.unexpected_keys}")
             print(f"[bc] init model weights (partial: keep new "
-                  f"mega_action head) from {args.init_from}", flush=True)
+                  f"head weights) from {args.init_from}", flush=True)
         else:
             if _diff_keys:
                 raise ValueError(
@@ -2100,7 +2471,8 @@ def train(args: argparse.Namespace) -> int:
         _ref_mcfg = ModelConfig(**_ref_ck["model_config"])
         _ref_d = dataclasses.asdict(_ref_mcfg)
         _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
-        if _diff_ref - {"mega_action_head", "move_target_head"}:
+        if _diff_ref - {"mega_action_head", "move_target_head",
+                        "target_cand_features"}:
             raise ValueError(
                 "ref_ckpt model_config 與目前 args 不一致："
                 f"diff={_diff_ref}")
@@ -2533,6 +2905,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="action-conditioned target head: target logits "
                          "[B,2,4move,4target] = base + move-conditioned "
                          "residual; requires --pointer-head")
+    ap.add_argument("--target-cand-features",
+                    action=argparse.BooleanOptionalAction, default=False,
+                    help="target head 加通用 target-candidate 機制特徵"
+                         "（屬性相剋/觸發 ability-item/HP lethal/可見 Mega "
+                         "形態能力與屬性）；需 --pointer-head --move-target-head")
     ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"

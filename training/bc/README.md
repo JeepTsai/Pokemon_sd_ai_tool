@@ -94,6 +94,19 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   - `--switch-features`：換人候選加入 23 維候選特徵（HP、板凳/瀕死/異常、
     能力值、能力階級、對敵方 active 速度差、最佳攻擊招複合威力/屬性相剋、
     自身屬性防禦面最差弱點與最佳抗性），與 move 候選靜態特徵對稱。
+  - `--target-cand-features`（預設 False，需 `--pointer-head --move-target-head`）：
+    target head 加入通用 target-candidate 機制特徵 [B,2,4move,4target,21]：
+    目標存在/血量/是否 ally/是否 self、招式對當前目標屬性的 type eff/super-effective/
+    immune、估計傷害 frac 與 lethal、可見觸發 ability/item benefit（Storm Drain/
+    Water Absorb/Justified/Stamina/Weak Armor physical only/Weakness Policy+SE/
+    吸收道具等），以及 **可見 Mega 進化潛力**：以 obs 內 species/forme/item
+    （mega stone）+ 側 team_mechanic_flags bit1（未使用 Mega）查 static
+    species/items 表，帶入 Mega form 的 ability 與 types 計算 mega trigger
+    benefit/type eff/immune/lethal 特徵（含 Lightning Rod/Water Compaction/
+    Thermal Exchange/Volt Absorb 等 Mega ability 改變）。新 residual head
+    `target_cand_head` 初始輸出層 zero-init（partial init 舊 checkpoint 時
+    等價原模型），需 code dataset 同目錄含 `species.csv`（與 abilities/items/
+    moves/type_chart 同）；不改合法 target 空間、無 species/team whitelist。
   - `--target-ally-weight`（預設 1.0）：target CE 對 ally target
     （`action_target_side=0`）乘上權重（建議 2.0~3.0 做單軸 ablation）；
     只用於強化隊友目標監督，不移除任何合法 action/target、不對 species/team 特判。

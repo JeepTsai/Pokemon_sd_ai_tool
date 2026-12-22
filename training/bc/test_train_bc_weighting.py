@@ -289,6 +289,53 @@ else:
             _, s5 = train_bc.compute_loss_and_stats(model, batch, t1)
             self.assertEqual(int(s5["target_mech_n"]), 0)
 
+        def test_target_candidate_mega_features(self):
+            mcfg = train_bc.ModelConfig(
+                d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,
+                mode_embed=True, pointer_head=True, move_features=True,
+                move_target_head=True, target_cand_features=True)
+            model = train_bc.EntityTransformerPolicy(mcfg)
+            meta = train_bc._load_mechanism_meta()
+            scept = int(meta["item_ids"]["sceptilite"])
+            ids = torch.zeros(1, train_bc.OBS_ID_DIM, dtype=torch.long)
+            floats = torch.zeros(1, train_bc.OBS_FLOAT_DIM,
+                                 dtype=torch.float32)
+            # Ally slot0: base Sceptile + Sceptilite (mega -> Lightning Rod).
+            ids[0, 0 * 17 + 0] = 254
+            ids[0, 0 * 17 + 12] = 0
+            ids[0, 0 * 17 + 2] = 65       # Overgrow (non-trigger)
+            ids[0, 0 * 17 + 3] = scept
+            ids[0, 0 * 17 + 15] = 4       # Grass
+            ids[0, 0 * 17 + 16] = 4
+            floats[0, 0 * 28 + 0] = 1.0
+            floats[0, 0 * 28 + 1] = 100.0
+            # Ally slot1 alive filler.
+            ids[0, 1 * 17 + 0] = 25
+            ids[0, 1 * 17 + 12] = 1
+            floats[0, 1 * 28 + 0] = 1.0
+            floats[0, 1 * 28 + 1] = 100.0
+            # First damaging Electric move id in table.
+            elec = int(torch.nonzero(
+                (model.move_type_buf == 3)
+                & (model.move_num_buf[:, 0] > 0)
+                & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
+            cm = torch.zeros(1, 2, 4, dtype=torch.long)
+            cm[:, :, 0] = elec
+            feats = model._target_candidate_features(ids, floats, cm)
+            self.assertEqual(tuple(feats.shape),
+                             (1, 2, 4, 4,
+                              train_bc.TARGET_CAND_FEAT_DIM))
+            self.assertEqual(float(feats[0, 0, 0, 0, 13]), 1.0)
+            self.assertGreater(float(feats[0, 0, 0, 0, 17]), 0.0)
+            # Ally side already mega-used (global ids offset 204+8): no mega.
+            ids[0, train_bc.NUM_MONS * train_bc.OBS_MON_IDS + 8] = 2
+            feats2 = model._target_candidate_features(ids, floats, cm)
+            self.assertEqual(float(feats2[0, 0, 0, 0, 13]), 0.0)
+            self.assertEqual(float(feats2[0, 0, 0, 0, 17]), 0.0)
+            out = model(ids, floats, is_ots=torch.zeros(1, dtype=torch.long),
+                        move_damage=torch.zeros(1, 2, 4, 2, 5))
+            self.assertEqual(tuple(out["target"].shape), (1, 2, 4, 4))
+
     _ = WeightingTest
 
 if __name__ == "__main__":
