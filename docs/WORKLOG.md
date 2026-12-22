@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v45（最新 chunk5 真實資料 + 輕量 synth）評估：不升，維持 v41
+
+- v45 資料：`bc_v2_synth_v45.npz` 75,534 rows（real `bc_v2_all_aux_sp` 50,092 = 舊 bc_v2 44,780 + chunk5 5,312；synth_v44 scale 0.35）。
+- v45（init v41、3 epochs、lr 2.5e-5、KL 0.15、seed 50）：
+  - fresh1 unseen：all **0.6062** / OTS 0.4324 / CTS 0.6086（與 v43 同；v41 0.6036/0.4865/0.6052）。
+  - chunk5：v41 unseen 0.5971、v44 unseen 0.5994；v45 0.6111 但 chunk5 已進 v45 訓練集，**不可算 unseen**（下次 watcher chunk6 才可做新 holdout）。
+  - rare_tactic_eval：action_acc 0.5455 / rare_action 0.4533 / rare_target 0.2222 / dmg_target 0.0375（v41 0.5417/0.4711/0.2222/0.0625）。
+  - tactic_matrix OTS **11/27 (40.7%)**（新增 3 個 Parting Shot scenarios 後總數 27）：`parting_shot_normal_foe` PASS、`parting_shot_perish_ally` FAIL、`parting_shot_ally_pivot` FAIL（Parting Shot→foe0，未辨識雙免疫）；protect_switch 1/4（protect low/repeat fail，TR stall pass）。
+  - cross_team_eval 128 games vs v41：**61–67 (wr 0.477)**；vs v34 未跑（v41 已優於 v34）；audit friendly_fire_dmg=0、step_fail/retry=0。
+  - 結論：cross-team 與 tactic 未優於 v41，**不升 v45；維持 v41 正式 checkpoint**。
+- v45 訓練時用了舊 `synth_v44`（Parting Shot 只有免疫 ally 正樣本）；已新增 `gen_parting_shot_foe` 與 `gen_parting_shot_perish_ally`，v46 才用雙正樣本資料；`parting_shot_normal_foe` v44/v45 PASS、`parting_shot_perish_ally` v44 PASS（v41/v45 FAIL），`parting_shot_ally_pivot` OTS 仍 FAIL。
+- 背景已啟動修正 client/parser 後的 v41 live smoke（4 teams ×2 games）到 `data/raw/showdown_live/live_v41fix_multiteam.jsonl`，要驗證 mirror/fallback fix 後 client_health 與勝率。
+- **變更檔案**：`docs/WORKLOG.md`、`.okf/lessons-process.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜Parting Shot 目標語意釐清：正常打對手，ally 僅滅歌／必須後下場／對手免疫等特殊情況
 
 - 使用者補充：Parting Shot 不是一定要打隊友；只有滅歌隊特殊情況，或「一定要後下場（forced pivot）」等情況才會點隊友；正常情況應打對手以降低能力並 pivot。
