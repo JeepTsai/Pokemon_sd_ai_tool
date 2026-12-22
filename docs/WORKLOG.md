@@ -18,7 +18,7 @@
 - v45 訓練時用了舊 `synth_v44`（Parting Shot 只有免疫 ally 正樣本）；已新增 `gen_parting_shot_foe` 與 `gen_parting_shot_perish_ally`，v46 才用雙正樣本資料；`parting_shot_normal_foe` v44/v45 PASS、`parting_shot_perish_ally` v44 PASS（v41/v45 FAIL），`parting_shot_ally_pivot` OTS 仍 FAIL。
 - 背景已啟動修正 client/parser 後的 v41 live smoke（4 teams ×2 games）到 `data/raw/showdown_live/live_v41fix_multiteam.jsonl`，要驗證 mirror/fallback fix 後 client_health 與勝率。
 - **變更檔案**：`docs/WORKLOG.md`、`.okf/lessons-process.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`1c2e70a`（本批；backfill 於下一 commit）
 
 ---
 
