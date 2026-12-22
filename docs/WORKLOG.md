@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正 Parting Shot 對免疫對手：直接換人，不要硬點隊友
+
+- 使用者再澄清：對手有 Soundproof／Good as Gold 時，若非必要最後下場，直接換人就好，不需要 Parting Shot 打隊友；Parting Shot→ally 只保留滅歌／必要 forced-pivot 等特殊情況。
+- 因此前版把「雙對手免疫 → Parting Shot ally」當成唯一正確測資／synthetic 正樣本是錯的，已修正：
+  - `gen_tactic_dataset.py`：移除 `gen_parting_shot_ally` 正樣本，改為 `gen_parting_shot_blocked_switch`（對手 Good as Gold＋Soundproof 時，action label = 直接 switch bench，weight 1.2）；保留 `gen_parting_shot_foe`（正常情況打對手）與 `gen_parting_shot_perish_ally`（滅歌特殊情況點隊友）。
+  - `tactic_matrix.py`：`parting_shot_ally_pivot` 改為 `parting_shot_blocked_switch`（預期直接 switch bench，不再要求 Parting Shot→ally）；與 `parting_shot_normal_foe`、`parting_shot_perish_ally` 三個 scenario 並存。
+- 目前結果：v41 三個都 FAIL；v44 `parting_shot_normal_foe` PASS、`parting_shot_perish_ally` PASS、`parting_shot_blocked_switch` FAIL（選 Parting Shot→foe1）；下一版 v46 要用更新後 synth（含 blocked_switch 正樣本、移除免疫 ally 正樣本）。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v45（最新 chunk5 真實資料 + 輕量 synth）評估：不升，維持 v41
 
 - v45 資料：`bc_v2_synth_v45.npz` 75,534 rows（real `bc_v2_all_aux_sp` 50,092 = 舊 bc_v2 44,780 + chunk5 5,312；synth_v44 scale 0.35）。

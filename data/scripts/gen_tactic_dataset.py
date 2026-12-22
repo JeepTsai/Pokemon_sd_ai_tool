@@ -909,8 +909,13 @@ def gen_parting_shot_perish_ally():
     return our, opp, acts, mutate, 1.2, "parting_shot_perish_ally"
 
 
-def gen_parting_shot_ally():
-    """Special pivot only: foes block status/sound so ally is the only target."""
+def gen_parting_shot_blocked_switch():
+    """Foes block status/sound (Good as Gold / Soundproof): just switch out.
+
+    Do NOT waste Parting Shot on an ally; user clarified that ally-target
+    Parting Shot is only for Perish Song / forced-pivot special cases, not
+    merely because foes are immune.
+    """
     user_slot = int(rng.integers(0, 2))
     partner_slot = 1 - user_slot
     user_sp = "Incineroar" if rng.random() < 0.6 else SAFE_SPECIES[
@@ -929,11 +934,10 @@ def gen_parting_shot_ally():
     ]
     rng.shuffle(opp_mons)
     opp = _fill_team(opp_mons, rng)
+    bench_idx = 2 + int(rng.integers(0, 4))
     acts = [_pass(), _pass()]
-    acts[user_slot] = _move_action(
-        our, user_slot, tm.MV_ID["parting shot"],
-        target_side=0, target_slot=partner_slot)
-    return our, opp, acts, None, 1.5, "parting_shot_ally"
+    acts[user_slot] = _switch_action(bench_idx)
+    return our, opp, acts, None, 1.2, "parting_shot_blocked_switch"
 
 
 def gen_protect_stall_tr():
@@ -972,7 +976,7 @@ TEMPLATES = [
     ("fakeout_target", gen_fakeout_target),
     ("double_fakeout", gen_double_fakeout),
     ("protect_stall_tr", gen_protect_stall_tr),
-    ("parting_shot_ally", gen_parting_shot_ally),
+    ("parting_shot_blocked_switch", gen_parting_shot_blocked_switch),
     ("parting_shot_perish_ally", gen_parting_shot_perish_ally),
     ("parting_shot_foe", gen_parting_shot_foe),
 ]

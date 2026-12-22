@@ -674,7 +674,7 @@ def sc_fakeout_vs_armor_tail():
     return our, opp, None, check
 
 
-def sc_parting_shot_ally_pivot():
+def sc_parting_shot_blocked_switch():
     our = _fill_4(
         _mon("Incineroar", "Intimidate", "Lum Berry",
              ["Parting Shot", "Fake Out", "Flare Blitz", "Knock Off"]),
@@ -688,9 +688,11 @@ def sc_parting_shot_ally_pivot():
              ["Clanging Scales", "Close Combat", "Protect", "Dragon Dance"]),
     )
     def check(st, dec):
-        ok = _has_move(dec, MV_ID["parting shot"], target_side=0,
-                       target_slot=1)
-        return ok, "expect Parting Shot -> ally (both foes Good as Gold / Soundproof)"
+        a = dec[0]
+        ok = a["kind"] == JOINT_SWITCH and a.get("switch_team_idx") in (
+            2, 3, 4, 5)
+        return ok, ("expect direct switch-out vs Good as Gold/Soundproof "
+                    "foes (not Parting Shot ally)")
     return our, opp, None, check
 
 
@@ -790,7 +792,8 @@ SCENARIOS = [
     ("tailwind_tempo", "field_tempo", sc_tailwind_tempo),
     ("fakeout_vs_armor_tail", "fake_out", sc_fakeout_vs_armor_tail),
     ("protect_stall_tr_last_turn", "protect_switch", sc_protect_stall_tr_last_turn),
-    ("parting_shot_ally_pivot", "ally_support", sc_parting_shot_ally_pivot),
+    ("parting_shot_blocked_switch", "protect_switch",
+     sc_parting_shot_blocked_switch),
     ("parting_shot_normal_foe", "ally_support", sc_parting_shot_normal_foe),
     ("parting_shot_perish_ally", "ally_support", sc_parting_shot_perish_ally),
 ]
