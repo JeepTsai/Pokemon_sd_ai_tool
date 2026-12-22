@@ -5,6 +5,38 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v48 訓練 ablation + 通用觀測機制戰術評分（mech.py）；v48 不升版、v41 維持正式
+
+- **通用機制/戰術評分（`deploy/inference/mech.py`；`OnnxPolicy` 預設開啟）**：
+  - 只用 `sim.encode` 可見觀測 ids/floats + 靜態 moves/abilities/items 表（OTS/CTS 同一套、不讀 CTS 隱藏欄位）；只增加有界分數，不硬禁用任何合法動作/目標（保留全部 target 含 ally target）。
+  - 覆蓋：隊友/自身觸發（Weakness Policy、Justified、Storm Drain、Water Absorb、Dry Skin、Volt Absorb、Lightning Rod、Flash Fire、Well-Baked Body、Sap Sipper、Thermal Exchange、Weak Armor、Stamina、Water Compaction、Steam Engine、Rattled、Air Balloon 等，含致死傷害不給 bonus）、Good as Gold/Soundproof/Bulletproof 等封鎖負分、低 HP Protect（連續使用成功率衰減）、Wide Guard/Quick Guard、Follow Me/Rage Powder、Helping Hand、受威脅換人減傷。
+  - `OnnxPolicy(..., tactical_scoring=True, tactical_action_weight=3.0)` 為預設；`eval_cross_team.py`/`tactic_matrix.py` 新增 `--no-tactical` ablation；`FakePolicy` 等未初始化子類別 fallback 關閉，維持舊行為。
+  - 早期 1-ply 全動作搜尋雛形（fixed opponent greedy prediction + post-step value/HP 評估）實測會過度選 Protect/換人（模擬中對手固定攻擊被擋，真實對手會調整），因此不採用全搜尋取代 action head，改採上述機制評分。
+- **v48 訓練 ablation（同資料 `bc_v2_synth_v47.npz`、加長 schedule）**：
+  - code-reviewer subagent **PASS**（無 B；N 建議含 seed 改 52 同 split、checkpoint/resume、synth sample_weight 未套用 aux/gate/KL、best.pt 混合 val 非升版依據）；依建議改 seed 52。
+  - Kaggle `jeeptsai/pokemon-vgc-v48-bc`：init/ref `v41_best.pt`，8 epochs、batch128、lr4e-5、warmup150、save-every100、keep-periodic4、KL0.10；全程約數分鐘；best epoch7 step5480 val_loss **2.8409**（v47 2.9294）、val action_acc **0.5376**（OTS .4566 / CTS .5602）、target **0.5463**、value **0.6908**。
+  - 匯出 ONNX `output_v48\v48.onnx`（Kaggle kernel `jeeptsai/pokemon-vgc-v48-export`；checkpoint dataset `jeeptsai/pokemon-sd-v48-best`；v48 checkpoint 暫存 `kaggle_v48/out/checkpoints/v48_bc/best.pt`）。
+- **Real-only holdout（v41 / v47 / v48）**：
+  - holdout_v2（rating>=1500 rows 11,502 / slots 17,799；OTS 僅 42 slots）：action top1 **.6002**（v47 .5942 / v41 .5888；OTS .5476 vs .5000/.5000、CTS .6003 vs .5944/.5890；top3 .9607）；value acc **.7356** / Brier **.1727**（v47 .7259/.1769、v41 .7189/.1804）；target teacher-forced **.6407**（OTS .7083 / CTS .6406；v47 .5730/.5417/.5731、v41 .5719/.5417/.5720）；ally target 56/106（v47 42/106、v41 32/106）、pred_ally_when_foe 10（v47 28、v41 29）。
+  - fresh1：action .6036/.6062/**.6131**；value .7253/.7364/**.7683**；target .5526/.5646/**.6363**。
+  - chunk6：action .5912/.5997/**.6042**（OTS .400/.400/**.500**）；target .5761/.5842/**.6406**；value .7095/.7197/**.7306**。
+- **Tactic matrix（`ally_damage_penalty=3.0`；預設 vs `--no-tactical`）**：
+  - OTS：v41 **17/27**（raw 12）、v47 **22/27**（raw 12）、v48 **19/27**（raw 14）；CTS：v41 **15/27**（raw 11）、v47 **15/27**（raw 11）、v48 **19/27**（raw 14）。
+  - 機制評分修正 wp_aqua_jet、storm_drain/water_absorb_surf、flash_fire_lava_plume、wide_guard、follow_me、helping_hand、protect_low_hp、repeat_protect_streak1、threatened_switch（v48）與 blocked Parting Shot；仍未解 justified_dark target、thermal_exchange_lava（打隊友成本）、tailwind_tempo（Helping Hand bonus 搶走）、expanding_force_terrain 等。
+- **Synthetic templates（teacher-forced，`bc_v2_synth_v47.npz`）**：overall action .5191/.5375/**.5608**、target .4712/.4898/**.5574**（v41/v47/v48）；protect_low_hp OTS .005/.358/**.635**、tailwind .420/.795/**.805**、helping_hand .220/.172/**.280**；但 `threatened_switch` 仍 0.000、`ally_trigger` action .462/.378/**.457**（v48 未超過 v41）。
+- **Rare eval（`bc_v2_real_v47_aux_sp.npz` 50,852 rows，rare 235 / damaging 83）**：v48 action **.5601**（v47 .5525/v41 .5473）；rare_action .4383（.4426/.4553）、rare_target .2128 不變、dmg_target **.0000**（v47 .0361/v41 .0602）→ 稀有 damaging ally-target 退步。
+- **擴大 cross-team（1024 games/manifest，`eval_cross_team.py`，v48 vs v41）**：
+  - 預設機制評分：seed4242 **503-521（.491，OTS .479 / CTS .504）**；seed9001 **510-514（.498，OTS .484 / CTS .512）**；合計 1013-1035 **.495**。
+  - `--no-tactical`：seed4242 **515-509（.503，OTS .502 / CTS .504）**；seed9001 **526-498（.514，OTS .506 / CTS .521）**；合計 1041-1007 **.508**（OTS .504 / CTS .513；CI 約 .487.. .530）。
+  - v48 vs v47（tactical on，teams16 seeds4=512 games）**230-282 = .449（95%CI .407.. .492；OTS .477 / CTS .422）**：v48 對戰強度明顯退步。
+  - 同模型機制評分 ablation（v47+機制 vs v47 raw，1024 games，`--no-def`）**508-516 = .496（CI .466.. .527）**：一般對局 neutral，主要改善 tactic matrix/rare 決策；audit friendly_fire_dmg 0~5、step_fail/retry=0。
+- **決策**：v48 在 human replay/target/value/synthetic templates 全面改善，但對 v47 cross-team 明顯退步且對 v41 僅 neutral，依 gate **不升 v48**；正式 checkpoint 維持 **v41**。保留 `mech.py` 機制評分為推論預設（tactic matrix +5~10、同模型對局 neutral）；下次 v49 從 v47 或短 schedule 初始化、以 cross-team manifests early-stop/選 checkpoint、加 rare damaging ally-target 資料，不可只看 BC/target 指標。
+- **新增/修改檔案**：`deploy/inference/mech.py`、`deploy/inference/test_mech.py`、`deploy/inference/policy.py`、`deploy/eval/eval_cross_team.py`、`data/scripts/tactic_matrix.py`、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`.okf/lessons-process.md`。
+- **驗證**：`python -m py_compile` 全過；`deploy/inference/test_mech.py` 5 tests OK；`deploy/showdown/test_showdown_client.py` 18 tests OK；`eval_cross_team.py` 1024× manifests 實跑；`diag_model_errors.py` 三 holdout 實跑；`tactic_matrix.py` OTS/CTS 實跑；`eval_synthetic_templates.py` 實跑；`check_worklog.py` PASS。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜診斷階段：擴大 cross-team 評估、real-only 錯誤分析、tactic logits（v41 vs v47）
 
 - 背景：使用者指出近幾版調整效果不佳，經討論決定先補強評估與失敗診斷，不急著再訓練或升 checkpoint。

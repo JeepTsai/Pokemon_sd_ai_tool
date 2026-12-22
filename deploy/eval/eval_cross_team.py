@@ -151,6 +151,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=4242)
     ap.add_argument("--modes", default="ots,cts",
                     help="comma-separated modes: ots,cts")
+    ap.add_argument("--no-tactical", action="store_true",
+                    help="disable generic mechanism/tactical scoring")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     mode_list = [m.strip().lower() for m in args.modes.split(",") if m.strip()]
@@ -180,8 +182,10 @@ def main(argv=None):
         tables = None
     cfgs = [em.team_to_cfgs(t) for t in picked]
     archs = [_archetype(t) for t in picked]
-    pol_c = OnnxPolicy(args.onnx, is_ots=True)
-    pol_b = OnnxPolicy(args.baseline, is_ots=True)
+    pol_c = OnnxPolicy(args.onnx, is_ots=True,
+                       tactical_scoring=not args.no_tactical)
+    pol_b = OnnxPolicy(args.baseline, is_ots=True,
+                       tactical_scoring=not args.no_tactical)
     sim = Sim()
     audit = {"move": 0, "switch": 0, "none": 0, "protect": 0,
              "fake_out": 0, "ally_target": 0, "friendly_fire_dmg": 0,
@@ -285,6 +289,7 @@ def main(argv=None):
                     "seeds": args.seeds, "seed": args.seed,
                     "modes": mode_list, "candidate": args.onnx,
                     "baseline": args.baseline,
+                    "tactical": not args.no_tactical,
                 },
                 "manifest": [{
                     "i": i, "label": _team_label(picked[i]),

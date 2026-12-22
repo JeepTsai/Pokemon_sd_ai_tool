@@ -822,6 +822,8 @@ def main(argv=None):
     ap.add_argument("--cts", action="store_true",
                     help="evaluate with is_ots=False (CTS observation)")
     ap.add_argument("--ally-damage-penalty", type=float, default=3.0)
+    ap.add_argument("--no-tactical", action="store_true",
+                    help="disable generic mechanism/tactical scoring")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 
@@ -829,7 +831,8 @@ def main(argv=None):
     policies = []
     for path in args.onnx:
         pol = OnnxPolicy(path, is_ots=not args.cts,
-                         ally_damage_penalty=args.ally_damage_penalty)
+                         ally_damage_penalty=args.ally_damage_penalty,
+                         tactical_scoring=not args.no_tactical)
         policies.append((os.path.basename(path), pol))
 
     sim = Sim()

@@ -77,3 +77,28 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 ```
 
 原始檔：`C:\Users\jepk0\AppData\Local\Temp\opencode\{diag_fresh1_v41_v47,diag_holdoutv2_v41_v47,diag_chunk6_v41_v47,diag_tactic_ots,diag_tactic_cts,cross_team_v47_vs_v41_1024,cross_team_v47_vs_v41_1024b}.{json,md}`。
+
+## 7. 後續（v48 與通用機制戰術評分，2026-12-22）
+
+### 7.1 通用觀測機制戰術評分（`deploy/inference/mech.py`）
+- 只使用 `sim.encode` 可見 ids/floats + 靜態 move/ability/item 表（OTS/CTS 同一套、不讀 CTS 隱藏欄位）；僅加有界分數，不刪除/禁用任何合法動作或 target（含 ally target）。
+- 覆蓋：隊友觸發（WP、Justified、Storm Drain、Water Absorb、Flash Fire、Thermal Exchange...，含致死傷害不給 bonus）、Good as Gold/Soundproof/Bulletproof 封鎖、低 HP Protect（含連續使用衰減）、Wide/Quick Guard、Follow Me/Rage Powder、Helping Hand、受威脅換人減傷。
+- 以 `OnnxPolicy(tactical_scoring=True, tactical_action_weight=3.0)` 為預設；`--no-tactical` 可 ablation；`FakePolicy` fallback 維持舊行為通過 18 項 showdown client 測試；新增 `deploy/inference/test_mech.py` 5 項測試。
+- Tactic matrix（`ally_damage_penalty=3.0`）預設 vs `--no-tactical`：
+  - OTS：v41 **17/27**（raw 12）、v47 **22/27**（raw 12）、v48 **19/27**（raw 14）
+  - CTS：v41 **15/27**（raw 11）、v47 **15/27**（raw 11）、v48 **19/27**（raw 14）
+- 同模型 1024 games（v47+機制 vs v47 raw，seed4242，`--no-def` 去除防禦項）：508-516=**0.496**（95%CI 0.466..0.527）→ 對一般對局 neutral、主要修 tactic/rare 決策；v47+完整機制 vs v47 raw 512 games 246-266=0.480（CI 0.438..0.524，noise）。
+
+### 7.2 v48 training ablation（同一份 `bc_v2_synth_v47.npz`，加長 cosine schedule）
+- Kaggle `jeeptsai/pokemon-vgc-v48-bc`（init/ref v41_best，8 epochs、lr 4e-5、warmup150、KL0.10、seed52 同 split、batch128；code-reviewer PASS，N 建議已記錄）；最終 best epoch7 step5480 val_loss **2.8409**（v47 2.9294）、val action_acc .5376（OTS .4566/CTS .5602）、target .5463、value .6908；ONNX `output_v48\v48.onnx`；checkpoint dataset `jeeptsai/pokemon-sd-v48-best`。
+- Real-only holdout（v41 / v47 / **v48**）：
+  - holdout_v2：action top1 .5888/.5942/**0.6002**（OTS .500/.500/**.5476**、CTS .5890/.5944/**.6003**）；value acc .7189/.7259/**.7356**（Brier .1804/.1769/**.1727**）；target .5719/.5730/**0.6407**（OTS .5417/.5417/**.7083**）；ally target 32/42/**56** of106、pred_ally_when_foe 29/28/**10**。
+  - fresh1：action .6036/.6062/**.6131**；value .7253/.7364/**.7683**；target .5526/.5646/**.6363**。
+  - chunk6：action .5912/.5997/**.6042**（OTS .400/.400/**.500**）；target .5761/.5842/**.6406**；value .7095/.7197/**.7306**。
+- Synthetic templates（teacher-forced）：overall action .5191/.5375/**.5608**、target .4712/.4898/**.5574**；protect_low_hp OTS .005/.358/**.635**、tailwind .420/.795/**.805** 等大幅改善；但 `threatened_switch` 仍 0.000、`ally_trigger` action .462/.378/**.457**（v48 未超過 v41）。
+- Rare eval（`bc_v2_real_v47` 50,852 rows, rare235/dmg83）：v48 action .5601（v47 .5525/v41 .5473）；rare_action .4383（.4426/.4553）、rare_target .2128 不變、dmg_target **0.0000**（v47 .0361/v41 .0602）→ 稀有 ally damaging target recall 退步。
+- 擴大 cross-team 1024 games/manifest（v48 vs v41，`eval_cross_team.py`）：
+  - 預設機制評分：seed4242 **503-521（0.491，OTS .479 / CTS .504）**；seed9001 **510-514（0.498，OTS .484 / CTS .512）**；合計 1013-1035 = **0.495**。
+  - `--no-tactical`：seed4242 **515-509（.503，OTS .502 / CTS .504）**；seed9001 **526-498（.514，OTS .506 / CTS .521）**；合計 1041-1007 = **0.508**（OTS .504 / CTS .513，95%CI 約 0.487..0.530）。
+  - v48 vs v47（tactical on, teams16 seeds4=512 games）：**230-282 = 0.449（95%CI 0.407..0.492；OTS .477、CTS .422）** → v48 明顯遜於 v47 對戰強度。
+- 結論：v48 滯後於訓練效率（human holdout/target/value/templates 全面改善；reference 與 synthetic template 學得更好），但 C-sim cross-team 對 v47 明顯退步、對 v41 僅 noise/neutral，且 rare dmg target 退步；依 gate **不升 v48、維持 v41 為正式 checkpoint**。通用機制評分保留為推論預設（tactic matrix OTS/CTS +5~10 且同模型對局 neutral），後續 v49 應以 v47 初始化、縮短/混合 schedule + 保留 cross-team early-stop 與 rare damaging target 加權，避免長訓練 BC 過擬合 human replay 而失去 C-sim 對戰強度。

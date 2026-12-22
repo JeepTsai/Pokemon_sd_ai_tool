@@ -795,7 +795,8 @@ class OnnxPolicy:
                  joint_search=False, joint_top_k=2, joint_chance=1,
                  joint_prior_weight=0.0, mega_mode="off",
                  mega_threshold=-2.0, mega_prob_threshold=0.5,
-                 ally_damage_penalty=5.0):
+                 ally_damage_penalty=5.0, tactical_scoring=True,
+                 tactical_action_weight=3.0, tactical_weights=None):
         import onnxruntime as ort
         if isinstance(onnx_paths, str):
             onnx_paths = [onnx_paths]
@@ -819,6 +820,17 @@ class OnnxPolicy:
         self.mega_threshold = float(mega_threshold)
         self.mega_prob_threshold = float(mega_prob_threshold)
         self.ally_damage_penalty = float(ally_damage_penalty)
+        self.tactical_scoring = bool(tactical_scoring)
+        self.tactical_action_weight = float(tactical_action_weight)
+        self.tactical_weights = {
+            "action_weight": self.tactical_action_weight,
+            "ally_cost": 1.0, "blocked_pen": 0.8, "foe_trigger_pen": 0.5,
+            "protect_w": 0.35, "wide_guard_w": 0.35,
+            "quick_guard_w": 0.35, "redirect_w": 0.35,
+            "helping_w": 0.60, "switch_w": 0.45, "def_features": True,
+        }
+        if tactical_weights:
+            self.tactical_weights.update(tactical_weights)
         self.move_targets = load_move_targets()
 
     def _pick_target(self, sim, st, side, slot, move_slot, move_id,
@@ -1136,6 +1148,8 @@ class OnnxPolicy:
         (act_logits, tgt_logits, _, ids, floats,
          mega_logits, _tera_logits, mega_action_logits) = self._forward(
             sim, st, side)
+        tactical = (bool(getattr(self, "tactical_scoring", False))
+                    and self.greedy and self.target_mode == "obs_blend")
         if self.joint_search and self.is_ots and self.greedy:
             # top-k 我方聯合動作；對手以模型 greedy + obs_blend 預測
             cands = self._candidate_joint(
@@ -1167,6 +1181,17 @@ class OnnxPolicy:
             if best_pair is not None:
                 return best_pair
         mask = sim.legal_actions(st, side)
+        mech = None
+        tac_cache = {}
+        if tactical:
+            try:
+                import mech as mech
+            except ImportError:
+                import sys as _sys
+                _here = os.path.dirname(os.path.abspath(__file__))
+                if _here not in _sys.path:
+                    _sys.path.insert(0, _here)
+                import mech as mech
         acts = []
         for slot in range(2):
             ti = int(st.active_slots[side][slot])
@@ -1184,6 +1209,24 @@ class OnnxPolicy:
                 h_scores = action_scores_with_heuristics(
                     self, sim, st, side, slot, lc, act_logits[slot],
                     ids, floats)
+                if tactical and mech is not None:
+                    tw = self.tactical_weights
+                    aw = float(tw.get("action_weight", 3.0))
+                    mon = st.mons[side][ti]
+                    for c in lc:
+                        c = int(c)
+                        if c < 4:
+                            mid = mon_move_id(mon, c)
+                            comp = mech.move_components(
+                                ids, floats, side, side, slot, c, mid, st,
+                                tw, cache=tac_cache)
+                            h_scores[c] = h_scores[c] + aw * comp["total"]
+                        elif tw.get("def_features", True):
+                            sb = mech.switch_bonus(
+                                ids, floats, side, side, slot, c - 4, st,
+                                tw, cache=tac_cache)
+                            if sb > 0.0:
+                                h_scores[c] = h_scores[c] + aw * sb
                 chosen = max(lc, key=lambda c: h_scores[int(c)])
             else:
                 logits = np.array([float(act_logits[slot, c]) for c in lc])
@@ -1192,6 +1235,14 @@ class OnnxPolicy:
                 chosen = lc[int(rng.choice(len(lc), p=p))]
             act = self._action_for_class(
                 sim, st, side, slot, chosen, tgt_logits, rng, ids, floats)
+            if tactical and mech is not None and int(chosen) < 4:
+                mid = mon_move_id(st.mons[side][ti], int(chosen))
+                ts, tsl = mech.pick_target_tactical(
+                    self, sim, st, side, slot, int(chosen), mid,
+                    target_logits_for_move(tgt_logits, slot, int(chosen)),
+                    rng, ids, floats, self.tactical_weights)
+                act["target_side"] = ts
+                act["target_slot"] = tsl
             acts.append(act)
         resolve_fakeout_collision(
             self, sim, st, side, acts, tgt_logits, rng, ids, floats)

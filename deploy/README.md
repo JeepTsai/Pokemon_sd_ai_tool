@@ -35,6 +35,19 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   在同狀態／同 seed 下 action 完全一致（OTS/CTS 皆驗證 parity）。
 - 推薦設定：v27 ONNX + `is_ots` 依對局模式 + `target_mode="obs_blend"`、
   `damage_weight=1.0`（meta 池對純 target head：OTS 65%／CTS 61%）。
+- **通用機制戰術評分（`deploy/inference/mech.py`，預設開啟）**：
+  `OnnxPolicy(tactical_scoring=True, tactical_action_weight=3.0)` 只使用
+  `sim.encode` 可見觀測＋靜態招式/特性/道具表（OTS/CTS 同一套、不洩漏 CTS
+  未揭示欄位），為一般機制加上有界分數而非硬禁用動作：
+  - 隊友/自身觸發（Weakness Policy、Justified、Storm Drain、Water Absorb、
+    Flash Fire、Thermal Exchange 等）與致死傷害保護；
+  - Good as Gold / Soundproof / Bulletproof 等招式被封鎖時的負分；
+  - 低 HP Protect（含連續使用成功率衰減）、Wide Guard／Quick Guard、
+    Follow Me／Rage Powder、Helping Hand 的預估效益；
+  - 受威脅且換入可降低可見 incoming damage 的換人加分。
+  所有合法動作與 target（含 ally target）皆保留；可用 `--no-tactical`
+  （`eval_cross_team.py` / `tactic_matrix.py`）做 ablation。`FakePolicy` 等
+  未走 `OnnxPolicy.__init__` 的測試子類別 fallback 為關閉，維持舊行為。
 
 ## 對局檢討 CLI（Phase 2.6 MVP；`deploy/analyze/review_replay.py`）
 
