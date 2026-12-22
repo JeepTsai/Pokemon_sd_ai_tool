@@ -18,7 +18,7 @@
 - **Template**：v49 .4795/.4011；e0 .4466/**.2994**；e1 .4693/**.3052**；e2 .4761/**.3066**（target 崩 ~-10pp）。
 - **判定**：依事前 gate 不升 v54a、維持 v49a_e2 official；v54a artifacts 不部署（client_health eval step_fail/retry=0）。結論：loss-level ally weighting 即使有 candidate 機制特徵仍不能學到 rare 真實 trigger target，且破壞 template/target 分佈；停止調權重倍率。下一方向：auxiliary trigger-target head、機制 trigger 合成資料/蒸餾，或推論期機制加權（不改 BC loss），需另案 review。
 - **OKF**：`.okf/map-data-pipeline.md` 新增 target-cand 特徵 + loss weighting 仍失敗的教訓。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`6c3f619`（本批；backfill 於下一 commit）
 
 ---
 
