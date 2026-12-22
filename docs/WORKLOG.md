@@ -12,7 +12,7 @@
 - **v55 資料**：`bc_v2_real_v55_aux_sp.npz` rows 55,040/replays 3,420；`bc_v2_synth_v55_ots.npz` rows 80,984/replays 10,370（cts 55,836/ots 25,148）sha `fed089657c26...`；舊 v47 split 保留，新 294 split 265 train/29 val。stage `kaggle_v55_code` / `kaggle_v55_data` / `kaggle_v55` / `kaggle_export_v55`。
 - **v55a 單軸預註冊**：同 v53a 架構/配方（`--target-cand-features`，無 `--target-mech-weight`；v41_best init+ref、seed52、3 epochs、全部 flags 不變），唯一改動為資料 v55（v47 + 294 高層級 bo3 OTS）。Gate 同 §7.21：2×1,024 manifests vs v49a_e2 CI低>0.5、tactic matrix ≥20/16、holdout_v2/CTS v4/OTS v4/v5_fresh/template non-regress、audit clean；rare diagnostic。未達維持 v49a_e2。
 - **檔案**：`docs/DIAGNOSTICS.md §7.21`、local staging/kernel scripts；待 code-reviewer preflight PASS 後上傳並訓練。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`39a6427`（本批；backfill 於下一 commit）
 
 ---
 
@@ -21,7 +21,7 @@
 - **P0（v53a e0 vs official v49a_e2 額外 manifests）**：新增 seeds 7777=536-488-0、8888=506-518-0；併原 4242=531-493-0、9001=526-498-0，共 4 個固定 2×1,024 manifests：**2099-1997-0 = .5125（CI .4971.. .5277）**；OTS 1054-994 = .5146（CI .4930.. .5362）、CTS 1045-1003 = .5103（CI .4886.. .5318）；archetype：balance .550/.556、rain .375/.289、sand .611/.569、snow .475/.487、sun .521/.229、trick_room .428/.459；audit step_fail/retry=0、friendly_fire_dmg=40（4 manifests）。點估計穩定偏正但 CI 仍跨 0.5（未達單獨升版 gate），**保留 v53a target-candidate 特徵作為後續 v55 base 架構，official 仍 v49a_e2**。
 - **P1 targeted crawl**：bo3 cursors 507 done/2 undone、ladder 有 99 新使用者不在 bo3 cursor；另從 bo3 >=1200 showteam replays 取 122 個非 bot 高 rating 玩家（排除已有 cursor 後合計 201 users）。已啟動 `crawl_replays.py --format gen9championsvgc2026regmdbo3 --users <201> --max-pages-per-user 1 --max-replays-per-user 20 --max-replays 300 --min-rating 1200`（本機背景 PID19748，polite ~1req/s；撈到未見 bo3 OTS ≥1200 replays 進 raw DB/chunks，之後不含任何 frozen holdouts 建 v55 訓練 chunk）。預備 extract 腳本 `C:\Users\jepk0\AppData\Local\Temp\opencode\extract_ots_train_v55.py`（排除 v47 + holdout_v2/chunk6/OTS v3/v4/v5_fresh/CTS v4/template/v51 train/fresh1）。
 - **下一步**：crawl 完成後檢查 unseen ratings/格式與數量 → build OTS train NPZ → merge v47+synth_v47 成 `bc_v2_synth_v55_ots.npz` → code-reviewer preflight → 以 v53a recipe（`--target-cand-features`，不加 target-mech-weight）單軸資料訓練 v55a → 固定 manifests/holdouts/tactic/audit 評估；目標 OTS action 從 .40 往上且跨隊不退。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`3c5313a`（本批；backfill 於下一 commit）
 
 ---
 
