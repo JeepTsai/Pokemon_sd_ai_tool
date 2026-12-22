@@ -12,7 +12,7 @@
 - **Guardrails fail**：holdout_v2 action .5825/.5888/.5872（<.5940）；OTS v4 action .3765/.3902/.3869（<.4057）、protect .179/.173/.176（<.192）、status .200/.202/.206（<.225）；OTS v5 action .4121/.4221/.4146（<.4397）；CTS v4 action .5861/.5937/.5915（<.5981）；template action .4398/.4568/.4705（<.4795，e0 target .3854<.4011）；tactic matrix CTS e0/e1 14/27（<16）、OTS 全 20；rare_action .4103/.4359/.4359（<.4872 diagnostic 亦退）；target 仍改善（holdout .733-.748、OTS .681-.713）。因 guardrail 已 fail，依事前規則 reject，primary cross-team 未再耗時跑。
 - **決策**：v57a reject；official 維持 v49a_e2。教訓：粗暴 action-class loss weight 不能解 voluntary switch=0，會造成過度換人與 action/protect/status/template 退步；下一步需 context-aware switch 特徵/auxiliary 決策或 team preview/陣容選擇。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.26`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`3990a2a`
 
 ---
 
