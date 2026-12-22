@@ -17,7 +17,7 @@
   - cross_team_eval（8 teams × OTS/CTS × 2 seeds = 128 games）v47 vs v41：**62–66（wr 0.484）**；per-team：T4/T7 較佳、T0/T1/T5/T6 偏弱（各隊 OTS/CTS 分項見 temp `cross_team_v47_vs_v41.json`）；audit ally_target=0、friendly_fire_dmg=0、step_fail/retry=0。
 - 判讀：回收 Ally Switch 真實資料與 synth value mask 讓 chunk6 與 fresh CTS 小升，但 OTS、rare target/dmg、tactic_matrix 與 cross-team 對 v41 未過 gate；**不升 v47，維持 v41 正式 checkpoint**。後續不再做純資料改動微調，v48 需往通用機制特徵（move blocked/immunity/effectiveness per state）與 1-ply/value 重排搜尋著手，並持續用 chunk6 frozen holdout 監測。
 - **變更檔案**：`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`4b7fe04`（本批；backfill 於下一 commit）
 
 ---
 
