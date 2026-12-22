@@ -12,7 +12,7 @@
 - **N2**：`test_target_candidate_mega_features` 新增 Aggron (Steel/Rock)+Aggronite 對 Fighting 的單屬性 Mega regression：mega_eff_log == 1.0（2x，不再 4x）；原 Sceptile+Sceptilite Mega ability 測試保留。
 - **N3（docs）**：Mega mapping 實際為 92 items / 97 mappings（Crucibellite skip，無 Crucibelle species）；§7.16 補註單屬性 neutral type1、base-form ds/def 近似（未套 Mega base stats/attacker mega STAB）。
 - Staging `kaggle_v53_code` 更新：train_bc sha `4ba1b4de...`、test sha `312fdddc...`；kernel expected hashes 同步；data/其他 asset hashes 不變。待 code-reviewer 複審 PASS 後上傳 v53 code dataset 並推 v53 kernel。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`f2e786a`（本批；backfill 於下一 commit）
 
 ---
 
