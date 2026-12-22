@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v63 clean live-like CTS 資料預註冊＋protocol 新增 clean CTS holdout
+
+- **前置**：Phase A §7.35 發現 v47/v61 leaky CTS rows（whole-game reveal、己方僅曾用招式、未來資訊），clean CTS hi baseline 全部模型 action 僅 .41、switch prec .32-.40（v49 .4115/.5555/value .6665/switch .1774/.3561；v56 .4119/.7204/.6665/.1774/.3588；v61 .4151/.7084/.6677/.1434/.4000）。使用者同意 protocol 修訂＋clean CTS 路線；v62a kernel 作廢（已完成但不 export）。
+- **資料**：`bc_v2_clean_cts_holdout_v63_hi_aux_sp.npz`（111 frozen OTS holdout replays→1,592 clean CTS rows，sha `51c01d47…`）與低 rating diagnostic v3low；訓練 `bc_v2_synth_v63_cleancts.npz`（1,071 OTS train replays union v47/v51/v55，all found；`--obs-mode both` accepted 1,071/skipped 0→29,900 rows OTS/CTS各14,950 + synth_v47 .35→55,844 rows/8,021 replays/weight 38,788.9/sha `cf1b1bde…`，交集 holdout 0）。已上傳 Kaggle `jeeptsai/pokemon-sd-bc-v63-data`；訓練/匯出 scripts 備於 temp `kaggle_v63`、`kaggle_export_v63`。
+- **唯一軸**：v56a_e2 recipe/schedule/init/ref/seed52/全部 flags 不變，只換 clean data。
+- **事前 gate**：protocol v2 4v4 primary 2×1,024 vs `v49a_e2`（OTS/CTS/per-archetype）；保留既有 OTS/holdout_v2/tactic/template/rare/audit/legacy CTS guardrails；**新增 clean CTS hi gate**：action≥.4115、target≥.7204、value≥.6665、protect≥.2571、status≥.2699、switch recall≥.21 & precision≥.45。3 epoch 全跑 guardrails，只有全過跑 primary；失敗 reject、不 live、不改預註冊門檻。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.36`、`.okf/map-data-pipeline.md`。待 code-reviewer preflight PASS 後 push Kaggle 訓練。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜Phase A 診斷完成：CTS 訓練資料含未來資訊且己方招式槽不完整；v62a 作廢
 
 - **A1/A2 switch**：real-only val（5460 rows/991 switches）v49 rec .260/prec .491、v56 .259/.490、v48 .269/.486、v61 .223/.571（synthetic val 2528 rows 幾乎不換人、0 pred switch，先前混算無效）。Holdout_v2 17,838 slots/1,636 switches：v49 rec .184/prec .5375（只預測 560 switches 3.1% vs 實際 9.2%），v61 .1638/.6036；global bias 曲線：v49 +.15 rec .213/prec .489/action .5919（跌破 .5940），v61 +.30 rec .219/prec .497/action .5944 但 tactic/template fail → **閾值校準不能解 switch，需模型/資料修正**。錯誤特徵：TP protect_streak .21 vs TN .09、TP n_mv 1.89 vs FN 2.73/FP 3.06、HP 無明顯差異。
