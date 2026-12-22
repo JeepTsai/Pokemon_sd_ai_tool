@@ -19,11 +19,13 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                     os.pardir, os.pardir))
 for _p in (REPO, os.path.join(REPO, "deploy", "eval"),
            os.path.join(REPO, "deploy", "inference"),
+           os.path.join(REPO, "deploy", "showdown"),
            os.path.join(REPO, "data", "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import eval_meta as em  # noqa: E402
+import team as team_lib  # noqa: E402
 from bindings import JointChoice, Sim  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_SWITCH  # noqa: E402
 from policy import OnnxPolicy  # noqa: E402
@@ -125,6 +127,32 @@ def run_game(sim, ca, cb, seed, pol_a, pol_b, is_ots, rng, candidate_side,
     return int(st.winner)
 
 
+def _preview_order(team_dicts, opp_team, strategy, names, rng, is_ots):
+    """Choose 4 brought (leads first 2) from a 6-mon meta team.
+
+    Generic preview only (no species/team whitelist); `heur` mirrors the live
+    client's `choose_team_order` using opponent sets when OTS is available.
+    """
+    if strategy == "fixed":
+        return [0, 1, 2, 3]
+    if strategy == "random":
+        return rng.permutation(len(team_dicts))[:4].tolist()
+    if strategy == "heur":
+        opp_sp = [names.species.get(
+            (int(m["species_id"]), int(m.get("forme_id", 0))), "")
+            for m in opp_team]
+        opp_sets = (team_lib.meta_team_to_sets(opp_team, names)
+                    if is_ots else None)
+        return team_lib.choose_team_order(
+            team_dicts, opp_sp, 4, names, opp_sets=opp_sets)
+    raise ValueError(f"unknown preview strategy: {strategy!r}")
+
+
+def _bring4_cfg(team_dicts, order):
+    """Build 4-mon MonConfig array for C sim (selected mons only; 2 empty)."""
+    return em.team_to_cfgs([team_dicts[int(x)] for x in order])
+
+
 def _stats_triple(win, loss, draw):
     """W-L-D -> n, wr, Normal-approximation 95% CI (not exact Wilson), z vs 0.5."""
     n = win + loss + draw
@@ -160,12 +188,24 @@ def main(argv=None):
                     help="JSON tactical weight overrides for candidate")
     ap.add_argument("--base-tactical-weights", default=None,
                     help="JSON tactical weight overrides for baseline")
+    ap.add_argument("--bring4", action="store_true",
+                    help="VGC live-aligned 4-brought/2-leads preview mode "
+                         "(default: legacy 6-mon all-usable mode)")
+    ap.add_argument("--cand-preview", choices=("heur", "fixed", "random"),
+                    default="heur",
+                    help="candidate team-preview strategy (requires --bring4)")
+    ap.add_argument("--base-preview", choices=("heur", "fixed", "random"),
+                    default="heur",
+                    help="baseline team-preview strategy (requires --bring4)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     mode_list = [m.strip().lower() for m in args.modes.split(",") if m.strip()]
     for m in mode_list:
         if m not in ("ots", "cts"):
             ap.error("invalid modes entry: %r" % m)
+    if not args.bring4 and (args.cand_preview != "heur"
+                            or args.base_preview != "heur"):
+        ap.error("--cand-preview/--base-preview require --bring4")
 
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -189,6 +229,9 @@ def main(argv=None):
         tables = None
     cfgs = [em.team_to_cfgs(t) for t in picked]
     archs = [_archetype(t) for t in picked]
+    names = team_lib.StaticNames() if args.bring4 else None
+    preview_cache = {}
+    rng_preview = np.random.default_rng(args.seed + 12345)
     tw_c = (json.loads(args.cand_tactical_weights)
             if args.cand_tactical_weights else None)
     tw_b = (json.loads(args.base_tactical_weights)
@@ -223,13 +266,49 @@ def main(argv=None):
                     for cand_side in (0, 1):
                         seed = (args.seed * 1000003 + i * 1009 + j * 37
                                 + seed_i * 11 + cand_side) & 0xFFFFFFFF
-                        if cand_side == 0:
+                        # Candidate is picked[i] when cand_side=0 else
+                        # picked[j]; baseline is the other team.
+                        ci = i if cand_side == 0 else j
+                        bi = j if cand_side == 0 else i
+                        rec_preview = None
+                        if args.bring4:
+                            kc = ("c", ci, bi, args.cand_preview, ots)
+                            if kc not in preview_cache:
+                                preview_cache[kc] = _preview_order(
+                                    picked[ci], picked[bi],
+                                    args.cand_preview, names,
+                                    rng_preview, ots)
+                            kb = ("b", bi, ci, args.base_preview, ots)
+                            if kb not in preview_cache:
+                                preview_cache[kb] = _preview_order(
+                                    picked[bi], picked[ci],
+                                    args.base_preview, names,
+                                    rng_preview, ots)
+                            order_c = preview_cache[kc]
+                            order_b = preview_cache[kb]
+                            cfg_c = _bring4_cfg(picked[ci], order_c)
+                            cfg_b = _bring4_cfg(picked[bi], order_b)
+                            rec_preview = {
+                                "cand_order": list(order_c),
+                                "base_order": list(order_b),
+                            }
+                            if cand_side == 0:
+                                w = run_game(sim, cfg_c, cfg_b, seed,
+                                             pol_c, pol_b, ots, rng_game,
+                                             0, audit)
+                            else:
+                                w = run_game(sim, cfg_b, cfg_c, seed,
+                                             pol_b, pol_c, ots, rng_game,
+                                             1, audit)
+                        elif cand_side == 0:
                             w = run_game(sim, cfgs[i], cfgs[j], seed,
                                          pol_c, pol_b, ots, rng_game,
                                          0, audit)
                         else:
-                            w = run_game(sim, cfgs[j], cfgs[i], seed,
-                                         pol_c, pol_b, ots, rng_game,
+                            # side0 = baseline picked[i] (pol_b),
+                            # side1 = candidate picked[j] (pol_c).
+                            w = run_game(sim, cfgs[i], cfgs[j], seed,
+                                         pol_b, pol_c, ots, rng_game,
                                          1, audit)
                         if w < 0:
                             draw += 1
@@ -241,21 +320,28 @@ def main(argv=None):
                             loss += 1
                             res = 0.0
                         mode_totals[mode][0 if res == 1.0 else (1 if res == 0.0 else 2)] += 1
-                        key = "T%02d:%s:%s" % (i, _team_label(picked[i]), archs[i])
-                        jkey = "T%02d:%s:%s" % (j, _team_label(picked[j]), archs[j])
-                        game_records.append({
+                        key = "T%02d:%s:%s" % (
+                            ci, _team_label(picked[ci]), archs[ci])
+                        bkey = "T%02d:%s:%s" % (
+                            bi, _team_label(picked[bi]), archs[bi])
+                        rec_game = {
                             "i": i, "j": j, "mode": mode, "seed_i": seed_i,
                             "seed": int(seed), "cand_side": cand_side,
-                            "res": res, "team_i": key, "team_j": jkey,
-                            "arch_i": archs[i], "arch_j": archs[j],
-                        })
+                            "res": res, "team_i": key, "team_j": bkey,
+                            "arch_i": archs[ci], "arch_j": archs[bi],
+                            "cand_team": key, "base_team": bkey,
+                            "cand_arch": archs[ci], "base_arch": archs[bi],
+                        }
+                        if rec_preview is not None:
+                            rec_game.update(rec_preview)
+                        game_records.append(rec_game)
                         rec = per_team.setdefault(
                             key, {"ots": [0, 0, 0], "cts": [0, 0, 0]})
                         rec[mode][0] += int(res == 1.0)
                         rec[mode][1] += int(res == 0.5)
                         rec[mode][2] += 1
                         arec = per_arch.setdefault(
-                            archs[i], {"ots": [0, 0, 0], "cts": [0, 0, 0]})
+                            archs[ci], {"ots": [0, 0, 0], "cts": [0, 0, 0]})
                         arec[mode][0] += int(res == 1.0)
                         arec[mode][1] += int(res == 0.5)
                         arec[mode][2] += 1
@@ -303,6 +389,9 @@ def main(argv=None):
                     "modes": mode_list, "candidate": args.onnx,
                     "baseline": args.baseline,
                     "tactical": not args.no_tactical,
+                    "bring4": bool(args.bring4),
+                    "cand_preview": args.cand_preview,
+                    "base_preview": args.base_preview,
                 },
                 "manifest": [{
                     "i": i, "label": _team_label(picked[i]),
