@@ -11,7 +11,7 @@
 - **修正**：`agent.py` 匯入 `mon_move_id`/`target_logits_for_move`，在 `choose_move_choice` 鏡像 `OnnxPolicy.choose_actions` 的 tactical action scoring 與 tactical target pick；新增 `test_live_choice_applies_tactical_stack`（mock `mech.move_components`/`pick_target_tactical` 確認 live path 呼叫且 choice 改用 tactical 選項）。`test_showdown_client.py` **20 tests OK**；`fallback recharge` 修正保留。live 1W–7L、elo 1091→1040 與 recharge/OTS 記帳已寫回 §7.25 與 OKF。
 - **狀態**：official 維持 v49a_e2；live 驗證暫停。下一步需決定：用 parity 修正後 client 重跑 live（先前 batch 無效），或先停 live 做 offline 敗因/策略改進。
 - **檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`c59bc20`
 
 ---
 
