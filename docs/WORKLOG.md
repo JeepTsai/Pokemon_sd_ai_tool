@@ -10,7 +10,7 @@
 - code-reviewer 抓到 B1：`test_target_candidate_mega_features` 的 Mega mask 測試誤沿用 Aggron ids3（species306/Aggronite/filter），不是 Sceptile+Sceptilite -> Mega Lightning Rod，assertTrue 必敗。已改另建 ids4/floats4：Sceptile species254 forme0 ability65 Overgrow item Sceptilite type Grass + Electric damaging move；mask true、global mega-used bit=2 後 false。
 - Reviewer 確認 mask 形狀/索引/lethal 語意/與 target-candidate features 對齊無誤；mask 實測 4,747 total / train 4,304（syn 4,280/real 24）/ val 443；docs §7.18 已更新精確計數。
 - Staging `kaggle_v54_code` test sha `7ad6cea7930b3517e623cb240142693af2b5069917fe0f2009388b748fc36ebf`，kernel expected hash 已更新；train_bc sha 不變 `21025b4a...`。待 reviewer 複審 PASS 後上傳/啟動 v54a。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`1bdcc69`（本批；backfill 於下一 commit）
 
 ---
 
