@@ -10,7 +10,7 @@
 - 使用者指出原本就有一個 session 在撈 OTS replay；先前建立 `aut_29d4a0fbb001PpehlujIA21Mi4`（2h OTS bo3 watcher）會造成兩個 crawler，**已立即 `automation.delete` 移除**。
 - 查 opencode.db 確認目前專案只剩原 session `ses_d75ff0883ffeYJ77Sfu8stHmay` 的兩個 automation：`high-elo-replay-watcher`（`aut_2996651340017oZ5F61jNUuTov`，1h main watcher）、`high-elo-replay-audit-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`，6h audit；上次 failed 因 creating session location no longer in project）。本次**未改動**這兩個原 automation；後續若要調頻率，直接更新原本 automation，不再新增第二個。
 - 更正 `docs/DIAGNOSTICS.md §7.16` 先前「已建立 2h 新 automation」記述；`docs/WORKLOG.md` 本條補記。v53a code-review 仍進行中，不受影響。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`27e2f26`（本批；backfill 於下一 commit）
 
 ---
 
@@ -21,7 +21,7 @@
 - **訓練設定**：data v47、seed52、v41_best init+ref、v49a 全部 flags/hyperparams，唯一加 `--target-cand-features`；不啟用 v52 target-mech-weight（default1.0）。保留 3 epoch-end ckpts。
 - **Gate**：固定 2×1,024 manifests vs v49a_e2 wr>0.5 & CI低>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 且 protect/status 不降；template action≥.4795/target≥.4011；rare mech_target_recall>0 且 rare_action≥.4872；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe ≤2×baseline；v5_fresh diagnostic only。未達維持 v49a_e2。
 - **測試/檔案**：`training/bc/train_bc.py`、`test_train_bc_weighting.py` 新增 test_target_candidate_mega_features（base Sceptile+Sceptilite Electric -> mega_possible/mega trigger>0、mega-used flag 關閉、forward output shape）、`README.md`、`docs/DIAGNOSTICS.md §7.16`、local `kaggle_v53/*` + `kaggle_v53_code/*`（含 species.csv）。本機 py_compile OK；torch test 將於 Kaggle preflight 先跑；待 code-reviewer PASS 才推 v53 kernel。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`780aff2`（本批；backfill 於下一 commit）
 
 ---
 
