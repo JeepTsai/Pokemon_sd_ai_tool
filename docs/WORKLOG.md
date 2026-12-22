@@ -5,13 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v57a switch loss weight 1.5 結果：guardrails 退步，reject（維持 v49a_e2）
+
+- **訓練/匯出**：code-reviewer PASS；`pokemon-vgc-v57-bc` v1 COMPLETE（v47 data、8 tests OK、唯一改動 `--switch-weight 1.5`）；val `sw_rec` .321/.293/.307、`sw_pre` .404/.435/.408、val action .5065/.5122/.5101（val_loss 為加權後不可與 v56a 比）；ckpt hashes `b19be8fb...`/`96e62692...`/`66fb4eeb...`；ONNX e0 `962e954d...`、e1 `30d8f6da...`、e2 `13fca9a7...`。
+- **Switch 專項**：holdout_v2 switch recall .2671/.2445/.2604（達 ≥.21），但 precision **.4009/.4459/.4273 全 < .45**；CTS v4 precision .38-.42、OTS 更低。→ 過度換人。
+- **Guardrails fail**：holdout_v2 action .5825/.5888/.5872（<.5940）；OTS v4 action .3765/.3902/.3869（<.4057）、protect .179/.173/.176（<.192）、status .200/.202/.206（<.225）；OTS v5 action .4121/.4221/.4146（<.4397）；CTS v4 action .5861/.5937/.5915（<.5981）；template action .4398/.4568/.4705（<.4795，e0 target .3854<.4011）；tactic matrix CTS e0/e1 14/27（<16）、OTS 全 20；rare_action .4103/.4359/.4359（<.4872 diagnostic 亦退）；target 仍改善（holdout .733-.748、OTS .681-.713）。因 guardrail 已 fail，依事前規則 reject，primary cross-team 未再耗時跑。
+- **決策**：v57a reject；official 維持 v49a_e2。教訓：粗暴 action-class loss weight 不能解 voluntary switch=0，會造成過度換人與 action/protect/status/template 退步；下一步需 context-aware switch 特徵/auxiliary 決策或 team preview/陣容選擇。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.26`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v57a 單軸預註冊：switch loss weight 1.5
 
 - **診斷依據**：live tactical batch2 45 個 model decisions 中 0 voluntary switch、15 次 Protect；離線 holdout switch recall .184 / OTS v4 .188；switch 樣本約 9–12%。v43/v44 過度換人是 synthetic sample-weight 3.0，本次只測現有 action loss 內建 loss-level `--switch-weight`（乘在 switch-label CE，gate/aux 不變）。
 - **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX export 不變）＋ `--switch-weight 1.5`；不改資料/架構/推論；需 code-reviewer preflight。
 - **Gate**：4v4 live-aligned 與 legacy 6v6 各 2×1,024 manifests vs v49a_e2 均需 wr>0.5 & Wilson CI 低界>0.5；tactic matrix ≥20/16；holdout_v2 action≥.5940/target≥.5734/OTS action≥.3704、CTS v4 action≥.5981/target≥.5846、OTS v4 action≥.4057 protect≥.192 status≥.225、OTS v5≥.4397、template action≥.4795/target≥.4011、rare diagnostic 不退步、audit clean；switch 專項：holdout_v2 switch recall ≥.21 且 precision ≥.45；任一 epoch 全過才升版，否則維持 v49a_e2；通過才 live。
 - **檔案/紀錄**：`docs/DIAGNOSTICS.md §7.26`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`40a0789`
 
 ---
 
