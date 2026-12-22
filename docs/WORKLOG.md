@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Parting Shot 目標語意釐清：正常打對手，ally 僅滅歌／必須後下場／對手免疫等特殊情況
+
+- 使用者補充：Parting Shot 不是一定要打隊友；只有滅歌隊特殊情況，或「一定要後下場（forced pivot）」等情況才會點隊友；正常情況應打對手以降低能力並 pivot。
+- 修正訓練資料生成（避免過度學習成只打 ally 或只打 foe）：
+  - `gen_tactic_dataset.py` 新模板 `gen_parting_shot_foe`（正常對手、Parting Shot→foe，weight 1.5）與 `gen_parting_shot_perish_ally`（我方帶 Perish Song move／perish volatile、Parting Shot→ally，special case weight 1.2）；原 `gen_parting_shot_ally` 僅保留雙對手 Good as Gold／Soundproof 免疫狀況（註解明示特殊 pivot）。
+  - `tactic_matrix.py` 新增 `parting_shot_normal_foe`（預期 foe）與 `parting_shot_perish_ally`（預期 ally special case），與 `parting_shot_ally_pivot` 並存，確保模型不是 hardcode 單一目標。
+- 待辦：v45 訓練中使用的是舊 synth_v44（只有免疫 ally 正樣本＋真實 replay 的 normal foe 樣本）；v45 完成後會評估兩種 scenario；下一版 v46 會用含雙正樣本的新 synth 重訓。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正 parse_replay：called move 與 Ally Switch |swap| 造成重複 action（live mirror fail + 資料漏收）
 
 - 根因 1：Showdown log 的 called/triggered move（`|move|...|Sleep Talk` 後接 `|move|...|Order Up|...|[from] move: Sleep Talk`、Magic Bounce／Dancer／Instruct 等）被 `parse_replay.py` 當成另一個 `kind=move` action append，造成 live mirror `duplicate action same slot` 與 BC build skip。

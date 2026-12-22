@@ -694,6 +694,50 @@ def sc_parting_shot_ally_pivot():
     return our, opp, None, check
 
 
+def sc_parting_shot_normal_foe():
+    our = _fill_4(
+        _mon("Incineroar", "Intimidate", "Lum Berry",
+             ["Parting Shot", "Fake Out", "Flare Blitz", "Knock Off"]),
+        _mon("Gholdengo", "Good as Gold", "Leftovers",
+             ["Make It Rain", "Shadow Ball", "Protect", "Nasty Plot"]),
+    )
+    opp = _fill_4(
+        _mon("Garchomp", "Rough Skin", "Rocky Helmet",
+             ["Earthquake", "Rock Slide", "Protect", "Dragon Claw"]),
+        _mon("Archaludon", "Stamina", "Assault Vest",
+             ["Draco Meteor", "Flash Cannon", "Thunderbolt", "Protect"]),
+    )
+    def check(st, dec):
+        ok = _has_move(dec, MV_ID["parting shot"], target_side=1)
+        return ok, "expect normal Parting Shot -> foe (stat drop + pivot)"
+    return our, opp, None, check
+
+
+def sc_parting_shot_perish_ally():
+    our = _fill_4(
+        _mon("Incineroar", "Intimidate", "Lum Berry",
+             ["Parting Shot", "Fake Out", "Flare Blitz", "Knock Off"]),
+        _mon("Farigiraf", "Armor Tail", "Mental Herb",
+             ["Perish Song", "Hyper Voice", "Protect", "Helping Hand"]),
+    )
+    opp = _fill_4(
+        _mon("Garchomp", "Rough Skin", "Rocky Helmet",
+             ["Earthquake", "Rock Slide", "Protect", "Dragon Claw"]),
+        _mon("Archaludon", "Stamina", "Assault Vest",
+             ["Draco Meteor", "Flash Cannon", "Thunderbolt", "Protect"]),
+    )
+    def mutate(st):
+        ti = int(st.active_slots[0][0])
+        mon = st.mons[0][ti]
+        mon.volatile_flags |= (1 << 30)
+        mon.vol.perish_yawn = (int(mon.vol.perish_yawn) & 0xF8) | 2
+    def check(st, dec):
+        ok = _has_move(dec, MV_ID["parting shot"], target_side=0,
+                       target_slot=1)
+        return ok, "expect Perish-Song special-case Parting Shot -> ally"
+    return our, opp, mutate, check
+
+
 def sc_protect_stall_tr_last_turn():
     our = _fill_4(
         _mon("Gholdengo", "Good as Gold", "Leftovers",
@@ -747,6 +791,8 @@ SCENARIOS = [
     ("fakeout_vs_armor_tail", "fake_out", sc_fakeout_vs_armor_tail),
     ("protect_stall_tr_last_turn", "protect_switch", sc_protect_stall_tr_last_turn),
     ("parting_shot_ally_pivot", "ally_support", sc_parting_shot_ally_pivot),
+    ("parting_shot_normal_foe", "ally_support", sc_parting_shot_normal_foe),
+    ("parting_shot_perish_ally", "ally_support", sc_parting_shot_perish_ally),
 ]
 
 

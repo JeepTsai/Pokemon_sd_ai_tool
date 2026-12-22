@@ -850,8 +850,67 @@ def gen_double_fakeout():
     return our, opp, acts, None, 0.5, "double_fakeout"
 
 
+def gen_parting_shot_foe():
+    """Normal Parting Shot: target a foe (standard stat-drop + pivot)."""
+    user_slot = int(rng.integers(0, 2))
+    partner_slot = 1 - user_slot
+    user_sp = "Incineroar" if rng.random() < 0.6 else SAFE_SPECIES[
+        int(rng.integers(0, len(SAFE_SPECIES)))]
+    partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    while partner_sp == user_sp:
+        partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    active = [None, None]
+    active[user_slot] = _mk_mon(
+        user_sp, _random_moveset(required=[tm.MV_ID["parting shot"]]))
+    active[partner_slot] = _mk_mon(partner_sp, _random_moveset())
+    our = _fill_team(active, rng)
+    normal_opps = [s for s in SAFE_SPECIES
+                   if s not in ("Gholdengo", "Kommo-o")]
+    opp = _fill_team([_random_mon(normal_opps[int(rng.integers(0, len(normal_opps)))]),
+                      _random_mon(normal_opps[int(rng.integers(0, len(normal_opps)))])],
+                     rng)
+    foe_slot = int(rng.integers(0, 2))
+    acts = [_pass(), _pass()]
+    acts[user_slot] = _move_action(
+        our, user_slot, tm.MV_ID["parting shot"],
+        target_side=1, target_slot=foe_slot)
+    return our, opp, acts, None, 1.5, "parting_shot_foe"
+
+
+def gen_parting_shot_perish_ally():
+    """Perish Song / forced-pivot special case: Parting Shot on ally."""
+    user_slot = int(rng.integers(0, 2))
+    partner_slot = 1 - user_slot
+    user_sp = "Incineroar" if rng.random() < 0.6 else SAFE_SPECIES[
+        int(rng.integers(0, len(SAFE_SPECIES)))]
+    partner_sp = "Farigiraf" if rng.random() < 0.6 else SAFE_SPECIES[
+        int(rng.integers(0, len(SAFE_SPECIES)))]
+    while partner_sp == user_sp:
+        partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    active = [None, None]
+    active[user_slot] = _mk_mon(
+        user_sp, _random_moveset(required=[tm.MV_ID["parting shot"]]))
+    active[partner_slot] = _mk_mon(
+        partner_sp, _random_moveset(required=[tm.MV_ID["perish song"],
+                                               PROTECT_ID]))
+    our = _fill_team(active, rng)
+    opp = _fill_opponents(rng, [None, None])
+    acts = [_pass(), _pass()]
+    acts[user_slot] = _move_action(
+        our, user_slot, tm.MV_ID["parting shot"],
+        target_side=0, target_slot=partner_slot)
+
+    def mutate(st):
+        ti = int(st.active_slots[0][user_slot])
+        mon = st.mons[0][ti]
+        mon.volatile_flags |= (1 << 30)  # VOL_PERISH_SONG
+        mon.vol.perish_yawn = (int(mon.vol.perish_yawn) & 0xF8) | 2
+
+    return our, opp, acts, mutate, 1.2, "parting_shot_perish_ally"
+
+
 def gen_parting_shot_ally():
-    """Pivot/Perish Song: Parting Shot ally while foes block status/sound."""
+    """Special pivot only: foes block status/sound so ally is the only target."""
     user_slot = int(rng.integers(0, 2))
     partner_slot = 1 - user_slot
     user_sp = "Incineroar" if rng.random() < 0.6 else SAFE_SPECIES[
@@ -914,6 +973,8 @@ TEMPLATES = [
     ("double_fakeout", gen_double_fakeout),
     ("protect_stall_tr", gen_protect_stall_tr),
     ("parting_shot_ally", gen_parting_shot_ally),
+    ("parting_shot_perish_ally", gen_parting_shot_perish_ally),
+    ("parting_shot_foe", gen_parting_shot_foe),
 ]
 
 
