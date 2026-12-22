@@ -12,7 +12,7 @@
 - **唯一軸**：v56a_e2 recipe/schedule/init/ref/seed52/全部 flags 不變，只換 clean data。
 - **事前 gate**：protocol v2 4v4 primary 2×1,024 vs `v49a_e2`（OTS/CTS/per-archetype）；保留既有 OTS/holdout_v2/tactic/template/rare/audit/legacy CTS guardrails；**新增 clean CTS hi gate**：action≥.4115、target≥.7204、value≥.6665、protect≥.2571、status≥.2699、switch recall≥.21 & precision≥.45。3 epoch 全跑 guardrails，只有全過跑 primary；失敗 reject、不 live、不改預註冊門檻。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.36`、`.okf/map-data-pipeline.md`。待 code-reviewer preflight PASS 後 push Kaggle 訓練。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`bb88430`
 
 ---
 
@@ -23,7 +23,7 @@
 - **A4 v61 退步定位**：template e2 action .4795→.4648（parting_shot_foe -.05、perish_ally -.05、ally_trigger -.033；e0 更差）；tactic OTS 20→19 新增 protect_low_hp fail（30% HP Armarouge 選 Trick Room 不選 Protect），CTS 16→14 新增 fakeout_vs_armor_tail、parting_shot_normal_foe（fix blocked_response）。方向符合更多 leaky CTS 改變先驗、壓低 switch/Protect/pivot。
 - **v62a 處置**：kernel `pokemon-vgc-v62-bc` 已 COMPLETE，但基於 leaky v47 data，依 A3 根因**作廢不 export、不跑 gate、不 live**；official 維持 v49a_e2。
 - **下一步待使用者同意 protocol 修訂**：建 clean live-like CTS dataset（OTS replays `--obs-mode both`，排除 leaky no-showteam CTS 或另案補值）、新增 clean CTS holdout（由 frozen OTS holdout 產生 both views）或修訂 CTS 評估口徑（保留 OTS/holdout_v2/primary 報告），再預註冊 v63 clean-CTS 訓練。紀錄：`docs/DIAGNOSTICS.md §7.35`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`77229e7`
 
 ---
 
