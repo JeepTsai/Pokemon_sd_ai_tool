@@ -271,6 +271,10 @@ class BattleSession:
             "value_logit": info.get("value_logit"),
             "reason": info.get("reason"),
         }
+        for _k in ("preview_source", "preview_order",
+                   "preview_elapsed", "preview_reason"):
+            if info.get(_k) is not None:
+                dec[_k] = info[_k]
         self.decisions.append(dec)
         if self.client.verbose:
             print(f"[battle {self.battle_id[-6:]}] t{self.turn} "
