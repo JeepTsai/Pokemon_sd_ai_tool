@@ -69,6 +69,10 @@ def main(argv=None):
         np.asarray(real["replay_ids"], dtype=str),
         np.asarray(synth["replay_ids"], dtype=str),
     ])
+    if out["replay_turns"].shape[0] != out["replay_ids"].shape[0]:
+        raise ValueError(
+            "replay_turns length mismatch after merge: %d vs %d"
+            % (out["replay_turns"].shape[0], out["replay_ids"].shape[0]))
     out["sample_weight"] = np.concatenate([real_w, synth_w])
 
     meta_real = json.loads(str(real["meta_json"]))

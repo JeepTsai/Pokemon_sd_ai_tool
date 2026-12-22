@@ -8,6 +8,8 @@ Helping Hand, Trick Room, Tailwind, Protect, threatened switch, Fake Out) and
 labels the slot whose action should implement the tactic.  The other slot is
 marked kind=NONE so its action loss is masked; the sample_weight column lets
 the trainer down-weight probabilistic tactics (e.g. repeat Protect).
+Synthetic rows use win=-1 (unknown) so the value BCE ignores template labels;
+replay_turns carries one entry per synthetic variant (aligned with replay_ids).
 
 Output NPZ matches build_bc_dataset bc_npz_v1 schema and can be merged with a
 real BC dataset via merge_bc_datasets.py.
@@ -967,7 +969,7 @@ def _build_rows(sim, our, opp, acts, mutate, variant_idx, modes):
     rows = []
     for is_ots in modes:
         row = bcd._row_from_turn(rec, sim, perspective=0,
-                                 is_ots=is_ots, winner_side=0,
+                                 is_ots=is_ots, winner_side=-1,
                                  replay_idx=variant_idx, foe_moves_map=foe_map)
         rows.append(row)
     return rows
@@ -1118,7 +1120,7 @@ def main(argv=None):
                     r["replay_idx"] = len(replay_ids)
                     r["sample_weight"] = row_w
                 replay_ids.append(rid)
-                replay_turns.extend([1] * len(rrows))
+                replay_turns.append(1)
                 for _ in rrows:
                     descs.append(desc)
                     weights.append(row_w)
@@ -1152,6 +1154,11 @@ def main(argv=None):
     }
     out = bcd._pack_rows(rows_all, replay_ids, replay_turns, meta)
     out["sample_weight"] = np.asarray(weights, dtype=np.float32)
+    if out["replay_turns"].shape[0] != len(replay_ids):
+        raise ValueError("synthetic replay_turns length mismatch: %d vs %d"
+                         % (out["replay_turns"].shape[0], len(replay_ids)))
+    if rows_all and not np.all(out["win"] == -1):
+        raise ValueError("synthetic rows must have unknown win=-1")
     bcd.save_dataset(out, args.out)
     print("[synth] wrote %s rows=%d variants=%d weights=mean %.3f" % (
         args.out, out["ids"].shape[0], len(replay_ids), float(np.mean(weights))),

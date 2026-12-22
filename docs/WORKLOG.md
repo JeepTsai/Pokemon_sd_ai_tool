@@ -5,6 +5,27 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Step 0：chunk6 凍結 holdout、C sim 拒收審計、合成資料 win/replay_turns 修正
+
+- **Chunk6 凍結 unseen holdout**：watcher 新下載但未進訓練的 replay = raw `00005` 第 434 行之後（66 筆）＋ `00006` 全 113 筆，共 179 場 → `data/datasets/bc_v2_chunk6_aux_sp.npz`（sha256 `C6A9CCEE444C691CB950EC7A2F54066204C92A691B8F8C2AA84C90C205859986`）。
+  - 建立結果：accepted 179/179、samples **2,472**（OTS 12 / CTS 2,460）、skipped **0**、reveal conflicts/overflow 0。此檔凍結為 unseen holdout，不進訓練。
+  - v41 baseline audit（rating>=1500）：all **0.5912** / OTS 0.4000（僅 12 samples，不具代表性）/ CTS **0.5923**；bucket 1450-1599 0.6450、1600-1699 0.5818、>=1700 0.5789；Protect 16.6%、repeat-protect 51、Switch 8.0%、Fake Out 85→mismatch 47.1%。
+- **C sim replay rejection 審計**（chunk5 前 434 場）：
+  - 387 ok / **47 stopped**；其中 **44 場（93.6%）含 Ally Switch**：parse_replay 已做同回合 pre-turn slot 映射，但 C sim 未實作 Swap/active_slots swap，導致後續回合 active 物種與 log 錯位（`move 'Ally Switch' ... not in active moves` / 後續招式不在 active moves）。
+  - 其餘 3 場：1 場 Illusion/同名替換物種歧義（p1 Sableye 倒後 log 再以同名換入，實際為 Zoroark 假冒）；2 場 pivot 換人後同回合倒下、同槽再替換（Champions pivot+faint）。chunk6 179 場 0 skip。
+  - 本次未改 `sim/`；下一步列為 c-sim-verifier：原生實作 Ally Switch Swap 語意（active_slots/佇列/HP 觀測與 oracle 案例），不以 replay-only 繞道取代。另已把 44/47 的 skip 影響量化供後續批次驗收。
+- **合成資料 value/replay_turns 修正**：
+  - `gen_tactic_dataset.py`：`_build_rows` winner_side 改 `-1`（synthetic `win=-1` unknown，`train_bc` value BCE 已遮罩 `win<0`，不再把模板列當必勝）；`replay_turns` 改每 variant 只 append 1（原本每 row extend 造成 merge 長度錯位）；輸出加 assert 檢查 `win` 全 -1、replay_turns==replay_ids。
+  - `merge_bc_datasets.py`：新增合併後 `replay_turns` 長度 == `replay_ids` 長度驗證，防止再靜默錯位。
+  - 新增 `data/scripts/test_synth_dataset.py` 回歸測試（合成 win=-1、replay_turns 對齊、merge 擋長度不符）。
+  - 重生成 `synth_v47.npz` + `data/datasets/bc_v2_synth_v47.npz`：real 50,092 + synth 25,944 = **76,036 rows**、replays 10,029、replay_turns 10,029、win ∈ {-1,0,1}（下次 v47 訓練用；本次未訓練）。
+- **驗證**：`test_synth_dataset.py` 1 OK；`test_build_bc_dataset.py` 6 OK；`test_parse_replay.py` 13 OK；`test_replay_to_sim.py` 20 OK；`test_showdown_client.py` 18 OK；`py_compile` 相關 pipeline/訓練檔 OK；`check_worklog.py` PASS。未改 `sim/`，無需 c-sim-verifier 重驗。
+- **待辦**：c-sim-verifier 實作 Ally Switch Swap 與 oracle 測試；pivot+same-turn faint 邊界另案；下一步才啟動 v47（用修正後 value 標籤與凍結 chunk6 作 unseen 驗證）。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/merge_bc_datasets.py`、`data/scripts/test_synth_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v46（更新後 synth：Parting Shot foe/perish-ally、移除 blocked HP 模板）評估：不升，維持 v41
 
 - 清理：`data/scripts/gen_tactic_dataset.py` 移除已不在 `TEMPLATES` 但仍殘留的 `gen_parting_shot_blocked_response`（HP 硬分攻擊/換人的過時規則 body），避免日後誤用；不新增任何硬規則。
