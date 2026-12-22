@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜修正後 tactical live 第二輪：2W–6L、再次停 live
+
+- **第二輪（teams [154,344,195,368] ×2，修正 tactical parity + recharge）**：JSONL 寫入 7 筆 = **1W–6L**（team154 0-2、344 0-2、195 0-1 + idle timeout、368 1-1）；team195 第 2 場遇 `[client] battle idle timeout (240s)` room 舊 battle 2732923537、rc=2 未輸出；profile W 49→51/L 103→109（本輪 2W–6L，8 場）、`elo=1090.54→1071.91`（總 16 場 3W–13L）、`rpr=1310.55→1300.23`；距 Top-500 floor elo=1540.19 仍差約 468。
+- **Health/行為**：logs 0 個 `|error|`/Invalid choice/fallback（recharge 修正有效）；但 1 次 battle idle timeout（新舊 battle room session 切換 bug 未修）。決策來源 heuristic=7/model=45/force_switch=11，**0 voluntary switch**、Protect=15；顯示 tactical 後仍不換人/過度 Protect，live 分數未改善。
+- **決策**：依使用者「停 live 檢討敗因」原則再次停止 live；official 維持 v49a_e2。下一步回 offline 分析 voluntary switch、team preview/隊伍池強度與 tactical action 行為，不再消耗測試帳號；idle timeout 需在任何 future live 前修。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜Live post-mortem：tactical parity gap 修正（20 tests OK）
 
 - **停 live 後檢討發現主因**：`deploy/showdown/agent.py` 的 `choose_move_choice` 繞過 `OnnxPolicy.choose_actions`，沒有套用 `tactical_scoring`（預設 True）：未呼叫 `mech.move_components`/`switch_bonus` 的 action 加分，也未呼叫 `mech.pick_target_tactical` target override。離線 gate/tactic matrix 則用 tactical on；所以 v56a_e2 首批 live 1W–7L 實際測的是非 tactical policy，不能當作部署 stack 的 live 驗證，且先前 live 結果（tactical 預設開啟後）也有 parity 風險。
