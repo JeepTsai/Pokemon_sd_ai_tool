@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜更正：勿重複建立 OTS crawler；已刪除新 automation，保留原 session
+
+- 使用者指出原本就有一個 session 在撈 OTS replay；先前建立 `aut_29d4a0fbb001PpehlujIA21Mi4`（2h OTS bo3 watcher）會造成兩個 crawler，**已立即 `automation.delete` 移除**。
+- 查 opencode.db 確認目前專案只剩原 session `ses_d75ff0883ffeYJ77Sfu8stHmay` 的兩個 automation：`high-elo-replay-watcher`（`aut_2996651340017oZ5F61jNUuTov`，1h main watcher）、`high-elo-replay-audit-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`，6h audit；上次 failed 因 creating session location no longer in project）。本次**未改動**這兩個原 automation；後續若要調頻率，直接更新原本 automation，不再新增第二個。
+- 更正 `docs/DIAGNOSTICS.md §7.16` 先前「已建立 2h 新 automation」記述；`docs/WORKLOG.md` 本條補記。v53a code-review 仍進行中，不受影響。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v53a 預註冊：target-candidate 機制特徵（含可見 Mega ability/type）＋OTS watch 改 2 小時
 
 - **OTS replay 頻率**：`automation.list` 在本 session/project 為空（先前 6h OTS script 不在 registry）；已建立 shell automation `OTS bo3 high-rating replay watch (2h)` `aut_29d4a0fbb001PpehlujIA21Mi4`，trigger every 2 hours，command `watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 10 --min-rating 1300 --max-downloads 50`（6h → 2h）。
