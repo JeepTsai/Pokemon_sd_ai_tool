@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜audit_replays 相容 move-conditioned target＋v41 live audit
+
+- 修正 `data/scripts/audit_replays.py`：使用 `target_logits_for_move` 相容 v39+ 的 `[2,4move,4target]` target logits（原本直接 `tgt_logits[slot]` 造成 TypeError）。
+- 用 v41 跑 v41 live 8 場 audit（`data/raw/showdown_live/live_v41_multiteam.jsonl`）：
+  - games=8、3W–5L、audited decisions=46。
+  - flags：action_diff 35、force_switch 18、mega_diff 4、target_suboptimal 3、audit_mirror_fail 4、error_retry 1；mirror_fail 集中在 `2732608746`（一敗）。
+  - report：`C:\Users\jepk0\AppData\Local\Temp\opencode\audit_v41_live.md`。
+- 待辦：audit action_diff 部分可能因 mirror/request brought-4 差異，需逐場檢查 mirror_fail／force_switch 與 live error_retry 來源；v43 不升（過度換人）；v41 維持正式 checkpoint。
+- **變更檔案**：`data/scripts/audit_replays.py`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v41 live smoke 3W–5L；v43 protect/switch 強化候選（不升）；Parting Shot ally scenario
 
 - v41 multiteam live smoke（4 隊 154/344/195/368 × 2 場 = 8 場，`data/raw/showdown_live/live_v41_multiteam.jsonl`）：**3W–5L**；rating 約 1020–1097。逐場日誌無 invalid choice／default fallback／missing target／mirror fail；僅有 `|error|An opponent has already rejected open team sheets.`（非 choice，client 已忽略）。client_health 無 choice error；離線分數提升尚未轉成天梯明顯勝率。

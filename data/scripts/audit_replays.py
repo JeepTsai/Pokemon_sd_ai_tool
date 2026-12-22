@@ -50,6 +50,7 @@ from bindings.sim import JOINT_MOVE, JOINT_SWITCH  # noqa: E402
 from policy import (  # noqa: E402
     OnnxPolicy, load_move_targets, mon_move_id, obs_damage_target_score,
     obs_target_threat_score, obs_type_eff, load_protect_move_ids,
+    target_logits_for_move,
     FAKE_OUT_MOVE_ID, ABILITY_INNER_FOCUS, ITEM_COVERT_CLOAK,
 )
 from team import (  # noqa: E402
@@ -304,7 +305,8 @@ def analyze_decision(pol, sim, tables, names, record, decisions,
             else:
                 rec_ts, rec_tsl = pol._pick_target(
                     sim, state, side, slot, actual_cls, mid,
-                    tgt_logits[slot], rng, ids, floats)
+                    target_logits_for_move(tgt_logits, slot, actual_cls),
+                    rng, ids, floats)
             if (rec_ts in (0, 1) and rec_tsl in (0, 1)
                     and (rec_ts, rec_tsl) != (a_ts, a_tsl)):
                 if int(mid) == FAKE_OUT_MOVE_ID:
