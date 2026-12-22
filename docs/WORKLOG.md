@@ -12,7 +12,7 @@
 - **Guardrails**：tactic matrix v49 20/16 → e0 18/14、e1 20/14、e2 20/14（fail）；holdout_v2 action/target/value e0 .5902/.7384/.7242、e1 .5935/.7503/.7254、e2 .5926/.7496/.7264（v49 .5940/.5734/.7262；target 升但 action 未達 .5940）；CTS v4 e0 .5964/.7271/.7261、e1 .5979/.7253/.7255、e2 .5972/.7319/.7284（v49 .5981/.5846/.7252；action 未達）；OTS v4 e0 .4213/.6876/.6051、e1 .4180/.7065/.6074、e2 .4189/.7134/.6179（v49 .4057/.5680/.6149；action 升但 protect .192→.176/.182/.182 退步、switch recall .188→.120/.103/.107）；OTS v5_fresh .4523/.4573/.4598（v49 .4397，過）；template action .4386/.4568/.4693（v49 .4795，全退；target .4183/.4341/.4499 vs .4011 升）；rare diagnostic rare_action .4359 vs v49 .4872、rare_target/dmg/mech_target 仍 0；audit step_fail/retry=0、friendly_fire_dmg e0/e1/e2=2/2/3、pred_ally_when_foe 未惡化 >2×。
 - **決策**：主 gate 與多項 guardrail 未過，**不升 v55a、official 維持 v49a_e2**，不部署 v55 ONNX。保留 v53a target-candidate 特徵（target 改善明確）作後續基礎；停止純 OTS 資料量擴充，下一步聚焦 action/policy 或 team preview 單軸介入並重新預註冊。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.22`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`1f4f6a2`
 
 ---
 
@@ -21,7 +21,7 @@
 - **問題**：使用者發現子代理未清掉；檢查 `Win32_Process` 發現 code-reviewer 先前啟動的兩個背景 shell（`audit55_integrity.py` PID 18816/父 5916、`audit55_integrity2.py` PID 6408/父 20384）仍在跑，佔住子代理 session 並持續載入大型 NPZ。
 - **處理**：終止上述 4 個遺留 PowerShell/Python 程序；子代理隨即正常結束並回報第二個背景腳本因資源限制被終止、不影響 v55a PASS 結論。僅保留 v55a Kaggle kernel status watcher（PID 7352），未影響訓練。
 - **教訓（已寫入 `.okf/lessons-process.md`）**：subagent 禁止啟動未等待的背景審計腳本；大量 NPZ 完整性檢查用精簡 foreground 腳本＋timeout；subagent 完成後檢查並清理其遺留 process tree。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`384d5c0`
 
 ---
 
