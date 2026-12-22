@@ -27,10 +27,12 @@ import os
 
 import numpy as np
 
-from policy import (EXPLICIT_TARGET_CLASSES, _TYPE_NAMES, _obs_active_index,
-                    _obs_damage_score_generic, _obs_dmg_frac, load_obs_tables,
+from policy import (EXPLICIT_TARGET_CLASSES, FAKE_OUT_MOVE_ID, _TYPE_NAMES,
+                    _ID_GLOBAL_TERRAIN_OFFSET, TERRAIN_PSYCHIC_ID,
+                    _obs_active_index, _obs_damage_score_generic,
+                    _obs_dmg_frac, _obs_mon_grounded, load_obs_tables,
                     load_protect_move_ids, obs_damage_target_score,
-                    obs_type_eff)
+                    obs_priority_blocked, obs_type_eff)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                     os.pardir, os.pardir))
@@ -208,6 +210,14 @@ def blocked_target(ids, jidx, info, target_is_foe):
         return True
     if info["cat"] == 2 and abil == A.get("good as gold") and target_is_foe:
         return True
+    if info.get("id") == FAKE_OUT_MOVE_ID and target_is_foe:
+        try:
+            terrain = int(ids[_ID_GLOBAL_TERRAIN_OFFSET])
+        except (IndexError, TypeError, ValueError):
+            terrain = 0
+        if terrain == TERRAIN_PSYCHIC_ID and _obs_mon_grounded(
+                ids, int(jidx) // 17):
+            return True
     return False
 
 
@@ -722,6 +732,12 @@ def score_target_candidates(valid, ids, floats, perspective, side, slot,
                     score = tl - 0.25 - ap * ds
                 scored.append((score, rel, tside, tslot))
             else:
+                if is_fakeout and (b.get("blocked") or obs_priority_blocked(
+                        ids, perspective, tside, tslot)):
+                    scored.append((
+                        tl - float(weights.get("blocked_pen", 0.8)),
+                        rel, tside, tslot))
+                    continue
                 if is_fakeout and obs_type_eff(
                         ids, perspective, tside, tslot, 0) == 0.0:
                     scored.append((-1e9, rel, tside, tslot))

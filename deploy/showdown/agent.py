@@ -30,8 +30,8 @@ import parse_replay as pr  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
-from policy import (action_scores_with_heuristics,  # noqa: E402
-                    load_obs_tables, mon_move_id, obs_switch_in_score,
+from policy import (choose_slot_classes, load_obs_tables,  # noqa: E402
+                    mon_move_id, obs_switch_in_score,
                     resolve_fakeout_collision, select_mega_slots,
                     target_logits_for_move)
 from team import choose_team_order  # noqa: E402
@@ -384,7 +384,6 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
                 info["source"] = "fallback"
                 return None, info
             return ch, info
-    chosen = [None, None]
     tactical = (bool(getattr(policy, "tactical_scoring", False))
                 and getattr(policy, "greedy", False)
                 and getattr(policy, "target_mode", "obs_blend") == "obs_blend")
@@ -399,37 +398,15 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
             if _here not in _sys.path:
                 _sys.path.insert(0, _here)
             import mech as mech
-    for slot in range(2):
-        allowed = allowed_by_slot[slot]
-        if slot not in active_slots or not allowed:
-            chosen[slot] = None
-            continue
-        h_scores = action_scores_with_heuristics(
-            policy, sim, state, side, slot, allowed,
-            act_logits[slot], ids, floats)
-        if tactical and mech is not None:
-            # Mirror OnnxPolicy.choose_actions tactical stack (previously
-            # live agent skipped it -> live/eval parity gap).
-            tw = getattr(policy, "tactical_weights", {})
-            aw = float(tw.get("action_weight", 3.0))
-            mon_t = state.mons[side][int(state.active_slots[side][slot])]
-            for c in allowed:
-                c = int(c)
-                if c < 4:
-                    mid_t = mon_move_id(mon_t, c)
-                    comp = mech.move_components(
-                        ids, floats, side, side, slot, c, mid_t, state,
-                        tw, cache=tac_cache)
-                    h_scores[c] = h_scores[c] + aw * comp["total"]
-                elif tw.get("def_features", True):
-                    sb = mech.switch_bonus(
-                        ids, floats, side, side, slot, c - 4, state,
-                        tw, cache=tac_cache)
-                    if sb > 0.0:
-                        h_scores[c] = h_scores[c] + aw * sb
-        best = max(allowed,
-                   key=lambda c: h_scores[int(c)])
-        chosen[slot] = best
+    # Shared with OnnxPolicy.choose_actions (tactical stack + joint Helping
+    # Hand consistency); keeps live/eval parity in one place.
+    allowed_slots = [
+        set(allowed_by_slot[slot]) if slot in active_slots else set()
+        for slot in range(2)
+    ]
+    chosen = choose_slot_classes(
+        policy, sim, state, side, allowed_slots, act_logits, ids, floats,
+        mech_mod=mech, tac_cache=tac_cache)
     # 不可兩個槽同時換到同一隻板凳
     if (chosen[0] is not None and chosen[1] is not None
             and chosen[0] >= 4 and chosen[1] >= 4

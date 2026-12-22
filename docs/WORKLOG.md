@@ -5,6 +5,28 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v61a 單軸預註冊：未用高 rating 人類 replay 資料擴充（待 reviewer PASS 上雲）
+
+- **資料診斷/建置**：`replay_index.sqlite` 與全部既有 42 個 npz 比對，找出 **1,927 筆未進任何 train/holdout/diagnostic 的 raw replays**（1,310 >=1600、477 1500-1599；1797 main/130 bo3）。抽 raw jsonl 得 1,819 筆，`build_bc_dataset.py --obs-mode auto --infer-stat-points --hp-tolerance 100` accepted **1,769 replays / 25,330 rows（OTS 12 / CTS 25,318；rating 1301 >=1600、468 1500-1599；全 main ladder）**、skipped 50。與 real_v55 replay 交集 0、與 frozen holdouts 交集 0。
+- **唯一軸（資料）**：`bc_v2_synth_v61.npz` = `real_v55`（3,420 replays/55,040 rows）+ 新 1,769 replays/25,330 rows + `synth_v47`（25,944 rows, weight 0.35）→ **106,314 rows / 12,139 replays / mode ots 25,160 cts 81,154 / weight sum 89,258.95 / sha256 `8c5a15950c06104d7ca89c56a6fed87f90c245a8c5db528d23b1831667cf5850`**。v56a_e2 架構/特徵/超參完全同（v41 init/ref、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、seed52、所有 v56 flags），唯一改 `--data`。
+- **雲端**：Kaggle data dataset `jeeptsai/pokemon-sd-bc-v61-data` 已建立（private, npz sha 對應）；kernel `kaggle_v61`（id `jeeptsai/pokemon-vgc-v61-bc`，重用 v60 code dataset、v61 data、mixed-v1）script 已寫好，assert train/test/asset/data sha + 3 epoch ckpt/resume；**尚未 push，待 code-reviewer preflight PASS**。
+- **事前 gate**：protocol v2 4v4 live-aligned 2×1,024 vs official `v49a_e2`（seeds 4242/9001、bring4/heur preview、tactical 兩側）合併 wr>0.5 & Wilson CI low>0.5，報 OTS/CTS + per-archetype；6v6 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704；CTS v4 .5981/.5846；OTS v4 .4057/protect .192/status .225；OTS v5 .4397；template .4795/.4011；rare 不退；audit clean；switch 專項 recall≥.21 & precision≥.45。未過即 reject 維持 v49a_e2；通過且 reviewer PASS 後才評估 live。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.32`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
+## 2026-12-23｜推論期通用機制修正：Helping Hand joint consistency＋priority block（inference-only）
+
+- **診斷**：重播 live 8 場 54 個 move 決策（`mirror.build_mirror_state` + `OnnxPolicy`）與 logged classes/targets 幾乎一致；發現 tactical stack 的 HH 獨立加分會與隊友 Protect/非攻擊招組成浪費回合（logged 17 HH 中 **7 次 HH→Protect**），且 Fake Out 未計 Psychic Terrain（game6 t1、game7 t2 Fake Out 被擋）與 Queenly Majesty；舊 policy 重播為 protect 18/HH 15/HH→Protect 5。
+- **修正**：`policy.py` 新增 **`choose_slot_classes`**（OnnxPolicy 與 live agent 共用；枚舉合法 class pair，HH 且隊友非 damaging move 時用移除 helping_w 再 -2 的 no-HH 分數，保留全部合法候選）及 **`obs_priority_blocked`**（Psychic Terrain grounded 含 Flying/Levitate/Air Balloon 例外、Armor Tail/Queenly Majesty/Dazzling）；`_pick_target`/`action_scores_with_heuristics`/`mech.blocked_target`/`score_target_candidates` 同步；`agent.choose_move_choice` 改呼叫共享 helper。無 species/team whitelist、無模型/ONNX/資料變更。
+- **驗證**：`test_showdown_client.py` **28 tests OK**（新增 HH joint 2 案例、Fake Out terrain/priority block）、`test_mech.py` 8 OK、`test_eval_cross_team.py` 7 OK；tactic matrix v49a_e2 **OTS 20/27、CTS 16/27**（不退步）；C-sim 對 MaxDmg（live 配置，16 teams×2 opp×2 sides）**OTS 47-17=.734 / CTS 39-25=.609**（修正前 48-16=.75 / 35-29=.547）；對 Random 64-0/64-0。live 54 決策重播：protect 14/HH 14/switch 3/**HH→Protect 0**，10/54 決策改變（移除浪費 HH 或 blocked Fake Out，如 game6 t1/game7 t2 Fake Out 改招、game5 t1 HH 改成攻擊搭配）。
+- **限制/待辦**：C sim 本身仍未實作 Psychic Terrain/Queenly Majesty priority 擋招（rollout/自對弈機制近似，待 c-sim-verifier 案）；official 維持 v49a_e2；live 重測待下一輪。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.31`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v49a_e2 + sim preview live pilot：2W–6L、elo 1014、停止 live；開始離線敗因診斷
 
 - **Live 結果（8 場，teams [154,344,195,368]×2）**：2W–6L–0（1 勝為對手 t1 投降、1 真勝 game2 1089；敗場 1000–1185）。preview sim 只覆蓋 **2/8**（OTS showteam 可用；elapsed 2.58s/1.58s，無 timeout），其餘 6 場 heuristic fallback（2 場對手 reject OTS + 4 場 5s 內未 accept）。決策來源：teamPreview sim 2/heur 6、model 54、force_switch 13；voluntary switch 仍僅 2（皆 sim 場 t1）、Protect 18/Helping Hand 17。client health：0 mirror_fail/fallback/default/Invalid；1 次 `|error|` 為對手先 reject OTS 後我方仍送 accept 的 protocol 訊息（可後續抑制）。

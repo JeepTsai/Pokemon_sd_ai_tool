@@ -36,8 +36,10 @@ import preview_search as pv_search  # noqa: E402
 from bindings import Sim  # noqa: E402
 from bindings.sim import (JOINT_MOVE, JOINT_NONE,  # noqa: E402
                           JOINT_SWITCH)
-from policy import (OnnxPolicy, load_move_targets,  # noqa: E402
-                    resolve_fakeout_collision, select_mega_slots)
+from policy import (OnnxPolicy, action_scores_with_heuristics,  # noqa: E402
+                    choose_slot_classes, load_move_targets,
+                    obs_priority_blocked, resolve_fakeout_collision,
+                    select_mega_slots)
 
 from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
@@ -884,6 +886,173 @@ class ShowdownClientOfflineTest(unittest.TestCase):
             self.sim, state, 0, 0, k, mid, tlog_ally,
             np.random.RandomState(0), ids, floats)
         self.assertEqual(ts2, 0, msg="ally target was hard-banned")
+
+    def _cfgs_for_team(self, team_dicts):
+        sets = meta_team_to_sets(team_dicts, self.names)
+        return r2s.team_from_sets(sets, self.tables,
+                                  infer_stat_points_flag=True)
+
+    def test_helping_hand_joint_coordination_with_protect_partner(self):
+        # Pick any pool team with Helping Hand and Protect on different mons.
+        found = None
+        for team in self.pool:
+            hh_i = [i for i, d in enumerate(team)
+                    if 286 in [int(x) for x in d.get("moves", [])]]
+            pr_i = [i for i, d in enumerate(team)
+                    if 182 in [int(x) for x in d.get("moves", [])]]
+            for hi in hh_i:
+                for pi in pr_i:
+                    if hi != pi:
+                        found = (team, hi, pi)
+                        break
+                if found:
+                    break
+            if found:
+                break
+        self.assertIsNotNone(found, "no HH+Protect pool team")
+        team, hi, pi = found
+        cfg_a = self._cfgs_for_team(team)
+        cfg_b = self._cfgs_for_team(self.pool[2])
+        st = self.sim.reset(cfg_a, cfg_b, (hi, pi, 0, 1), seed=11)
+        ids, floats = self.sim.encode(st, perspective=0, is_ots=True)
+        mon_hh = st.mons[0][int(st.active_slots[0][0])]
+        mon_pr = st.mons[0][int(st.active_slots[0][1])]
+        hh_cls = [k for k in range(4)
+                  if int(mon_hh.cfg.moves[k]) == 286][0]
+        pr_cls = [k for k in range(4)
+                  if int(mon_pr.cfg.moves[k]) == 182][0]
+        # Pick a damaging alternative on the Helping Hand mon.
+        from policy import load_obs_tables
+        moves_tbl = load_obs_tables()[0]
+        alt_cls = None
+        for k in range(4):
+            if k == hh_cls:
+                continue
+            mi = moves_tbl.get(int(mon_hh.cfg.moves[k]))
+            if mi is not None and mi[1] != 2 and mi[2] > 0:
+                alt_cls = k
+                break
+        self.assertIsNotNone(alt_cls)
+        # Pick a damaging move on the Protect mon for the partner-attacks case.
+        dmg_cls = None
+        for k in range(4):
+            if k == pr_cls:
+                continue
+            mi = moves_tbl.get(int(mon_pr.cfg.moves[k]))
+            if mi is not None and mi[1] != 2 and mi[2] > 0:
+                dmg_cls = k
+                break
+        self.assertIsNotNone(dmg_cls)
+        allowed = [[0, 1, 2, 3], [0, 1, 2, 3]]
+        policy = types.SimpleNamespace(
+            tactical_scoring=True, greedy=True, target_mode="obs_blend",
+            tactical_weights={"action_weight": 1.0, "helping_w": 0.6,
+                              "def_features": True})
+
+        class FakeMech:
+            @staticmethod
+            def move_components(ids_, floats_, side, persp, slot, move_slot,
+                                mid, st_, weights, cache=None):
+                if int(mid) != 286:
+                    return {"total": 0.0}
+                return {"total": 2.0 if float(weights.get("helping_w", 0.0))
+                        > 0.0 else 0.0}
+
+            @staticmethod
+            def switch_bonus(*args, **kwargs):
+                return 0.0
+
+        def _scores(partner_protect):
+            def side_effect(pol, sim, st_, side, slot, legal, row, ids_,
+                            floats_):
+                if slot == 0:
+                    return {c: (4.0 if c == hh_cls else
+                                (4.5 if c == alt_cls else 0.0))
+                            for c in legal}
+                return {c: ((5.0 if c == pr_cls else 0.0)
+                            if partner_protect else
+                            (5.0 if c == dmg_cls else 0.0))
+                        for c in legal}
+            return side_effect
+
+        with mock.patch("policy.action_scores_with_heuristics",
+                        side_effect=_scores(True)):
+            chosen = choose_slot_classes(
+                policy, self.sim, st, 0, allowed, np.zeros((2, 10)),
+                ids, floats, mech_mod=FakeMech, tac_cache={})
+        # Independent heads would pick [HH, Protect]; joint consistency sees
+        # the partner is not attacking and re-scores HH without its tactical
+        # bonus, choosing the damaging alternative instead.
+        self.assertEqual(int(chosen[0]), int(alt_cls))
+        self.assertEqual(int(chosen[1]), int(pr_cls))
+
+        with mock.patch("policy.action_scores_with_heuristics",
+                        side_effect=_scores(False)):
+            chosen2 = choose_slot_classes(
+                policy, self.sim, st, 0, allowed, np.zeros((2, 10)),
+                ids, floats, mech_mod=FakeMech, tac_cache={})
+        # Partner attacks: Helping Hand keeps its bonus and is preserved.
+        self.assertEqual(int(chosen2[0]), int(hh_cls))
+        self.assertEqual(int(chosen2[1]), int(dmg_cls))
+
+    def test_fakeout_psychic_terrain_and_priority_block(self):
+        # Find a pool team whose active lead can use Fake Out (268).
+        user = None
+        for team in self.pool:
+            for i, d in enumerate(team):
+                if 268 in [int(x) for x in d.get("moves", [])]:
+                    user = (team, i)
+                    break
+            if user:
+                break
+        self.assertIsNotNone(user)
+        team_a, fo_i = user
+        cfg_a = self._cfgs_for_team(team_a)
+        other = 1 if fo_i != 1 else 0
+        from policy import _obs_active_index, _obs_mon_grounded
+        cfg_b = None
+        st = None
+        ids = floats = None
+        for opp_team in self.pool[:80]:
+            cb = self._cfgs_for_team(opp_team)
+            st_try = self.sim.reset(cfg_a, cb, (fo_i, other, 0, 1), seed=13)
+            st_try.field.terrain = 3
+            ids_try, floats_try = self.sim.encode(
+                st_try, perspective=0, is_ots=False)
+            fm_try = _obs_active_index(ids_try, 0, 1, 0)
+            if (fm_try >= 0 and floats_try[fm_try * 28 + 0] > 0.0
+                    and _obs_mon_grounded(ids_try, fm_try)):
+                cfg_b, st, ids, floats = cb, st_try, ids_try, floats_try
+                break
+        self.assertIsNotNone(cfg_b, "no grounded opponent tail found")
+        self.assertEqual(int(ids[224]), 3)
+        fm = _obs_active_index(ids, 0, 1, 0)
+        self.assertGreaterEqual(fm, 0)
+        self.assertTrue(_obs_mon_grounded(ids, fm))
+        self.assertTrue(obs_priority_blocked(ids, 0, 1, 0))
+        # Queenly Majesty / Armor Tail side-wide ability blocks priority.
+        ids2 = ids.copy()
+        ids2[224] = 0  # no terrain
+        ids2[fm * 17 + 2] = 214
+        self.assertTrue(obs_priority_blocked(ids2, 0, 1, 0))
+        ids2[fm * 17 + 2] = 296
+        self.assertTrue(obs_priority_blocked(ids2, 0, 1, 0))
+        # Grounded target under Psychic Terrain: Fake Out logit penalized.
+        mon0 = st.mons[0][int(st.active_slots[0][0])]
+        fo_cls = [k for k in range(4)
+                  if int(mon0.cfg.moves[k]) == 268][0]
+        row = np.zeros(10, dtype=np.float32)
+        out = action_scores_with_heuristics(
+            None, self.sim, st, 0, 0, [fo_cls], row, ids, floats)
+        self.assertAlmostEqual(float(out[fo_cls]), -3.0)
+        # Ungrounded target (Flying type) is not blocked by Psychic Terrain.
+        ids3 = ids.copy()
+        ids3[fm * 17 + 15] = 9
+        ids3[fm * 17 + 16] = 9
+        self.assertFalse(obs_priority_blocked(ids3, 0, 1, 0))
+        out3 = action_scores_with_heuristics(
+            None, self.sim, st, 0, 0, [fo_cls], row, ids3, floats)
+        self.assertAlmostEqual(float(out3[fo_cls]), 0.0)
 
 
 if __name__ == "__main__":

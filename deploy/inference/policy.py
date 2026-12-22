@@ -56,6 +56,15 @@ ABILITY_NO_GUARD = 99
 ABILITY_AERILATE = 184
 ABILITY_LIQUID_VOICE = 204
 ABILITY_ARMOR_TAIL = 296
+ABILITY_QUEENLY_MAJESTY = 214
+ABILITY_DAZZLING = 219
+ABILITY_LEVITATE = 26
+ITEM_AIR_BALLOON = 237
+HELPING_HAND_MOVE_ID = 286
+TERRAIN_PSYCHIC_ID = 3
+# encode.h global block starts after 12 mon tokens * 17 ids; field layout
+# [weather, weather_turns, terrain, terrain_turns, ...].
+_ID_GLOBAL_TERRAIN_OFFSET = 12 * 17 + 2 * 9 + 2
 
 
 def load_move_targets():
@@ -288,6 +297,46 @@ def obs_type_eff(ids, perspective, tside, tslot, mtype):
     return eff
 
 
+def _obs_mon_grounded(ids, mon_idx):
+    """Best-effort grounded test from visible mon fields (Flying type,
+    Levitate, Air Balloon). Unknown fields default to grounded."""
+    if mon_idx is None or int(mon_idx) < 0:
+        return True
+    base = int(mon_idx) * 17
+    if int(ids[base + 15]) == 9 or int(ids[base + 16]) == 9:
+        return False
+    if int(ids[base + 2]) == ABILITY_LEVITATE:
+        return False
+    if int(ids[base + 3]) == ITEM_AIR_BALLOON:
+        return False
+    return True
+
+
+def obs_priority_blocked(ids, perspective, tside, tslot):
+    """Generic priority-move blocking for a foe target (Fake Out etc.):
+    side-wide Armor Tail / Queenly Majesty / Dazzling, or Psychic Terrain on a
+    grounded target."""
+    if int(tside) == int(perspective):
+        return False
+    # Side-wide priority blockers on target side.
+    base = 6 if int(tside) != int(perspective) else 0
+    for m in range(6):
+        idx = (base + m) * 17
+        if int(ids[idx + 12]) not in (0, 1) or int(ids[idx]) <= 0:
+            continue
+        if int(ids[idx + 2]) in (ABILITY_ARMOR_TAIL, ABILITY_QUEENLY_MAJESTY,
+                                 ABILITY_DAZZLING):
+            return True
+    try:
+        terrain = int(ids[_ID_GLOBAL_TERRAIN_OFFSET])
+    except (IndexError, TypeError, ValueError):
+        return False
+    if terrain != TERRAIN_PSYCHIC_ID:
+        return False
+    tm = _obs_active_index(ids, perspective, tside, tslot)
+    return _obs_mon_grounded(ids, tm)
+
+
 def obs_target_threat_score(ids, floats, perspective, as_, aslot):
     """Max estimated damage fraction target (as_/aslot) can deal to our
     active slot 0/1 this turn, using only encoded observation."""
@@ -496,10 +545,13 @@ def action_scores_with_heuristics(policy, sim, st, side, slot, legal,
             continue
         ab = int(ids[oi * 17 + 2])
         it = int(ids[oi * 17 + 3])
-        if ab == ABILITY_ARMOR_TAIL:
+        if ab in (ABILITY_ARMOR_TAIL, ABILITY_QUEENLY_MAJESTY,
+                  ABILITY_DAZZLING):
             armor_tail = True
+        blocked_prio = obs_priority_blocked(ids, side, 1 - side, oslot)
         ghost = obs_type_eff(ids, side, 1 - side, oslot, 0) == 0.0
-        immune = (ghost or ab == ABILITY_INNER_FOCUS
+        immune = (ghost or blocked_prio
+                  or ab == ABILITY_INNER_FOCUS
                   or it == ITEM_COVERT_CLOAK)
         if not immune:
             any_valid_fo = True
@@ -787,6 +839,142 @@ def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
         acts[1]["target_slot"] = int(tsl)
 
 
+def _slot_tactical_scores(policy, sim, st, side, slot, allowed,
+                          h_scores, ids, floats, mech_mod, tw, tac_cache):
+    """Add generic mechanism tactical components for one slot's classes."""
+    aw = float(tw.get("action_weight", 3.0))
+    mon = st.mons[side][int(st.active_slots[side][slot])]
+    out = {int(k): float(v) for k, v in h_scores.items()}
+    for c in allowed:
+        c = int(c)
+        if c < 4:
+            mid = mon_move_id(mon, c)
+            comp = mech_mod.move_components(
+                ids, floats, side, side, slot, c, mid, st, tw,
+                cache=tac_cache)
+            out[c] = out[c] + aw * comp["total"]
+        elif tw.get("def_features", True):
+            sb = mech_mod.switch_bonus(
+                ids, floats, side, side, slot, c - 4, st, tw,
+                cache=tac_cache)
+            if sb > 0.0:
+                out[c] = out[c] + aw * sb
+    return out
+
+
+def _class_is_damaging_move(st, side, slot, cls):
+    """Whether chosen slot class is a damaging move (for HH coordination)."""
+    if cls is None or int(cls) >= 4 or int(cls) < 0:
+        return False
+    ti = int(st.active_slots[side][slot])
+    if ti < 0:
+        return False
+    mid = int(mon_move_id(st.mons[side][ti], int(cls)))
+    info = load_obs_tables()[0].get(int(mid))
+    return bool(info is not None and int(info[1]) != 2
+                and float(info[2]) > 0.0)
+
+
+def choose_slot_classes(policy, sim, st, side, allowed_by_slot, act_logits,
+                        ids, floats, mech_mod=None, tac_cache=None):
+    """Select per-slot action classes (greedy) with joint consistency.
+
+    Shared by OnnxPolicy.choose_actions and the live Showdown agent to keep
+    inference parity.  General interaction fix: Helping Hand's tactical bonus
+    is removed when the partner slot's already-chosen action is not a damaging
+    move (Protect/status/switch/pass), so the independent slot heads cannot
+    combine HH into a wasted turn.  All legal classes stay in the candidate
+    space (rescore only, never hard-ban).
+    """
+    if tac_cache is None:
+        tac_cache = {}
+    tactical = (bool(getattr(policy, "tactical_scoring", False))
+                and bool(getattr(policy, "greedy", False))
+                and getattr(policy, "target_mode", "obs_blend") == "obs_blend")
+    if tactical and mech_mod is None:
+        try:
+            import mech as mech_mod
+        except ImportError:
+            import sys as _sys
+            _here = os.path.join(REPO, "deploy", "inference")
+            if _here not in _sys.path:
+                _sys.path.insert(0, _here)
+            import mech as mech_mod
+    tw = getattr(policy, "tactical_weights", {}) or {}
+    allowed = {s: sorted({int(c) for c in (allowed_by_slot[s] or [])})
+               for s in range(2)}
+    norm = {}
+    nohh = {}
+    is_hh_cls = {}
+    for slot in range(2):
+        ti = int(st.active_slots[side][slot])
+        if ti < 0 or not allowed[slot]:
+            norm[slot] = {}
+            nohh[slot] = {}
+            is_hh_cls[slot] = {}
+            continue
+        h = action_scores_with_heuristics(
+            policy, sim, st, side, slot, allowed[slot],
+            act_logits[slot], ids, floats)
+        if tactical and mech_mod is not None:
+            h = _slot_tactical_scores(
+                policy, sim, st, side, slot, allowed[slot], h,
+                ids, floats, mech_mod, tw, tac_cache)
+        norm[slot] = {int(k): float(v) for k, v in h.items()}
+        mon = st.mons[side][ti]
+        is_hh_cls[slot] = {
+            c: (c < 4 and int(mon_move_id(mon, c)) == HELPING_HAND_MOVE_ID)
+            for c in allowed[slot]}
+        if any(is_hh_cls[slot].values()):
+            tw2 = dict(tw)
+            tw2["helping_w"] = 0.0
+            h2 = action_scores_with_heuristics(
+                policy, sim, st, side, slot, allowed[slot],
+                act_logits[slot], ids, floats)
+            if tactical and mech_mod is not None:
+                h2 = _slot_tactical_scores(
+                    policy, sim, st, side, slot, allowed[slot], h2,
+                    ids, floats, mech_mod, tw2, tac_cache)
+            h2 = {int(k): float(v) for k, v in h2.items()}
+            # Helping Hand with a non-attacking partner is a wasted move by
+            # game mechanics; discourage it without removing it from legal
+            # candidates (still chosen only if every alternative is worse).
+            for c in allowed[slot]:
+                if is_hh_cls[slot].get(c):
+                    h2[c] = h2.get(c, 0.0) - 2.0
+            nohh[slot] = h2
+        else:
+            nohh[slot] = norm[slot]
+    chosen = [None, None]
+    for slot in range(2):
+        if norm[slot]:
+            chosen[slot] = max(
+                allowed[slot], key=lambda c: (norm[slot].get(c, -1e30), -c))
+
+    def _pair_score(c0, c1):
+        tot = 0.0
+        for s, cs, cp in ((0, c0, c1), (1, c1, c0)):
+            if is_hh_cls[s].get(cs) and not _class_is_damaging_move(
+                    st, side, 1 - s, cp):
+                tot += nohh[s].get(cs, -1e30)
+            else:
+                tot += norm[s].get(cs, -1e30)
+        return tot
+
+    if norm[0] and norm[1]:
+        best = None
+        for c0 in allowed[0]:
+            for c1 in allowed[1]:
+                if c0 >= 4 and c1 >= 4 and c0 == c1:
+                    continue
+                key = (_pair_score(c0, c1), -c0, -c1)
+                if best is None or key > best[0]:
+                    best = (key, c0, c1)
+        if best is not None:
+            chosen = [best[1], best[2]]
+    return chosen
+
+
 class OnnxPolicy:
     """ONNX greedy + 可選 1-ply obs_blend 目標重排（OTS/CTS 通用）。"""
 
@@ -885,7 +1073,8 @@ class OnnxPolicy:
                         continue
                     tm = _obs_active_index(ids, side, ts, tslot)
                     eff = obs_type_eff(ids, side, ts, tslot, 0)  # Normal
-                    if tm < 0 or eff == 0.0:
+                    if (tm < 0 or eff == 0.0
+                            or obs_priority_blocked(ids, side, ts, tslot)):
                         scored.append((-1e9, rel, ts, tslot))
                         continue
                     ab_id = int(ids[tm * 17 + 2])
@@ -1197,13 +1386,22 @@ class OnnxPolicy:
                 if _here not in _sys.path:
                     _sys.path.insert(0, _here)
                 import mech as mech
-        acts = []
+        allowed_by_slot = []
         for slot in range(2):
-            ti = int(st.active_slots[side][slot])
             lc = legal_classes(mask, slot)
             if allowed_team_indices is not None:
                 lc = [c for c in lc
                       if c < 4 or (c - 4) in allowed_team_indices]
+            allowed_by_slot.append(lc)
+        chosen_cls = None
+        if self.greedy:
+            chosen_cls = choose_slot_classes(
+                self, sim, st, side, allowed_by_slot, act_logits, ids,
+                floats, mech_mod=mech, tac_cache=tac_cache)
+        acts = []
+        for slot in range(2):
+            ti = int(st.active_slots[side][slot])
+            lc = allowed_by_slot[slot]
             act = {"kind": JOINT_NONE, "move_slot": 0,
                    "target_side": 0xFF, "target_slot": 0xFF,
                    "mega": 0, "tera": 0, "switch_team_idx": 0}
@@ -1211,28 +1409,7 @@ class OnnxPolicy:
                 acts.append(act)
                 continue
             if self.greedy:
-                h_scores = action_scores_with_heuristics(
-                    self, sim, st, side, slot, lc, act_logits[slot],
-                    ids, floats)
-                if tactical and mech is not None:
-                    tw = self.tactical_weights
-                    aw = float(tw.get("action_weight", 3.0))
-                    mon = st.mons[side][ti]
-                    for c in lc:
-                        c = int(c)
-                        if c < 4:
-                            mid = mon_move_id(mon, c)
-                            comp = mech.move_components(
-                                ids, floats, side, side, slot, c, mid, st,
-                                tw, cache=tac_cache)
-                            h_scores[c] = h_scores[c] + aw * comp["total"]
-                        elif tw.get("def_features", True):
-                            sb = mech.switch_bonus(
-                                ids, floats, side, side, slot, c - 4, st,
-                                tw, cache=tac_cache)
-                            if sb > 0.0:
-                                h_scores[c] = h_scores[c] + aw * sb
-                chosen = max(lc, key=lambda c: h_scores[int(c)])
+                chosen = chosen_cls[slot]
             else:
                 logits = np.array([float(act_logits[slot, c]) for c in lc])
                 p = np.exp(logits - logits.max())
