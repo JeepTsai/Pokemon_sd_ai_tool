@@ -15,7 +15,7 @@
 - 測試：`test_parse_replay.py` 新增 `test_called_move_not_duplicate_action`、`test_ally_switch_maps_preturn_slots` → **13 tests OK**；chunk5 duplicate games 從 41 → 0。
 - 重建 chunk5（434 場最新 watcher 增量）`data/datasets/bc_v2_chunk5_aux_sp.npz`：387 accepted / 5312 samples（`reveal` conflicts 14→0、move_overflow 30→0）；仍剩 47 skips 是 C sim 未實作 Ally Switch swap 造成後續回合 `move not in active moves`，列為 sim 待補（不阻塞 parse/mirror 修正）。
 - **變更檔案**：`data/scripts/parse_replay.py`、`data/scripts/test_parse_replay.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`5e9d593`（本批；backfill 於下一 commit）
 
 ---
 
