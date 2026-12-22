@@ -5,6 +5,36 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜診斷階段：擴大 cross-team 評估、real-only 錯誤分析、tactic logits（v41 vs v47）
+
+- 背景：使用者指出近幾版調整效果不佳，經討論決定先補強評估與失敗診斷，不急著再訓練或升 checkpoint。
+- 評估基礎建設：
+  - `deploy/eval/eval_cross_team.py`：新增 `--modes`、Wilson 95% CI、paired per-game records、manifest/params/by_mode stats 寫入 JSON；修正 by_mode win/loss/draw 累加順序（曾先成 W-L-D 顯示順序錯位）。
+  - 新增 `data/scripts/diag_model_errors.py`：real-only human replay 分項指標（action top1/top3、switch recall/precision、target teacher-forced acc、ally target、value acc/Brier、OTS/CTS、rating bucket、move 類別、confusion、錯誤例）。
+  - 新增 `data/scripts/diag_tactic_logits.py`：逐 tactic scenario 輸出 raw/heuristic action top-k、per-move target logits、`_pick_target` 結果、value 與 check。
+  - 新增凍結 holdout `data/datasets/bc_v2_holdout_v2_aux_sp.npz`：868 raw unseen replays → accepted 855、samples 11,814（OTS 168 / CTS 11,646）、rating>=1500 後 11,502 rows（OTS 42 slots / CTS 17,757）、skipped 13（incomplete leads 11 等）；sha256 `5072EFF0CF5779E777BF4137D2E06B2B9A941134941B21883C51720CD7EA9A83`。
+- **評估功效發現**：
+  - 原 128-game cross-team（v47 vs v41 62-66、0.484）標準誤 ±4.4pp，屬雜訊範圍。
+  - 擴大 32 teams × 2 opp × 4 seeds × OTS/CTS × 先後手 = **1,024 games/manifest**：
+    - seed 4242：v47 vs v41 **552-472（0.539，95%CI 0.508..0.569）**；OTS 283-229（0.553）、CTS 269-243（0.525）。
+    - seed 9001：**523-501（0.511，95%CI 0.480..0.541）**；OTS 274-238（0.535）、CTS 249-263（0.486）。
+    - 合併 2,048 games：**1,075-973（0.525，95%CI 0.503..0.546）**；OTS 557-467（0.544，CI 0.513..0.574）、CTS 518-506（0.506，CI 0.475..0.536）。
+  - 結論：v47 先前被 128-game 判退係小樣本誤導，擴大後對 v41 略正向（主要 OTS），CTS 約持平；rain/snow/trick_room archetype 仍不穩定。human OTS 決策樣本極少（fresh1 37 slots、chunk6 20、holdout_v2 42），OTS 百分比變動以數 slot 計，不能單獨作 gate。
+- **Real-only human replay 診斷（v41→v47）**：
+  - action top1：holdout_v2 0.5888→0.5942、chunk6 0.5912→0.5997、fresh1 0.6036→0.6062；top3 約 0.960（top1 約 0.59 → 多數正確動作已在 top3，排序/rerank 有空間）。
+  - switch recall 0.18–0.24、precision 0.43–0.57；target teacher-forced acc 約 0.57（v47 約 +0.1~0.8pp）；ally-target 命中 v47 42/106（v41 32/106）但仍有 ~60% 漏選、pred ally when foe 約 28；value acc 0.72–0.74（v47 +0.7~1.1pp，Brier 改善）。
+  - 弱項：Protect ~0.44–0.56、status ~0.45–0.56；top confusion 為 Protect↔Close Combat/Sucker Punch/Moonblast、Blizzard↔Freeze-Dry、Kowtow↔Sucker Punch、Bitter Blade↔Shadow Sneak。
+- **Tactic matrix 失敗歸因（OTS/CTS 皆 12/27、11/27）**：
+  - ally_trigger 失敗主要在 **action head** 把觸發招排在預設攻擊招後（Aqua Jet -0.08 vs Moonblast 0.89；Surf 0.04 vs 0.80；Knock Off 0.31 vs Flare Blitz 0.75；Lava Plume 0.58 vs Heat Wave 1.21）。
+  - 即使 target head 偏好 ally（Aqua Jet target logits ally0 +0.90 vs foe +0.44），`_pick_target` 的 `obs_blend` 傷害分數／ally penalty 會把目標拉回 foe；action 與 target heuristic 都短視。
+  - blocked Parting Shot：action head 仍選 Parting Shot 打被 Good as Gold 擋的對手；v47 normal_foe/perish_ally 在 OTS PASS 但 blocked_response FAIL。
+- **產出**：`docs/DIAGNOSTICS.md`、原始 JSON/MD 於 temp `diag_*.json`、`cross_team_v47_vs_v41_1024*.json`；建議 v48 優先做 1-ply/top-k value rerank（保留全合法 target）＋通用 move-effectiveness/block 狀態特徵＋target/switch 檢討，不再做純資料重加權；promotion gate 改為兩個 1,024-game manifests + real-only/OTS/rare/client_health。
+- **驗證**：`eval_cross_team.py` 兩 manifest 實跑（1,024 games each）、`diag_model_errors.py` 三 holdout 與 `diag_tactic_logits.py` OTS/CTS 實跑；`py_compile` OK；`check_worklog.py` PASS。
+- **變更檔案**：`deploy/eval/eval_cross_team.py`、`data/scripts/diag_model_errors.py`、`data/scripts/diag_tactic_logits.py`、`docs/DIAGNOSTICS.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v47（Ally Switch 回收 real＋修正 synth win=-1）評估：不升，維持 v41
 
 - 資料：C sim Ally Switch 修復後，chunk5 前 434 場重建為 `data/datasets/bc_v2_chunk5_v2_aux_sp.npz`：accepted **434/434**、samples **6,072**（原 387/434、5,312、skipped 47）；合併 `bc_v2_mixed_aux_sp.npz` 44,780（2,692 replays）→ `bc_v2_real_v47_aux_sp.npz` **50,852 rows / 3,126 replays**；與修正後 `synth_v47` 25,944（`win=-1`、replay_turns 對齊）以 0.35 合併 → `bc_v2_synth_v47.npz` **76,796 rows / 10,076 replays**（OTS 20,960 / CTS 55,836；chunk6 凍結 holdout 179 replays/2,472 rows 未入訓練）。

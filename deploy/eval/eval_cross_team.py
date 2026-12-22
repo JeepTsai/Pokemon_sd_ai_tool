@@ -122,6 +122,23 @@ def run_game(sim, ca, cb, seed, pol_a, pol_b, is_ots, rng, candidate_side,
     return int(st.winner)
 
 
+def _stats_triple(win, loss, draw):
+    """W-L-D -> n, wr, Wilson/normal 95% CI, z vs 0.5 (normal approx)."""
+    n = win + loss + draw
+    if n <= 0:
+        return {"n": 0, "wr": float("nan"), "ci95": [float("nan"), float("nan")],
+                "w": 0, "l": 0, "d": 0, "se": float("nan")}
+    wr = (win + 0.5 * draw) / n
+    # Wilson score interval (uses winrate including half draws as fractional wins)
+    z = 1.96
+    denom = 1.0 + z * z / n
+    center = (wr + z * z / (2.0 * n)) / denom
+    half = z * (max(0.0, wr * (1.0 - wr)) / n) ** 0.5 / denom
+    return {"n": n, "wr": wr, "w": win, "l": loss, "d": draw,
+            "se": (0.25 / n) ** 0.5,
+            "ci95": [max(0.0, center - half), min(1.0, center + half)]}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--onnx", required=True, help="candidate ONNX")
@@ -132,8 +149,14 @@ def main(argv=None):
     ap.add_argument("--opponents", type=int, default=2)
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--seed", type=int, default=4242)
+    ap.add_argument("--modes", default="ots,cts",
+                    help="comma-separated modes: ots,cts")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
+    mode_list = [m.strip().lower() for m in args.modes.split(",") if m.strip()]
+    for m in mode_list:
+        if m not in ("ots", "cts"):
+            ap.error("invalid modes entry: %r" % m)
 
     with open(args.pool, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -166,9 +189,11 @@ def main(argv=None):
     per_team = {}
     per_arch = {}
     win = loss = draw = 0
+    mode_totals = {m: [0, 0, 0] for m in mode_list}
+    game_records = []
     rng_game = np.random.default_rng(args.seed + 7)
     n = len(picked)
-    for mode in ("ots", "cts"):
+    for mode in mode_list:
         for i in range(n):
             for k in range(args.opponents):
                 j = (i + 1 + k * 2) % n
@@ -198,7 +223,15 @@ def main(argv=None):
                         else:
                             loss += 1
                             res = 0.0
+                        mode_totals[mode][0 if res == 1.0 else (1 if res == 0.0 else 2)] += 1
                         key = "T%02d:%s:%s" % (i, _team_label(picked[i]), archs[i])
+                        jkey = "T%02d:%s:%s" % (j, _team_label(picked[j]), archs[j])
+                        game_records.append({
+                            "i": i, "j": j, "mode": mode, "seed_i": seed_i,
+                            "seed": int(seed), "cand_side": cand_side,
+                            "res": res, "team_i": key, "team_j": jkey,
+                            "arch_i": archs[i], "arch_j": archs[j],
+                        })
                         rec = per_team.setdefault(
                             key, {"ots": [0, 0, 0], "cts": [0, 0, 0]})
                         rec[mode][0] += int(res == 1.0)
@@ -210,11 +243,22 @@ def main(argv=None):
                         arec[mode][1] += int(res == 0.5)
                         arec[mode][2] += 1
     total = win + loss + draw
+    overall_stats = _stats_triple(win, loss, draw)
+    by_mode_stats = {m: _stats_triple(*mode_totals[m]) for m in mode_list}
     print("[cross-team] candidate=%s baseline=%s teams=%d games=%d " % (
         os.path.basename(args.onnx), os.path.basename(args.baseline), n,
         total))
-    print("[cross-team] overall W-L-D = %d-%d-%d (wr=%.3f)" % (
-        win, loss, draw, (win + 0.5 * draw) / max(1, total)))
+    print("[cross-team] overall W-L-D = %d-%d-%d (wr=%.3f, "
+          "95%%CI %.3f..%.3f, se=%.3f)" % (
+              win, loss, draw, overall_stats["wr"],
+              overall_stats["ci95"][0], overall_stats["ci95"][1],
+              overall_stats["se"]))
+    for m in mode_list:
+        st = by_mode_stats[m]
+        print("[cross-team] mode=%s W-L-D=%d-%d-%d wr=%.3f "
+              "95%%CI %.3f..%.3f" % (
+                  m, st["w"], st["l"], st["d"], st["wr"],
+                  st["ci95"][0], st["ci95"][1]))
     for key in sorted(per_team):
         parts = []
         for mode in ("ots", "cts"):
@@ -232,9 +276,24 @@ def main(argv=None):
     print("[cross-team] audit:", json.dumps(audit, sort_keys=True))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
-            json.dump({"overall": [win, loss, draw],
-                       "per_team": per_team, "per_archetype": per_arch,
-                       "audit": audit}, f, indent=2, ensure_ascii=False)
+            json.dump({
+                "overall": [win, loss, draw],
+                "stats": overall_stats,
+                "by_mode": by_mode_stats,
+                "params": {
+                    "teams": args.teams, "opponents": args.opponents,
+                    "seeds": args.seeds, "seed": args.seed,
+                    "modes": mode_list, "candidate": args.onnx,
+                    "baseline": args.baseline,
+                },
+                "manifest": [{
+                    "i": i, "label": _team_label(picked[i]),
+                    "archetype": archs[i],
+                } for i in range(n)],
+                "per_team": per_team, "per_archetype": per_arch,
+                "audit": audit,
+                "games": game_records,
+            }, f, indent=2, ensure_ascii=False)
     sim.shutdown()
     return 0
 
