@@ -5,13 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v59a 單軸預註冊：slot-level switch-gate threat features
+
+- **依據**：v58a 只在 switch candidate logits 加 threat residual，gate logit 未接觸新特徵，holdout switch recall 未提升（.175-.191）；因此直接把 threat context 加到 factorized gate。
+- **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX 不變）＋ `--gate-threat-features`：zero-init `gate_threat_head`，輸入 `[slot_out, 10維 gate features]`（active incoming/outgoing ds、lethal、diff、hp；bench safest incoming、best bench diff、active safe），residual 直接加在 gate_logit；無 loss weighting、無 switch_threat_head。
+- **Gate（新 protocol）**：4v4 live-aligned 2×1,024 vs v49a_e2 wr>0.5 & Wilson CI 低界>0.5；6v6 列 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704、CTS v4 .5981/.5846、OTS v4 .4057/protect.192/status.225、OTS v5 .4397、template .4795/.4011、rare 不退、audit clean；switch 專項 holdout_v2 recall≥.21 & precision≥.45；任一 epoch 全過才升版，通過才 live。
+- **檔案**：`training/bc/train_bc.py`（`--gate-threat-features`、`_gate_threat_features`、partial init）、`training/bc/test_train_bc_weighting.py`（gate threat 測試擴充）、`training/bc/README.md`、`docs/DIAGNOSTICS.md §7.28`。本地 py_compile OK；待 code-reviewer preflight PASS 後 staging/上雲。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v58a switch threat features 結果：switch recall 未達門檻，reject
 
 - **訓練/匯出**：code-reviewer PASS；`pokemon-vgc-v58-bc` v1 COMPLETE（v47 data、3 epochs、唯一軸 `--switch-threat-features` zero-init `switch_threat_head`）；val 幾乎與 v56a 相同（action .5128/.5161/.5153、sw_rec .2425/.2215/.2343）；ckpt e0/e1/e2 `f13fc93d...`/`e7e4807c...`/`00d8f376...`；ONNX e0 `843e0547...`、e1 `a4ef0d05...`、e2 `ae81a7ae...`。
 - **Holdout_v2**：action .5922/.5960/.5941；target .7331/.7441/.7477；value .7250/.7257/.7262；**switch recall .1913/.1748/.1846（全部 < .21，baseline .184）**、precision .5278/.5743/.5412；依事前 switch 專項直接 reject，未再花時間跑 4v4/6v6 primary；official 維持 v49a_e2。
 - **解讀**：零初始化的小 residual head + 3 epochs lr2.5e-5 未學會 voluntary switch 決策；switch context 特徵訊號不足以改變 action。下一步改往更有監督/結構的軸（auxiliary switch 監督/資料平衡或 team preview/陣容與 live-policy 隔離），不繼續加同型特徵。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.27`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`19809c6`
 
 ---
 

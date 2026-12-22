@@ -160,6 +160,7 @@ class ModelConfig:
     target_cand_features: bool = False
     action_dmg_features: bool = False
     switch_threat_features: bool = False
+    gate_threat_features: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -511,6 +512,7 @@ def _load_target_cand_tables():
 TARGET_CAND_FEAT_DIM = 21
 ACTION_DMG_FEAT_DIM = 10
 SWITCH_THREAT_FEAT_DIM = 10
+GATE_THREAT_FEAT_DIM = 10
 
 
 def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
@@ -864,6 +866,20 @@ class EntityTransformerPolicy(nn.Module):
             nn.init.zeros_(self.switch_threat_head[2].bias)
         else:
             self.switch_threat_head = None
+        if cfg.gate_threat_features:
+            if not (cfg.pointer_head and cfg.factorized_head):
+                raise ValueError(
+                    "--gate-threat-features requires --pointer-head and "
+                    "--factorized-head")
+            self.gate_threat_head = nn.Sequential(
+                nn.Linear(cfg.d_model + GATE_THREAT_FEAT_DIM, 64),
+                nn.GELU(),
+                nn.Linear(64, 1),
+            )
+            nn.init.zeros_(self.gate_threat_head[2].weight)
+            nn.init.zeros_(self.gate_threat_head[2].bias)
+        else:
+            self.gate_threat_head = None
         self.value_head = nn.Sequential(
             nn.Linear(cfg.d_model, cfg.d_model),
             nn.GELU(),
@@ -1143,6 +1159,50 @@ class EntityTransformerPolicy(nn.Module):
             safe_in,
         ], dim=-1)
         return feats * cand_present.view(b, TEAM_SIZE, 1)
+
+    def _gate_threat_features(self, mon_ids: torch.Tensor,
+                              raw_f: torch.Tensor,
+                              st_feat: torch.Tensor) -> torch.Tensor:
+        """Slot-level switch-gate context features [B,2,10].
+
+        Summarises the current active member's danger/offense and the best
+        available bench alternatives from `_switch_threat_features`:
+        [active in_f0, in_f1, max_lethal_in, active out_f0, out_f1,
+         active matchup_diff, active hp_ratio, bench_min_incoming_max,
+         bench_best_diff, active_safe_in].
+        """
+        b = mon_ids.shape[0]
+        ally_ids = mon_ids[:, :TEAM_SIZE, :]
+        ally_f = raw_f[:, :TEAM_SIZE, :]
+        active_pos = ally_ids[:, :, 12]
+        alive = ((ally_ids[:, :, 0] > 0) & (ally_f[:, :, 0] > 0))
+        act_mask = torch.stack(
+            [(active_pos == 0), (active_pos == 1)], dim=1).float()  # [B,2,6]
+        act_feat = (act_mask.unsqueeze(-1)
+                    * st_feat.unsqueeze(1)).sum(dim=2)       # [B,2,10]
+        hp_act = (act_mask * ally_f[:, :, 0].unsqueeze(1)).sum(dim=2)
+        bench_mask = ((active_pos < 0) & alive).float()      # [B,6]
+        has_bench = bench_mask.sum(dim=1, keepdim=True) > 0.5
+        bench_in_max = torch.maximum(st_feat[:, :, 0], st_feat[:, :, 1])
+        bench_big = torch.where(bench_mask > 0.5, bench_in_max,
+                                torch.full_like(bench_in_max, 2.0))
+        bench_min_in = torch.where(
+            has_bench,
+            bench_big.min(dim=1, keepdim=True).values,
+            torch.ones_like(bench_big[:, :1]))
+        bench_diff = torch.where(
+            bench_mask > 0.5, st_feat[:, :, 8],
+            torch.full_like(st_feat[:, :, 8], -1.0))
+        bench_best_diff = bench_diff.max(dim=1, keepdim=True).values
+        bench_min_exp = bench_min_in.expand(-1, 2)
+        bench_diff_exp = bench_best_diff.expand(-1, 2)
+        return torch.stack([
+            act_feat[:, :, 0], act_feat[:, :, 1],
+            torch.maximum(act_feat[:, :, 2], act_feat[:, :, 3]),
+            act_feat[:, :, 4], act_feat[:, :, 5],
+            act_feat[:, :, 8], hp_act,
+            bench_min_exp, bench_diff_exp, act_feat[:, :, 9],
+        ], dim=-1)
 
     def _target_candidate_features(self, ids_l: torch.Tensor,
                                    floats_raw: torch.Tensor,
@@ -1691,9 +1751,12 @@ class EntityTransformerPolicy(nn.Module):
                     sw_key = self.switch_cand_key(ally_tokens)  # [B,6,32]
                 switch_logits = torch.einsum(
                     "bsd,btd->bst", q, sw_key) / scale      # [B,2,6]
-            if self.switch_threat_head is not None:
+            st_feat = None
+            if (self.switch_threat_head is not None
+                    or self.gate_threat_head is not None):
                 st_feat = self._switch_threat_features(
                     mon_ids, raw_f)                     # [B,6,10]
+            if self.switch_threat_head is not None:
                 st_ctx = torch.cat([
                     slot_out.unsqueeze(2).expand(
                         -1, -1, TEAM_SIZE, -1),
@@ -1707,6 +1770,11 @@ class EntityTransformerPolicy(nn.Module):
                 # 因子化 switch gate：10-way softmax 中給 switch 族一個
                 # 獨立偏移量，避免 move 類別數優勢壓垮 switch。
                 gate_logit = self.gate_head(slot_out).squeeze(-1)  # [B,2]
+                if self.gate_threat_head is not None:
+                    gf = self._gate_threat_features(
+                        mon_ids, raw_f, st_feat)        # [B,2,10]
+                    gate_logit = gate_logit + self.gate_threat_head(
+                        torch.cat([slot_out, gf], dim=-1)).squeeze(-1)
                 action_logits = torch.cat(
                     [move_logits,
                      switch_logits + gate_logit.unsqueeze(-1)], dim=-1)
@@ -2778,7 +2846,8 @@ def train(args: argparse.Namespace) -> int:
         move_target_head=args.move_target_head,
         target_cand_features=args.target_cand_features,
         action_dmg_features=args.action_dmg_features,
-        switch_threat_features=args.switch_threat_features)
+        switch_threat_features=args.switch_threat_features,
+        gate_threat_features=args.gate_threat_features)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -2805,7 +2874,8 @@ def train(args: argparse.Namespace) -> int:
                       if _init_cfg_d.get(k) != _cur_cfg_d[k]}
         _optional_partial = {"mega_action_head", "move_target_head",
                              "target_cand_features", "action_dmg_features",
-                             "switch_threat_features"}
+                             "switch_threat_features",
+                             "gate_threat_features"}
         if _diff_keys and _diff_keys <= _optional_partial:
             # 允許從舊 checkpoint 初始化新增 head（mega_action / move_target
             # / target_cand_features）：共用權重載入，新模組權重保留初始化。
@@ -2817,7 +2887,8 @@ def train(args: argparse.Namespace) -> int:
                                      "move_target_head.",
                                      "target_cand_head.",
                                      "action_dmg_head.",
-                                     "switch_threat_head."))]
+                                     "switch_threat_head.",
+                                     "gate_threat_head."))]
             if _res.unexpected_keys or _bad_missing:
                 raise ValueError(
                     "init_from partial load 失敗："
@@ -2843,7 +2914,8 @@ def train(args: argparse.Namespace) -> int:
         _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
         if _diff_ref - {"mega_action_head", "move_target_head",
                         "target_cand_features", "action_dmg_features",
-                        "switch_threat_features"}:
+                        "switch_threat_features",
+                        "gate_threat_features"}:
             raise ValueError(
                 "ref_ckpt model_config 與目前 args 不一致："
                 f"diff={_diff_ref}")
@@ -3293,6 +3365,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                          "（每個 candidate 對 active foe 的 incoming/outgoing "
                          "ds/lethal/safe 10 維；含 CTS visible moves fallback）；"
                          "zero-init residual switch_threat_head；需 --pointer-head")
+    ap.add_argument("--gate-threat-features",
+                    action=argparse.BooleanOptionalAction, default=False,
+                    help="factorized gate_head 加 slot-level switch 威脅 context "
+                         "（active incoming/outgoing ds/diff/hp + bench safest/"
+                         "best diff，共 10 維）；zero-init gate_threat_head；"
+                         "需 --pointer-head --factorized-head")
     ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"

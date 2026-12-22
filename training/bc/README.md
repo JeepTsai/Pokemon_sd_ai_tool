@@ -123,6 +123,12 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
     差、safe_incoming (in_max<=.25)；OTS 全招、CTS 只計 revealed/visible 招。
     不改合法動作、不用 class-loss weighting；partial init 舊 checkpoint
     時新 head 零初始化，推論介面不變。
+  - `--gate-threat-features`（預設 False，需 `--pointer-head --factorized-head`）：
+    factorized `gate_head` 加 zero-init `gate_threat_head`（輸入
+    `[slot_out, 10 維 slot-level context]`）：current active 的 incoming/
+    outgoing ds/lethal/diff/hp + bench 最安全 incoming 與最佳 matchup diff，
+    直接調整 switch-vs-move gate logit；用來解 voluntary switch 決策，
+    不改 gate/action/target 合法空間或推論介面，partial init 零初始化。
   - `--target-ally-weight`（預設 1.0）：target CE 對 ally target
     （`action_target_side=0`）乘上權重（建議 2.0~3.0 做單軸 ablation）；
     只用於強化隊友目標監督，不移除任何合法 action/target、不對 species/team 特判。

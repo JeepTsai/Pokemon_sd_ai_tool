@@ -404,16 +404,23 @@ else:
                 (model.move_type_buf == 3)
                 & (model.move_num_buf[:, 0] > 0)
                 & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
-            # Team member 1: Water, very low HP -> Electric hit lethal.
+            # Team member 0: active alive filler.
+            ids[0, 0 * 17 + 0] = 25
+            ids[0, 0 * 17 + 12] = 0
+            floats[0, 0 * 28 + 0] = 1.0
+            floats[0, 0 * 28 + 1] = 100.0
+            # Team member 1: bench Water, very low HP -> Electric hit lethal.
             ids[0, 1 * 17 + 0] = 25
+            ids[0, 1 * 17 + 12] = -1
             ids[0, 1 * 17 + 15] = 2
             ids[0, 1 * 17 + 16] = 19
             floats[0, 1 * 28 + 0] = 0.05
             floats[0, 1 * 28 + 1] = 100.0
             floats[0, 1 * 28 + 4] = 50.0
             floats[0, 1 * 28 + 6] = 50.0
-            # Team member 2: Ground, full HP -> immune to Electric, safe.
+            # Team member 2: bench Ground, full HP -> immune, safe.
             ids[0, 2 * 17 + 0] = 25
+            ids[0, 2 * 17 + 12] = -1
             ids[0, 2 * 17 + 15] = 8
             ids[0, 2 * 17 + 16] = 19
             floats[0, 2 * 28 + 0] = 1.0
@@ -457,6 +464,28 @@ else:
                         move_damage=torch.zeros(1, 2, 4, 2, 5))
             self.assertEqual(tuple(out["action"].shape), (1, 2, 10))
             self.assertTrue(torch.isfinite(out["action"]).all())
+            # Gate context features + zero-init gate_threat_head.
+            mcfg2 = train_bc.ModelConfig(
+                d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,
+                mode_embed=True, pointer_head=True, move_features=True,
+                switch_features=True, factorized_head=True,
+                gate_threat_features=True)
+            model2 = train_bc.EntityTransformerPolicy(mcfg2)
+            stf = model2._switch_threat_features(mon_ids, raw_f)
+            gf = model2._gate_threat_features(mon_ids, raw_f, stf)
+            self.assertEqual(
+                tuple(gf.shape),
+                (1, 2, train_bc.GATE_THREAT_FEAT_DIM))
+            self.assertTrue(torch.isfinite(gf).all())
+            self.assertEqual(int(torch.count_nonzero(
+                model2.gate_threat_head[2].weight)), 0)
+            self.assertEqual(int(torch.count_nonzero(
+                model2.gate_threat_head[2].bias)), 0)
+            out2 = model2(ids, floats,
+                          is_ots=torch.zeros(1, dtype=torch.long),
+                          move_damage=torch.zeros(1, 2, 4, 2, 5))
+            self.assertEqual(tuple(out2["action"].shape), (1, 2, 10))
+            self.assertTrue(torch.isfinite(out2["action"]).all())
 
         def test_action_dmg_features(self):
             mcfg = train_bc.ModelConfig(
