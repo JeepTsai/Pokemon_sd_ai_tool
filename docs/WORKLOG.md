@@ -12,7 +12,7 @@
 - **Idle-timeout 修正**：`client.py` 新增 `finished_rooms`，`on_battle_end` 記錄完成 room，`_handle_room_line` 忽略 finished room 的 late lines（避免重建舊 BattleSession 卡死新 battle）；新增 regression test `test_finished_battle_room_not_reopened_by_late_lines`；`test_showdown_client.py` **21 tests OK**（含 tactical parity/recharge tests）。待 code-reviewer 複審與未來 live 前仍需再確認。
 - **下一步**：offline 單軸方向聚焦 action policy 主動換人/站位（switch supervision/weight 或 switch candidate features）；team preview/隊伍池以固定 4v4 harness 分離評估；不再直接 live 試錯。
 - **檔案**：`deploy/showdown/client.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md §7.25`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`66bed4b`
 
 ---
 
