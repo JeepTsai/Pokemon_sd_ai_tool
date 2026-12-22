@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v49a_e2 OTS v3 錯誤分項與 mech.py tactical ablation（不重訓）
+
+- **OTS v3 錯誤分項（v49a_e2；`bc_v2_ots_holdout_v3_aux_sp.npz`，min-rating 0，2,586 action slots）**：move categories fakeout .908 / physical .493 / special .510 / **protect .187** / **status .209**；switch recall .154、precision .197；target .553（ally target 8/13、pred_ally_when_foe 11）；value acc .620；top confusion 為 Protect→Hyper Voice/Fake Out、Draco Meteor→Hyper Voice、Flare Blitz→Fake Out、Aqua Jet/Liquidation→Last Respects、Tailwind→Hyper Voice。結論：OTS 的主要瓶頸在 Protect/status/switch/tempo 決策；此批 bo3 rating 偏中低（1300-1499/unknown），不能直接和舊 holdout 比。
+- **mech.py ablation（v49a_e2 同模型，seed4242 32-team 1,024 games，candidate variant vs default tactical）**：
+  - raw (`tactical_scoring=False`)：511-513 = .4990（OTS .5117 / CTS .4863；audit friendly_fire_dmg=0、step_fail/retry=0）
+  - no-def features (`def_features=False`)：512-511-1 = .5000（OTS .5039 / CTS .4961）
+  - `action_weight=2.0` vs default 3.0：495-528-1 = .4834（OTS .4863 / CTS .4805；CI 約 .453.. .514，方向偏負）
+  - 結論：現行 default（aw3 + def features）相對 raw/no-def 為 neutral、aw2 偏負；**不改 `mech.py` 推論預設**（保留 tactic matrix OTS 20/CTS 16 的收益）。
+- **下一步決策**：依 v48 post-mortem 建議，rare damaging ally-target 在 holdout_v2 仍 0/18，下一單軸實驗先做 `--target-ally-weight`（2.0~3.0，全體 ally target 通用、非 species/team whitelist），並維持固定 2×1,024 manifests + OTS v3/real holdouts/template/tactic matrix 驗收；同時持續補 OTS/rare 真資料（另凍結訓練用 chunk，不用 holdout_v3）。
+- **檔案**：`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`；未改推論程式碼。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v49a_e2 基準封存：live smoke 與 OTS holdout v3 擴充
 
 - **live smoke（不重訓）**：以正式 `v49a_e2.onnx` 跑 `deploy/showdown/play.py --format gen9championsvgc2026regmd --team-index 0 --games 1 --out data/raw/showdown_live/v49a_e2_smoke.jsonl`；1 局 loss（vs HospitalityCheck），replay log 155 lines 無 `|error|`/`Invalid`/`default`，play log 決策皆 model/force_switch、無 fallback；單局僅確認 client health 正常，不代表 live 強度。
