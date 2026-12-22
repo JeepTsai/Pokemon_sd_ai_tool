@@ -12,7 +12,7 @@
 - **驗證（repo 實跑）**：`cd sim && mingw32-make test` 全 PASS：staticdb 189、damage 409/13056、turn 12558、multiturn 19678、test_api **145 PASS**（原135+10）、encode 63；rollout fingerprint `6a1b5e42`。`mingw32-make sanitize-trap` 全 PASS（Windows 無 ASAN，僅 trap）。bench 20000×300：1T 11,744 / 2T 18,657 / 4T 33,333 / 8T 57,803 games/s、agg_fnv `c192ac2` 不變、1T==多執行緒逐 byte PASS。c-sim-verifier 唯讀驗證先以暫存複本確認同結果（未改 repo），本 session 套用後重跑通過。
 - **已知殘留**：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove target-all 例外清單未細分；Dazzling 不在 Reg M-D mask（只支援 custom/override 測試）。official 維持 v49a_e2。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.33`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md §12`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`4787bd7`
 
 ---
 
