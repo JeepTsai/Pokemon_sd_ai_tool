@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜OTS 高參考 holdout v4（bo3 1200+）baseline：所有版本 action ~.40，優先 OTS 資料擴充
+
+- **新抓 OTS 訓練外資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 30 --min-rating 1200 --max-downloads 120` 下載 93 新 replays（另含 1 筆未見 main OTS 1581），合計 94 筆未入 train/舊 holdouts；`build_bc_dataset.py --obs-mode ots` accepted 92/94（2 筆 parser 錯誤，含 main 1581），全為 bo3 OTS。
+- **Holdout v4**：`data/datasets/bc_v2_ots_holdout_v4_hi_aux_sp.npz`，1,332 rows / 2,122 action slots / 92 replays，sha256 `acc51e8aa5f961ae1b530bc018fe7516058c64e12af07139cb2d66fa2ae8477d`；rating 全 >=1200（1200-1299 57、1300-1329 8、>=1330 5、>=1500 0）；與 train v47/holdout_v2/chunk6/OTS v3/CTS v4/fresh1 replay_ids 交集皆 0。
+- **Baseline（OTS>=1200 gate，CTS 1500）**：v41 action .4100 / target .5559 / value .6014 / protect .186 / status .213；v47 .4086 / .5620 / .6194 / .192 / .219；v49a_e2 .4057 / .5680 / .6149 / .192 / .225（bucket 1200-1299 .4001、1300-1329 .4231、1330-1499 .4894）；v50a_e2 .4090 / .5637 / .6156 / .192 / .225（ally 11/19 但 pred_ally_when_foe 25）。
+- **根因數據**：v47 訓練真實 OTS 僅 578 replays / 7,988 rows（bo3 479 + main 99；bo3 >=1300 僅 7、多為 unknown/低 rating；main 99 中 77 >=1300），真實 CTS ~42.9k rows + synthetic 25.9k rows；OTS 監督嚴重不足，且 v41/v47/v49/v50 在此高參考 OTS holdout 幾乎同分 (~.40)，Protect/status/switch recall 全面低。
+- **定位**：v4 為高參考 OTS diagnostic（>=1300/>=1330 小樣本），不單獨作升版 gate；主 gate 仍固定 2×1,024 manifests + tactic matrix，v4 列 OTS 非退步/加分。下一步：先審查後以「新增未見 OTS 訓練 chunk、其餘沿用 v49a 配方」做 v51a 單軸實驗。
+- **檔案**：`docs/DIAGNOSTICS.md §7.11`、`docs/WORKLOG.md`；未改推論程式。`repo_guard`/`check_worklog` 待本批驗證。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜OTS rating 參考池放寬至 >=1200（保留 >=1300/>=1330 buckets）
 
 - 依使用者建議，將 `diag_model_errors.py` / `audit_human_replays.py` 的 OTS 預設 rating 門檻由 1300 放寬為 **1200**（CTS 維持 1500；`--min-rating` 仍可全域 override），bucket 改為 `<1200 / 1200-1299 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700 / unknown`；top500 (~1330) 與高參考 (>=1300) 仍以各自 bucket 分開報告，不混算。
