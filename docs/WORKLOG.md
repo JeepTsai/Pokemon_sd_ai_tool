@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Phase A 診斷完成：CTS 訓練資料含未來資訊且己方招式槽不完整；v62a 作廢
+
+- **A1/A2 switch**：real-only val（5460 rows/991 switches）v49 rec .260/prec .491、v56 .259/.490、v48 .269/.486、v61 .223/.571（synthetic val 2528 rows 幾乎不換人、0 pred switch，先前混算無效）。Holdout_v2 17,838 slots/1,636 switches：v49 rec .184/prec .5375（只預測 560 switches 3.1% vs 實際 9.2%），v61 .1638/.6036；global bias 曲線：v49 +.15 rec .213/prec .489/action .5919（跌破 .5940），v61 +.30 rec .219/prec .497/action .5944 但 tactic/template fail → **閾值校準不能解 switch，需模型/資料修正**。錯誤特徵：TP protect_streak .21 vs TN .09、TP n_mv 1.89 vs FN 2.73/FP 3.06、HP 無明顯差異。
+- **A3 重大根因**：`build_cts_sets` 以整場 reveal_events 建隊；無 showteam replay 的 CTS rows ally 側未遮罩但只有全場曾用招式（缺未用招式、未來招式提前可見）。v47 real_ots mean legal moves 3.90/<4 10.4%；real_cts mean **2.53**/<4 **75.4%**（turn1 mean3.23/35%<4；turn>=3 2.61/74%<4）；synthetic 4.0/0%；CTS rows 55,836/76,796=72.7%，v61 81,154/106,314=76.3%。與 live CTS（己方完整4招、對手時序揭露）及 gate CTS（己方完整 cfg、對手全遮）皆不一致。例：replay0 turn1 ally active moves `[182,195]`/`[405]` 只有 2/1 招，195 為稍後才使用。`--obs-mode both` on OTS replays 可生成 clean live-like CTS views（smoke 3 records accepted 2→26 OTS+26 CTS rows；turn1 ally 4 moves/full legal15、foe moves all 0）；既有 real OTS 578 replays/7,988 rows + v51/v55 OTS 199/294 replays（2,774/4,188 rows）可作 clean 真實資料來源。
+- **A4 v61 退步定位**：template e2 action .4795→.4648（parting_shot_foe -.05、perish_ally -.05、ally_trigger -.033；e0 更差）；tactic OTS 20→19 新增 protect_low_hp fail（30% HP Armarouge 選 Trick Room 不選 Protect），CTS 16→14 新增 fakeout_vs_armor_tail、parting_shot_normal_foe（fix blocked_response）。方向符合更多 leaky CTS 改變先驗、壓低 switch/Protect/pivot。
+- **v62a 處置**：kernel `pokemon-vgc-v62-bc` 已 COMPLETE，但基於 leaky v47 data，依 A3 根因**作廢不 export、不跑 gate、不 live**；official 維持 v49a_e2。
+- **下一步待使用者同意 protocol 修訂**：建 clean live-like CTS dataset（OTS replays `--obs-mode both`，排除 leaky no-showteam CTS 或另案補值）、新增 clean CTS holdout（由 frozen OTS holdout 產生 both views）或修訂 CTS 評估口徑（保留 OTS/holdout_v2/primary 報告），再預註冊 v63 clean-CTS 訓練。紀錄：`docs/DIAGNOSTICS.md §7.35`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v62a 單軸預註冊：延長 optimization schedule（v47 data + v56 features，8 epochs）
 
 - **依據**：v56a_e2 3 epochs underfit（train≈val）；v48 長 schedule 在舊資料/特徵下 holdout_v2 action .6002/target .6407/value .7356/template .6784，但缺 target-cand/action-dmg 特徵且舊 cross-team harness 有 side-swap bug。v61 顯示純 CTS 資料會傷 switch/tactic，因此先用相同 v47 資料測 optimization budget。
