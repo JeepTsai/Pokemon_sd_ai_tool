@@ -19,7 +19,7 @@
 - **待辦/風險**：OTS human holdout 仍小（holdout_v2 42 slots、fresh1 37、chunk6 20）；rain/sand/sun/trick_room 弱項未解；rare damaging ally-target recall 仍 0（holdout n=18 太小）；held-out template 低於 v47（但高於 v41）；friendly_fire_dmg 由審計記錄（無 hard ban，保留合法 ally target）。
 - **驗證**：`deploy/eval/test_eval_cross_team.py` 3 OK、`deploy/inference/test_mech.py` 5 OK、`deploy/showdown/test_showdown_client.py` 18 OK、`data/scripts/test_synth_dataset.py` 1 OK、`py_compile` OK、`check_worklog.py` PASS、`repo_guard.py` PASS；v49 kernel log 顯示 weighting test OK、train_bc 新檔 sha `4f3a22c4...`；6+2 次 cross-team manifests 與 3 個 holdout diag 實跑完成。
 - **變更檔案**：`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`data/scripts/audit_{human_replays,recent_replays,replays}.py`、`deploy/showdown/{play.py,README.md}`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`bda9bc7`（本批；backfill 於下一 commit）
 
 ---
 
