@@ -13,7 +13,7 @@
 - **v51a 預註冊（單軸）**：與 v49a 完全相同配方（data 除外）：seed52/val0.1、v41_best init+ref、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、ots_repeat2、全部 arch flags、target-ally-weight 預設1.0。Kernel 本地準備 `kaggle_v51/train_v51_kaggle.py`（assert code sha train `c47cff7e...`/test `09d69e11...`、dataset sha `b129be4e...`，先跑 weighting/target test），3 epoch-end ckpts 保留匯出選模。
 - **Gate（事前）**：固定 2×1,024 manifests（tactical 兩側，seed4242+9001）對 official v49a_e2 wr>0.5 且 CI 下界>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5948、CTS v4 action≥.5981、OTS v4（bo3 1200+）action≥.4057 且 protect/status 不降、template holdout 不顯著退；audit step_fail/retry=0；rare/OTS >=1300/>=1330 buckets 僅 diagnostic。fresh1/chunk6 不再作 gate。未達則維持 v49a_e2。
 - **檔案**：`docs/DIAGNOSTICS.md §7.12`、`docs/WORKLOG.md`、temp `kaggle_v51/*`、datasets `bc_v2_ots_train_v51_aux_sp.npz` / `bc_v2_real_v51_aux_sp.npz` / `bc_v2_synth_v51_ots.npz`。尚未上傳/訓練，待 code-reviewer PASS。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ca7efe5`（本批；backfill 於下一 commit）
 
 ---
 
