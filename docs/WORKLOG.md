@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v46（更新後 synth：Parting Shot foe/perish-ally、移除 blocked HP 模板）評估：不升，維持 v41
+
+- 清理：`data/scripts/gen_tactic_dataset.py` 移除已不在 `TEMPLATES` 但仍殘留的 `gen_parting_shot_blocked_response`（HP 硬分攻擊/換人的過時規則 body），避免日後誤用；不新增任何硬規則。
+- 資料：`synth_v46.npz` 16 templates（`parting_shot_foe` 250、`parting_shot_perish_ally` 250、無 blocked 模板、無 HP 規則）25,964 rows；與 real `bc_v2_all_aux_sp.npz` 50,092 rows 以 synth scale 0.35 合併 → `data/datasets/bc_v2_synth_v46.npz` 76,056 rows（replays 10,029；meta 無 blocked 模板，Parting Shot foe target_side=1、perish_ally target_side=0 各 500 rows）。
+- 送出前 code-reviewer PASS（無阻斷；依建議修改 Kaggle 續訓還原邏輯：只有 input 有 `latest.pt` 時才還原舊 `best.pt`，避免 fresh run 混入舊 checkpoint）；Kaggle dataset 版本確認含 `bc_v2_synth_v46.npz` 後推送。
+- Kaggle v46（init v41、3 epochs、lr 2.5e-5、KL 0.15、seed 51、2,043 steps、總時約 164s）：best val loss 2.8903（v45 2.8867，略高）；匯出 `output_v46/v46.onnx`。
+- 評估（正式 checkpoint 維持 **v41**）：
+  - fresh1 unseen human replay（120 場/1,722 samples）：v46 all **0.6069** / OTS **0.4324** / CTS **0.6093**（v41 0.6036 / 0.4865 / 0.6052）→ all/CTS 微升但 OTS −5.4pp。
+  - rare_tactic_eval（bc_v2_all 50,092）：v46 action 0.5521 / rare_action 0.4549 / rare_target 0.2017 / dmg_target 0.0241（v41 0.5474 / 0.4592 / 0.2146 / 0.0602）→ rare target/dmg 降。
+  - tactic_matrix OTS **12/27（44.4%）**（v41 亦 12/27）：`parting_shot_normal_foe` PASS、`parting_shot_perish_ally` PASS（OTS）、`parting_shot_blocked_response` FAIL（選 Parting Shot→foe0，被 Good as Gold 擋）、ally_trigger **0/7**、lightning_rod_discharge/expanding_force_terrain 退步；CTS **11/27（40.7%）**：normal_foe PASS、perish_ally/blocked_response FAIL。
+  - cross_team_eval（8 teams × OTS/CTS × 2 seeds = 128 games）v46 vs v41：**58–70（wr 0.453）**；audit friendly_fire_dmg=0、step_fail/retry=0。
+- 判讀：加入 normal-foe 正樣本後 Parting Shot 會被拉去免疫對手（blocked scenario 浪費回合）；不應以硬規則（HP 分攻擊/換人、禁用/強制目標）補救，下一版需用一般狀態/negative target 或 value/search 方式學免疫與 pivot 時機，並以多隊 cross-team 及 OTS/CTS 分項 gate 判斷。
+- 背景：v46 訓練/匯出完成；無進行中的背景訓練或 live；watcher/6h audit automations 照常。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜修正 parser/fallback 後 v41 live smoke：5W–3L、client_health 全乾淨
 
 - 背景 v41fix live smoke 完成（4 隊 154/344/195/368 × 2 場 = 8 場，`data/raw/showdown_live/live_v41fix_multiteam.jsonl`）：
