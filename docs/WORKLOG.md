@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v55a 訓練完成與完整評估（不升版，維持 official v49a_e2）
+
+- **訓練/匯出**：`jeeptsai/pokemon-vgc-v55-bc` v1 COMPLETE（8 tests OK；3 epochs、steps 653/1,306/1,959、best val_loss 2.9722；train/val 83,470/8,370 rows）；ckpt e0/e1/e2 sha `2491eebf...`/`3989260c...`/`9fc5f1c8...`；上傳 `jeeptsai/pokemon-sd-bc-v55-ckpts` 後 export kernel `jeeptsai/pokemon-vgc-v55-export` COMPLETE → ONNX e0 `59cbbb76...`、e1 `fad84b0e...`、e2 `391a16e7...`。
+- **主 gate（固定 2×1,024 manifests vs v49a_e2，tactical 兩側）**：e0 1056-992-0=.5156（CI .4940-.5372；OTS .5361/CTS .4951）、e1 1033-1015-0=.5044（CI .4828-.5260；OTS .5078/CTS .5010）、e2 1065-983-0=.5200（CI .4984-.5416；OTS .4990/CTS .5410 CI .5105-.5713）；三 epoch CI 低界皆未過 0.5（e2 差 .0016）。e2 archetype OTS/CTS：balance .541/.617、rain .479/.417、sand .453/.453、snow .562/.547、sun .375/.312、trick_room .394/.409。
+- **Guardrails**：tactic matrix v49 20/16 → e0 18/14、e1 20/14、e2 20/14（fail）；holdout_v2 action/target/value e0 .5902/.7384/.7242、e1 .5935/.7503/.7254、e2 .5926/.7496/.7264（v49 .5940/.5734/.7262；target 升但 action 未達 .5940）；CTS v4 e0 .5964/.7271/.7261、e1 .5979/.7253/.7255、e2 .5972/.7319/.7284（v49 .5981/.5846/.7252；action 未達）；OTS v4 e0 .4213/.6876/.6051、e1 .4180/.7065/.6074、e2 .4189/.7134/.6179（v49 .4057/.5680/.6149；action 升但 protect .192→.176/.182/.182 退步、switch recall .188→.120/.103/.107）；OTS v5_fresh .4523/.4573/.4598（v49 .4397，過）；template action .4386/.4568/.4693（v49 .4795，全退；target .4183/.4341/.4499 vs .4011 升）；rare diagnostic rare_action .4359 vs v49 .4872、rare_target/dmg/mech_target 仍 0；audit step_fail/retry=0、friendly_fire_dmg e0/e1/e2=2/2/3、pred_ally_when_foe 未惡化 >2×。
+- **決策**：主 gate 與多項 guardrail 未過，**不升 v55a、official 維持 v49a_e2**，不部署 v55 ONNX。保留 v53a target-candidate 特徵（target 改善明確）作後續基礎；停止純 OTS 資料量擴充，下一步聚焦 action/policy 或 team preview 單軸介入並重新預註冊。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.22`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜清理 code-reviewer 遺留背景審計程序
 
 - **問題**：使用者發現子代理未清掉；檢查 `Win32_Process` 發現 code-reviewer 先前啟動的兩個背景 shell（`audit55_integrity.py` PID 18816/父 5916、`audit55_integrity2.py` PID 6408/父 20384）仍在跑，佔住子代理 session 並持續載入大型 NPZ。

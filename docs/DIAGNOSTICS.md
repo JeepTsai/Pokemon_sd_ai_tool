@@ -282,3 +282,21 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **v55a 單軸預註冊**：architecture/recipe 同 v53a（`--target-cand-features`、pointer/move_target/target_cand features、v41_best init+ref、seed52、3 epochs、lr2.5e-5、warmup80、KL0.15、batch128、ots_repeat2、**不啟用** target-mech-weight），唯一差異為資料 v55（v47 + 294 高層級 bo3 OTS）；3 epoch-end ckpts 保留。
 - **Gate**：固定 2×1,024 manifests vs official v49a_e2（tactical 兩側，seed4242+9001；可輔以 7777/8888）wr>0.5 且 CI 低>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 且 protect/status 不降（並列 OTS v5_fresh ≥.4397）；template action≥.4795/target≥.4011；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe ≤2×baseline；rare holdout diagnostic only。未達維持 v49a_e2。
 - **Code staging**：`kaggle_v55_code`（train_bc sha `21025b4a...`、test `7ad6cea7...`、species/abilities/items/moves/type_chart）、`kaggle_v55_data`（v55 npz + metadata）、`kaggle_v55/train_v55_kaggle.py`、`kaggle_export_v55/*`。已本地 py_compile；待 code-reviewer 複審 PASS 後上傳資料/程式 dataset 並啟動 v55a。
+
+### 7.22 v55a 高層級 bo3 OTS 資料擴充結果（2026-12-22；不升版，維持 v49a_e2）
+- **訓練**：`jeeptsai/pokemon-vgc-v55-bc` version 1 COMPLETE（code-reviewer PASS，8 tests OK；v53a 同架構 `--target-cand-features`、無 `--target-mech-weight`；v55 資料 80,984 rows，train 83,470 / val 8,370、train replays 9,333 / val 1,037）。3 epochs steps 653/1,306/1,959、best val_loss 2.9722（e2）；val action .5082/.5096/.5112、val_ots .4136/.4139/.4165、val_cts .5420/.5438/.5451、val target .5878/.6086/.6129、val value .6761/.6790/.6804。3 個 epoch-end ckpt：e0 `2491eebf...`、e1 `3989260c...`、e2 `9fc5f1c8...`；ONNX e0 `59cbbb76...`、e1 `fad84b0e...`、e2 `391a16e7...`。
+- **主 gate（固定 2×1,024 manifests vs official v49a_e2，tactical 兩側）**：
+  - e0：1056-992-0 = **.5156（CI .4940.. .5372；OTS .5361 / CTS .4951）**
+  - e1：1033-1015-0 = **.5044（CI .4828.. .5260；OTS .5078 / CTS .5010）**
+  - e2：1065-983-0 = **.5200（CI .4984.. .5416；OTS .4990 / CTS .5410 CI .5105.. .5713）**
+  - 三 epoch CI 低界皆未 >0.5（e2 差 .0016）；e2 archetype OTS/CTS：balance .541/.617、rain .479/.417、sand .453/.453、snow .562/.547、sun .375/.312、trick_room .394/.409，仍不穩。
+- **Guardrails**：
+  - Tactic matrix：v49 20/16 → e0 **18/14**（protect_low_hp、parting_shot_normal_foe 退步）、e1 20/**14**、e2 20/**14**；CTS 全部未達 16。
+  - Holdout_v2：action/target/value 為 v49 .5940/.5734/.7262（ally 42/111、pred_ally_when_foe 29）→ e0 .5902/**.7384**/.7242（41、26）、e1 .5935/**.7503**/.7254（44、29）、e2 .5926/**.7496**/.7264（43、28）；target 大幅改善但 action 均未達 .5940；OTS action .3704→.3827。
+  - CTS v4：v49 .5981/.5846/.7252（ally 8/26、pred 8）→ e0 .5964/**.7271**/.7261（8、8）、e1 .5979/**.7253**/.7255（9、7）、e2 .5972/**.7319**/.7284（9、7）；action 均未達 .5981。
+  - OTS v4：v49 .4057/.5680/.6149（protect .192/status .225、switch recall .188、buckets .4001/.4231/.4894）→ e0 .4213/**.6876**/.6051（protect **.176**/status **.217**、switch recall .120）、e1 .4180/**.7065**/.6074（**.182**/.229、.103）、e2 .4189/**.7134**/.6179（**.182**/.229、.107、buckets .4145/.4167/.5106）；action 上升但 protect 全部退步（gate fail），OTS switch recall 亦下降。
+  - OTS v5_fresh：v49 .4397/.6453/.7538 → e0 .4523/.6802/.7385、e1 .4573/.7500/.7231、e2 .4598/.7442/.7385；action 過 .4397。
+  - Template holdout：v49 action .4795/target .4011 → e0 .4386/.4183、e1 .4568/.4341、e2 .4693/.4499；target 過但 action 全未達 .4795。
+  - Rare holdout v2（diagnostic）：v49 rare_action .4872/rare_target 0/dmg 0/mech_action .4000/mech_target 0（n=39/dmg18/mech5）；v55 三 epoch rare_action **.4359**，其餘 0/0/.4000/0、tactical 不變。rare_target 仍 0/5。
+  - Audit：三個 epoch step_fail/step_retry=0；friendly_fire_dmg e0/e1/e2 = 2/2/3（兩 manifests）；pred_ally_when_foe 在 holdout/CTS/OTS 多數持平或下降，未超過 baseline 2×。
+- **決策**：主 gate 與 tactic matrix/OTS v4 protect/template action 多項 guardrail 未達，依事前規則 **拒絕 v55a（全部 epoch），official 維持 v49a_e2**；不部署 v55 ONNX。保留 v53a target-candidate 特徵作後續 target 改善基礎，但停止純 OTS 資料量擴充（本次只改資料仍無法帶動 action/跨隊穩定過關），下一版需聚焦 action/policy 或 team preview 的單軸介入並重新預註冊。
