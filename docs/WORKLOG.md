@@ -11,7 +11,7 @@
 - **Client health**：mirror_fail=0；但 1 場 team344 Hyper Beam recharge 回合 request 只有 locked pseudo-move `{move:"Recharge",id:"recharge"}`，無 target 且不在 moves.csv，fallback 送 `move recharge` → `[Invalid choice] Can't move: recharge needs a target` → `/choose default`（error_retry=1/default=1）；另 2 場 opponent 先 reject open team sheets，server `|error|An opponent has already rejected open team sheets.`（外部 protocol，非 action fallback）。決策來源 heuristic=8/model=54/force_switch=14/fallback_req=1/default=1；audit flags action_diff=45, force_switch=14, mega_diff=7, target_suboptimal=2, error_retry=1。
 - **修正**：`deploy/showdown/agent.py` fallback 對 request 無 `target` 的偽/鎖定招（recharge 或已知 move 的 dex target 屬 choosable）補 ` 1`；新增 test 覆蓋 `move recharge 1`；`test_showdown_client.py` 19 tests OK（commit pending）。已更新 `docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`（elo vs rpr 口徑、recharge/locked move、OTS reject 記帳分開、live 8 場負向）。
 - **決策/下一步**：official 維持 v49a_e2；因 client health 未全乾淨且 rating 向下，暫停 live 續打；待使用者決定是否修好後續打更大 batch，或先停 live 回 offline 分析敗因/改進 policy。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`4624820`
 
 ---
 
