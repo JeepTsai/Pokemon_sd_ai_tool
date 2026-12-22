@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""test_train_bc_weighting.py -- CPU test for sample_weight on all loss terms.
+
+Requires PyTorch (cloud/Kaggle); skips cleanly when torch is unavailable.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+try:
+    import torch
+    import torch.nn.functional as F
+except ImportError:  # local non-cloud host
+    torch = None
+
+if torch is not None:
+    import train_bc
+
+
+if torch is None:
+    class _Skip(unittest.TestCase):
+        @unittest.skip("PyTorch not installed on local host")
+        def test_skip(self):
+            pass
+else:
+    class _DummyModel(torch.nn.Module):
+        def __init__(self, scale=1.0):
+            super().__init__()
+            B = 2
+            action = torch.zeros(B, 2, 10)
+            action[0, :, 0] = 2.0 * scale
+            action[0, :, 1] = -0.5 * scale
+            action[1, :, 1] = 1.0 * scale
+            action[1, :, 2] = -1.5 * scale
+            self.out = {
+                "action": action,
+                "target": torch.zeros(B, 2, 4, 4),
+                "mega": torch.zeros(B, 2),
+                "tera": torch.zeros(B, 2),
+                "value": torch.zeros(B),
+                "gate": torch.tensor([[1.0, -0.5], [-1.0, 2.0]]) * scale,
+                "move": torch.tensor(
+                    [[[0.5, -0.5, 0.0, 1.0], [0.0, 0.2, -0.2, 0.4]],
+                     [[-1.0, 1.0, 0.3, -0.3], [0.1, 0.9, -0.9, 0.2]]]) * scale,
+                "switch": torch.zeros(B, 2, 6),
+                "foe_move": torch.zeros(B, 2, 128),
+            }
+
+        def forward(self, ids, floats, is_ots=None, move_damage=None,
+                    foe_prior=None):
+            return self.out
+
+    class WeightingTest(unittest.TestCase):
+        def _batch(self):
+            B = 2
+            ids = torch.zeros(B, train_bc.OBS_ID_DIM, dtype=torch.long)
+            for b in range(B):
+                for m, slot in ((6, 0), (7, 1)):
+                    ids[b, m * 17 + 12] = slot
+                    ids[b, m * 17 + 0] = 25
+            batch = {
+                "ids": ids,
+                "floats": torch.zeros(B, train_bc.OBS_FLOAT_DIM),
+                "action_kind": torch.tensor([[1, 1], [1, 2]], dtype=torch.long),
+                "action_move_slot": torch.tensor([[0, 1], [2, 0]],
+                                                 dtype=torch.long),
+                "action_switch_idx": torch.tensor([[0, 0], [0, 3]],
+                                                  dtype=torch.long),
+                "action_target_side": torch.tensor([[1, 0], [1, 0]],
+                                                   dtype=torch.long),
+                "action_target_slot": torch.tensor([[0, 1], [0, 1]],
+                                                   dtype=torch.long),
+                "action_mega": torch.zeros(B, 2),
+                "action_tera": torch.zeros(B, 2),
+                "legal_move_mask": torch.full((B, 2), 15, dtype=torch.long),
+                "legal_switch_mask": torch.full((B, 2), 63, dtype=torch.long),
+                "win": torch.tensor([1.0, 0.0]),
+                "sample_weight": torch.tensor([1.0, 0.2]),
+                "foe_move_label": torch.zeros(B, 2, 128),
+                "is_ots": torch.ones(B, dtype=torch.long),
+            }
+            batch["foe_move_label"][0, 0, 3] = 1.0
+            batch["foe_move_label"][1, 1, 5] = 1.0
+            return batch
+
+        def test_weighted_aux_terms_match_manual(self):
+            batch = self._batch()
+            tcfg = train_bc.TrainConfig(kl_coef=1.0)
+            model = _DummyModel(1.0)
+            ref = _DummyModel(0.5)
+            loss, stats = train_bc.compute_loss_and_stats(
+                model, batch, tcfg, ref_model=ref)
+            self.assertTrue(torch.isfinite(loss))
+            loss2, stats2 = train_bc.compute_loss_and_stats(
+                model, batch, tcfg, ref_model=ref)
+            # gate: weighted BCE over valid slots
+            gate = model.out["gate"]
+            y = torch.tensor([[0.0, 0.0], [0.0, 1.0]])
+            g_bce = F.binary_cross_entropy_with_logits(
+                gate, y, reduction="none")
+            sw = batch["sample_weight"].view(2, 1)
+            g_exp = (g_bce * sw).sum() / sw.sum()
+            self.assertAlmostEqual(
+                stats["gate_loss_sum"] / stats["gate_loss_n"],
+                float(g_exp), places=5)
+            # move_aux: only move slots valid; row0 both move, row1 slot0 move
+            m_ce = F.cross_entropy(
+                model.out["move"].reshape(-1, 4),
+                torch.tensor([0, 1, 2, 0]),
+                reduction="none").reshape(2, 2)
+            mv_mask = torch.tensor([[1.0, 1.0], [1.0, 0.0]])
+            m_w = mv_mask * sw
+            m_exp = (m_ce * m_w).sum() / m_w.sum()
+            self.assertAlmostEqual(
+                stats["move_aux_loss_sum"] / stats["move_aux_loss_n"],
+                float(m_exp), places=5)
+            # switch_aux: only row1 slot1 is switch
+            s_ce = F.cross_entropy(
+                model.out["switch"].reshape(-1, 6),
+                torch.tensor([0, 0, 0, 3]),
+                reduction="none").reshape(2, 2)
+            sv_mask = torch.tensor([[0.0, 0.0], [0.0, 1.0]])
+            s_w = sv_mask * sw
+            s_exp = (s_ce * s_w).sum() / s_w.sum()
+            self.assertAlmostEqual(
+                stats["switch_aux_loss_sum"] / stats["switch_aux_loss_n"],
+                float(s_exp), places=5)
+            # aux_move weighted by sample_weight per row
+            fml = batch["foe_move_label"].float()
+            fmlog = model.out["foe_move"]
+            bce_full = F.binary_cross_entropy_with_logits(
+                fmlog, fml, reduction="none")  # [2,2,128]
+            sw3 = batch["sample_weight"].view(2, 1, 1)
+            aux_num = (bce_full * sw3).sum()
+            aux_den = (torch.ones(2, 2) * sw.view(2, 1)).sum() * 128.0
+            aux_exp = aux_num / aux_den
+            self.assertAlmostEqual(
+                stats["aux_move_loss_sum"] / stats["aux_move_loss_n"],
+                float(aux_exp), places=5)
+            # KL weighted by sample_weight over valid slots
+            logp = torch.log_softmax(model.out["action"].float(), dim=-1)
+            ref_logp = torch.log_softmax(ref.out["action"].float(), dim=-1)
+            kl = (ref_logp.exp() * (ref_logp - logp)).sum(dim=-1)
+            kl_w = torch.ones_like(kl) * sw
+            kl_exp = (kl * kl_w).sum() / kl_w.sum()
+            self.assertAlmostEqual(
+                stats["kl_loss_sum"] / stats["kl_loss_n"],
+                float(kl_exp), places=5)
+            self.assertGreater(float(kl_exp), 0.0)
+            acc = {}
+            train_bc._merge_stats(acc, stats)
+            acc["loss_sum"] = float(loss)
+            acc["loss_batches"] = 1.0
+            summ = train_bc._summarize_stats(acc)
+            for key in ("gate_loss", "move_aux_loss", "switch_aux_loss",
+                        "aux_move_loss", "kl_loss", "gate_acc", "target_acc"):
+                self.assertIn(key, summ)
+                self.assertTrue(torch.isfinite(torch.tensor(summ[key])))
+            # identical repeated call deterministic
+            self.assertAlmostEqual(float(loss), float(loss2), places=6)
+
+    _ = WeightingTest
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

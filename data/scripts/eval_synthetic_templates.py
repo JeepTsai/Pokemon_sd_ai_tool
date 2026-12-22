@@ -40,8 +40,11 @@ def main(argv=None):
 
     def template_of_row(i):
         rid = replay_ids[int(ridx[i])] if 0 <= int(ridx[i]) < len(replay_ids) else ""
-        if rid.startswith("syn_"):
-            return "_".join(rid.split("_")[1:-1])
+        for prefix in ("ho_syn_", "holdout_syn_", "syn_"):
+            if rid.startswith(prefix):
+                rest = rid[len(prefix):]
+                parts = rest.split("_")
+                return "_".join(parts[:-1]) if len(parts) > 1 else rest
         return "real"
 
     row_tmpl = [template_of_row(i) for i in range(N)]

@@ -5,6 +5,30 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v48 post-mortem review、review 流程修正、v49a 準備（B1–B4/N1 修正）
+
+- **v48 post-mortem review（code-reviewer 唯讀，PASS 進 v49 準備 / FAIL 上雲）**：
+  - 根因排序：(1) BC/synthetic 過度擬合＋objective 與 C-sim 對戰強度不一致（v48 vs v47 同時改 lr/epochs/warmup/KL，integrated LR ×4.3，train KL .038→.060；holdout_v2 ally 改善集中在 non-dmg，dmg ally-target 0/18；v48 vs v47 512-game 子 manifest .449、no-tactical .463，但該子 manifest 不符官方 gate）；(2) 選模只用混合 val loss，8/8 epoch improved → 必選最後 epoch，且 keep-periodic=4 刪光早期 ckpt 無法回測；(3) sample_weight 未套 gate/move_aux/switch_aux/aux_move/KL（target/action/value 有套；gate+aux 約總 loss 29%，synthetic 相對權重 2.7×）；(4) `ots_repeat` 重複所有 OTS（含 synthetic OTS ×2）。
+  - 評估 bug：`eval_cross_team.py` DROUGHT=73（實為 White Smoke）/SNOWWARNING=81（Snow Cloak）→ 修正 70/117；PROTECT_IDS 移除 Endure 203、補完 protect family；新增 GUARD_IDS 與 audit `guard`。
+  - 評估協定：舊 synthetic template/rare eval 在訓練資料上（in-sample），512-game 子 manifest 不可作升退版依據；改固定 2×1,024 manifests（tactical on 兩側、paired）、凍結 held-out templates、holdout real rare（樣本不足僅 diagnostic）。
+- **Review 流程修正（使用者要求：先 review 再調整；不要不確定就亂動）**：
+  - `AGENTS.md` 硬性鐵則 #8 改為「先診斷、再調整（方向未定不亂動）」：方向不確定先復盤＋隔離 ablation；重大訓練/架構/資料變更仍須 code-reviewer（OOM/checkpoint/lr/資料洩漏/假設合理性）；不可只因單一指標好看改方向。
+  - `.okf/lessons-process.md` 記錄 risk-based review + decision review 檢查（失敗分布、confounder 排除、hypothesis、primary/guardrail/rollback、單軸變更、記錄 WORKLOG/OKF）。
+- **已修正（v49 前置）**：
+  - `training/bc/train_bc.py`：B1 gate/move_aux/switch_aux/aux_move/KL 全部套 sample_weight，stats 改存加權分子/分母；B2 新增 `--save-epoch-checkpoints` 每 epoch 存 `ckpt_epoch*_end_step*.pt`，`_prune_periodic` 排除 `_end_`；N1 `ots_repeat` 只重複非 `syn_` real OTS；BcDataset 存 replay_ids。
+  - `training/bc/test_train_bc_weighting.py`：CPU torch 加權損失回歸測試（gate/move/switch/aux_move/KL 手算比對＋summarize keys；本機無 torch skip，v49 kernel 訓練前先跑）。
+  - `deploy/eval/eval_cross_team.py`＋`deploy/eval/test_eval_cross_team.py`（3 tests OK）。
+  - `data/scripts/gen_tactic_dataset.py` 加 `--rid-prefix`；`data/scripts/eval_synthetic_templates.py` 支援 `ho_syn_`。
+  - 凍結 held-out templates：`data/datasets/bc_v2_synth_template_holdout_aux_sp.npz`（`gen_tactic_dataset.py --out <file> --n-per-template 20 --seed 20261223 --rid-prefix ho_syn_`；1,062 rows/380 replays/16 templates；與 training replay_ids 交集 0、ids+floats 精確交集 0；sha256 `608c8c3f0ada366d2be0aea2bd48a87cd7416f946bc755164b4c68e28b729f06`）；基線 action/target：v41 .3477/.3496、v47 .5307/.4069、v48 .6784/.4484。
+  - Rare holdout_v2 診斷：rare ally 39（dmg 18），v41/v47/v48 rare_action .436/.462/.487、rare_target 0/0/.051、dmg 0/0/0 → 僅 diagnostic，不作 gate。
+- **v49a 預註冊（單軸 bug-fix 重跑）**：`bc_v2_synth_v47.npz`、seed52 同 split、init/ref v41_best；超參與 v47 相同（3 epochs, batch128, lr2.5e-5, warmup80, KL0.15, dropout0.2, wd0.03, ots_repeat2, arch/loss flags 全同），只帶 B1/N1/B2 修正。3 個 epoch-end ckpt 全部匯出 ONNX，各跑 2×1,024 manifests（teams32/opp2/seeds4/modes ots,cts，seed4242+9001，tactical on 兩側，paired vs v41 與 v47）選 epoch；不因加權後 val loss 尺度與 v47/v48 不可比而用 val 選模。升版 gate：合併 wr>0.5 且 CI 下界>0.5、paired vs v41 不低於 0、對 v47 不顯著退步、per-archetype 不崩塌、client_health 0、rare holdout dmg target 不退步、tactic matrix ≥ v41；否則維持 v41。
+- **Kernel 準備**：`kaggle_v49/train_v49_kaggle.py`（code dataset 以唯一 `test_train_bc_weighting.py` 定位、列印 sha/path、跑 weighting test、檢查 `--save-epoch-checkpoints`；`jeeptsai/pokemon-sd-bc-v49-code` 小資料集待建立/上傳）；複審 K1/D1 修正後再啟動。
+- **驗證**：`py_compile` OK；`deploy/eval/test_eval_cross_team.py` 3 OK；`deploy/inference/test_mech.py` 5 OK；`deploy/showdown/test_showdown_client.py` 18 OK；`data/scripts/test_synth_dataset.py` 1 OK；`training/bc/test_train_bc_weighting.py` 本機 skip（無 torch）；`repo_guard.py` PASS；`check_worklog.py` PASS。
+- **檔案**：`AGENTS.md`、`.okf/lessons-process.md`、`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`deploy/eval/eval_cross_team.py`、`deploy/eval/test_eval_cross_team.py`、`data/scripts/gen_tactic_dataset.py`、`data/scripts/eval_synthetic_templates.py`、`data/datasets/bc_v2_synth_template_holdout_aux_sp.npz`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v47 vs v41 升版確認（新機制評分 stack，第二個 1,024-game manifest）：維持 v41 正式
 
 - 背景：v47 在舊 `--no-tactical` 2,048 games 合計 1,075-973（0.525，CI 0.503..0.546），但新預設 `mech.py` 機制評分開啟後需以實際部署 stack 重新確認 v41→v47 是否可升版。

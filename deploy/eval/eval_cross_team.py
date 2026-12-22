@@ -28,10 +28,11 @@ from bindings import JointChoice, Sim  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_SWITCH  # noqa: E402
 from policy import OnnxPolicy  # noqa: E402
 
-DROUGHT, DRIZZLE, SANDSTREAM, SNOWWARNING = 73, 2, 45, 81
+DRIZZLE, DROUGHT, SANDSTREAM, SNOWWARNING = 2, 70, 45, 117
 TRICK_ROOM_ID = 449
 FAKE_OUT_ID = 268
-PROTECT_IDS = {182, 197, 203}
+PROTECT_IDS = {182, 197, 612, 659, 790, 850, 906}  # protect family, not Endure
+GUARD_IDS = {485, 517}  # Wide Guard / Quick Guard
 
 
 def _archetype(team):
@@ -80,6 +81,8 @@ def _decode_audit(sim, st, side, acts, out):
         mid = int(st.mons[side][ti].cfg.moves[int(a["move_slot"])])
         if mid in PROTECT_IDS:
             out["protect"] += 1
+        if mid in GUARD_IDS:
+            out["guard"] += 1
         if mid == FAKE_OUT_ID:
             out["fake_out"] += 1
         ts = int(a["target_side"])
@@ -123,7 +126,7 @@ def run_game(sim, ca, cb, seed, pol_a, pol_b, is_ots, rng, candidate_side,
 
 
 def _stats_triple(win, loss, draw):
-    """W-L-D -> n, wr, Wilson/normal 95% CI, z vs 0.5 (normal approx)."""
+    """W-L-D -> n, wr, Normal-approximation 95% CI (not exact Wilson), z vs 0.5."""
     n = win + loss + draw
     if n <= 0:
         return {"n": 0, "wr": float("nan"), "ci95": [float("nan"), float("nan")],
@@ -187,7 +190,7 @@ def main(argv=None):
     pol_b = OnnxPolicy(args.baseline, is_ots=True,
                        tactical_scoring=not args.no_tactical)
     sim = Sim()
-    audit = {"move": 0, "switch": 0, "none": 0, "protect": 0,
+    audit = {"move": 0, "switch": 0, "none": 0, "protect": 0, "guard": 0,
              "fake_out": 0, "ally_target": 0, "friendly_fire_dmg": 0,
              "foe_target": 0, "step_retry": 0, "step_fail": 0}
     per_team = {}

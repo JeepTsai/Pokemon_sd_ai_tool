@@ -1020,6 +1020,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--n-per-template", type=int, default=80)
     ap.add_argument("--seed", type=int, default=20261222)
+    ap.add_argument("--rid-prefix", default="syn_",
+                    help="replay_id prefix (use ho_syn_ for held-out sets)")
     ap.add_argument("--cts-only", action="store_true")
     ap.add_argument("--ots-only", action="store_true")
     ap.add_argument("--ally-variants", type=int, default=0,
@@ -1112,7 +1114,7 @@ def main(argv=None):
                 if labeled == 0:
                     continue
                 rows_all.extend(rrows)
-                rid = "syn_%s_%05d" % (tname, vidx)
+                rid = "%s%s_%05d" % (args.rid_prefix, tname, vidx)
                 row_w = (float(weight) * args.ally_weight
                          if tname == "ally_trigger" else float(weight))
                 row_w *= float(tmpl_weight.get(tname, 1.0))

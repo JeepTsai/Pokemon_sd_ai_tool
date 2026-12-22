@@ -965,19 +965,25 @@ def compute_loss_and_stats(
             move_l.masked_fill(~m_safe, -1e9), dim=-1)
         m_ce = -m_logp.gather(
             -1, move_slot.clamp(0, 3).unsqueeze(-1)).squeeze(-1)
-        mv_f = move_valid.float()
-        move_aux_loss = (m_ce * mv_f).sum() / mv_f.sum().clamp(min=1.0)
+        mv_w = move_valid.float() * sw_slot
+        move_aux_num = (m_ce * mv_w).sum()
+        move_aux_den = mv_w.sum().clamp(min=1.0)
+        move_aux_loss = move_aux_num / move_aux_den
         s_logp = torch.log_softmax(
             switch_l.masked_fill(~s_safe, -1e9), dim=-1)
         s_ce = -s_logp.gather(
             -1, sw_idx.clamp(0, 5).unsqueeze(-1)).squeeze(-1)
         sv = slot_valid & is_switch
-        sv_f = sv.float()
-        switch_aux_loss = (s_ce * sv_f).sum() / sv_f.sum().clamp(min=1.0)
-        g_valid_f = slot_valid.float()
+        sv_w = sv.float() * sw_slot
+        switch_aux_num = (s_ce * sv_w).sum()
+        switch_aux_den = sv_w.sum().clamp(min=1.0)
+        switch_aux_loss = switch_aux_num / switch_aux_den
+        g_w = slot_valid.float() * sw_slot
         g_bce = F.binary_cross_entropy_with_logits(
             gate, is_switch.float(), reduction="none")
-        gate_loss = (g_bce * g_valid_f).sum() / g_valid_f.sum().clamp(min=1.0)
+        gate_num = (g_bce * g_w).sum()
+        gate_den = g_w.sum().clamp(min=1.0)
+        gate_loss = gate_num / gate_den
         loss = (loss
                 + tcfg.gate_weight * gate_loss
                 + tcfg.move_aux_weight * move_aux_loss
@@ -1013,8 +1019,11 @@ def compute_loss_and_stats(
             fmlog, fml, reduction="none")
         w = fml + (1.0 - fml) * neg_w.view(-1, 1, 1)
         vdim = float(fml.shape[-1])
-        aux_move_loss = ((bce * w * active.unsqueeze(-1)).sum()
-                         / (active.sum() * vdim).clamp(min=1.0))
+        aux_num = (bce * w * active.unsqueeze(-1)
+                   * sw_b.view(-1, 1, 1)).sum()
+        aux_den = (active * sw_b.unsqueeze(1)).sum() * vdim
+        aux_den = aux_den.clamp(min=1.0)
+        aux_move_loss = aux_num / aux_den
         loss = loss + tcfg.aux_move_weight * aux_move_loss
     kl_loss = None
     if tcfg.kl_coef > 0.0 and ref_model is not None:
@@ -1033,8 +1042,10 @@ def compute_loss_and_stats(
             ref_logp.exp() * (ref_logp - logp),
             torch.zeros_like(logp))
         kl = kl_terms.sum(dim=-1)
-        kl_loss = ((kl * slot_valid.float()).sum()
-                   / slot_valid.sum().clamp(min=1))
+        kl_w = slot_valid.float() * sw_slot
+        kl_num = (kl * kl_w).sum()
+        kl_den = kl_w.sum().clamp(min=1.0)
+        kl_loss = kl_num / kl_den
         loss = loss + tcfg.kl_coef * kl_loss
 
     with torch.no_grad():
@@ -1106,24 +1117,25 @@ def compute_loss_and_stats(
             stats.update({
                 "gate_correct": int(gate_correct),
                 "gate_n": int(slot_valid.sum()),
-                "gate_loss_sum": float(gate_loss.detach()) * int(action_n),
-                "move_aux_loss_sum": (float(move_aux_loss.detach())
-                                      * int(action_n)),
-                "switch_aux_loss_sum": (float(switch_aux_loss.detach())
-                                        * int(action_n)),
+                "gate_loss_sum": float(gate_num.detach()),
+                "gate_loss_n": float(gate_den.detach()),
+                "move_aux_loss_sum": float(move_aux_num.detach()),
+                "move_aux_loss_n": float(move_aux_den.detach()),
+                "switch_aux_loss_sum": float(switch_aux_num.detach()),
+                "switch_aux_loss_n": float(switch_aux_den.detach()),
             })
         if aux_move_loss is not None:
             stats.update({
-                "aux_move_loss_sum": (float(aux_move_loss.detach())
-                                      * int(action_n)),
+                "aux_move_loss_sum": float(aux_num.detach()),
+                "aux_move_loss_n": float(aux_den.detach()),
                 "aux_move_n": int(action_n),
                 "aux_pos_n": int(aux_pos_n),
                 "aux_hit_n": int(aux_hit_n),
             })
         if kl_loss is not None:
             stats.update({
-                "kl_loss_sum": (float(kl_loss.detach()) * int(action_n)),
-                "kl_n": int(action_n),
+                "kl_loss_sum": float(kl_num.detach()),
+                "kl_loss_n": float(kl_den.detach()),
             })
     return loss, stats
 
@@ -1151,12 +1163,12 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "switch_recall": _div("switch_tp", "switch_true_n"),
         "switch_precision": _div("switch_tp", "switch_pred_n"),
         "gate_acc": _div("gate_correct", "gate_n"),
-        "gate_loss": _div("gate_loss_sum", "gate_n"),
-        "move_aux_loss": _div("move_aux_loss_sum", "gate_n"),
-        "switch_aux_loss": _div("switch_aux_loss_sum", "gate_n"),
-        "aux_move_loss": _div("aux_move_loss_sum", "action_n"),
+        "gate_loss": _div("gate_loss_sum", "gate_loss_n"),
+        "move_aux_loss": _div("move_aux_loss_sum", "move_aux_loss_n"),
+        "switch_aux_loss": _div("switch_aux_loss_sum", "switch_aux_loss_n"),
+        "aux_move_loss": _div("aux_move_loss_sum", "aux_move_loss_n"),
         "aux_pos_top5": _div("aux_hit_n", "aux_pos_n"),
-        "kl_loss": _div("kl_loss_sum", "kl_n"),
+        "kl_loss": _div("kl_loss_sum", "kl_loss_n"),
         "n_slots": acc.get("action_n", 0.0),
         "none_slot_rate": _div("slot_none_n", "slot_total_n"),
         "illegal_slot_rate": _div("slot_illegal_n", "slot_total_n"),
@@ -1249,6 +1261,8 @@ class BcDataset:
             np.ascontiguousarray(iso))
         self.is_ots = self.tensors["is_ots"].numpy()
         self.replay_idx = self.tensors["replay_idx"].numpy().astype(np.int64)
+        self.replay_ids = ([str(x) for x in np.asarray(npz["replay_ids"])]
+                           if "replay_ids" in npz else [])
         # 傷害/命中預覽特徵（選填；舊資料集無此欄）
         self.has_move_damage = "move_damage" in npz
         if self.has_move_damage:
@@ -1612,7 +1626,8 @@ def _prune_periodic(out_dir: str, keep: int) -> None:
         return
     try:
         names = [n for n in os.listdir(out_dir)
-                 if n.startswith("ckpt_epoch") and n.endswith(".pt")]
+                 if n.startswith("ckpt_epoch") and n.endswith(".pt")
+                 and "_end_" not in n]
     except OSError:
         return
     if len(names) <= keep:
@@ -1721,7 +1736,19 @@ def train(args: argparse.Namespace) -> int:
     train_idx = split.train_tensor()
     val_idx = split.val_tensor()
     if args.ots_repeat > 1:
-        ots_rows = train_idx[ds.tensors["is_ots"][train_idx].long() == 1]
+        # Only oversample real OTS rows; synthetic OTS rows already carry
+        # explicit sample_weight and must not be silently doubled.
+        # Dataset convention: synthetic replay_ids start with "syn_" (or
+        # "ho_syn_"); real replay_ids never do.
+        ots_mask = ds.is_ots[train_idx.numpy()] == 1
+        if ds.replay_ids:
+            row_syn = np.asarray([
+                str(ds.replay_ids[int(r)]).startswith("syn_")
+                for r in ds.replay_idx], dtype=bool)
+            real_ots = ots_mask & (~row_syn[train_idx.numpy()])
+        else:
+            real_ots = ots_mask
+        ots_rows = train_idx[torch.from_numpy(real_ots)]
         if int(ots_rows.numel()) > 0:
             train_idx = torch.cat(
                 [train_idx] + [ots_rows] * (args.ots_repeat - 1))
@@ -2095,6 +2122,14 @@ def train(args: argparse.Namespace) -> int:
             model, optimizer, scheduler, scaler, mcfg, tcfg,
             next_epoch, next_batch, global_step, best_val,
             use_cuda, data_meta, args_meta)
+        if getattr(args, "save_epoch_checkpoints", False):
+            save_checkpoint(
+                os.path.join(
+                    args.out_dir,
+                    f"ckpt_epoch{epoch:03d}_end_step{global_step:06d}.pt"),
+                model, optimizer, scheduler, scaler, mcfg, tcfg,
+                next_epoch, next_batch, global_step, best_val,
+                use_cuda, data_meta, args_meta)
         if improved:
             save_checkpoint(
                 os.path.join(args.out_dir, "best.pt"),
@@ -2175,6 +2210,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="週期自動存檔間隔（0=僅 epoch 存檔）")
     ap.add_argument("--keep-periodic", type=int, default=2,
                     help="保留最近幾個週期 checkpoint（0=不刪）")
+    ap.add_argument("--save-epoch-checkpoints",
+                    action=argparse.BooleanOptionalAction, default=False,
+                    help="每個 epoch 結束另存 ckpt_epoch*_end_step*.pt 供選模")
     # 模型架構
     ap.add_argument("--d-model", type=int, default=128)
     ap.add_argument("--n-layers", type=int, default=3)
