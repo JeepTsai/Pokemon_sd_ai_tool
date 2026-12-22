@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v51a（+199 OTS 資料單軸）結果：不升版，維持 v49a_e2 official
+
+- **訓練**：Kaggle `jeeptsai/pokemon-vgc-v51-bc`（code v50-code sha assert train `c47cff7e...`/test `09d69e11...`；data v51 `b129be4e...`；weighting test PASS）；632/1,264/1,896 steps，val_loss 2.9919/2.9818/2.9815，val action .5095/.5111/.5105、val_ots .4092/.4130/.4115、val_cts .5435/.5444/.5441；3 epoch-end ckpts 全匯出 ONNX：e0 sha `2be4f4c1...`、e1 `3820ab5d...`、e2 `a4a1796d...`（ckpt e2 sha `2d2e4816...`）。
+- **固定 2×1,024 manifests vs official v49a_e2（tactical on 兩側）**：
+  - e0 1046-1002-0 = **.5107** CI .4891.. .5323（OTS .5166 CI .4860.. .5470 / CTS .5049 CI .4744.. .5354）
+  - e1 1040-1008-0 = .5078 CI .4862.. .5294（OTS .5059 / CTS .5098）
+  - e2 1010-1038-0 = .4932 CI .4716.. .5148（OTS .4814 / CTS .5049）
+  - 最佳 e0 未過主 gate（CI 低 .4891<.5）。e0 archetype：balance OTS .577/CTS .571、rain .438/.354、sand .438/.375、snow .484/.453、sun .406/.250、trick_room .409/.442；decision audit：step_retry/step_fail=0、friendly_fire_dmg=5、ally_target 1529、protect 9083、guard 84、fake_out 1520、move 45042、switch 704。
+- **Tactic matrix**：v49 20/27（OTS）、16/27（CTS）→ v51a e0/e1/e2 OTS 皆 **19/27**、CTS 15/14/15，**全退**。
+- **Real holdout v2（min OTS1200/CTS1500）**：v49 .5940/.5734(target)/ally 42-111(pred 29)/value .7262/.1765；e0 .5912/.5728/40-111(27)/.7262/.1786；e1 .5940/.5678/44-111(34)/.7243/.1780；e2 .5942/.5736/45-111(31)/.7252/.1774。e0 human audit all .5912（OTS .3827 / CTS .5922）vs v49 .5940（.3704/.5950）；bucket 1450-1599 .5749 vs .5766、1600-1699 .6009 vs .6047、>=1700 .6209 vs .6249；Fake Out mismatch 233/559（41.7%）vs 241/559（43.1%）。
+- **OTS holdout v4（bo3 1200+，2,122 slots）**：v49 action .4057/top3 .7997/target .5680/value .6149/protect .192/status .225；e0 .4119/.8101/.5525/.6029/.208/.238；e1 .4232/.8096/.5508/.6066/.189/.233；e2 .4175/.8101/.5731/.6149/.186/.227（bucket 1200-1299 .4001→.408/.420/.414；1300-1329 .4231→.417/.410/.410；1330-1499 .4894→.489/.500/.500）。OTS action +0.6~+1.75pp 但 target/value 多微降。
+- **CTS holdout v4（CTS>=1500，4,757 slots）**：v49 .5981/.5846/.7252/.1783/ally 8-26；e0 .5947/.5740/.7261/.1794/8-26；e1 .6000/.5751/.7242/.1797/9-26；e2 .5979/.5799/.7229/.1786/9-26。
+- **Rare holdout v2（rare n39/dmg18）**：v49 rare_action .4872、rare_target 0、dmg 0；e0/e1/e2 rare_action 全 .4359（-5.1pp）、rare_target 0、dmg 0。
+- **Held-out template（action 880/target 698）**：v49 .4795/.4011；e0 .4500/.4011；e1 .4614/.4054；e2 .4727/.3897。
+- **結論**：低 rating/unknown OTS 資料增量僅小幅提升 OTS v4 action，未顯著贏 official，且 tactic matrix/rare recall/template/CTS target 退步 → 依事前 gate **不升 v51a、維持 v49a_e2 official**；v51a artifacts 不部署（client_health：推論碼未變、未上線故無 live smoke；eval step_fail/retry=0）。真正 unseen 高 rating 參考以 holdout_v2/CTS v4/OTS v4 為準（fresh1/chunk6 不再列 gate）。
+- **檔案**：`docs/DIAGNOSTICS.md §7.13`、`docs/WORKLOG.md`、`.okf/lessons-process.md`（新增 v51a 教訓）；無推論程式碼變更。驗證：py_compile/check_worklog/repo_guard PASS。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v51a code-reviewer PASS＋上雲前小修（將啟動訓練）
 
 - **Review**：code-reviewer 實測 PASS（無阻斷）；已核 v51 dataset sha/欄位/無洩漏（new 199 全 in raw replay_ids、不含 h4 2 筆解析失敗、v51∩6 holdouts=0）、old split 全保留（1,008 val replays）、新 199→179 train/20 val、實際訓練 rows 80,818（+6.5%）/632 batches/epoch/1,896 steps、kernel flags 與 v49a 逐項相同、OOM/checkpoint 無虞。
