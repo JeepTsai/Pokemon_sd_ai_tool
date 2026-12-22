@@ -426,8 +426,8 @@ else:
                 & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
             cm = torch.zeros(1, 2, 4, dtype=torch.long)
             cm[:, :, 0] = elec
-            mon_ids = ids.view(1, train_bc.NUM_MONS,
-                               train_bc.OBS_MON_IDS)
+            mon_ids = ids[:, :train_bc.NUM_MONS * train_bc.OBS_MON_IDS].reshape(
+                1, train_bc.NUM_MONS, train_bc.OBS_MON_IDS)
             raw_f = floats.view(1, train_bc.NUM_MONS,
                                 train_bc.OBS_MON_FLOATS)
             f_imm = model._action_dmg_features(mon_ids, raw_f, cm)
