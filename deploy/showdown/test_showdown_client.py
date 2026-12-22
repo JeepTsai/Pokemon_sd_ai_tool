@@ -427,6 +427,33 @@ class ShowdownClientOfflineTest(unittest.TestCase):
             "battle-gen9-old", "|player|p1|MDBotVGC|1|1000"))
         self.assertIsNone(cli.cur_battle)
 
+    def test_preview_search_integration_calls_helper(self):
+        agent = self._agent(FakePolicy(), side=0)
+        agent.preview_search = True
+        agent.our_sets = self.sets0
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4}
+        lines = [f"|showteam|p2|{self.packed1}"]
+        with mock.patch("preview_search.choose_preview_simsearch",
+                        return_value=[3, 2, 1, 0]) as mock_fn:
+            choice = choose_team_preview(agent, tp_req, lines)
+        self.assertTrue(mock_fn.called)
+        self.assertEqual(choice, "team 4321")
+
+    def test_preview_search_fallback_to_heuristic(self):
+        agent = self._agent(FakePolicy(), side=0)
+        agent.preview_search = True
+        agent.our_sets = self.sets0
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4}
+        lines = [f"|showteam|p2|{self.packed1}"]
+        with mock.patch("preview_search.choose_preview_simsearch",
+                        return_value=None):
+            choice = choose_team_preview(agent, tp_req, lines)
+        opp_species = [s["species"] for s in self.sets1]
+        order = choose_team_order(self.pool[0], opp_species, 4,
+                                  self.names, opp_sets=self.sets1)
+        self.assertEqual(choice, "team " + "".join(
+            str(i + 1) for i in order))
+
     def test_mega_state_tracks_already_mega_evolved(self):
         lines = [
             "|-mega|p1a: Raichu|Raichu|Raichunite Y",

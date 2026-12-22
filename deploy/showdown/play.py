@@ -68,6 +68,10 @@ def main(argv=None) -> int:
                     help="自訂 team JSON（list of MonConfig dict）；優先於 --pool")
     ap.add_argument("--team-order", default=None,
                     help="團隊預覽覆寫，如 1234（前二先發）")
+    ap.add_argument("--preview-mode", default="heur",
+                    choices=("heur", "sim"),
+                    help="team preview: heur (default) or sim (C-sim "
+                         "rollout search when OTS showteam available)")
     ap.add_argument("--username", default=os.environ.get("PS_USERNAME"))
     ap.add_argument("--password", default=os.environ.get("PS_PASSWORD"))
     ap.add_argument("--guest", action="store_true",
@@ -151,7 +155,8 @@ def main(argv=None) -> int:
             mega_prob_threshold=args.mega_prob_threshold)
         agent = LiveAgent(sim, tables, names, policy, team_data,
                           team_order=order, seed=args.seed,
-                          our_sets=our_sets)
+                          our_sets=our_sets,
+                          preview_search=(args.preview_mode == "sim"))
         client = ShowdownClient(
             agent, packed, args.format, username=args.username,
             password=args.password, games=args.games, out_path=out_path,

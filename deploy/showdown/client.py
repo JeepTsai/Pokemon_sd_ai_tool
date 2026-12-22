@@ -77,7 +77,8 @@ class LiveAgent:
     """跨戰鬥共用的模擬器／策略／表格與我方配置（side 由房內 request 決定）。"""
 
     def __init__(self, sim, tables, names, policy, our_team_dicts,
-                 team_order=None, seed=42, our_sets=None):
+                 team_order=None, seed=42, our_sets=None,
+                 preview_search=False):
         self.sim = sim
         self.tables = tables
         self.names = names
@@ -85,6 +86,7 @@ class LiveAgent:
         self.our_team_dicts = our_team_dicts
         self.team_order = list(team_order) if team_order else None
         self.our_sets = our_sets
+        self.preview_search = bool(preview_search)
         self.rng = np.random.RandomState(int(seed))
         self.side = 0  # 每場戰鬥由 request.side.id 更新
 

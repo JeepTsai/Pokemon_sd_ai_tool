@@ -685,7 +685,21 @@ def choose_team_preview(agent, request: dict, lines):
                     sp = parts[3].split(",")[0].strip()
                     if sp:
                         opp_species.append(sp)
-    order = choose_team_order(agent.our_team_dicts, opp_species,
-                              max_choose, agent.names,
-                              opp_sets=opp_sets or None)
+    if not opp_species and opp_sets:
+        for s in opp_sets:
+            sp = s.get("species") or s.get("name") or ""
+            if sp:
+                opp_species.append(sp)
+    order = None
+    if opp_sets and getattr(agent, "preview_search", False):
+        try:
+            from preview_search import choose_preview_simsearch
+            order = choose_preview_simsearch(
+                agent, opp_sets, opp_species, max_choose)
+        except Exception:
+            order = None
+    if order is None:
+        order = choose_team_order(agent.our_team_dicts, opp_species,
+                                  max_choose, agent.names,
+                                  opp_sets=opp_sets or None)
     return "team " + "".join(str(i + 1) for i in order)

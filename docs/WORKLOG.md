@@ -5,13 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Team-preview C-sim rollout search 實作（inference-only）
+
+- **動機/結果**：4 種 switch 干預失敗後轉向 team preview/team-selection。Temp pilot 以 C sim + 部署 policy 對候選 preview rollout：v56a_e2 simsearch vs heuristic seed4242 102-26-0=.797、seed9001 84-44-0=.656（合計 186-70-0=.7265，256 場；heur-vs-heur sanity .484）；官方 v49a_e2 seed4242 simsearch vs heuristic 96-32-0=.75。pilot 假設對手 heuristic preview，真人可能不同，優勢需 live 驗證。
+- **實作**：新增 `deploy/showdown/preview_search.py`（C-sim rollout、15 subsets + 12 lead orders、2 seeds/candidate、time_budget 18s、fallback heuristic、OTS showteam→team_from_sets）；`agent.choose_team_preview` 在 `agent.preview_search` 且 OTS showteam 時使用；`LiveAgent.preview_search`；`play.py --preview-mode {heur,sim}`（預設 heur，live 驗證後再考慮改預設）；新增 integration/fallback tests，`test_showdown_client.py` 23 tests OK。無 species/team whitelist、無模型/ONNX/offline gate 變更。
+- **下一步/風險**：等 code-reviewer PASS 後以官方 v49a_e2 + `--preview-mode sim` 做 live 分數線小批次（先確認 preview runtime 不 timeout、client_health=0）；若 live 有效可再比較 v56a_e2+simsearch；無效則回 heuristic。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.30`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v60a gate-weight 2.0 結果：switch recall 仍 < .21，reject
 
 - **訓練/匯出**：reviewer PASS；v60-bc v1 COMPLETE（v59a recipe + `--gate-weight 2.0`；total val_loss 加權不可與 v59a 比；gate_acc .8899、gate_loss .317/.316/.3153；val sw_rec .2489/.2261/.2361、sw_pre .4884/.5061/.4896）；ckpt e0/e1/e2 `04a8dc25...`/`7d7e9525...`/`7cf59ddc...`；ONNX e0 `e92aaf7a...`、e1 `a44eeb0d...`、e2 `ef7497af...`。
 - **Holdout_v2**：action .5906/.5940/.5931、target .7327/.7444/.7480、value .7254/.7280/.7283；**switch recall .1907/.1864/.1919（全部 < .21）**、precision .5191/.5545/.5358；e0 action<.5940、e1 OTS .358<.3704。依事前 switch 專項 reject（未跑 primary）；official 維持 v49a_e2。
 - **策略檢討**：v57/v58/v59/v60 四種 switch 干預皆失敗（recall 未達 .21 或 precision 掉/action guardrail 退）；停止 switch 微調，保留 v56a_e2 作最佳候選，下一段改 team preview/team-selection 或結構性 policy 改進。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.29`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`1b261fe`
 
 ---
 
