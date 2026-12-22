@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜P1 targeted bo3 OTS crawl（294 accepted/4,188 rows）＋v55a 預註冊
+
+- **P0**：v53a e0 額外 manifests 7777 536-488-0、8888 506-518-0；4 manifests 合計 2099-1997-0=.5125 CI .4971.. .5277（OTS .5146/CTS .5103）；點估計正向但 CI 跨 0.5；保留 v53a target-candidate 特徵架構作 base，official 仍 v49a_e2。
+- **P1 crawl**：201 個 bo3 高層級玩家/新 ladder 用戶 targeted crawl（`--max-pages-per-user 1 --max-replays 300 --min-rating 1200`）；下載 300 showteam replays（max-replays 300 用盡，50 users processed），再加上 unseen high 共 309 candidates（308 bo3+1 main；rating metadata：unknown 282、1200-1299 18、1300-1329 1、1330-1499 7、>=1500 1）。Build accepted 294 replays / 4,188 rows 全 OTS，`bc_v2_ots_train_v55_aux_sp.npz` sha `f5504fa3...`；與 v47/所有 holdout 交集 0。
+- **v55 資料**：`bc_v2_real_v55_aux_sp.npz` rows 55,040/replays 3,420；`bc_v2_synth_v55_ots.npz` rows 80,984/replays 10,370（cts 55,836/ots 25,148）sha `fed089657c26...`；舊 v47 split 保留，新 294 split 265 train/29 val。stage `kaggle_v55_code` / `kaggle_v55_data` / `kaggle_v55` / `kaggle_export_v55`。
+- **v55a 單軸預註冊**：同 v53a 架構/配方（`--target-cand-features`，無 `--target-mech-weight`；v41_best init+ref、seed52、3 epochs、全部 flags 不變），唯一改動為資料 v55（v47 + 294 高層級 bo3 OTS）。Gate 同 §7.21：2×1,024 manifests vs v49a_e2 CI低>0.5、tactic matrix ≥20/16、holdout_v2/CTS v4/OTS v4/v5_fresh/template non-regress、audit clean；rare diagnostic。未達維持 v49a_e2。
+- **檔案**：`docs/DIAGNOSTICS.md §7.21`、local staging/kernel scripts；待 code-reviewer preflight PASS 後上傳並訓練。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜P0 確認 v53a target 特徵底座＋P1 高 rating OTS targeted crawl 啟動
 
 - **P0（v53a e0 vs official v49a_e2 額外 manifests）**：新增 seeds 7777=536-488-0、8888=506-518-0；併原 4242=531-493-0、9001=526-498-0，共 4 個固定 2×1,024 manifests：**2099-1997-0 = .5125（CI .4971.. .5277）**；OTS 1054-994 = .5146（CI .4930.. .5362）、CTS 1045-1003 = .5103（CI .4886.. .5318）；archetype：balance .550/.556、rain .375/.289、sand .611/.569、snow .475/.487、sun .521/.229、trick_room .428/.459；audit step_fail/retry=0、friendly_fire_dmg=40（4 manifests）。點估計穩定偏正但 CI 仍跨 0.5（未達單獨升版 gate），**保留 v53a target-candidate 特徵作為後續 v55 base 架構，official 仍 v49a_e2**。
