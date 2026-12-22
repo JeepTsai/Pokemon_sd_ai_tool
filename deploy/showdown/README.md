@@ -1,6 +1,6 @@
 # deploy/showdown — Pokémon Showdown WebSocket 天梯客戶端
 
-以 C 模擬器鏡像 + ONNX 策略（v34/bc_v34.onnx＝SP-aware PPO r3 iter50，obs_blend W=1.0）直接打 Showdown
+以 C 模擬器鏡像 + ONNX 策略（v41/v41.onnx＝SP-aware PPO r3 iter50，obs_blend W=1.0）直接打 Showdown
 Reg M-D（`gen9championsvgc2026regmd`）天梯，並把每場完整協定 log 與決策 append
 成 JSONL（可直接餵 `data/scripts/parse_replay.py` / `build_bc_dataset.py`）。
 
@@ -54,7 +54,7 @@ Reg M-D（`gen9championsvgc2026regmd`）天梯，並把每場完整協定 log �
 $env:PS_USERNAME = "YourShowdownName"
 $env:PS_PASSWORD = "..."
 python deploy/showdown/play.py `
-  --onnx "C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_ppo3\bc_v34.onnx" `
+  --onnx "C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_v41\v41.onnx" `
   --format gen9championsvgc2026regmd `
   --pool data/static/meta_teams_ots.json --team-index 0 `
   --games 1 --mega-mode prior `
@@ -74,7 +74,7 @@ python deploy/showdown/play.py `
   寫入同一檔），完全避免跨場房間狀態；`deploy/showdown/README.md` 範例：
   ```powershell
   for ($i=1; $i -le 10; $i++) {
-    python deploy/showdown/play.py --onnx "...\bc_v34.onnx" `
+    python deploy/showdown/play.py --onnx "...\v41.onnx" `
       --team-index 62 --games 1 --mega-mode prior `
       --out data/raw/showdown_live/live_v34_team62.jsonl
     Start-Sleep -Seconds 3

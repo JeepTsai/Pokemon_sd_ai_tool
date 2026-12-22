@@ -11,7 +11,7 @@ rating，不需等待真人思考，直接統計：
 
 用法：
   python data/scripts/audit_human_replays.py \
-    --onnx C:/Users/.../bc_v34.onnx \
+    --onnx C:/Users/.../v41.onnx \
     --min-rating 1500 \
     --out C:/Users/.../Temp/opencode/human_audit.md
 """
@@ -42,7 +42,7 @@ from policy import (  # noqa: E402
 
 DEFAULT_ONNX = os.path.join(
     os.environ.get("TEMP", r"C:\Users\jepk0\AppData\Local\Temp"),
-    "opencode", "kaggle_export", "output_ppo3", "bc_v34.onnx")
+    "opencode", "kaggle_export", "output_v41", "v41.onnx")
 DEFAULT_NPZ = os.path.join(REPO, "data", "datasets",
                            "bc_v1_mixed_aux_sp.npz")
 DEFAULT_INDEX = os.path.join(REPO, "data", "raw", "replay_index.sqlite")
@@ -201,6 +201,10 @@ def main(argv=None):
         outs = sess.run(None, feeds)
         act = outs[0]
         tgt = outs[1]
+        if tgt.ndim == 4:
+            mv = np.clip(ams[sl], 0, 3)
+            gidx = mv.reshape(m, 2, 1, 1).repeat(4, axis=3)
+            tgt = np.take_along_axis(tgt, gidx, axis=2).squeeze(2)
         pred[s:s + m] = np.where(
             legal[s:s + m], act, -1e9).argmax(-1)
         tgt_all[s:s + m] = tgt

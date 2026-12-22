@@ -92,7 +92,7 @@ def main(argv=None):
     for path in args.onnx:
         sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
         pred = np.zeros((N, 2), dtype=np.int64)
-        tgt = np.zeros((N, 2, 4), dtype=np.float32)
+        tgt = None
         for s in range(0, N, 1024):
             sl = slice(s, min(N, s + 1024))
             feeds = {"ids": ids[sl], "floats": floats[sl],
@@ -100,6 +100,9 @@ def main(argv=None):
             outs = sess.run(None, feeds)
             act = outs[0]
             pred[sl] = np.where(legal[sl], act, -1e9).argmax(-1)
+            if tgt is None:
+                tshape = (N,) + tuple(outs[1].shape[1:])
+                tgt = np.zeros(tshape, dtype=np.float32)
             tgt[sl] = outs[1]
         ok = np.zeros(N, dtype=np.float64)
         tot = 0
@@ -117,7 +120,10 @@ def main(argv=None):
         dmg_cnt = 0
         for i, sl, dmg, rel, ams_i in rare:
             a_ok = int(pred[i, sl] == int(ams_i))
-            t_ok = int(np.argmax(tgt[i, sl]) == rel)
+            tv = tgt[i, sl]
+            if tv.ndim == 2:
+                tv = tv[int(ams_i)]
+            t_ok = int(np.argmax(tv) == rel)
             rare_act += a_ok
             rare_tgt += t_ok
             if dmg:

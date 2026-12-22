@@ -26,7 +26,7 @@ REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
 DEFAULT_INDEX = os.path.join(REPO, "data", "raw", "replay_index.sqlite")
 DEFAULT_ONNX = os.path.join(
     os.environ.get("TEMP", r"C:\Users\jepk0\AppData\Local\Temp"),
-    "opencode", "kaggle_export", "output_ppo3", "bc_v34.onnx")
+    "opencode", "kaggle_export", "output_v41", "v41.onnx")
 
 
 def main(argv=None):

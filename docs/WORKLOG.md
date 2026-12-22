@@ -5,6 +5,32 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v41 升正式 checkpoint（v37–v42 synthetic tactic / move-conditioned target head）
+
+- 新增合成戰術資料管線：
+  - `data/scripts/gen_tactic_dataset.py`：13 類通用 scenario 模板（ally trigger abilities/WP、Earthquake ally immune/犧牲、Last Respects、Wide/Quick Guard、Follow Me、Helping Hand、Trick Room、Tailwind、Protect、threatened switch、Fake Out），隨機 species/moves/opponents/slots，輸出 `bc_npz_v1` 相容資料（含 sample_weight、OTS/CTS）。
+  - `data/scripts/merge_bc_datasets.py`：合併真實 BC 與合成資料（重排 replay_idx、補 sample_weight）。
+  - `data/scripts/eval_synthetic_templates.py`：逐模板 teacher-forced action/target 指標。
+  - `deploy/eval/eval_cross_team.py`：多隊 OTS/CTS C-sim cross-team_eval（per-team/per-archetype winrate + decision audit）。
+  - `training/bc/train_bc.py`：新增 `--move-target-head`（target logits [B,2,4move,4target] = base + move-conditioned residual，舊 checkpoint 可 partial load）與 `KIND_TARGET_ONLY=3` target-only 訓練列；`policy.py` 相容舊 [2,4] 與新 [2,4,4] target 輸出。
+- v37（synth v37 6800 rows，alli-target x12 oversample）：fresh acc all 0.6047；但 target head 在 ally-trigger 狀態全面偏向 ally，造成 Moonblast→ally 等 friendly fire（tactic OTS 11/24）；不升。
+- v38（ally-heavy synth，ally_trigger 3000 variants，target bias 惡化）：fresh 0.6040；tactic 9/24，多個 damaging move 打隊友；rollback/不採用。
+- v39/v40（move-conditioned target head + 減少 ally target 比例）：仍因合成資料同狀態缺少 negative target 信號，target logits 幾乎與 move 無關且偏 ally；v40 fresh 0.6062、CTS 0.6082，但 tactic 9/24 且 friendly fire；不升。
+- v41（`bc_v2_synth_v41.npz`：real 44,780 + synth 21,792，加入 **target-only negative rows** 同狀態非 trigger move → foe；target 2972 有效列中 ally 1674/foe 1400；init v36、4 epochs、lr 4e-5、KL 0.1、target_weight 0.8、move-target-head、seed 46）：
+  - fresh unseen human replay（120 場 rating>=1500、1,722 samples）：all **0.6036** / OTS **0.4865**（12/26）/ CTS **0.6052**（v34 0.5798/0.4595/0.5814；v35 0.6051/0.5405/0.6059；v36 0.6021/0.4324/0.6045）。
+  - rare_tactic_eval（real bc_v2 225 rare slots/80 dmg）：action_acc 0.5417、rare_action 0.4711、rare_target 0.2222、dmg_target 0.0625（v34 0.5091/0.3867/0.0044/0.0000；v36 0.5367/0.5378/0.5200/0.2750）。
+  - tactic_matrix OTS **11/24 (45.8%)**（v34 9/24、v35 10/24、v36 10/24）；CTS 10/24（v34 11、v35 7、v36 9）；field_tempo 3/3、fake_out 3/3、ally_sacrifice 2/2、opponent_prediction 1/2、ally_trigger 1/7、protect_switch 0/4。
+  - cross_team_eval（8 teams × OTS+CTS × side-swap × 2 seeds = 128 games）v41 vs v34：**65-63 (wr 0.508)**；vs v36：**69-59 (wr 0.539)**；audit friendly_fire_dmg=0、step_fail/retry=0、ally_target 0/1。
+  - client/shown client tests 17 OK。
+- v42（`bc_v2_rare_synth_v41.npz` = rare oversampled real + synth v41；init v41、3 epochs、target_weight 1.0）：rare recall 大幅回升 action 0.56 / target 0.6444 / dmg 0.30、fresh all 0.6025；但 tactic OTS 仍 11/24、penalty=3 時有 friendly fire，penalty=5 時乾淨但 cross-team vs v34 57-71 (44.5%)、vs v41 67-61 (52.3%)；**不升 v42**，保留為 rare-recall 候選。
+- 新增一般化 target 計分：`policy.ally_damage_penalty`（預設 5.0；對 ally target 減去 penalty×obs damage score；不是 whitelist/禁打隊友，可讓小傷害 WP/Justified 類操作由 target head 勝出；用來防止 target head 誤差造成 friendly fire）。
+- 已將 **v41 升為現任正式 checkpoint**（路徑 `output_v41\v41.onnx`；更新 `deploy/showdown/README.md`、`play.py` docstring、audit scripts 預設 ONNX；v34/v35/v36/v37–v42 ONNX 保留於 temp）。未升 v42；v34 舊 checkpoint 保留不前刪。
+- 已知待辦：tactic matrix ally_trigger 仍 1/7、protect_switch 0/4；Parting Shot 等 status move 在 synthetic-like 狀態仍可能選 ally（無傷害但 suboptimal）；罕見 target raw recall v41 低於 v36、v42 較好但 cross-team 較差；下一步需更大/更真實的 negative target 與 protect/switch 策略資料，並實際 live smoke 驗證 client_health。
+- **變更檔案**：`training/bc/train_bc.py`、`deploy/inference/policy.py`、`deploy/eval/eval_cross_team.py`、`deploy/showdown/play.py`、`deploy/showdown/README.md`、`data/scripts/{gen_tactic_dataset,merge_bc_datasets,eval_synthetic_templates,rare_tactic_eval,audit_human_replays,audit_recent_replays,audit_replays,tactic_matrix}.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜6h replay audit automation 恢復＋補跑 06:21 漏掉的一輪
 
 - 事件：`high-elo-replay-audit-subagent-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`）於 06:21 執行失敗（"The creating session's location is no longer in its project"）被暫停；已用 automation resume 重新啟用，下次 12:21（每 6 小時，到期 12/29）。

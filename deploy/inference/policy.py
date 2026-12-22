@@ -737,6 +737,14 @@ def select_mega_slots(policy, sim, st, side, classes, eligible_slots,
     return {int(cands[0]["slot"]): 1}
 
 
+def target_logits_for_move(tgt_logits, slot, move_slot):
+    """Support both legacy [2,4] and move-conditioned [2,4move,4] outputs."""
+    t = tgt_logits[int(slot)]
+    if getattr(t, "ndim", 1) == 2:
+        return t[int(move_slot)]
+    return t
+
+
 def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
                               rng, ids, floats):
     """If both active slots chose Fake Out on the same foe, retarget slot 1
@@ -767,7 +775,9 @@ def resolve_fakeout_collision(policy, sim, st, side, acts, tgt_logits,
     # Ghost is immune to Fake Out (Normal): don't retarget into an immune foe.
     if obs_type_eff(ids, side, 1 - side, other, 0) == 0.0:
         return
-    mod = np.array(tgt_logits[1], dtype=np.float64, copy=True)
+    mod = np.array(target_logits_for_move(
+        tgt_logits, 1, int(acts[1]["move_slot"])),
+        dtype=np.float64, copy=True)
     mod[2 + int(t0[1])] -= 100.0
     ts, tsl = policy._pick_target(
         sim, st, side, 1, int(acts[1]["move_slot"]), int(m1), mod,
@@ -784,7 +794,8 @@ class OnnxPolicy:
                  damage_weight=1.0, switch_bias=0.0, greedy=True,
                  joint_search=False, joint_top_k=2, joint_chance=1,
                  joint_prior_weight=0.0, mega_mode="off",
-                 mega_threshold=-2.0, mega_prob_threshold=0.5):
+                 mega_threshold=-2.0, mega_prob_threshold=0.5,
+                 ally_damage_penalty=5.0):
         import onnxruntime as ort
         if isinstance(onnx_paths, str):
             onnx_paths = [onnx_paths]
@@ -807,6 +818,7 @@ class OnnxPolicy:
         self.mega_mode = mega_mode
         self.mega_threshold = float(mega_threshold)
         self.mega_prob_threshold = float(mega_prob_threshold)
+        self.ally_damage_penalty = float(ally_damage_penalty)
         self.move_targets = load_move_targets()
 
     def _pick_target(self, sim, st, side, slot, move_slot, move_id,
@@ -873,10 +885,14 @@ class OnnxPolicy:
                                  + 2.0 * threat + ko_bonus + 0.35 * ds)
                     scored.append((score, rel, ts, tslot))
                 elif ts == side:
-                    # Ally target: never reward damage dealt to ally; rely on
-                    # the learned target head (small prior against accidental
-                    # friendly fire), so any beneficial tactic can emerge.
-                    scored.append((float(target_logits[rel]) - 0.25,
+                    # Ally target: never reward damage dealt to ally. Apply a
+                    # general damage-proportional penalty (not a ban) so a
+                    # small intentional hit (WP / Justified / sacrifice) can
+                    # still win when the learned target head favors the ally.
+                    ally_dmg = float(ds) if ds is not None else 0.0
+                    ally_pen = float(getattr(self, "ally_damage_penalty", 0.0))
+                    scored.append((float(target_logits[rel]) - 0.25
+                                   - ally_pen * ally_dmg,
                                    rel, ts, tslot))
                 else:
                     scored.append((float(target_logits[rel])
@@ -1006,7 +1022,8 @@ class OnnxPolicy:
             act["move_slot"] = int(cls)
             mid = mon_move_id(st.mons[side][ti], int(cls))
             ts, tslot = self._pick_target(
-                sim, st, side, slot, int(cls), mid, tgt_logits[slot],
+                sim, st, side, slot, int(cls), mid,
+                target_logits_for_move(tgt_logits, slot, int(cls)),
                 rng, ids, floats)
             act["target_side"] = ts
             act["target_slot"] = tslot

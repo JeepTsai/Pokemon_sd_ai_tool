@@ -86,6 +86,7 @@ NUM_MONS = 2 * TEAM_SIZE
 
 # JointAction.kind（sim/include/api.h）
 KIND_NONE, KIND_MOVE, KIND_SWITCH = 0, 1, 2
+KIND_TARGET_ONLY = 3  # target-head-only row (action loss masked)
 NUM_MOVE_SLOTS = 4
 NUM_TEAM_SLOTS = 6
 NUM_ACTION_CLASSES = NUM_MOVE_SLOTS + NUM_TEAM_SLOTS   # 10
@@ -155,6 +156,7 @@ class ModelConfig:
     factorized_head: bool = False
     switch_features: bool = False
     mega_action_head: bool = False
+    move_target_head: bool = False
 
 
 # 換人候選特徵維度（_switch_candidate_features 產出）
@@ -329,6 +331,18 @@ class EntityTransformerPolicy(nn.Module):
             nn.GELU(),
             nn.Linear(cfg.d_model, NUM_ACTION_CLASSES + NUM_TARGETS + 2),
         )
+        if cfg.move_target_head:
+            if not cfg.pointer_head:
+                raise ValueError("--move-target-head requires --pointer-head")
+            self.move_target_head = nn.Sequential(
+                nn.Linear(cfg.d_model + 32, 64),
+                nn.GELU(),
+                nn.Linear(64, NUM_TARGETS),
+            )
+            nn.init.zeros_(self.move_target_head[2].weight)
+            nn.init.zeros_(self.move_target_head[2].bias)
+        else:
+            self.move_target_head = None
         # 候選打分 pointer head：招式槽由「實際 move ID embedding」打分、
         # 換人槽由 ally 6 隻 mon entity token 打分；消除 OTS/CTS 間招式槽
         # 順序/截斷造成的 slot 位置偏誤。
@@ -575,6 +589,7 @@ class EntityTransformerPolicy(nn.Module):
         slot_out = tokens[:, NUM_MONS + 1:, :]          # [B,2,D]
         head = self.slot_head(slot_out)
         mega_action_logits = None
+        move_key_for_target = None
         if self.move_cand_emb is not None:
             # ally 6 隻的 active_pos（ids 欄位 12）與招式 ID（5..8）
             ally_ids = mon_ids[:, :TEAM_SIZE, :]
@@ -696,6 +711,7 @@ class EntityTransformerPolicy(nn.Module):
                     torch.cat([m_emb, feat], dim=-1))   # [B,2,4,32]
             else:
                 m_key = self.move_cand_key(m_emb)       # [B,2,4,32]
+            move_key_for_target = m_key
             q = self.action_query(slot_out)             # [B,2,32]
             scale = 32.0 ** 0.5
             move_logits = (q.unsqueeze(2) * m_key).sum(dim=-1) / scale
@@ -741,6 +757,15 @@ class EntityTransformerPolicy(nn.Module):
             gate_logit = None
         off = NUM_ACTION_CLASSES
         target_logits = head[..., off:off + NUM_TARGETS]
+        if self.move_target_head is not None:
+            if move_key_for_target is None:
+                raise ValueError("move_target_head requires pointer move keys")
+            ctx = torch.cat([
+                slot_out.unsqueeze(2).expand(-1, -1, NUM_MOVE_SLOTS, -1),
+                move_key_for_target,
+            ], dim=-1)
+            resid = self.move_target_head(ctx)          # [B,2,4move,4tgt]
+            target_logits = target_logits.unsqueeze(2) + resid
         mega_logit = head[..., off + NUM_TARGETS]
         tera_logit = head[..., off + NUM_TARGETS + 1]
         value_logit = self.value_head(tokens[:, NUM_MONS, :]).squeeze(-1)
@@ -791,6 +816,7 @@ def compute_loss_and_stats(
     sw_slot = sw_b.unsqueeze(1)                       # [B,1]
     is_move = kind == KIND_MOVE
     is_switch = kind == KIND_SWITCH
+    is_target_only = kind == KIND_TARGET_ONLY
     has_action = is_move | is_switch
 
     move_slot = batch["action_move_slot"].long()
@@ -845,14 +871,19 @@ def compute_loss_and_stats(
     # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
     tgt_side = batch["action_target_side"].long()
     tgt_slot = batch["action_target_slot"].long()
-    tgt_valid = (slot_valid & is_move
-                 & (tgt_side >= 0) & (tgt_side < 2)
-                 & (tgt_slot >= 0) & (tgt_slot < 2))
+    tgt_valid = ((slot_valid & is_move) | is_target_only) \
+        & (tgt_side >= 0) & (tgt_side < 2) \
+        & (tgt_slot >= 0) & (tgt_slot < 2)
     tgt_label = tgt_side * 2 + tgt_slot
     tgt_label = torch.where(tgt_valid, tgt_label,
                             torch.full_like(tgt_label, INVALID_LABEL))
+    tgt_out = out["target"]
+    if tgt_out.dim() == 4:
+        sel_m = move_slot.clamp(0, NUM_MOVE_SLOTS - 1).view(
+            b_, 2, 1, 1).expand(b_, 2, 1, NUM_TARGETS)
+        tgt_out = torch.gather(tgt_out, 2, sel_m).squeeze(2)
     tgt_ce_el = F.cross_entropy(
-        out["target"].reshape(-1, NUM_TARGETS),
+        tgt_out.reshape(-1, NUM_TARGETS),
         tgt_label.reshape(-1),
         ignore_index=INVALID_LABEL,
         label_smoothing=tcfg.label_smoothing,
@@ -1013,7 +1044,13 @@ def compute_loss_and_stats(
         sw_true = is_switch & slot_valid
         sw_pred = (pred_action >= NUM_MOVE_SLOTS) & slot_valid
         sw_tp = (sw_true & sw_pred).sum()
-        target_correct = ((out["target"].argmax(dim=-1) == tgt_label)
+        tgt_pred_src = out["target"]
+        if tgt_pred_src.dim() == 4:
+            sel_m2 = move_slot.clamp(0, NUM_MOVE_SLOTS - 1).view(
+                b_, 2, 1, 1).expand(b_, 2, 1, NUM_TARGETS)
+            tgt_pred_src = torch.gather(
+                tgt_pred_src, 2, sel_m2).squeeze(2)
+        target_correct = ((tgt_pred_src.argmax(dim=-1) == tgt_label)
                           & tgt_valid).sum()
         value_correct = ((out["value"] > 0).long() == win.long())
         value_correct = (value_correct & win_valid).sum()
@@ -1712,7 +1749,8 @@ def train(args: argparse.Namespace) -> int:
         aux_move_head=args.aux_move_head,
         factorized_head=args.factorized_head,
         switch_features=args.switch_features,
-        mega_action_head=args.mega_action_head)
+        mega_action_head=args.mega_action_head,
+        move_target_head=args.move_target_head)
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
@@ -1735,15 +1773,19 @@ def train(args: argparse.Namespace) -> int:
         _init_cfg_d = dataclasses.asdict(_init_mcfg)
         _diff_keys = {k for k in _cur_cfg_d
                       if _init_cfg_d.get(k) != _cur_cfg_d[k]}
-        if _diff_keys == {"mega_action_head"} and \
-                (not _init_mcfg.mega_action_head) and mcfg.mega_action_head:
+        if (_diff_keys
+                in ({"mega_action_head"}, {"move_target_head"},
+                    {"mega_action_head", "move_target_head"})
+                and (not _init_mcfg.mega_action_head or not mcfg.mega_action_head)
+                and (not _init_mcfg.move_target_head or not mcfg.move_target_head)):
             # 允許從舊 checkpoint（無 action-conditioned mega head）初始化：
             # 共用權重載入，新 mega_action_query/bias 隨機初始化
             _res = model.load_state_dict(_init_ck["model"], strict=False)
             _bad_missing = [
                 k for k in _res.missing_keys
                 if not k.startswith(("mega_action_query.",
-                                     "mega_action_bias"))]
+                                     "mega_action_bias",
+                                     "move_target_head."))]
             if _res.unexpected_keys or _bad_missing:
                 raise ValueError(
                     "init_from partial load 失敗："
@@ -1767,7 +1809,7 @@ def train(args: argparse.Namespace) -> int:
         _ref_mcfg = ModelConfig(**_ref_ck["model_config"])
         _ref_d = dataclasses.asdict(_ref_mcfg)
         _diff_ref = {k for k in _cur_cfg_d if _ref_d.get(k) != _cur_cfg_d[k]}
-        if _diff_ref - {"mega_action_head"}:
+        if _diff_ref - {"mega_action_head", "move_target_head"}:
             raise ValueError(
                 "ref_ckpt model_config 與目前 args 不一致："
                 f"diff={_diff_ref}")
@@ -2184,6 +2226,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     default=False,
                     help="pointer head 換人候選加入 23 維靜態/場況特徵"
                          "（HP/板凳/能力值/對敵速度差/最佳攻擊威力/防禦面）")
+    ap.add_argument("--move-target-head", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="action-conditioned target head: target logits "
+                         "[B,2,4move,4target] = base + move-conditioned "
+                         "residual; requires --pointer-head")
     ap.add_argument("--mega-action-head", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="action-conditioned Mega head：輸出 [B,2,4] 每招式槽"

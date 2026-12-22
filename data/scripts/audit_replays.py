@@ -18,7 +18,7 @@ each decision state with mirror + C simulator, runs the current ONNX policy
 Usage:
   python data/scripts/audit_replays.py \
     --input data/raw/showdown_live/live_v34fix_team382fakeout.jsonl \
-    --onnx C:/.../bc_v34.onnx \
+    --onnx C:/.../v41.onnx \
     --team-json data/static/custom_teams/team382_raichu_fakeout.json \
     --out C:/Users/.../Temp/opencode/replay_audit.md
 """
@@ -58,7 +58,7 @@ from team import (  # noqa: E402
 
 DEFAULT_ONNX = os.path.join(
     os.environ.get("TEMP", r"C:\Users\jepk0\AppData\Local\Temp"),
-    "opencode", "kaggle_export", "output_ppo3", "bc_v34.onnx")
+    "opencode", "kaggle_export", "output_v41", "v41.onnx")
 
 
 def parse_choice_parts(choice: str):
