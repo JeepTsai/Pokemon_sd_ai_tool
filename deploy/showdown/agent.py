@@ -162,19 +162,93 @@ def allowed_classes_from_request(request: dict, state, side: int, slot: int,
     return allowed, [moves[k] if k < 4 else 0 for k in range(4)]
 
 
+def _request_alive_active(request: dict) -> list:
+    """Return alive active side.pokemon entries (empty if side list absent)."""
+    side_pokemon = (request.get("side") or {}).get("pokemon") or []
+    out = []
+    for p in side_pokemon:
+        if not isinstance(p, dict) or not p.get("active"):
+            continue
+        cond = str(p.get("condition") or "").strip().lower()
+        if "fnt" in cond or cond.startswith("0/"):
+            continue
+        out.append(p)
+    return out
+
+
+def _filter_active_entries_for_alive(agent, entries: list, alive: list) -> list:
+    """When request.active still carries a fainted slot, keep alive entries."""
+    if not alive or len(entries) <= len(alive):
+        return entries
+    our_sets = getattr(agent, "our_sets", None) or []
+    def _moves_for(species_txt: str):
+        target = pr.to_id(species_txt or "")
+        if not target:
+            return None
+        for st in our_sets:
+            nm = pr.to_id(st.get("species") or st.get("name") or "")
+            if nm and (nm == target or nm in target or target in nm):
+                return {pr.to_id(x) for x in (st.get("moves") or [])}
+        return None
+    chosen = []
+    used = set()
+    for p in alive:
+        sp = p.get("species") or p.get("details") or p.get("ident") or ""
+        sm = _moves_for(sp)
+        found = None
+        if sm:
+            for i, act in enumerate(entries):
+                if i in used:
+                    continue
+                mids = {pr.to_id(m.get("id") or m.get("move") or "")
+                        for m in (act.get("moves") or [])
+                        if isinstance(m, dict)}
+                if mids and (mids <= sm or sm <= mids):
+                    found = i
+                    break
+        if found is None and len(chosen) < len(alive):
+            for i in range(len(entries)):
+                if i not in used:
+                    found = i
+                    break
+        if found is not None:
+            used.add(found)
+            chosen.append((found, entries[found]))
+    chosen.sort(key=lambda x: x[0])
+    return [e for _, e in chosen[:len(alive)]]
+
+
 def fallback_choice_from_request(agent, request: dict):
     """Mirror-fail safety fallback: pick strongest enabled damaging move from
-    the Showdown request JSON (do not send `default` -> random/first move)."""
+    the Showdown request JSON (do not send `default` -> random/first move).
+    Also caps the number of submitted choices to the number of unfainted
+    active Pokemon so a stale fainted slot never triggers Showdown
+    '[Invalid choice] ... more choices than unfainted Pokemon'."""
     names = agent.names
     moves_tbl, _chart = load_obs_tables()
     active = request.get("active") or []
-    parts = []
-    for slot in range(2):
-        act = active[slot] if slot < len(active) else None
+    entries = []
+    for slot in range(min(2, len(active))):
+        act = active[slot]
         if (not isinstance(act, dict) or act.get("commanding")
                 or act.get("reviving")):
-            parts.append("pass")
             continue
+        if not (act.get("moves") or []):
+            continue
+        entries.append(act)
+    side_pokemon = (request.get("side") or {}).get("pokemon") or []
+    alive = _request_alive_active(request)
+    if side_pokemon:
+        n_alive = len(alive)
+        if n_alive <= 0:
+            return "pass"
+        entries = _filter_active_entries_for_alive(agent, entries, alive)
+        entries = entries[:n_alive]
+        n_slots = n_alive
+    else:
+        n_slots = len(entries)
+    parts = []
+    for act in entries:
         best = None
         first_status = None
         for mv in act.get("moves") or []:
@@ -194,7 +268,6 @@ def fallback_choice_from_request(agent, request: dict):
             _mt, cat, bp, _acc = info
             if cat == 2 or bp <= 0:
                 continue
-            # modest STAB preference
             score = float(bp)
             cand = (score, mid_txt, tgt)
             if best is None or cand[0] > best[0]:
@@ -210,6 +283,13 @@ def fallback_choice_from_request(agent, request: dict):
             parts.append(f"move {mid_txt} 1")
         else:
             parts.append(f"move {mid_txt}")
+    if not parts:
+        return "pass"
+    # Preserve one comma-separated choice per alive active slot when two
+    # actives are alive.  With one alive active, return a single choice only
+    # (a trailing ", pass" can be counted as an extra choice by Showdown).
+    if n_slots >= 2 and len(parts) == 1:
+        parts.append("pass")
     return ", ".join(parts)
 
 

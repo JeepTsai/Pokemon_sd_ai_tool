@@ -467,6 +467,34 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertIn("hypervoice", ch)
         self.assertIn("dracometeor 1", ch)
 
+    def test_fallback_single_alive_ignores_fainted_slot(self):
+        agent = self._agent(FakePolicy(), team_order=None)
+        req = {
+            "active": [
+                {"moves": [
+                    {"move": "Leaf Storm", "id": "leafstorm", "pp": 5,
+                     "target": "normal"},
+                    {"move": "Protect", "id": "protect", "pp": 10},
+                ]},
+                {"moves": [
+                    {"move": "Heat Wave", "id": "heatwave", "pp": 10,
+                     "target": "allAdjacentFoes"},
+                ]},
+            ],
+            "side": {"id": "p2", "pokemon": [
+                {"ident": "p2: Venusaur", "details": "Venusaur, L50",
+                 "condition": "46/100", "active": True},
+                {"ident": "p2: Heatran", "details": "Heatran, L50",
+                 "condition": "0 fnt", "active": True},
+            ]},
+        }
+        ch = fallback_choice_from_request(agent, req)
+        self.assertEqual(ch, "move leafstorm 1")
+        req2 = dict(req)
+        req2["active"] = [req["active"][0]]
+        self.assertEqual(fallback_choice_from_request(agent, req2),
+                         "move leafstorm 1")
+
     def test_single_mega_suffix_never_duplicated(self):
         mir = build_mirror_state(self.sim, self.tables, "test-mega-cap-1",
                                  self._base_lines())

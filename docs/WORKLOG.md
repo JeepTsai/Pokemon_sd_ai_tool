@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正 mirror-fail fallback 送超過未倒 active 數量；v44 候選啟動
+
+- Live audit 找到真 client bug：game `2732608746`（live_v41_multiteam，p2）mirror 在 turn8 duplicate action same slot (Order Up) 失敗後，`fallback_choice_from_request` 仍讀取 request.active 的兩個槽位，於 turn12 我方只剩 1 隻未倒時送 `move leafstorm 1, move heatwave`，Showdown 回 `|error|[Invalid choice] Can't move: You sent more choices than unfainted Pokémon.`，client 再送 `default`（error_retry 1）。
+- 修正 `deploy/showdown/agent.py`：
+  - 新增 `_request_alive_active` / `_filter_active_entries_for_alive`：依 `request.side.pokemon` 的 `active` + `condition`（排除 `0 fnt`）數未倒 active，若 request.active 仍帶 fainted slot，用 `agent.our_sets` species/moves 匹配保留存活 active entry。
+  - `fallback_choice_from_request` 將 choice 數量上限設為未倒 active 數；只有 1 隻存活時只送單一 move choice（不送第二個 move/pass）；0 隻存活送 pass。
+  - `deploy/showdown/test_showdown_client.py` 新增 `test_fallback_single_alive_ignores_fainted_slot`；全套 **18 tests OK**。
+- `synth_v44` 生成完成：`gen_parting_shot_ally` 250 variants（Parting Shot 點隊友正樣本、無 forced-foe negative）；protect 600 variants weight 2.0、switch 500 variants weight 1.5、protect_stall_tr 150；25,442 synth rows；`bc_v2_synth_v44.npz` 70,222 rows（real 44,780 + synth 25,442）。已上傳 Kaggle 並啟動 v44 訓練（init v41、4 epochs、lr 3e-5、KL 0.1、seed 49）。
+- 背景：每小時 watcher / 6h audit 照常；v44 訓練中。
+- **變更檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜audit_replays 相容 move-conditioned target＋v41 live audit
 
 - 修正 `data/scripts/audit_replays.py`：使用 `target_logits_for_move` 相容 v39+ 的 `[2,4move,4target]` target logits（原本直接 `tgt_logits[slot]` 造成 TypeError）。
