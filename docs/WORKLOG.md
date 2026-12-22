@@ -16,7 +16,7 @@
   - 保留 `parting_shot_normal_foe`（正常打對手）與 `parting_shot_perish_ally`（滅歌特殊情況打隊友）。
 - 測試：v41 在此 scenario PASS（Fake Out→foe1）；v44 FAIL（Parting Shot→foe1 被擋）；下一步 v46 用修正後 synth 訓練。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`fa88ae5`（本批；backfill 於下一 commit）
 
 ---
 
