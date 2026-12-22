@@ -12,7 +12,7 @@
 - **Epoch e3 抽樣其他 guardrails**：holdout_v2 action .5871 fail (<.5940)、target .7548、val .6893、sw .1748 fail、protect .3292/status .3669 大退；CTS v4 action .5962 fail、target .7407、sw .1718 fail、protect/status 大退；OTS v4 action .4359 pass、target .7246、protect .1855 fail、status .2558、sw .1154 fail；OTS v5 action .4623 pass、target .7674、sw .1613 fail；template action .5125 pass、target .4542 pass；rare action .4103 fail/dmg target .0556 diagnostic；tactic matrix OTS 18/27 fail、CTS 16/27 pass。
 - **結論/下一步**：clean data＋長訓練改善 clean CTS action (+2.6pp)、template（.4795→.5125）、OTS v4/v5 action/target，但 switch recall/precision 仍低且 Protect/status 大幅退化；問題已非 schedule/閾值，需結構性診斷 OTS/CTS 配比/`ots_repeat2`/aux loss 與 switch-protect-status 的監督平衡，再預註冊新實驗；official 維持 v49a_e2、live 凍結。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.39`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`dc5e79b`
 
 ---
 
@@ -22,7 +22,7 @@
 - **唯一軸**：資料 `bc_v2_synth_v63_cleancts.npz`（sha `cf1b1bde…`）、v41 init/ref、seed52、batch128、dropout .2、wd .03、ots_repeat2、所有 v56 flags 不變；只改 `--epochs 8 --lr 4e-5 --warmup-steps 150 --kl-coef 0.10`。Kaggle `jeeptsai/pokemon-vgc-v64-bc`（v63-data、v60-code）；export `v64a_e0..7.onnx`。script 已備，待 reviewer PASS 後 push。
 - **Gate**：沿用 §7.36（4v4 primary 2×1,024 vs v49a_e2；holdout_v2/CTS v4/OTS v4-v5/tactic/template/rare/audit；clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45）；8 epochs 全跑 guardrails，全過才 primary；fail 即 reject、不 live。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.38`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`9c9f0dc`
 
 ---
 
@@ -34,7 +34,7 @@
 - **判定**：依 §7.36 gate reject，未跑 primary，official 維持 v49a_e2；v63 ONNX 不部署/live。正面：clean data 令 clean CTS action +1.6~2.1pp、target +11~14pp vs v49、OTS v4/v5 action/target 改善；但 3 epochs/1503 steps 對 clean 資料 underfit（train action .416）且 switch/protect/status/template 退。
 - **下一步**：v64a 單軸 = 同 clean data 改長 schedule（8 epochs/lr4e-5/warmup150/KL.10，v48/v62 style；其他 flags 不變），沿用 §7.36 門檻；需 pre-register + reviewer PASS 後上雲。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.37`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`6c148b4`
 
 ---
 
