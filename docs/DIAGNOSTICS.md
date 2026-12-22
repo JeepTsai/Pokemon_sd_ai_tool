@@ -351,3 +351,12 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - 注意：離線 `audit_replays.py` 對 live JSONL 的 action_diff 不能直接解讀（live log 未記錄 team-preview 選擇與完整我方 bring order，parser 重建狀態會偏；audit 只用來找 mirror/fallback 類 flags，不拿 action_diff 當 live 品質分數）。
   - **Idle-timeout root cause/fix**：舊 battle room 結束後延遲到達的 room lines 在 `cur_battle=None` 時被 `_handle_room_line` 誤認為新 battle（room_id 舊），造成新 battle 被忽略、240s idle timeout；`ShowdownClient` 新增 `finished_rooms`，`on_battle_end` 記錄完成的 room，`_handle_room_line` 忽略 finished room 的 late lines；新增 `test_finished_battle_room_not_reopened_by_late_lines`，`test_showdown_client.py` **21 tests OK**。
   - 下一步單軸方向：action policy 的主動換人/站位（switch supervision/weight 或 candidate features）需另案預註冊；team preview 與隊伍池強度需以固定 4v4 harness 分離測試，不再用 live 直接試錯。
+
+### 7.26 v57a 單軸預註冊：switch decision loss weight（2026-12-23）
+- **診斷假設**：v56a_e2 tactical live（修正 parity 後）45 個 model 決策中 0 次 voluntary switch、Protect 15 次；離線 holdout switch recall 仍 .184（OTS v4 .188），switch 樣本僅約 9–12%。前次 v43/v44 失敗的是 synthetic sample-weight 3.0（造成大量誤換）；本次只測 action loss 內建的 loss-level `--switch-weight`（乘在 switch label 的 CE，gate/aux/其他 loss 不變），預期溫和提高 switch 召回/決策而不硬改合法動作或 target。
+- **唯一軸**：沿用 v56a 全部 recipe（`bc_v2_synth_v47.npz`、seed52 split、v41_best init/ref、partial zero-init target_cand_head/action_dmg_head、`--target-cand-features --action-dmg-features`、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、ots_repeat2、所有 flags 不變），唯一改動 `--switch-weight 1.5`（default 1.0）；不新增程式碼/旗標邏輯，改 code-reviewer preflight 後上雲；3 個 epoch-end checkpoint 全匯出 ONNX。
+- **事前 gate（任一 epoch 全部通過才升版，否則維持 v49a_e2）**：
+  1. 4v4 live-aligned 2×1,024 manifests（seeds 4242/9001，`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`）vs official v49a_e2，合併 wr>0.5 且 Wilson CI 低界>0.5；6v6 legacy 2×1,024 同樣需 wr>0.5 且 CI 低界>0.5（與 v56 相同 strict dual gate，不退讓）。
+  2. Guardrails：tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940 / target≥.5734 / action OTS≥.3704；CTS v4 action≥.5981 / target≥.5846；OTS v4 action≥.4057、protect≥.192/status≥.225；OTS v5_fresh action≥.4397；template action≥.4795 / target≥.4011；rare diagnostic 不得退步（rare_action≥.4872、dmg/mech 列報告）；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe ≤2× baseline。
+  3. **Switch 專項（本軸假設）**：holdout_v2 switch recall ≥ .21（baseline .184）且 switch precision ≥ .45（避免 v43 式 over-switch）；若 switch recall 未明顯提升，即使其他指標持平亦視為本軸失敗並記錄。
+  4. 通過離線 gate 才進 live Top-500 分數線站穩驗證（§7.25），live 前必修 idle timeout/finished_rooms (已完成) 與 parity tests。

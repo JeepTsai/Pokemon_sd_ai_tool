@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v57a 單軸預註冊：switch loss weight 1.5
+
+- **診斷依據**：live tactical batch2 45 個 model decisions 中 0 voluntary switch、15 次 Protect；離線 holdout switch recall .184 / OTS v4 .188；switch 樣本約 9–12%。v43/v44 過度換人是 synthetic sample-weight 3.0，本次只測現有 action loss 內建 loss-level `--switch-weight`（乘在 switch-label CE，gate/aux 不變）。
+- **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX export 不變）＋ `--switch-weight 1.5`；不改資料/架構/推論；需 code-reviewer preflight。
+- **Gate**：4v4 live-aligned 與 legacy 6v6 各 2×1,024 manifests vs v49a_e2 均需 wr>0.5 & Wilson CI 低界>0.5；tactic matrix ≥20/16；holdout_v2 action≥.5940/target≥.5734/OTS action≥.3704、CTS v4 action≥.5981/target≥.5846、OTS v4 action≥.4057 protect≥.192 status≥.225、OTS v5≥.4397、template action≥.4795/target≥.4011、rare diagnostic 不退步、audit clean；switch 專項：holdout_v2 switch recall ≥.21 且 precision ≥.45；任一 epoch 全過才升版，否則維持 v49a_e2；通過才 live。
+- **檔案/紀錄**：`docs/DIAGNOSTICS.md §7.26`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜Live 敗因分析與 battle idle-timeout 修正（21 tests OK）
 
 - **Live 第二輪（tactical parity + recharge 修正）**：實際寫入 7 筆 1W–6L（team195 第 2 場 idle timeout 未寫入）；profile W49→51/L103→109（本輪 2W–6L）、`elo 1090.54→1071.91`、`rpr 1310.55→1300.23`；logs 無 `|error|`/Invalid/fallback，recharge 修正有效；但 0 voluntary switch（14 次 switch 全 force_switch）、Protect 15 次，敗因仍偏被動/不換位；official 維持 v49a_e2，停止 live。
