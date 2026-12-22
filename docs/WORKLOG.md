@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正：Parting Shot 點隊友是滅歌／pivot 合法戰術
+
+- 使用者回饋：Parting Shot 在滅歌體系很常點隊友；因此先前將 Parting Shot→ally 視為 status suboptimal 的判斷錯誤，不可當成 bug 或強制 negative target 改打對手。
+- 修正：
+  - `data/scripts/gen_tactic_dataset.py`：target-only negative rows 的 `_explicit_target_moves` 排除 Parting Shot，不再強制把它標成 foe target；保留所有合法 ally-target 選項給模型。
+  - `.okf/lessons-process.md` 追加修正條目（只增不刪歷史）。
+  - 重新產生 `synth_v43` 前確認排除 Parting Shot negative；v43 另外把 protect/switch 樣本加強（protect 800/switch 600 variants、weight 3.0、新增 protect_stall_tr 模板），待重訓候選。
+- 背景：v41 multiteam live smoke（4 teams ×2 games）進行中；watcher/6h audit 照常。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜v41 升正式 checkpoint（v37–v42 synthetic tactic / move-conditioned target head）
 
 - 新增合成戰術資料管線：

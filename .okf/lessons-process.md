@@ -230,3 +230,5 @@ are_tactic_eval.py \u7684\u771f\u5be6 replay rare-target recall v36 \u5df2\u5347
   - v41（synth v41 + target-only negative rows）tactic_matrix OTS 11/24，cross-team vs v34 50.8%、vs v36 53.9%，friendly_fire_dmg=0、step_fail/retry=0；升為現任 checkpoint。v42（加 rare oversample）rare raw target recall 0.6444 最好但 cross-team vs v34 44.5%，不升。
   - Synthetic templates 必須使用 Reg M-D mask 合法道具（Safety Goggles / Pixie Plate / Loaded Dice 在測資不合法）；scenario/tactic 統計與 test 只能當決策診斷，不能取代 multi-team cross_team_eval 與 fresh replay audit。
   - 待改：ally_trigger 仍 1/7、protect/switch 0/4；status move（如 Parting Shot）在 synthetic-like 狀態仍可能 target ally（需更多 status negative rows 或 move-target 訓練）。
+
+- **修正（2026-12-22 使用者回饋）：Parting Shot 點隊友不是 bug**：滅歌／pivot 體系常把 Parting Shot 點在隊友身上（合法戰術）。不得把「Parting Shot→ally」當成 suboptimal 或 negative target 強制改成 foe；synthetic target-only negative 生成器已排除 Parting Shot。所有 ally-target 合法戰術（含 Parting Shot、WP、Justified、卡場擊殺等）仍保持候選，交由狀態特徵／模型 target head 決定。

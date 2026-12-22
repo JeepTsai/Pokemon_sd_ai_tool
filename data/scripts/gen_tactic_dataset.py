@@ -850,6 +850,27 @@ def gen_double_fakeout():
     return our, opp, acts, None, 0.5, "double_fakeout"
 
 
+def gen_protect_stall_tr():
+    our_species = [SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+                   for _ in range(2)]
+    while our_species[0] == our_species[1]:
+        our_species[1] = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    active = [
+        _mk_mon(our_species[0], _random_moveset(required=[PROTECT_ID])),
+        _mk_mon(our_species[1], _random_moveset(required=[PROTECT_ID])),
+    ]
+    our = _fill_team(active, rng)
+    opp = _fill_opponents(rng, [None, None])
+    acts = [_pass(), _pass()]
+    acts[0] = _move_action(our, 0, PROTECT_ID)
+    acts[1] = _move_action(our, 1, PROTECT_ID)
+
+    def mutate(st):
+        st.field.trick_room_turns = 1
+
+    return our, opp, acts, mutate, 1.0, "protect_stall_tr"
+
+
 TEMPLATES = [
     ("ally_trigger", gen_ally_trigger),
     ("eq_spread", gen_eq_spread),
@@ -864,6 +885,7 @@ TEMPLATES = [
     ("threatened_switch", gen_threatened_switch),
     ("fakeout_target", gen_fakeout_target),
     ("double_fakeout", gen_double_fakeout),
+    ("protect_stall_tr", gen_protect_stall_tr),
 ]
 
 
@@ -912,6 +934,7 @@ def _build_target_only_rows(sim, our, opp, mutate, vidx, modes,
 
 def _explicit_target_moves(mon, exclude=None):
     out = []
+    parting_shot = tm.MV_ID.get("parting shot")
     for ms, mid in enumerate(mon["moves"]):
         mid = int(mid)
         if mid <= 0 or mid == exclude:
@@ -921,7 +944,9 @@ def _explicit_target_moves(mon, exclude=None):
             continue
         if info["target"] not in ("normal", "any"):
             continue
-        if info["cat"] == "status" or info["bp"] <= 0:
+        # Parting Shot on an ally is a legitimate Perish Song / pivot play;
+        # do not force it into foe-target negative rows.
+        if parting_shot is not None and mid == int(parting_shot):
             continue
         out.append((ms, mid))
     return out
@@ -941,6 +966,10 @@ def main(argv=None):
     ap.add_argument("--ally-target-every", type=int, default=1,
                     help="keep ally-target label on 1/N ally_trigger rows "
                          "(others still train action head, target masked)")
+    ap.add_argument("--protect-variants", type=int, default=0)
+    ap.add_argument("--switch-variants", type=int, default=0)
+    ap.add_argument("--protect-weight", type=float, default=1.0)
+    ap.add_argument("--switch-weight", type=float, default=1.0)
     args = ap.parse_args(argv)
     global rng
     rng = np.random.default_rng(args.seed)
@@ -962,11 +991,20 @@ def main(argv=None):
     per_template = {
         "ally_trigger": (args.ally_variants if args.ally_variants > 0
                          else args.n_per_template * 3),
-        "protect_low_hp": max(20, args.n_per_template * 4 // 5),
+        "protect_low_hp": (args.protect_variants if args.protect_variants > 0
+                           else max(20, args.n_per_template * 4 // 5)),
         "fakeout_target": max(20, args.n_per_template * 3 // 5),
         "double_fakeout": max(20, args.n_per_template * 3 // 5),
         "trick_room": max(20, args.n_per_template * 4 // 5),
         "tailwind": max(20, args.n_per_template * 4 // 5),
+        "threatened_switch": (args.switch_variants if args.switch_variants > 0
+                              else args.n_per_template),
+        "protect_stall_tr": max(40, args.n_per_template * 3 // 5),
+    }
+    tmpl_weight = {
+        "protect_low_hp": args.protect_weight,
+        "protect_stall_tr": args.protect_weight,
+        "threatened_switch": args.switch_weight,
     }
     for tname, fn in TEMPLATES:
         ok = 0
@@ -1014,6 +1052,7 @@ def main(argv=None):
                 rid = "syn_%s_%05d" % (tname, vidx)
                 row_w = (float(weight) * args.ally_weight
                          if tname == "ally_trigger" else float(weight))
+                row_w *= float(tmpl_weight.get(tname, 1.0))
                 for r in rrows:
                     r["replay_idx"] = len(replay_ids)
                     r["sample_weight"] = row_w
