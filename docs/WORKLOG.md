@@ -31,7 +31,7 @@
 - **產出**：`docs/DIAGNOSTICS.md`、原始 JSON/MD 於 temp `diag_*.json`、`cross_team_v47_vs_v41_1024*.json`；建議 v48 優先做 1-ply/top-k value rerank（保留全合法 target）＋通用 move-effectiveness/block 狀態特徵＋target/switch 檢討，不再做純資料重加權；promotion gate 改為兩個 1,024-game manifests + real-only/OTS/rare/client_health。
 - **驗證**：`eval_cross_team.py` 兩 manifest 實跑（1,024 games each）、`diag_model_errors.py` 三 holdout 與 `diag_tactic_logits.py` OTS/CTS 實跑；`py_compile` OK；`check_worklog.py` PASS。
 - **變更檔案**：`deploy/eval/eval_cross_team.py`、`data/scripts/diag_model_errors.py`、`data/scripts/diag_tactic_logits.py`、`docs/DIAGNOSTICS.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`a714b94`（本批；backfill 於下一 commit）
 
 ---
 
