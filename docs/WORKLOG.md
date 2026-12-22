@@ -27,7 +27,7 @@
 - 已將 **v41 升為現任正式 checkpoint**（路徑 `output_v41\v41.onnx`；更新 `deploy/showdown/README.md`、`play.py` docstring、audit scripts 預設 ONNX；v34/v35/v36/v37–v42 ONNX 保留於 temp）。未升 v42；v34 舊 checkpoint 保留不前刪。
 - 已知待辦：tactic matrix ally_trigger 仍 1/7、protect_switch 0/4；Parting Shot 等 status move 在 synthetic-like 狀態仍可能選 ally（無傷害但 suboptimal）；罕見 target raw recall v41 低於 v36、v42 較好但 cross-team 較差；下一步需更大/更真實的 negative target 與 protect/switch 策略資料，並實際 live smoke 驗證 client_health。
 - **變更檔案**：`training/bc/train_bc.py`、`deploy/inference/policy.py`、`deploy/eval/eval_cross_team.py`、`deploy/showdown/play.py`、`deploy/showdown/README.md`、`data/scripts/{gen_tactic_dataset,merge_bc_datasets,eval_synthetic_templates,rare_tactic_eval,audit_human_replays,audit_recent_replays,audit_replays,tactic_matrix}.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`a1fd205`（本批；backfill 於下一 commit）
 
 ---
 
