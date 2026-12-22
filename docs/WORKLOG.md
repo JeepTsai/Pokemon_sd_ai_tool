@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v61a 高 rating 未用 replay 資料擴充結果：多項 guardrail/switch 失敗，reject（維持 v49a_e2）
+
+- **訓練/匯出**：reviewer preflight PASS；Kaggle `pokemon-vgc-v61-bc` COMPLETE（106,314 train/10,794 val；train action .519/.522/.525、val .533/.536/.536、val_ots .406/.407/.407、val_cts .565/.568/.568、val sw_rec .182/.176/.180、best_val 2.8068）。ckpt e0/e1/e2 `d6fe3bbe…`/`cdc17e59…`/`3bf09818…`；ONNX e0 `f3aad9fc…`、e1 `bdf57d67…`、e2 `276f5586…`（export kernel COMPLETE）。
+- **凍結 holdout（raw head；v49 in parens）**：holdout_v2 action **.5949/.5984/.5987**（.5940）、OTS .395/.370/.383（≥.370）、target **.746/.752/.754**（.5734）、value **.731/.735/.736**（.7262）、**switch recall .171/.164/.164（<.21 FAIL）**、precision .576/.604/.604；CTS v4 action .5968/**.6040**/**.6031**（.5981）、target .733/.740/.740、switch recall .177/.165/.165（v49 .181）；OTS v4 action **.427/.427/.426**（.4057）、target .704/.716/.715、switch recall **.103/.107/.107**（v49 .188）、protect .176/.195/.189（e0/e2<.192）；OTS v5 action **.452/.460/.465**（.4397）、target .727/.756/.756。
+- **其他 guardrail**：tactic matrix **OTS 19/27（<20）、CTS 14/27（<16）**；template action **.434/.468/.465（<.4795）**、target .427/.443/.440；rare e0 rare_action .4615（<.4872），e1/e2 .4872。
+- **判定**：依事前規則多項 fail → **reject v61a、official 維持 v49a_e2**，未跑 primary 4v4；無新 checkpoint 升版。教訓：純高 rating main CTS 資料（25,318 CTS / 12 OTS rows）提升平均 action/target/value 與 CTS/OTS action，但讓 switch 預測更保守（recall 大降）且拖累 tactic/template/early protect；資料軸需混合/加權保留 OTS/tactic/switch 行為，不能把「更多高 rating CTS」當單向解。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.32`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v61a 單軸預註冊：未用高 rating 人類 replay 資料擴充（待 reviewer PASS 上雲）
 
 - **資料診斷/建置**：`replay_index.sqlite` 與全部既有 42 個 npz 比對，找出 **1,927 筆未進任何 train/holdout/diagnostic 的 raw replays**（1,310 >=1600、477 1500-1599；1797 main/130 bo3）。抽 raw jsonl 得 1,819 筆，`build_bc_dataset.py --obs-mode auto --infer-stat-points --hp-tolerance 100` accepted **1,769 replays / 25,330 rows（OTS 12 / CTS 25,318；rating 1301 >=1600、468 1500-1599；全 main ladder）**、skipped 50。與 real_v55 replay 交集 0、與 frozen holdouts 交集 0。
