@@ -156,6 +156,10 @@ def main(argv=None):
                     help="comma-separated modes: ots,cts")
     ap.add_argument("--no-tactical", action="store_true",
                     help="disable generic mechanism/tactical scoring")
+    ap.add_argument("--cand-tactical-weights", default=None,
+                    help="JSON tactical weight overrides for candidate")
+    ap.add_argument("--base-tactical-weights", default=None,
+                    help="JSON tactical weight overrides for baseline")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
     mode_list = [m.strip().lower() for m in args.modes.split(",") if m.strip()]
@@ -185,10 +189,16 @@ def main(argv=None):
         tables = None
     cfgs = [em.team_to_cfgs(t) for t in picked]
     archs = [_archetype(t) for t in picked]
+    tw_c = (json.loads(args.cand_tactical_weights)
+            if args.cand_tactical_weights else None)
+    tw_b = (json.loads(args.base_tactical_weights)
+            if args.base_tactical_weights else None)
     pol_c = OnnxPolicy(args.onnx, is_ots=True,
-                       tactical_scoring=not args.no_tactical)
+                       tactical_scoring=not args.no_tactical,
+                       tactical_weights=tw_c)
     pol_b = OnnxPolicy(args.baseline, is_ots=True,
-                       tactical_scoring=not args.no_tactical)
+                       tactical_scoring=not args.no_tactical,
+                       tactical_weights=tw_b)
     sim = Sim()
     audit = {"move": 0, "switch": 0, "none": 0, "protect": 0, "guard": 0,
              "fake_out": 0, "ally_target": 0, "friendly_fire_dmg": 0,

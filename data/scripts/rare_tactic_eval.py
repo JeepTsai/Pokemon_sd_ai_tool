@@ -106,6 +106,42 @@ def main(argv=None):
             weights={}, info=info)
         if float(b.get("benefit", 0.0)) > 0.0:
             mech_keys.append((i, int(sl), rel, int(ams_i)))
+    tac_info = {}
+    mt_map = load_move_targets()
+    for i, sl, dmg, rel, ams_i in rare:
+        ids_i = ids[i]
+        aoff = -1
+        for m in range(6):
+            if int(ids_i[m * 17 + 12]) == int(sl):
+                aoff = m * 17
+                break
+        if aoff < 0:
+            continue
+        mid_i = int(ids_i[aoff + 5 + int(ams_i)])
+        info = mech.move_info(mid_i)
+        if info is None:
+            continue
+        cls = mt_map.get(mid_i, "")
+        ally_only = cls in ("adjacentally", "adjacentallyorself")
+        foe_only = cls in ("adjacentfoe",)
+        persp_i = int(z["perspective"][i])
+        valid = []
+        for trel in range(4):
+            tside = persp_i if trel < 2 else 1 - persp_i
+            tslot = trel % 2
+            if ally_only and tside != persp_i:
+                continue
+            if foe_only and tside == persp_i:
+                continue
+            if tside == persp_i and tslot == sl \
+                    and cls != "adjacentallyorself":
+                continue
+            m_idx, _ = mech._active_idx_by_side(
+                ids_i, persp_i, tside, tslot)
+            if m_idx < 0 or float(floats[i, m_idx * 28]) <= 0.0:
+                continue
+            valid.append((trel, tside, tslot))
+        tac_info[(i, sl)] = (mid_i, valid, persp_i)
     # Build legal mask and labels
     legal = np.zeros((N, 2, 10), dtype=bool)
     for sl in range(2):
@@ -169,13 +205,49 @@ def main(argv=None):
                 tv = tv[int(ams_i)]
             mech_tgt += int(np.argmax(tv) == rel)
         nm = max(1, len(mech_keys))
+        tac_w = {
+            "action_weight": 3.0, "ally_cost": 1.0, "blocked_pen": 0.8,
+            "foe_trigger_pen": 0.5, "damage_weight": 1.0,
+            "trigger_target_bias": 2.0, "mega_trigger_enabled": 1.0,
+        }
+        tac_tgt = tac_mech = 0
+        for i, sl, dmg, rel, ams_i in rare:
+            tv = tgt[i, sl]
+            if tv.ndim == 2:
+                tv = tv[int(ams_i)]
+            mid_i, valid_i, persp_i = tac_info.get(
+                (i, sl), (None, [], 0))
+            if not valid_i:
+                continue
+            scored = mech.score_target_candidates(
+                valid_i, ids[i], floats[i], persp_i, persp_i, int(sl),
+                int(ams_i), mid_i, tv, tac_w,
+                info=mech.move_info(mid_i), damage_weight=1.0)
+            best_rel = max(scored, key=lambda x: x[0])[1]
+            tac_tgt += int(best_rel == rel)
+        for i, sl, rel, ams_i in mech_keys:
+            tv = tgt[i, sl]
+            if tv.ndim == 2:
+                tv = tv[int(ams_i)]
+            mid_i, valid_i, persp_i = tac_info.get(
+                (i, sl), (None, [], 0))
+            if not valid_i:
+                continue
+            scored = mech.score_target_candidates(
+                valid_i, ids[i], floats[i], persp_i, persp_i, int(sl),
+                int(ams_i), mid_i, tv, tac_w,
+                info=mech.move_info(mid_i), damage_weight=1.0)
+            best_rel = max(scored, key=lambda x: x[0])[1]
+            tac_mech += int(best_rel == rel)
         print("[rare] %s: action_acc=%.4f rare_action_recall=%.4f "
               "rare_target_recall=%.4f dmg_target_recall=%.4f "
               "mech_action_recall=%.4f mech_target_recall=%.4f "
+              "tactical_target_recall=%.4f tactical_mech_target_recall=%.4f "
               "(rare_n=%d dmg_n=%d mech_n=%d)" % (
                   os.path.basename(path), acc, rare_act / nr,
                   rare_tgt / nr, rare_tgt_dmg / max(1, dmg_cnt),
                   mech_act / nm, mech_tgt / nm,
+                  tac_tgt / nr, tac_mech / nm,
                   len(rare), dmg_cnt, len(mech_keys)))
 
 

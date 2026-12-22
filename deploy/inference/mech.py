@@ -109,7 +109,45 @@ def load_tables():
     ]
     A = {n: abl.get(n) for n in names}
     I = {n: itm.get(n) for n in item_names}
-    _TABLES = (moves, A, I)
+    # Static species + megaStone mapping for visible Mega ability/type
+    # potential (target ally with mega stone and side-Mega not yet used).
+    species = {}
+    with open(os.path.join(REPO, "data", "static", "species.csv"),
+              encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            nm = (r.get("name") or "").strip().lower()
+            if not nm:
+                continue
+            try:
+                sp = int(r.get("species_id") or 0)
+                forme = int(r.get("forme_id") or 0)
+            except ValueError:
+                continue
+            ab_raw = (r.get("abilities") or "").split("/")
+            abil = int(ab_raw[0]) if ab_raw and ab_raw[0] else 0
+            tps = [x for x in (r.get("types") or "").split("/") if x]
+            t0 = tidx.get(tps[0].strip().lower(), 20) if tps else 20
+            t1 = tidx.get(tps[1].strip().lower(), 20) if len(tps) > 1 else 20
+            species[nm] = (sp, forme, abil, t0, t1)
+    mega = {}
+    with open(os.path.join(REPO, "data", "static", "items.csv"),
+              encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            raw_ms = (r.get("megaStone") or "").strip()
+            if not raw_ms or raw_ms == "{}":
+                continue
+            try:
+                item_id = int(r.get("item_id") or 0)
+                ms = json.loads(raw_ms)
+            except Exception:
+                continue
+            for base_nm, mega_nm in ms.items():
+                b = species.get(str(base_nm).strip().lower())
+                m = species.get(str(mega_nm).strip().lower())
+                if b is None or m is None:
+                    continue
+                mega[(item_id, b[0], b[1])] = (m[1], m[2], m[3], m[4])
+    _TABLES = (moves, A, I, mega)
     return _TABLES
 
 
@@ -171,6 +209,28 @@ def blocked_target(ids, jidx, info, target_is_foe):
     if info["cat"] == 2 and abil == A.get("good as gold") and target_is_foe:
         return True
     return False
+
+
+def _mega_target_info(ids, perspective, tside, tslot):
+    """Visible Mega potential for target token: mega stone + base species/
+    forme mapping + side team_mechanic_flags Mega-used bit clear."""
+    tidx_m, jidx = _active_idx_by_side(ids, perspective, tside, tslot)
+    if tidx_m < 0:
+        return None
+    sp = int(ids[jidx + 0])
+    forme = int(ids[jidx + 1])
+    item = int(ids[jidx + 3])
+    mega = load_tables()[3].get((item, sp, forme))
+    if mega is None:
+        return None
+    gbase = 12 * 17 + (0 if int(tside) == int(perspective) else 9) + 8
+    if gbase >= len(ids):
+        return None
+    if (int(ids[gbase]) & 2) != 0:
+        return None
+    if forme == mega[0]:
+        return None
+    return mega
 
 
 STAGE = {"atk": 0.30, "def": 0.15, "spa": 0.30, "spd": 0.15, "spe": 0.22}
@@ -291,6 +351,28 @@ def target_effect(ids, floats, perspective, side, slot, move_slot, mid,
     lethal = bool(is_dmg and not immune and hp_r > 0.0 and ds >= 0.97)
     if lethal:
         trig = 0.0
+    # Visible Mega trigger ability support (opt-in via mega_trigger_enabled).
+    # Approximation: covers beneficial trigger abilities whose move can still
+    # hit (m_eff>0) and reuses base-form ds for lethal guard; Mega-only type
+    # immunity (m_eff==0) / non-trigger defensive abilities do not alter
+    # immune here.
+    if is_dmg and float(weights.get("mega_trigger_enabled", 0.0)) > 0.0:
+        mega = _mega_target_info(ids, perspective, tside, tslot)
+        if mega is not None:
+            _mforme, m_abil, m_t0, m_t1 = mega
+            chart = load_obs_tables()[1]
+            m_eff = (float(chart[int(m_t0), info["type_idx"]])
+                     * float(chart[int(m_t1), info["type_idx"]]))
+            if m_eff > 0.0:
+                m_immune = bool(ability_immunity(m_abil, 0, info))
+                m_benefit = trigger_effect(
+                    ids, floats, perspective, info["type_idx"], True,
+                    m_eff > 1.0, m_abil, 0, move_cat=info.get("cat"))
+                m_lethal = bool((not m_immune) and hp_r > 0.0
+                                and ds >= 0.97)
+                if m_benefit > 0.0 and not m_lethal and m_benefit > trig:
+                    trig = m_benefit
+                    immune = m_immune
     if is_ally:
         if is_dmg:
             cost = 0.0 if immune else ds * float(weights.get("ally_cost", 1.0))
@@ -574,6 +656,109 @@ def move_components(ids, floats, perspective, side, slot, move_slot, mid,
             "total": def_bonus}
 
 
+def score_target_candidates(valid, ids, floats, perspective, side, slot,
+                            move_slot, move_id, target_logits, weights,
+                            info=None, ally_damage_penalty=None,
+                            damage_weight=1.0, pol=None):
+    """Generic mechanism/block target scoring for a valid candidate list.
+
+    Shared by pick_target_tactical (sim state) and offline rare-tactic
+    diagnostics (observation only). Preserves all candidates and never bans a
+    legal target; only adjusts score when visible mechanics justify it.
+    """
+    info = info or move_info(move_id)
+    if info is None:
+        return [(float(target_logits[rel]), rel, tside, tslot)
+                for rel, tside, tslot in valid]
+    cls = info["target"]
+    ally_only = cls in ("adjacentally", "adjacentallyorself")
+    is_dmg = bool(info["cat"] != 2 and info["bp"] > 0)
+    if info is not None and not is_dmg and not ally_only:
+        scored = []
+        for rel, tside, tslot in valid:
+            tl = float(target_logits[rel])
+            _u, b = target_effect(ids, floats, perspective, side, slot,
+                                  move_slot, move_id, tside, tslot,
+                                  weights, info=info)
+            if tside != side and b.get("blocked"):
+                scored.append((tl - float(weights.get("blocked_pen", 0.8)),
+                               rel, tside, tslot))
+            else:
+                scored.append((tl, rel, tside, tslot))
+        return scored
+    if info is not None and not ally_only:
+        is_fakeout = int(move_id) == 268
+        scored = []
+        ap = float(getattr(pol, "ally_damage_penalty", 5.0)
+                   if ally_damage_penalty is None and pol is not None
+                   else (5.0 if ally_damage_penalty is None
+                         else ally_damage_penalty))
+        for rel, tside, tslot in valid:
+            _u, b = target_effect(ids, floats, perspective, side, slot,
+                                  move_slot, move_id, tside, tslot,
+                                  weights, info=info)
+            tl = float(target_logits[rel])
+            if tside == side:
+                ds = float(b.get("ds", 0.0))
+                benefit = float(b.get("benefit", 0.0))
+                if is_fakeout:
+                    scored.append((-1e9, rel, tside, tslot))
+                    continue
+                if benefit > 0.0 and not b.get("lethal"):
+                    cost = 0.0 if b.get("immune") else (
+                        float(weights.get("ally_cost", 1.0)) * ds)
+                    bias = float(weights.get("trigger_target_bias", 0.0))
+                    min_ben = float(weights.get(
+                        "trigger_bias_min_benefit", 0.5))
+                    max_ds = float(weights.get("trigger_bias_max_ds", 0.30))
+                    min_pri = float(weights.get(
+                        "trigger_bias_min_priority", 1.0))
+                    prior = (bias * min(1.0, benefit)
+                             if (benefit >= min_ben and ds <= max_ds
+                                 and int(info["priority"]) >= min_pri)
+                             else 0.0)
+                    score = tl + benefit + prior - cost
+                else:
+                    score = tl - 0.25 - ap * ds
+                scored.append((score, rel, tside, tslot))
+            else:
+                if is_fakeout and obs_type_eff(
+                        ids, perspective, tside, tslot, 0) == 0.0:
+                    scored.append((-1e9, rel, tside, tslot))
+                    continue
+                if b.get("blocked"):
+                    scored.append((tl - float(weights.get("blocked_pen", 0.8)),
+                                   rel, tside, tslot))
+                    continue
+                ds = float(b.get("ds", 0.0))
+                pen = float(b.get("foe_pen", 0.0))
+                if is_fakeout:
+                    tm_i = _obs_active_index(
+                        ids, perspective, tside, tslot)
+                    threat = 0.0
+                    if tm_i >= 0:
+                        from policy import obs_target_threat_score
+                        try:
+                            threat = obs_target_threat_score(
+                                ids, floats, perspective, tside, tslot)
+                        except Exception:
+                            threat = 0.0
+                    ab_id = int(ids[tm_i * 17 + 2]) if tm_i >= 0 else 0
+                    item_id = int(ids[tm_i * 17 + 3]) if tm_i >= 0 else 0
+                    flinch_immune = (ab_id == 39 or item_id == 529)
+                    if flinch_immune:
+                        score = tl + 0.35 * ds - pen
+                    else:
+                        ko_bonus = 0.5 if threat >= 1.0 else 0.0
+                        score = tl + 2.0 * threat + ko_bonus + 0.35 * ds - pen
+                else:
+                    score = tl + float(damage_weight) * ds - pen
+                scored.append((score, rel, tside, tslot))
+        return scored
+    return [(float(target_logits[rel]), rel, tside, tslot)
+            for rel, tside, tslot in valid]
+
+
 def pick_target_tactical(pol, sim, st, side, slot, move_slot, move_id,
                          target_logits, rng, ids, floats, weights,
                          ally_damage_penalty=None):
@@ -602,77 +787,10 @@ def pick_target_tactical(pol, sim, st, side, slot, move_slot, move_id,
         valid.append((rel, tside, tslot))
     if not valid:
         return 0xFF, 0xFF
-    info = move_info(move_id)
-    is_dmg = bool(info and info["cat"] != 2 and info["bp"] > 0)
-    if info is not None and not is_dmg and not ally_only:
-        scored = []
-        for rel, tside, tslot in valid:
-            tl = float(target_logits[rel])
-            u, b = target_effect(ids, floats, side, side, slot, move_slot,
-                                 move_id, tside, tslot, weights, info=info)
-            if tside != side and b.get("blocked"):
-                scored.append((tl - float(weights.get("blocked_pen", 0.8)),
-                               rel, tside, tslot))
-            else:
-                scored.append((tl, rel, tside, tslot))
-        best = max(scored, key=lambda x: x[0])
-        return best[2], best[3]
-    if info is not None and not ally_only:
-        is_fakeout = int(move_id) == 268
-        scored = []
-        ap = float(getattr(pol, "ally_damage_penalty", 5.0)
-                   if ally_damage_penalty is None else ally_damage_penalty)
-        for rel, tside, tslot in valid:
-            u, b = target_effect(ids, floats, side, side, slot, move_slot,
-                                 move_id, tside, tslot, weights, info=info)
-            tl = float(target_logits[rel])
-            if tside == side:
-                ds = float(b.get("ds", 0.0))
-                benefit = float(b.get("benefit", 0.0))
-                if is_fakeout:
-                    scored.append((-1e9, rel, tside, tslot))
-                    continue
-                if benefit > 0.0 and not b.get("lethal"):
-                    cost = 0.0 if b.get("immune") else (
-                        float(weights.get("ally_cost", 1.0)) * ds)
-                    score = tl + benefit - cost
-                else:
-                    score = tl - 0.25 - ap * ds
-                scored.append((score, rel, tside, tslot))
-            else:
-                if is_fakeout and obs_type_eff(ids, side, tside, tslot, 0) == 0.0:
-                    scored.append((-1e9, rel, tside, tslot))
-                    continue
-                if b.get("blocked"):
-                    scored.append((tl - float(weights.get("blocked_pen", 0.8)),
-                                   rel, tside, tslot))
-                    continue
-                ds = float(b.get("ds", 0.0))
-                pen = float(b.get("foe_pen", 0.0))
-                if is_fakeout:
-                    tm_i = _obs_active_index(ids, side, tside, tslot)
-                    threat = 0.0
-                    if tm_i >= 0:
-                        from policy import obs_target_threat_score
-                        try:
-                            threat = obs_target_threat_score(
-                                ids, floats, side, tside, tslot)
-                        except Exception:
-                            threat = 0.0
-                    ab_id = int(ids[tm_i * 17 + 2]) if tm_i >= 0 else 0
-                    item_id = int(ids[tm_i * 17 + 3]) if tm_i >= 0 else 0
-                    flinch_immune = (
-                        ab_id == 39 or item_id == 529)
-                    if flinch_immune:
-                        score = tl + 0.35 * ds - pen
-                    else:
-                        ko_bonus = 0.5 if threat >= 1.0 else 0.0
-                        score = tl + 2.0 * threat + ko_bonus + 0.35 * ds - pen
-                else:
-                    score = tl + float(pol.damage_weight) * ds - pen
-                scored.append((score, rel, tside, tslot))
-        if scored:
-            best = max(scored, key=lambda x: x[0])
-            return best[2], best[3]
-    best = max(valid, key=lambda x: float(target_logits[x[0]]))
-    return best[1], best[2]
+    scored = score_target_candidates(
+        valid, ids, floats, side, side, slot, move_slot, move_id,
+        target_logits, weights, info=move_info(move_id),
+        ally_damage_penalty=ally_damage_penalty,
+        damage_weight=float(getattr(pol, "damage_weight", 1.0)), pol=pol)
+    best = max(scored, key=lambda x: x[0])
+    return best[2], best[3]

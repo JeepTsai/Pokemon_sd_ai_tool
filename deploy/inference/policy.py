@@ -828,6 +828,11 @@ class OnnxPolicy:
             "protect_w": 0.35, "wide_guard_w": 0.35,
             "quick_guard_w": 0.35, "redirect_w": 0.35,
             "helping_w": 0.60, "switch_w": 0.45, "def_features": True,
+            # Opt-in mechanism target policy (default off = legacy parity);
+            # enable via tactical_weights overrides / evaluation ablation.
+            "trigger_target_bias": 0.0, "mega_trigger_enabled": 0.0,
+            "trigger_bias_min_benefit": 0.5, "trigger_bias_max_ds": 0.30,
+            "trigger_bias_min_priority": 1.0,
         }
         if tactical_weights:
             self.tactical_weights.update(tactical_weights)

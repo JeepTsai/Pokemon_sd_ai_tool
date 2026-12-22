@@ -152,6 +152,55 @@ class MechScoringTest(unittest.TestCase):
                                     WEIGHTS)
         self.assertGreater(comp["ally_bonus"], 0.2)
 
+    def test_trigger_target_bias_selects_visible_wp_ally(self):
+        st, our, _opp = self._state("wp_aqua_jet")
+        ids, floats = self.sim.encode(st, perspective=0, is_ots=True)
+        ms, mid = _move_slot(our[1], "Aqua Jet")
+        pol = self._dummy_policy()
+        # Raw logits strongly prefer foe1 over ally0 (real rare-state gap).
+        tlog = np.array([-1.6, 0.0, 1.1, 0.0], dtype=np.float32)
+        w = dict(WEIGHTS)
+        w["trigger_target_bias"] = 2.0
+        w["mega_trigger_enabled"] = 1.0
+        ts, tsl = mech.pick_target_tactical(
+            pol, self.sim, st, 0, 1, ms, mid, tlog,
+            np.random.RandomState(0), ids, floats, w)
+        self.assertEqual((ts, tsl), (0, 0))
+        w0 = dict(w)
+        w0["trigger_target_bias"] = 0.0
+        ts0, tsl0 = mech.pick_target_tactical(
+            pol, self.sim, st, 0, 1, ms, mid, tlog,
+            np.random.RandomState(0), ids, floats, w0)
+        self.assertNotEqual((ts0, tsl0), (0, 0))
+
+    def test_visible_mega_ability_trigger(self):
+        ids = np.zeros(234, dtype=np.int32)
+        floats = np.zeros(336, dtype=np.float32)
+        # Ally target token0: base Sceptile + Sceptilite (-> Mega Lightning Rod)
+        ids[0 * 17 + 0] = 254
+        ids[0 * 17 + 1] = 0
+        ids[0 * 17 + 2] = 65      # Overgrow (non-trigger)
+        ids[0 * 17 + 3] = 311     # Sceptilite
+        ids[0 * 17 + 12] = 0
+        ids[0 * 17 + 15] = 4      # Grass
+        ids[0 * 17 + 16] = 255
+        floats[0 * 28 + 0] = 1.0
+        floats[0 * 28 + 1] = 100.0
+        # Ally attacker token1 active slot1 (any species)
+        ids[1 * 17 + 0] = 25
+        ids[1 * 17 + 12] = 1
+        ids[1 * 17 + 15] = 3
+        elec = next(mid for mid, info in mech.load_tables()[0].items()
+                    if info["type"] == "electric" and info["cat"] != 2
+                    and info["bp"] > 0)
+        _u, b = mech.target_effect(ids, floats, 0, 0, 1, 0, elec, 0, 0,
+                                   dict(WEIGHTS, mega_trigger_enabled=1.0))
+        self.assertGreater(float(b.get("benefit", 0.0)), 0.0)
+        ids[204 + 8] = 2          # ally side mega-used flag set
+        _u2, b2 = mech.target_effect(ids, floats, 0, 0, 1, 0, elec, 0, 0,
+                                     dict(WEIGHTS, mega_trigger_enabled=1.0))
+        self.assertEqual(float(b2.get("benefit", 0.0)), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

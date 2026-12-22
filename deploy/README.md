@@ -48,6 +48,13 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   所有合法動作與 target（含 ally target）皆保留；可用 `--no-tactical`
   （`eval_cross_team.py` / `tactic_matrix.py`）做 ablation。`FakePolicy` 等
   未走 `OnnxPolicy.__init__` 的測試子類別 fallback 為關閉，維持舊行為。
+  - **Opt-in 機制 target 策略（預設關閉，保持 legacy parity）**：可透過
+    `tactical_weights` / `eval_cross_team.py --cand-tactical-weights` 設
+    `trigger_target_bias>0` + `mega_trigger_enabled=1`；只在 visible
+    beneficial ally trigger（benefit>=0.5）、非 lethal、低自傷 ds<=0.30
+    且先制招 priority>=1 時加 bounded prior，並支援 visible Mega ability
+    trigger（species/forme/mega stone + side mega-used flag）。`rare_tactic_eval.py`
+    另回報 deployed `tactical_target_recall/tactical_mech_target_recall`。
 
 ## 對局檢討 CLI（Phase 2.6 MVP；`deploy/analyze/review_replay.py`）
 

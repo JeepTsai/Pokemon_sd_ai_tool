@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜推論期通用機制 target scoring（opt-in）＋ Mega visible trigger；review PASS、維持 default off
+
+- **背景**：使用者不希望為相對少見的 ally trigger 過度訓練模型，只要模型/策略知道對策與運作方式；因此改做 inference-only 通用機制 target scoring，不動網路權重（official model 維持 v49a_e2）。
+- **實作**：`mech.py` megaStone mapping（92 items/97 mappings、單屬性 neutral t1）＋`_mega_target_info`（species/forme/item + side global mega-used flag）＋`target_effect` visible Mega ability trigger（限 trigger abilities、m_eff>0；base-form ds lethal 近似）；refactor `score_target_candidates` 共用於 `pick_target_tactical` 與 `rare_tactic_eval`。Opt-in weights：`trigger_target_bias`（bounded `bias*min(1,benefit)`，僅 benefit>=0.5、ds<=0.30、priority>=1.0、非 lethal 的 visible ally trigger）、`mega_trigger_enabled`；**policy.py 預設兩者=0（legacy parity）**，可用 `tactical_weights` / `eval_cross_team.py --cand-tactical-weights` 開啟。新增 eval override flags；rare eval 輸出 deployed tactical_target_recall/tactical_mech_target_recall；`deploy/README` 更新。
+- **Review**：code-reviewer **PASS**（refactor parity：mega_off target_effect 對舊 20,002 pairs 0 diff；baseline override0 pick_target_tactical 對舊 4,000 pairs 0 diff；mega map/offset/gate/rare candidates/eval flags 全核對；8+3 tests OK）。建議 opt-in、不要 default-on（cross-team 未達 non-inferiority）。
+- **驗證（v49a_e2 ONNX）**：opt-in rare deployed `tactical_target_recall .0256 (1/39)`、`tactical_mech_target_recall .2000 (1/5 WP)`（raw/legacy 0/5）；tactic matrix OTS 20→21/27、CTS 16→17/27；cross-team policy ablation（同 ONNX candidate opt-in vs baseline legacy override0）seeds 4242/9001/7777/8888 合計 2025-2069-2 = .4946（CI 約 .479–.510，neutral/未達 non-inferiority）；quick 128 games 64-64。因 default-on 未有 non-inferiority 證據，維持 default off / opt-in（避免未驗證改動影響 live/eval consumers）。
+- **測試**：`python -m unittest deploy/inference/test_mech.py` 8 OK（含 WP bias vs parity、visible Mega Lightning Rod + mega-used flag、lethal/nonlethal）；`deploy/eval/test_eval_cross_team.py` 3 OK。
+- **檔案**：`deploy/inference/mech.py`、`deploy/inference/policy.py`、`deploy/inference/test_mech.py`、`deploy/eval/eval_cross_team.py`、`data/scripts/rare_tactic_eval.py`、`deploy/README.md`、`docs/DIAGNOSTICS.md §7.20`、`docs/WORKLOG.md`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v54a 特徵＋機制式 target 加權組合結果：不升版，維持 v49a_e2
 
 - **訓練**：Kaggle `jeeptsai/pokemon-vgc-v54-bc`（code v54-code，8 tests OK，preflight PASS；`--target-cand-features --target-mech-weight 3.0`，mask 含 visible Mega trigger，4,747 total/4,304 train）；3 epochs steps 593/1,186/1,779，val_loss 2.9331/2.9059/2.9018，val_target .5664/.5823/.5889，val_ots .4144/.4181/.4176，value .6897/.6874/.6881；ONNX e0 `79a4a6c6...`、e1 `2463675a...`、e2 `3f541075...`（ckpt e2 `62dc3734...`）。
