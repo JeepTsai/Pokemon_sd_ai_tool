@@ -12,7 +12,7 @@
 - **OTS v3 基線（min-rating 0；OTS action slots 2,586 / target 1,396）**：v41 / v47 / v49a_e2 分別為 action .3763/.3855/**.3817**、top3 .78、switch recall .154/.167/.154、value acc .6056/.6180/**.6199**、target .5272/.5516/**.5530**、ally target 7/8/8 of 13；rare ally slots 5（dmg 0）僅供 rare 追蹤。備註：bo3 新抓 replay rating 多為 1000–1228，與 min-rating>=1500 的 holdout_v2/fresh/chunk6 不同分布，因此 OTS v3 指標偏低且不可與舊 OTS 直比；需持續累積較高 rating / 更多 OTS 與 rare ally target 樣本，暫不列升版 gate 唯一依據。
 - **檔案**：`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`；raw/dataset 為 ignored artifacts（未提交）。
 - **待辦**：持續補 OTS 真資料（含較高 rating/bo3）；用新 OTS v3 作下一輪修正的 OTS 參考（仍以固定 2×1,024 manifests 為升版主 gate）；下一步做 `mech.py` tactical ablation 與 ally-target 單軸實驗前先診斷新 OTS 錯誤分項。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`3b61932`（本批；backfill 於下一 commit）
 
 ---
 
