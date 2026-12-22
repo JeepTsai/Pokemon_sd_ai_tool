@@ -16,7 +16,7 @@
 - **判定**：依事前 gate 不升 v52a、維持 v49a_e2；v52a 不部署（推論未上線，client_health live smoke 不適用；eval step_fail/retry=0、`test_mech.py` 6 tests OK）。mech.py lethal/WeakArmor bug fix 保留（tactic matrix baseline 仍 20/16）。根因：target head 缺顯式 target-candidate 機制特徵，loss 加權只放大 ally bias/synthetic shortcut；下一步需設計 target-candidate 機制特徵（type eff/trigger ability-item/HP lethal）之架構改動（另案 review）。
 - **高 rating OTS 累積**：v5_fresh 凍結 19 replays/260 rows（sha `7e56e4a8...`，與 train/舊 holdout 交集 0）；watch bo3 min-rating 1300 新下載 20 筆全 >=1300（6 >=1330 accepted）。後續持續定期 watch/prospective holdout。
 - **檔案**：`docs/DIAGNOSTICS.md §7.15`、`docs/WORKLOG.md`、`deploy/inference/mech.py`/`test_mech.py`；無訓練推論新程式變更留存。驗證：check_worklog/repo_guard PASS、rare eval/mech tests OK。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`476c476`（本批；backfill 於下一 commit）
 
 ---
 
