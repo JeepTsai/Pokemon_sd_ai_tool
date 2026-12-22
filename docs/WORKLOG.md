@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Live post-mortem：tactical parity gap 修正（20 tests OK）
+
+- **停 live 後檢討發現主因**：`deploy/showdown/agent.py` 的 `choose_move_choice` 繞過 `OnnxPolicy.choose_actions`，沒有套用 `tactical_scoring`（預設 True）：未呼叫 `mech.move_components`/`switch_bonus` 的 action 加分，也未呼叫 `mech.pick_target_tactical` target override。離線 gate/tactic matrix 則用 tactical on；所以 v56a_e2 首批 live 1W–7L 實際測的是非 tactical policy，不能當作部署 stack 的 live 驗證，且先前 live 結果（tactical 預設開啟後）也有 parity 風險。
+- **修正**：`agent.py` 匯入 `mon_move_id`/`target_logits_for_move`，在 `choose_move_choice` 鏡像 `OnnxPolicy.choose_actions` 的 tactical action scoring 與 tactical target pick；新增 `test_live_choice_applies_tactical_stack`（mock `mech.move_components`/`pick_target_tactical` 確認 live path 呼叫且 choice 改用 tactical 選項）。`test_showdown_client.py` **20 tests OK**；`fallback recharge` 修正保留。live 1W–7L、elo 1091→1040 與 recharge/OTS 記帳已寫回 §7.25 與 OKF。
+- **狀態**：official 維持 v49a_e2；live 驗證暫停。下一步需決定：用 parity 修正後 client 重跑 live（先前 batch 無效），或先停 live 做 offline 敗因/策略改進。
+- **檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v56a_e2 live 第一批 1W–7L、client recharge bug 修正
 
 - **Live 第一批（8 場，teams [154,344,195,368] ×2，帳號 MDBotVGC）**：**1W–7L–0**（team154 0-2、344 0-2、195 0-2、368 1-1）。Battle rating 1091→1000；最後一勝後 profile **elo=1040**（起點 1090.54，-50.5）、rpr=1301.03（起點 1310.55，W49/L103）。事前評分口徑更正：Showdown 顯示/battle rating 是 **elo**；Top-500 floor 是 #500 **elo=1540.19**（非 rpr 1657.19），防守線 1490.19、fail 線 1440.19；@1090 離線仍差 ~450。8 場樣本小但方向向下。

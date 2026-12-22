@@ -20,6 +20,7 @@ import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
@@ -494,6 +495,46 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         req2["active"] = [req["active"][0]]
         self.assertEqual(fallback_choice_from_request(agent, req2),
                          "move leafstorm 1")
+
+    def test_live_choice_applies_tactical_stack(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-tactical-1",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        pol = FakePolicy(cls0=0, cls1=0)
+        pol.target_mode = "obs_blend"
+        pol.tactical_scoring = True
+        pol.greedy = True
+        pol.tactical_weights = {
+            "action_weight": 1.0, "def_features": False,
+            "trigger_target_bias": 0.0, "mega_trigger_enabled": 0.0,
+        }
+        agent = self._agent(pol)
+        calls = {"move": 0, "target": 0}
+
+        def fake_comp(ids, floats, side, persp, slot, c, mid, st, tw,
+                      cache=None):
+            calls["move"] += 1
+            return {"total": 20.0 if int(c) == 1 else 0.0}
+
+        def fake_target(pol_, sim_, st_, side_, slot_, move_slot_, move_id_,
+                        tgt_logits_, rng_, ids_, floats_, weights_,
+                        ally_damage_penalty=None):
+            calls["target"] += 1
+            return 1, 0
+
+        with mock.patch("mech.move_components", side_effect=fake_comp), \
+                mock.patch("mech.pick_target_tactical",
+                           side_effect=fake_target):
+            choice, info = choose_move_choice(
+                agent, req, self._base_lines(), "test-tactical-1")
+        self.assertIsNotNone(choice, msg=str(info))
+        self.assertGreater(calls["move"], 0)
+        self.assertGreater(calls["target"], 0)
+        ti0 = int(state.active_slots[0][0])
+        mid1 = int(state.mons[0][ti0].cfg.moves[1])
+        self.assertIn(f"move {pr.to_id(self.names.moves[mid1])}", choice)
+        self.assertIn(" 1", choice)
 
     def test_fallback_recharge_pseudo_move_gets_target(self):
         agent = self._agent(FakePolicy(), team_order=None)

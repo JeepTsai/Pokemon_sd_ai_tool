@@ -31,8 +31,9 @@ from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
 from mirror import build_mirror_state, log_turn_number  # noqa: E402
 from mega_prior import mega_prior_prob  # noqa: E402
 from policy import (action_scores_with_heuristics,  # noqa: E402
-                    load_obs_tables, obs_switch_in_score,
-                    resolve_fakeout_collision, select_mega_slots)
+                    load_obs_tables, mon_move_id, obs_switch_in_score,
+                    resolve_fakeout_collision, select_mega_slots,
+                    target_logits_for_move)
 from team import choose_team_order  # noqa: E402
 
 SHOWDOWN_CHOOSABLE_TARGETS = {
@@ -384,6 +385,20 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
                 return None, info
             return ch, info
     chosen = [None, None]
+    tactical = (bool(getattr(policy, "tactical_scoring", False))
+                and getattr(policy, "greedy", False)
+                and getattr(policy, "target_mode", "obs_blend") == "obs_blend")
+    mech = None
+    tac_cache = {}
+    if tactical:
+        try:
+            import mech as mech
+        except ImportError:
+            import sys as _sys
+            _here = os.path.join(REPO, "deploy", "inference")
+            if _here not in _sys.path:
+                _sys.path.insert(0, _here)
+            import mech as mech
     for slot in range(2):
         allowed = allowed_by_slot[slot]
         if slot not in active_slots or not allowed:
@@ -392,6 +407,26 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         h_scores = action_scores_with_heuristics(
             policy, sim, state, side, slot, allowed,
             act_logits[slot], ids, floats)
+        if tactical and mech is not None:
+            # Mirror OnnxPolicy.choose_actions tactical stack (previously
+            # live agent skipped it -> live/eval parity gap).
+            tw = getattr(policy, "tactical_weights", {})
+            aw = float(tw.get("action_weight", 3.0))
+            mon_t = state.mons[side][int(state.active_slots[side][slot])]
+            for c in allowed:
+                c = int(c)
+                if c < 4:
+                    mid_t = mon_move_id(mon_t, c)
+                    comp = mech.move_components(
+                        ids, floats, side, side, slot, c, mid_t, state,
+                        tw, cache=tac_cache)
+                    h_scores[c] = h_scores[c] + aw * comp["total"]
+                elif tw.get("def_features", True):
+                    sb = mech.switch_bonus(
+                        ids, floats, side, side, slot, c - 4, state,
+                        tw, cache=tac_cache)
+                    if sb > 0.0:
+                        h_scores[c] = h_scores[c] + aw * sb
         best = max(allowed,
                    key=lambda c: h_scores[int(c)])
         chosen[slot] = best
@@ -414,6 +449,16 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
             continue
         a = policy._action_for_class(
             sim, state, side, slot, cls, tgt_logits, rng, ids, floats)
+        if tactical and mech is not None and int(cls) < 4:
+            ti_t = int(state.active_slots[side][slot])
+            mid_t = mon_move_id(state.mons[side][ti_t], int(cls))
+            ts, tsl = mech.pick_target_tactical(
+                policy, sim, state, side, slot, int(cls), mid_t,
+                target_logits_for_move(tgt_logits, slot, int(cls)),
+                rng, ids, floats,
+                getattr(policy, "tactical_weights", {}))
+            a["target_side"] = ts
+            a["target_slot"] = tsl
         acts.append(a)
     resolve_fakeout_collision(
         policy, sim, state, side, acts, tgt_logits, rng, ids, floats)
