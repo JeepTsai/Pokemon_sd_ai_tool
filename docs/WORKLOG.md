@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v62a 單軸預註冊：延長 optimization schedule（v47 data + v56 features，8 epochs）
+
+- **依據**：v56a_e2 3 epochs underfit（train≈val）；v48 長 schedule 在舊資料/特徵下 holdout_v2 action .6002/target .6407/value .7356/template .6784，但缺 target-cand/action-dmg 特徵且舊 cross-team harness 有 side-swap bug。v61 顯示純 CTS 資料會傷 switch/tactic，因此先用相同 v47 資料測 optimization budget。
+- **唯一軸**：資料 `bc_v2_synth_v47.npz`（sha `046b4140…`）、seed52 split、v41 init/ref、batch128、dropout .2、wd .03、ots_repeat2、全部 v56 feature flags 不變；**只改** `--epochs 8 --lr 4e-5 --warmup-steps 150 --kl-coef 0.10`（原 3 / 2.5e-5 / 80 / 0.15）。新增 `kaggle_v62`（id `jeeptsai/pokemon-vgc-v62-bc`；data `pokemon-sd-bc-v62-data`、code `v60-code`；save-every 500/keep-periodic2/save-epoch-checkpoints）；export `kaggle_export_v62` 匯出 8 個 epoch ONNX。Data dataset 已建立。
+- **事前 gate（任一 epoch 全過才升版，否則維持 v49a_e2）**：protocol v2 4v4 live-aligned 2×1,024 vs official `v49a_e2` 合併 wr>0.5 & Wilson CI low>0.5，報 OTS/CTS/per-archetype；6v6 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057/protect≥.192/status≥.225；OTS v5≥.4397；template action≥.4795/target≥.4011；rare diagnostic 不退步；audit clean；switch 專項 holdout_v2 recall≥.21 & precision≥.45。8 epochs 先全跑 guardrails，只有全過 epoch 跑 primary；全部失敗即 reject、不改 gate、不 live。
+- **後續**：若 v62a 只差 switch，另案預註冊 v62b inference-only switch logit bias calibration（validation split 選 bias，再 frozen gate 複驗）。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.34`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜C sim priority-block parity 修正（Psychic Terrain / Queenly Majesty / Dazzling）
 
 - **背景**：§7.31 live replay 確認 Fake Out 被 Psychic Terrain 擋下，但 C 引擎只檢查 Armor Tail(296) 且完全沒有 Psychic Terrain onTryHit priority 擋招；推論 heuristic 修正無法替代 sim 對齊（rollout/self-play/校準）。
