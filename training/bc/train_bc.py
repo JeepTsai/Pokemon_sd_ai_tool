@@ -251,6 +251,7 @@ def _load_move_feature_tables(base_dir: str):
 class TrainConfig:
     label_smoothing: float = 0.02
     target_weight: float = 0.5
+    target_ally_weight: float = 1.0
     mega_weight: float = 0.2
     tera_weight: float = 0.2
     value_weight: float = 0.5
@@ -889,6 +890,12 @@ def compute_loss_and_stats(
         label_smoothing=tcfg.label_smoothing,
         reduction="none").reshape_as(tgt_label)
     tgt_w = tgt_valid.float() * sw_slot
+    ally_w = float(tcfg.target_ally_weight)
+    if ally_w != 1.0:
+        tgt_w = tgt_w * torch.where(
+            tgt_side == 0,
+            torch.full_like(tgt_w, ally_w),
+            torch.ones_like(tgt_w))
     target_ce_sum = (tgt_ce_el * tgt_w).sum()
     target_n = tgt_valid.sum()
     target_loss = target_ce_sum / tgt_w.sum().clamp(min=1e-8)
@@ -1670,6 +1677,8 @@ def train(args: argparse.Namespace) -> int:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
         raise ValueError("--switch-weight 必須 > 0")
+    if args.target_ally_weight <= 0:
+        raise ValueError("--target-ally-weight 必須 > 0")
     if args.factorized_head and not args.pointer_head:
         raise ValueError("--factorized-head 需同時開啟 --pointer-head")
     if args.switch_features and not args.pointer_head:
@@ -1781,6 +1790,7 @@ def train(args: argparse.Namespace) -> int:
     tcfg = TrainConfig(
         label_smoothing=args.label_smoothing,
         target_weight=args.target_weight,
+        target_ally_weight=args.target_ally_weight,
         mega_weight=args.mega_weight,
         tera_weight=args.tera_weight,
         value_weight=args.value_weight,
@@ -2276,6 +2286,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # 損失權重
     ap.add_argument("--label-smoothing", type=float, default=0.02)
     ap.add_argument("--target-weight", type=float, default=0.5)
+    ap.add_argument("--target-ally-weight", type=float, default=1.0,
+                    help="target CE 對 ally target (target_side=0) 的權重；"
+                         "預設 1，>1 強化隊友目標學習但不移除任何合法 target")
     ap.add_argument("--mega-weight", type=float, default=0.2)
     ap.add_argument("--tera-weight", type=float, default=0.2)
     ap.add_argument("--value-weight", type=float, default=0.5)

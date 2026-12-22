@@ -94,6 +94,9 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   - `--switch-features`：換人候選加入 23 維候選特徵（HP、板凳/瀕死/異常、
     能力值、能力階級、對敵方 active 速度差、最佳攻擊招複合威力/屬性相剋、
     自身屬性防禦面最差弱點與最佳抗性），與 move 候選靜態特徵對稱。
+  - `--target-ally-weight`（預設 1.0）：target CE 對 ally target
+    （`action_target_side=0`）乘上權重（建議 2.0~3.0 做單軸 ablation）；
+    只用於強化隊友目標監督，不移除任何合法 action/target、不對 species/team 特判。
   指標新增 `switch_recall`/`switch_precision`（依 overall action argmax 計算）
   與 `gate_acc`/`gate_loss`/`move_aux_loss`/`switch_aux_loss`。
 - label smoothing 僅在**合法動作子集**上平滑（手動 log-softmax 遮罩，

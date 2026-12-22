@@ -10,7 +10,8 @@ treated as real-only (synthetic rows with win<0 can be excluded via --no-synth).
 
 Usage:
   python data/scripts/diag_model_errors.py --npz <file.npz> \
-      --onnx v41=<path> --onnx v47=<path> --min-rating 1500 \
+      --onnx v41=<path> --onnx v47=<path> \
+      --min-rating-ots 1300 --min-rating-cts 1500 \
       --json out.json --md out.md
 """
 from __future__ import annotations
@@ -52,15 +53,33 @@ def _load_move_meta():
 
 
 def _bucket(r):
+    """Rating buckets; OTS top-500 threshold is ~1330 (high-ref >=1300)."""
     if r <= 0:
         return "unknown"
+    if r < 1300:
+        return "<1300"
+    if r < 1330:
+        return "1300-1329"
     if r < 1500:
-        return "1300-1499"
+        return "1330-1499"
     if r < 1600:
         return "1500-1599"
     if r < 1700:
         return "1600-1699"
     return ">=1700"
+
+
+def _select_by_rating(is_ots, sample_rating, min_rating=None,
+                      min_rating_ots=1300.0, min_rating_cts=1500.0):
+    """Mode-specific rating gate: OTS top500 ~1330 (reference >=1300),
+    CTS uses 1500; explicit min_rating overrides both (legacy/ablation)."""
+    if min_rating is not None:
+        mo = mc = float(min_rating)
+    else:
+        mo = float(min_rating_ots)
+        mc = float(min_rating_cts)
+    thr = np.where(np.asarray(is_ots) == 1, mo, mc)
+    return (np.asarray(sample_rating) >= thr), mo, mc
 
 
 def _ratio(num, den):
@@ -198,12 +217,18 @@ def _evaluate(model_label, onnx_path, idx_all, arrays, ratings, move_names,
                 "ots": agg_acc(is_ots[idx_all] == 1, "ots"),
                 "cts": agg_acc(is_ots[idx_all] == 0, "cts")}
 
-    # per bucket
+    # per bucket (corrected ranges; OTS >=1300 reference, top500 >=1330)
     buckets = np.array([_bucket(float(ratings.get(str(replay_ids[int(replay_idx[i])]), 0.0)))
                         for i in idx_all])
     by_bucket = {}
     for b in sorted(set(buckets)):
         by_bucket[b] = agg_acc(buckets == b, b)
+    by_bucket_mode = {}
+    for mode, flag in (("ots", 1), ("cts", 0)):
+        mm = (is_ots[idx_all] == flag)
+        by_bucket_mode[mode] = {
+            b: agg_acc((buckets == b) & mm, b)
+            for b in sorted(set(buckets[mm]))}
 
     # switch recall/precision
     actual_sw = (ak_sel == 2) & valid
@@ -320,6 +345,7 @@ def _evaluate(model_label, onnx_path, idx_all, arrays, ratings, move_names,
         "n_replays": len(set(int(x) for x in replay_idx[idx_all])),
         "action": acc_mode(),
         "by_bucket": by_bucket,
+        "by_bucket_mode": by_bucket_mode,
         "switch": {"recall": sw_rec, "precision": sw_pre,
                    "actual_n": int(actual_sw.sum()), "pred_n": int(pred_sw.sum())},
         "move_categories": {k: {"n": v[1], "acc": _ratio(v[0], v[1])}
@@ -346,7 +372,12 @@ def main(argv=None):
     ap.add_argument("--onnx", action="append", required=True,
                     help="LABEL=PATH (repeatable)")
     ap.add_argument("--index", default=DEFAULT_INDEX)
-    ap.add_argument("--min-rating", type=float, default=1500.0)
+    ap.add_argument("--min-rating", type=float, default=None,
+                    help="legacy global override for both modes (e.g. 0 for low-rating diagnostic)")
+    ap.add_argument("--min-rating-ots", type=float, default=1300.0,
+                    help="OTS rating floor (top500 ~1330; >=1300 high-reference)")
+    ap.add_argument("--min-rating-cts", type=float, default=1500.0,
+                    help="CTS rating floor (default 1500)")
     ap.add_argument("--max-samples", type=int, default=0)
     ap.add_argument("--json", default=None)
     ap.add_argument("--md", default=None)
@@ -368,12 +399,16 @@ def main(argv=None):
     sample_rating = np.array(
         [ratings.get(str(replay_ids[int(replay_idx[i])]), 0.0)
          for i in range(len(arrays["ids"]))], dtype=np.float32)
-    sel = sample_rating >= float(args.min_rating)
+    sel, min_ots, min_cts = _select_by_rating(
+        arrays["is_ots"], sample_rating, min_rating=args.min_rating,
+        min_rating_ots=args.min_rating_ots,
+        min_rating_cts=args.min_rating_cts)
     idx_all = np.where(sel)[0]
     if args.max_samples and len(idx_all) > args.max_samples:
         idx_all = idx_all[:args.max_samples]
     if len(idx_all) == 0:
-        raise SystemExit("no samples >= rating %s" % args.min_rating)
+        raise SystemExit(
+            "no samples >= rating OTS %g / CTS %g" % (min_ots, min_cts))
     prot_ids = load_protect_move_ids()
     move_names, move_cats = _load_move_meta()
     models = []
@@ -388,6 +423,7 @@ def main(argv=None):
         res["label"] = label
         models.append(res)
     out = {"npz": args.npz, "min_rating": args.min_rating,
+           "min_rating_ots": min_ots, "min_rating_cts": min_cts,
            "n_rows_selected": int(len(idx_all)), "models": models}
     if args.json:
         os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
@@ -395,7 +431,8 @@ def main(argv=None):
             json.dump(out, fp, indent=2, ensure_ascii=False)
     lines = ["# Model error diagnostics (real-only)", "",
              "- npz: `%s`" % args.npz,
-             "- rows: %d (rating >= %g)" % (len(idx_all), args.min_rating), ""]
+             "- rows: %d (rating >= OTS %g / CTS %g)" % (
+                 len(idx_all), min_ots, min_cts), ""]
     for m in models:
         a = m["action"]
         t = m["target"]["overall"]
@@ -416,6 +453,12 @@ def main(argv=None):
             "- by bucket: %s" % ", ".join(
                 "%s %.3f(%d)" % (k, d["acc"], d["n_slots"])
                 for k, d in m["by_bucket"].items()),
+            "- by bucket OTS: %s" % ", ".join(
+                "%s %.3f(%d)" % (k, d["acc"], d["n_slots"])
+                for k, d in m["by_bucket_mode"]["ots"].items()),
+            "- by bucket CTS: %s" % ", ".join(
+                "%s %.3f(%d)" % (k, d["acc"], d["n_slots"])
+                for k, d in m["by_bucket_mode"]["cts"].items()),
             "- top action confusion: %s" % json.dumps(
                 m["action_confusion_top"][:8], ensure_ascii=False),
             "- top move confusion: %s" % json.dumps(

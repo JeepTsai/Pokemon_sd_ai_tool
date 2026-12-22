@@ -144,3 +144,16 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - `action_weight=2.0` vs default（3.0）：**495-528-1 = .4834**（OTS .4863 / CTS .4805；n=1024，CI 約 .453.. .514，方向偏負）
   - 結論：現行 default（aw=3.0 + def features）與 raw/no-def 統計上 neutral、優於 aw2 的方向，**不調整 mech.py 推論預設**；保留 tactical stack（tactic matrix OTS 20 vs raw 14、CTS 16 vs raw 14）。
 - 下一步依 v48 post-mortem 建議：rare damaging ally-target 在 v49 holdout_v2 仍 0/18，進入 **v50a 單軸實驗 `--target-ally-weight`（2.0~3.0）** 前先 write review/pre-register；另持續補 OTS/rare 真實資料。
+
+### 7.8 v50a 預註冊：`--target-ally-weight` 單軸實驗（2026-12-22）
+- **假設**：v49a_e2 在 rare ally target（holdout_v2 rare 39/dmg18、OTS v3 rare 5/dmg0）仍 0/recall 低；target CE 對 ally target（`action_target_side=0`）乘 2.5 應改善 rare ally-target 學習，同時不改變合法 action/target 空間、不引入 species/team 特例。
+- **唯一軸**：v49a 配方（`bc_v2_synth_v47.npz`、seed52 split、v41_best init/ref、3 epochs、lr2.5e-5、warmup80、KL0.15、batch128、ots_repeat2、arch/loss flags 同 v49a）＋ `train_bc.py --target-ally-weight 2.5`（v49a 預設 1.0）；新增 `--target-ally-weight` 僅作用 target CE 權重，測試與 CLI 驗證通過後才送 code-reviewer。
+- **選模**：保留 3 個 epoch-end ckpt 全匯出 ONNX，固定 2×1,024 manifests（tactical on 兩側、seed4242+9001）對 **official v49a_e2**（paired）與 v41 參考；不用混合 val loss 選模。
+- **升版 gate（事前）**：對 v49a_e2 合併 wr>0.5 且 95%CI 下界>0.5、tactic matrix OTS/CTS ≥ v49a_e2（20/16）、real holdout（mode-specific 評分：OTS >=1300 參考、CTS >=1500）不顯著退步、held-out template 不顯著退步、client tests/audit step_fail/retry=0；rare holdout ally/dmg 與 OTS v3（低 rating）僅作 diagnostic 呈現，不單獨決定升版（v49a_e2 rare holdout dmg 0/18 太小，若硬列 gate 會變成要求 0→1 命中）；否則維持 v49a_e2 official 並記錄。OTS v3 為低 rating/未知 rating bo3 diagnostic，不得當 top500 OTS gate。
+- **風險**：ally-target 監督量原本就少（real 2.2pp + synth 4.7% target valid），權重過高可能使模型在非觸發狀態也偏 ally target；以 friendly_fire audit/OTS v3 target/real holdout target 監控，必要時回退。實驗只做一軸，不混入 OTS 資料重訓或推論 heuristic 修改。
+
+### 7.9 Rating 基準拆分：OTS top500 ~1330、CTS 1500（2026-12-22 使用者補充）
+- **OTS ladder 分數基準校正**：目前 Reg M-D OTS 約 **1330** 即進前 500（不是 1500）；先前 `diag_model_errors.py` 的 `--min-rating 1500` 會濾掉大量 OTS top500 真實對局，且 `_bucket` 把所有 <1500 錯標成 `1300-1499`。已修正 `_bucket` 為 `<1300 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700`，並新增 mode-specific gate：`--min-rating-ots` 預設 **1300**（OTS 高參考值；>=1330 另列 top500 bucket）、`--min-rating-cts` 預設 **1500**；`--min-rating` 保留為全域 override（如 `0` 做低 rating diagnostic），並輸出 `by_bucket_mode` OTS/CTS 各自分桶。
+- **既有 OTS 高參考資料盤點**：main format OTS 共 104 replays，其中 >=1300 有 80、>=1330 有 76、>=1500 有 50，但 **76 個 >=1330 幾乎全在 v47 training 內**；holdout_v2 OTS 高 rating 僅 2 replays（1503/1583）、chunk6 1（1583）、fresh1 2（1661/1669）、另有 1 個 unseen main OTS（1581）未入資料集；bo3 OTS 618 replays 中 >=1300 僅 7、>=1330 僅 3（且多已入訓練/低 rating）。
+- **v3 定位修正**：`bc_v2_ots_holdout_v3_aux_sp.npz` 的 114 replays 實測 rating 為 1000–1228 或 unknown（**0 個 >=1300**），因此 v3 只能是低 rating OTS 泛化 diagnostic，不是 top500 OTS gate；先前 v3 的 .38 action top1 不代表 top500 OTS 水準。
+- **後續**：需要專門收集未入訓練且 rating >=1300（最好 >=1330）的 OTS 新 replay 建獨立高參考 holdout（main/bo3 均可，先以 `watch_replays.py --format gen9championsvgc2026regmd --min-rating 1300` 等補抓）；在此之前 OTS 高 rating 評估以未見的少量 main OTS replays + holdout_v2/ fresh/chunk6 高 rating 子集作 diagnostic，並在報告中分開 OTS>=1300 / >=1330 與 CTS>=1500，不可混算。

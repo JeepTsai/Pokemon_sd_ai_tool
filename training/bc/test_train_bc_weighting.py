@@ -39,9 +39,11 @@ else:
             action[0, :, 1] = -0.5 * scale
             action[1, :, 1] = 1.0 * scale
             action[1, :, 2] = -1.5 * scale
+            target = (torch.arange(B * 2 * 4 * 4, dtype=torch.float32)
+                      .reshape(B, 2, 4, 4) * 0.03 * scale)
             self.out = {
                 "action": action,
-                "target": torch.zeros(B, 2, 4, 4),
+                "target": target,
                 "mega": torch.zeros(B, 2),
                 "tera": torch.zeros(B, 2),
                 "value": torch.zeros(B),
@@ -166,6 +168,43 @@ else:
                 self.assertTrue(torch.isfinite(torch.tensor(summ[key])))
             # identical repeated call deterministic
             self.assertAlmostEqual(float(loss), float(loss2), places=6)
+
+        def test_target_ally_weight(self):
+            batch = self._batch()
+            model = _DummyModel(1.0)
+            t0 = train_bc.TrainConfig(target_ally_weight=1.0)
+            t1 = train_bc.TrainConfig(target_ally_weight=2.5)
+            _, s0 = train_bc.compute_loss_and_stats(model, batch, t0)
+            _, s1 = train_bc.compute_loss_and_stats(model, batch, t1)
+            # valid target slots: action_kind==1 (move); row1 slot1 is switch
+            tgt = model.out["target"]
+            move_slot = batch["action_move_slot"].long()
+            tgt_side = batch["action_target_side"].long()
+            tgt_slot = batch["action_target_slot"].long()
+            sw = batch["sample_weight"]
+            ce = []
+            w1 = []
+            w2 = []
+            for b in range(2):
+                for sl in range(2):
+                    if int(batch["action_kind"][b, sl]) != 1:
+                        continue
+                    ms = int(move_slot[b, sl])
+                    lab = int(tgt_side[b, sl] * 2 + tgt_slot[b, sl])
+                    ce.append(float(F.cross_entropy(
+                        tgt[b, sl, ms].reshape(1, -1),
+                        torch.tensor([lab]),
+                        label_smoothing=float(t0.label_smoothing))))
+                    base_w = float(sw[b])
+                    w1.append(base_w)
+                    w2.append(base_w * (2.5 if int(tgt_side[b, sl]) == 0 else 1.0))
+            exp0 = sum(c * w for c, w in zip(ce, w1)) / sum(w1)
+            exp1 = sum(c * w for c, w in zip(ce, w2)) / sum(w2)
+            self.assertAlmostEqual(
+                s0["target_loss_sum"] / s0["target_n"], exp0, places=5)
+            self.assertAlmostEqual(
+                s1["target_loss_sum"] / s1["target_n"], exp1, places=5)
+            self.assertNotAlmostEqual(exp0, exp1, places=4)
 
     _ = WeightingTest
 

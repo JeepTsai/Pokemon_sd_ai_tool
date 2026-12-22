@@ -12,7 +12,7 @@ rating，不需等待真人思考，直接統計：
 用法：
   python data/scripts/audit_human_replays.py \
     --onnx C:/Users/.../v49a_e2.onnx \
-    --min-rating 1500 \
+    --min-rating-ots 1300 --min-rating-cts 1500 \
     --out C:/Users/.../Temp/opencode/human_audit.md
 """
 from __future__ import annotations
@@ -135,7 +135,12 @@ def main(argv=None):
     ap.add_argument("--index", default=DEFAULT_INDEX)
     ap.add_argument("--onnx", default=DEFAULT_ONNX if os.path.exists(
         DEFAULT_ONNX) else None)
-    ap.add_argument("--min-rating", type=float, default=1500.0)
+    ap.add_argument("--min-rating", type=float, default=None,
+                    help="legacy global override for both modes")
+    ap.add_argument("--min-rating-ots", type=float, default=1300.0,
+                    help="OTS rating floor (top500 ~1330; >=1300 high-reference)")
+    ap.add_argument("--min-rating-cts", type=float, default=1500.0,
+                    help="CTS rating floor (default 1500)")
     ap.add_argument("--max-samples", type=int, default=0)
     ap.add_argument("--out", default=os.path.join(
         REPO, "data", "raw", "showdown_live", "human_audit.md"))
@@ -169,12 +174,19 @@ def main(argv=None):
     for i in range(len(ids)):
         rid = str(replay_ids[int(replay_idx[i])])
         sample_rating[i] = ratings.get(rid) or 0.0
-    sel = sample_rating >= float(args.min_rating)
+    if args.min_rating is not None:
+        min_ots = min_cts = float(args.min_rating)
+    else:
+        min_ots = float(args.min_rating_ots)
+        min_cts = float(args.min_rating_cts)
+    thr = np.where(is_ots == 1, min_ots, min_cts)
+    sel = sample_rating >= thr
     idx_all = np.where(sel)[0]
     if args.max_samples and len(idx_all) > args.max_samples:
         idx_all = idx_all[:args.max_samples]
     if len(idx_all) == 0:
-        raise SystemExit("no samples >= rating %s" % args.min_rating)
+        raise SystemExit(
+            "no samples >= rating OTS %g / CTS %g" % (min_ots, min_cts))
     N = len(idx_all)
     # legal masks [N,2,10]
     legal = np.zeros((N, 2, 10), dtype=bool)
@@ -214,7 +226,8 @@ def main(argv=None):
     pred_map["all"] = pred
     # per bucket accuracy
     lines = []
-    lines.append("# Human replay offline audit (rating >= %g)" % args.min_rating)
+    lines.append("# Human replay offline audit (rating >= OTS %g / CTS %g)" % (
+        min_ots, min_cts))
     lines.append("")
     lines.append("- npz: `%s`" % args.npz)
     lines.append("- onnx: `%s`" % args.onnx)
@@ -303,7 +316,8 @@ def main(argv=None):
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with io.open(args.out, "w", encoding="utf-8", newline="\n") as fp:
         fp.write(report)
-    print("[human-audit] samples=%d rating>=%g" % (N, args.min_rating))
+    print("[human-audit] samples=%d rating>=OTS%g/CTS%g" % (
+        N, min_ots, min_cts))
     print("  all=%.4f OTS=%.4f CTS=%.4f" % (
         st_all["all"][0], st_all["ots"][0], st_all["cts"][0]))
     print("  protect=%d repeat_protect=%d switch=%d fakeout=%d mismatch=%d" % (

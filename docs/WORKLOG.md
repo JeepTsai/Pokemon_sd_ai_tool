@@ -5,6 +5,33 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Rating 基準拆分（OTS top500 ~1330）、v50a review B1 修正
+
+- **使用者補充**：目前 OTS 約 1330 即進前 500；OTS >=1300 的 replay 是高參考價值資料，OTS/CTS 分數基準需拆開。
+- **評估工具修正**：
+  - `data/scripts/diag_model_errors.py`：修正 `_bucket` 真實區間（`<1300 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700 / unknown`；原把所有 <1500 錯標 1300-1499）；新增 `_select_by_rating` 與 `--min-rating-ots` 預設 **1300**、`--min-rating-cts` 預設 **1500**，`--min-rating` 保留全域 override（`0` 可做低 rating diagnostic）；JSON/MD 新增 `by_bucket_mode` OTS/CTS 分桶。
+  - `data/scripts/audit_human_replays.py`：同步 mode-specific 預設 OTS>=1300 / CTS>=1500 與 `--min-rating` override。
+  - 新增 `data/scripts/test_diag_model_errors.py`（bucket/mode gate 2 tests OK）。
+- **資料判定**：`bc_v2_ots_holdout_v3_aux_sp.npz` 114 OTS replays 實測 rating 全部 1000–1228 或 unknown（>=1300 為 0），因此 v3 只能是**低 rating OTS diagnostic**，不能當 top500 OTS gate；先前 v3 `.38` action top1 不是 top500 OTS 水準。既有高參考 OTS：holdout_v2 2 replay（42 OTS slots，rating 1500-1599)、chunk6 1、fresh1 2、另有 1 個 unseen main OTS（1581）；main OTS >=1330 76 個幾乎都在 v47 training；bo3 >=1300 僅 7（>=1330 3）。後續需專門補抓未訓練且 rating>=1300/1330 的 OTS replay 建高參考 holdout。
+- **v50a pre-flight review**：code-reviewer FAIL（1 阻斷）：`test_train_bc_weighting.py::test_target_ally_weight` 手算 CE 未傳 `label_smoothing=0.02`（差 2.7e-5/1e-4，places=5 會失敗）；已修正手算 `label_smoothing=float(t0.label_smoothing)`，test hash `09d69e112ad9...`、train_bc hash `c47cff7e28b8...`，同步 `kaggle_v50_code`。N1：v50a 預註冊 rare holdout/dmg gate 語意矛盾，已明確改為 rare holdout/OTS v3 僅 diagnostic、不單獨決定升版（DIAGNOSTICS §7.8）；升版主 gate 為 2×1,024 manifests 對 v49a_e2、tactic matrix、real holdout（OTS>=1300/CTS>=1500 分開）、held-out template、audit/client。
+- **檔案**：`data/scripts/diag_model_errors.py`、`data/scripts/audit_human_replays.py`、`data/scripts/test_diag_model_errors.py`、`training/bc/test_train_bc_weighting.py`、`training/bc/train_bc.py`、`training/bc/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **驗證**：`test_diag_model_errors.py` 2 OK、`test_eval_cross_team.py` 3 OK、`py_compile` OK；v50 weighting/target test 本機無 torch skip（Kaggle 訓練前跑）；review final recheck 待回覆。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
+## 2026-12-22｜v50a 預註冊：`--target-ally-weight` 單軸實驗（訓練前 review）
+
+- **背景**：v49a_e2 已在 v49 holdout_v2 rare ally slots 39/dmg18 仍 0，OTS v3 rare ally 5/dmg0；v49a_e2 為目前 official（對 v41 2×1024 .5229 CI .5013.. .5445、對 v47 .5020）。
+- **實作**：`training/bc/train_bc.py` 新增 `--target-ally-weight`（預設 1.0，限 >0），只乘在 target CE 中 `action_target_side==0`（ally）的樣本權重；不硬禁用/修改任何合法 action/target、無 species/team 特例。`training/bc/test_train_bc_weighting.py` 新增 ally weight 手算 target loss 測試與既有 weighted losses 檢查；`training/bc/README.md` 記錄 flag。
+- **v50a 單軸設定**：與 v49a 相同資料/seed52 split/v41_best init+ref/3 epochs/lr2.5e-5/warmup80/KL0.15/batch128/ots_repeat2/arch flags；只加 `--target-ally-weight 2.5`；3 個 epoch-end ckpt 保留；不混 OTS 資料或 mech 推論修改。
+- **選模/驗收**：固定 2×1,024 manifests（tactical on 兩側，seed4242+9001）對 official v49a_e2（paired）與 v41 參考；3 epoch ckpts 全匯出 ONNX 選最佳。升版 gate：對 v49a_e2 合併 wr>0.5 且 CI 下界>0.5、rare ally/dmg holdout 改善不退步、tactic matrix OTS/CTS ≥ 20/16、real holdouts/OTS v3/held-out template 不顯著退步、client tests/audit step_fail/retry=0；否則維持 v49a_e2。OTS v3/rare holdout 僅 diagnostic。
+- **風險**：ally target 監督比例低（real 2.2pp + synth 4.7% target valid），weight 2.5 可能增加非觸發 ally target；以 friendly_fire audit、real/OTS target precision、tactic matrix 監控，任何退步回退。
+- **驗證**：py_compile OK；`deploy/eval/test_eval_cross_team.py` 3 OK；`repo_guard.py` PASS；`test_train_bc_weighting.py` 本機無 torch skip（將於 Kaggle kernel 訓練前先跑）；code-reviewer pre-flight review 待回覆。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v49a_e2 OTS v3 錯誤分項與 mech.py tactical ablation（不重訓）
 
 - **OTS v3 錯誤分項（v49a_e2；`bc_v2_ots_holdout_v3_aux_sp.npz`，min-rating 0，2,586 action slots）**：move categories fakeout .908 / physical .493 / special .510 / **protect .187** / **status .209**；switch recall .154、precision .197；target .553（ally target 8/13、pred_ally_when_foe 11）；value acc .620；top confusion 為 Protect→Hyper Voice/Fake Out、Draco Meteor→Hyper Voice、Flare Blitz→Fake Out、Aqua Jet/Liquidation→Last Respects、Tailwind→Hyper Voice。結論：OTS 的主要瓶頸在 Protect/status/switch/tempo 決策；此批 bo3 rating 偏中低（1300-1499/unknown），不能直接和舊 holdout 比。
