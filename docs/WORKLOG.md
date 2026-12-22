@@ -12,7 +12,7 @@
 - **事前 gate（任一 epoch 全過才升版，否則維持 v49a_e2）**：protocol v2 4v4 live-aligned 2×1,024 vs official `v49a_e2` 合併 wr>0.5 & Wilson CI low>0.5，報 OTS/CTS/per-archetype；6v6 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057/protect≥.192/status≥.225；OTS v5≥.4397；template action≥.4795/target≥.4011；rare diagnostic 不退步；audit clean；switch 專項 holdout_v2 recall≥.21 & precision≥.45。8 epochs 先全跑 guardrails，只有全過 epoch 跑 primary；全部失敗即 reject、不改 gate、不 live。
 - **後續**：若 v62a 只差 switch，另案預註冊 v62b inference-only switch logit bias calibration（validation split 選 bias，再 frozen gate 複驗）。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.34`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`b2f1e65`
 
 ---
 
