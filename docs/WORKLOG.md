@@ -14,7 +14,7 @@
   - 重新產生 `synth_v43` 前確認排除 Parting Shot negative；v43 另外把 protect/switch 樣本加強（protect 800/switch 600 variants、weight 3.0、新增 protect_stall_tr 模板），待重訓候選。
 - 背景：v41 multiteam live smoke（4 teams ×2 games）進行中；watcher/6h audit 照常。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`44cc4d3`（本批；backfill 於下一 commit）
 
 ---
 
