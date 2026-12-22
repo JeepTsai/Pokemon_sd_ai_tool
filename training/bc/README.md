@@ -113,10 +113,12 @@ obs schema 1）。每個樣本 = 一回合中單一視角的決策點：
   - `--target-mech-weight`（預設 1.0）：機制式 ally-trigger 監督；只對
     「傷害招 + 目標 ally 在 obs 可見對應觸發特性/道具（Storm Drain/
     Lightning Rod/Justified/Stamina/Weak Armor/Weakness Policy/吸收道具等，
-    由 `abilities.csv`/`items.csv`/`moves.csv`/type chart 通用表判定）」的
-    合法 ally target 標籤乘上權重；不改變任何合法 action/target，也不對
+    由 `abilities.csv`/`items.csv`/`moves.csv`/type chart 通用表判定；亦含
+    **visible Mega potential**：target 持 mega stone + 未用 Mega flag +
+    Mega ability 觸發，與 target-candidate features 同表）」
+    的合法 ally target 標籤乘上權重；不改變任何合法 action/target，也不對
     一般 ally status/非觸發 ally target 加權。訓練需在 code dataset 同目錄
-    放 `abilities.csv`/`items.csv`（與 `moves.csv`/`type_chart.json` 同）。
+    放 `abilities.csv`/`items.csv`/`species.csv`（與 `moves.csv`/`type_chart.json` 同）。
   指標新增 `switch_recall`/`switch_precision`（依 overall action argmax 計算）
   與 `gate_acc`/`gate_loss`/`move_aux_loss`/`switch_aux_loss`。
 - label smoothing 僅在**合法動作子集**上平滑（手動 log-softmax 遮罩，

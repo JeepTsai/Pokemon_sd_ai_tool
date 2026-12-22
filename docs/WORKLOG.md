@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v54a 預註冊：target-cand 特徵＋機制式 ally-trigger target 加權組合
+
+- **組合設定**：沿用 v53a `--target-cand-features`（21 維含 visible Mega ability/type）＋ v52a `--target-mech-weight 3.0`；data v47、seed52、v41_best init/ref、v49a 全部 flags/hyperparams 不變；3 epoch-end ckpts。
+- **Mask 同步 Mega**：`_mechanism_ally_target_mask` 新增 visible Mega ability trigger（species/forme/item megaStone mapping + side global team_mechanic_flags bit1 gate；單屬性 neutral t1；與 target-candidate features 同表，lethal 排除/immune ds 不計）；預期 mask 4,743 + visible Mega ~4 slots（精確值待 reviewer 核）；`test_target_candidate_mega_features` 新增 mask mega true / mega-used flag false 回歸。
+- **Gate**：固定 2×1,024 manifests vs v49a_e2 wr>0.5 & CI低>0.5；tactic matrix OTS/CTS≥20/16；holdout_v2 action≥.5940/target≥.5734；CTS v4 action≥.5981/target≥.5846；OTS v4 action≥.4057 protect/status不降；template action≥.4795/target≥.4011；rare mech_target_recall>0 且 rare_action≥.4872；audit step_fail/retry=0、friendly_fire_dmg/pred_ally_when_foe≤2×baseline；v5_fresh diagnostic。未達維持 v49a_e2。
+- **檔案/staging**：`training/bc/train_bc.py`（hash `21025b4a...`）、`test_train_bc_weighting.py`（hash `80b124c3...`）、`README.md`、`docs/DIAGNOSTICS.md §7.18`、local `kaggle_v54/*` + `kaggle_v54_code/*` + `kaggle_export_v54/*`；待 code-reviewer pre-flight PASS 後上傳 v54-code dataset 並啟動訓練。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v53a target-candidate 機制特徵（含 visible Mega）結果：target 準確率大增但主 gate/rare/tactic 未達，維持 v49a_e2
 
 - **訓練**：Kaggle `jeeptsai/pokemon-vgc-v53-bc`（code v53-code，preflight 8 tests OK，partial init v41_best + zero-init target_cand_head，ref 舊 cfg action KL）；3 epochs steps 593/1,186/1,779，val_loss 2.9364/2.9120/2.9084，val_ots .4117/.4140/.4153，**val_target .5810/.5993/.6075**（v49 ~.475），val value .6905/.6883/.6877。

@@ -358,6 +358,27 @@ else:
             f3 = model._target_candidate_features(ids3, floats3, cf)
             self.assertEqual(float(f3[0, 0, 0, 0, 13]), 1.0)
             self.assertAlmostEqual(float(f3[0, 0, 0, 0, 14]), 1.0, places=4)
+            # Mega-visible ability must also count as mechanism-positive ally
+            # mask (base Sceptile Overgrow + Sceptilite Electric -> Mega
+            # Sceptile Lightning Rod); disabled once side mega-used bit is set.
+            elec_id = int(torch.nonzero(
+                (model.move_type_buf == 3)
+                & (model.move_num_buf[:, 0] > 0)
+                & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
+            ids3[0, 0 * 17 + 5 + 0] = elec_id
+            tv = torch.tensor([[True, False]])
+            tsd = torch.tensor([[0, 1]])
+            tsl = torch.tensor([[0, 0]])
+            ismv = torch.tensor([[True, False]])
+            msl = torch.tensor([[0, 0]])
+            m_batch = {"ids": ids3, "floats": floats3}
+            m0 = train_bc._mechanism_ally_target_mask(
+                m_batch, tv, tsd, tsl, ismv, msl)
+            self.assertTrue(bool(m0[0, 0]))
+            ids3[0, train_bc.NUM_MONS * train_bc.OBS_MON_IDS + 8] = 2
+            m1 = train_bc._mechanism_ally_target_mask(
+                m_batch, tv, tsd, tsl, ismv, msl)
+            self.assertFalse(bool(m1[0, 0]))
 
     _ = WeightingTest
 

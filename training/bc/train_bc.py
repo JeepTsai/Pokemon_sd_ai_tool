@@ -410,6 +410,7 @@ def _mechanism_tensors(device):
     move_dmg = ((move_num[:, 2] + move_num[:, 3]) > 0.0) & (
         move_num[:, 0] > 0.0)
     meta = _load_mechanism_meta()
+    tcm = _load_target_cand_tables()
     tensors = {
         "move_type": move_type.to(device),
         "move_dmg": move_dmg.to(device),
@@ -420,6 +421,13 @@ def _mechanism_tensors(device):
         "wp_id": meta["wp_id"],
         "air_balloon_id": meta["air_balloon_id"],
         "weak_armor_id": meta["weak_armor_id"],
+        "mega_item": tcm["mega_item"].to(device),
+        "mega_base_sp": tcm["mega_base_sp"].to(device),
+        "mega_base_forme": tcm["mega_base_forme"].to(device),
+        "mega_forme": tcm["mega_forme"].to(device),
+        "mega_ability": tcm["mega_ability"].to(device),
+        "mega_t0": tcm["mega_t0"].to(device),
+        "mega_t1": tcm["mega_t1"].to(device),
         "chart": chart.to(device),
     }
     _MECH_DEV_TENSORS[key] = tensors
@@ -567,14 +575,38 @@ def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
     ab_hit = t["ab_trig"][abil, mtype] | wa_hit
     it_hit = t["it_trig"][item, mtype]
     wp_hit = (item == int(t["wp_id"])) & (eff > 1.0)
-    trigger = dmg & valid_move & (eff > 0.0) & (ab_hit | it_hit | wp_hit)
+    trigger_cur = dmg & valid_move & (eff > 0.0) & (ab_hit | it_hit | wp_hit)
+    # visible Mega potential (same table/global flag semantics as features)
+    hp_ratio = tgt_f[:, :, 0]
+    max_hp = tgt_f[:, :, 1]
+    glob_ally = ids[:, NUM_MONS * OBS_MON_IDS + 8]
+    ally_mega_used = torch.remainder(glob_ally, 4) >= 2
+    kk = int(t["mega_item"].shape[0])
+    tsp = tgt_tok[:, :, 0]
+    tforme = tgt_tok[:, :, 1]
+    titem_raw = tgt_tok[:, :, 3]
+    match = ((tsp.unsqueeze(-1) == t["mega_base_sp"].view(1, 1, kk))
+             & (tforme.unsqueeze(-1) == t["mega_base_forme"].view(1, 1, kk))
+             & (titem_raw.unsqueeze(-1) == t["mega_item"].view(1, 1, kk)))
+    mf = match.float()
+    any_mega = match.any(dim=-1)
+    m_form = (mf * t["mega_forme"].view(1, 1, kk).float()).sum(-1).long()
+    m_abil = (mf * t["mega_ability"].view(1, 1, kk).float()).sum(-1).long().clamp(
+        0, t["ab_trig"].shape[0] - 1)
+    m_t0 = (mf * t["mega_t0"].view(1, 1, kk).float()).sum(-1).long().clamp(0, 20)
+    m_t1 = (mf * t["mega_t1"].view(1, 1, kk).float()).sum(-1).long().clamp(0, 20)
+    mega_possible = (any_mega & (~ally_mega_used[:, None]) & (tsp > 0)
+                     & (hp_ratio > 0) & (tforme != m_form))
+    m_eff = t["chart"][m_t0, mtype] * t["chart"][m_t1, mtype]
+    m_wa = (m_abil == int(t["weak_armor_id"])) & phys
+    m_ab_hit = t["ab_trig"][m_abil, mtype] | m_wa
+    trigger_mega = dmg & valid_move & mega_possible & (m_eff > 0.0) & m_ab_hit
     # 排除會 KO 隊友的攻擊（與 deploy/inference/mech.py 的 lethal guard
     # 同義：估算傷害 frac 對「當前 HP」；ds>=0.97 視為 lethal；免疫觸發不算）。
     ground_idx = _TYPE_INDEX["ground"]
     immune = t["ab_immune"][abil, mtype] | (
         (item == int(t["air_balloon_id"])) & (mtype == ground_idx))
-    hp_ratio = tgt_f[:, :, 0]
-    max_hp = tgt_f[:, :, 1]
+    m_immune = t["ab_immune"][m_abil, mtype]
     hp = (hp_ratio * max_hp).clamp(min=1.0)
 
     def _stage(boost):
@@ -590,15 +622,24 @@ def _mechanism_ally_target_mask(batch: Dict[str, torch.Tensor],
     stab = torch.where((mtype == a0) | (mtype == a1),
                        torch.full_like(eff, 1.5), torch.ones_like(eff))
     bp = mnum[:, :, 0] * 250.0
-    dmg_est = ((22.0 * bp * atk_stat / def_stat) / 50.0 + 2.0) * stab * eff
-    frac = dmg_est / hp
-    capped = frac.clamp(max=1.0)
-    over = (frac - 1.0).clamp(min=0.0)
-    guar = (frac >= 1.0).float()
     hit = mnum[:, :, 5]
-    ds = hit * (capped + 0.25 * guar) - 0.10 * (over / (1.0 + over))
-    lethal = (eff > 0.0) & (~immune) & (hp_ratio > 0.0) & (ds >= 0.97)
-    return (tgt_valid & valid_action & (tgt_side == 0) & trigger & (~lethal))
+
+    def _ds_eff(eff_val):
+        dmg_est = ((22.0 * bp * atk_stat / def_stat) / 50.0 + 2.0) * stab * eff_val
+        frac = dmg_est / hp
+        capped = frac.clamp(max=1.0)
+        over = (frac - 1.0).clamp(min=0.0)
+        guar = (frac >= 1.0).float()
+        return hit * (capped + 0.25 * guar) - 0.10 * (over / (1.0 + over))
+
+    ds_cur = _ds_eff(eff)
+    ds_m = _ds_eff(m_eff)
+    lethal_cur = (eff > 0.0) & (~immune) & (hp_ratio > 0.0) & (ds_cur >= 0.97)
+    lethal_m = (m_eff > 0.0) & (~m_immune) & (hp_ratio > 0.0) & (ds_m >= 0.97)
+    safe_cur = trigger_cur & (~lethal_cur)
+    safe_m = trigger_mega & (~lethal_m)
+    return (tgt_valid & valid_action & (tgt_side == 0)
+            & (safe_cur | safe_m))
 
 
 @dataclass
