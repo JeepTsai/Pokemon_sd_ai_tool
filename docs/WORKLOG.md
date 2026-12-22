@@ -13,7 +13,7 @@
   - `tactic_matrix.py` 新增 `parting_shot_normal_foe`（預期 foe）與 `parting_shot_perish_ally`（預期 ally special case），與 `parting_shot_ally_pivot` 並存，確保模型不是 hardcode 單一目標。
 - 待辦：v45 訓練中使用的是舊 synth_v44（只有免疫 ally 正樣本＋真實 replay 的 normal foe 樣本）；v45 完成後會評估兩種 scenario；下一版 v46 會用含雙正樣本的新 synth 重訓。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`03d231b`（本批；backfill 於下一 commit）
 
 ---
 
