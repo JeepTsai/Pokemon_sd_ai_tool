@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v47 vs v41 升版確認（新機制評分 stack，第二個 1,024-game manifest）：維持 v41 正式
+
+- 背景：v47 在舊 `--no-tactical` 2,048 games 合計 1,075-973（0.525，CI 0.503..0.546），但新預設 `mech.py` 機制評分開啟後需以實際部署 stack 重新確認 v41→v47 是否可升版。
+- 執行：`python deploy/eval/eval_cross_team.py --onnx <v47.onnx> --baseline <v41.onnx> --teams 32 --opponents 2 --seeds 4 --modes ots,cts --seed 9001`（tactical scoring 預設開啟，兩側相同 stack）。
+- 結果：
+  - seed9001：**501-523（wr 0.489，95%CI 0.459..0.520）**；OTS 245-267（0.479，CI 0.436..0.522）、CTS 256-256（0.500，CI 0.457..0.543）；audit `step_retry=0/step_fail=0`、`friendly_fire_dmg=5`、`ally_target=794`。
+  - 與 seed4242（525-499，wr 0.513）合併 2,048 games：**1,026-1,022 = 0.5010（95%CI 0.4794..0.5226）**；OTS 529-495 **0.5166**（CI 0.486..0.547）、CTS 497-527 **0.4854**（CI 0.455..0.516）。
+  - Per-archetype OTS/CTS：balance .571/.537、snow .688/.562；rain .438/.375、sand .469/.344、trick_room .371/.396。
+- 判讀：v47 的 raw 優勢（0.525）在兩側都套用機制評分後消失（v47 OTS +1.7pp，但 CTS -1.5pp，合併 CI 跨 0.5）；且 v47 rare_action/dmg_target 低於 v41。依事前決策規則（需合併 >0.5 且 CI 下界 >0.5 才升版）：**不升 v47，維持 v41 為正式 checkpoint**。
+- 驗證/更新：`docs/DIAGNOSTICS.md` §7.3、`.okf/lessons-process.md`；`check_worklog.py` PASS。未修改推論程式碼（本次僅確認評估）。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v48 訓練 ablation + 通用觀測機制戰術評分（mech.py）；v48 不升版、v41 維持正式
 
 - **通用機制/戰術評分（`deploy/inference/mech.py`；`OnnxPolicy` 預設開啟）**：

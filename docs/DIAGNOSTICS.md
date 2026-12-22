@@ -102,3 +102,9 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - `--no-tactical`：seed4242 **515-509（.503，OTS .502 / CTS .504）**；seed9001 **526-498（.514，OTS .506 / CTS .521）**；合計 1041-1007 = **0.508**（OTS .504 / CTS .513，95%CI 約 0.487..0.530）。
   - v48 vs v47（tactical on, teams16 seeds4=512 games）：**230-282 = 0.449（95%CI 0.407..0.492；OTS .477、CTS .422）** → v48 明顯遜於 v47 對戰強度。
 - 結論：v48 滯後於訓練效率（human holdout/target/value/templates 全面改善；reference 與 synthetic template 學得更好），但 C-sim cross-team 對 v47 明顯退步、對 v41 僅 noise/neutral，且 rare dmg target 退步；依 gate **不升 v48、維持 v41 為正式 checkpoint**。通用機制評分保留為推論預設（tactic matrix OTS/CTS +5~10 且同模型對局 neutral），後續 v49 應以 v47 初始化、縮短/混合 schedule + 保留 cross-team early-stop 與 rare damaging target 加權，避免長訓練 BC 過擬合 human replay 而失去 C-sim 對戰強度。
+
+### 7.3 v47 vs v41 候選升版確認（新機制評分預設開啟，兩個 1,024-game manifests）
+- 補跑 seed9001（`eval_cross_team.py`，tactical on）：**501-523 = 0.489（95%CI 0.459..0.520；OTS 245-267=0.479，CTS 256-256=0.500）**；audit step_fail/retry=0、friendly_fire_dmg=5、ally_target=794。
+- 與 seed4242 合併（tactical on 兩側）：**1,026-1,022 = 0.5010（95%CI 0.4794..0.5226）**；OTS 529-495=**0.5166**（CI 0.486..0.547）、CTS 497-527=**0.4854**（CI 0.455..0.516）。
+- Per-archetype（OTS/CTS）：balance .571/.537、snow .688/.562；rain .438/.375、sand .469/.344、trick_room .371/.396 仍弱。
+- 對照 `--no-tactical` 舊兩 manifest 合併（1,075-973=0.525，CI 0.503..0.546）→ 機制戰術評分對 v41 的提升幅度大於對 v47，兩者同時套用後 v47 優勢消失（v47 OTS 較好、CTS 略差）。依事前決策規則（需合併 >0.5 且 95%CI 下界 >0.5 才升版）：**不升 v47，正式 checkpoint 維持 v41**；v47 仍為 OTS candidate，後續 v49 以 v47 或 v41 為起點時必須在實際部署 stack（tactical on）下比較，且優先處理 CTS/rain/sand/trick_room 與 rare damaging target。
