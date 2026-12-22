@@ -10,7 +10,7 @@
 - 新增 seeds 7777/8888（非事後改寫預註冊 gate）：e2 vs v49 為 530-494-0=.5176、523-501-0=.5107；與 4242/9001 合併 **2131-1965-0 = .5203（CI .5050–.5355，n=4,096）**；OTS .5112（CI .4896–.5328）、CTS .5293（CI .5077–.5508）；per-archetype OTS/CTS：balance .5414/.5779、rain .3594/.3828、sand .5764/.5347、snow .5250/.7125、sun .4792/.4167、trick_room .4471/.4062；audit friendly_fire_dmg=19、step_fail/retry=0。
 - 解讀：4v4 小優勢跨 4 seeds 仍達顯著（CI 低 .505），但幅度約 +2pp 且雨/TR 弱；strict 6v6+4v4 dual gate 仍未過、official 維持 v49a_e2。下一步待決：以 v56a_e2 做非 official live Top-500 分數線站穩驗證（需 Showdown 帳號/環境變數），或繼續離線下一軸。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.24`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`e1626b6`
 
 ---
 
