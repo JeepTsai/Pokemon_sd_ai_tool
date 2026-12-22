@@ -13,7 +13,7 @@
 - **根因數據**：v47 訓練真實 OTS 僅 578 replays / 7,988 rows（bo3 479 + main 99；bo3 >=1300 僅 7、多為 unknown/低 rating；main 99 中 77 >=1300），真實 CTS ~42.9k rows + synthetic 25.9k rows；OTS 監督嚴重不足，且 v41/v47/v49/v50 在此高參考 OTS holdout 幾乎同分 (~.40)，Protect/status/switch recall 全面低。
 - **定位**：v4 為高參考 OTS diagnostic（>=1300/>=1330 小樣本），不單獨作升版 gate；主 gate 仍固定 2×1,024 manifests + tactic matrix，v4 列 OTS 非退步/加分。下一步：先審查後以「新增未見 OTS 訓練 chunk、其餘沿用 v49a 配方」做 v51a 單軸實驗。
 - **檔案**：`docs/DIAGNOSTICS.md §7.11`、`docs/WORKLOG.md`；未改推論程式。`repo_guard`/`check_worklog` 待本批驗證。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`f0898bf`（本批；backfill 於下一 commit）
 
 ---
 
