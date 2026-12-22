@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v49a 單軸修正訓練、逐 epoch cross-team 選模；e2 達 gate 升正式 checkpoint
+
+- **前置**：v48 post-mortem review 完成（B1–B4/N1）；修正 `train_bc.py` 加權損失（gate/move_aux/switch_aux/aux_move/KL 全套 sample_weight；分母 `clamp(min=1e-8)` 避免小權重被 1.0 扭曲）、B2 `--save-epoch-checkpoints`、N1 `ots_repeat` 只重複 real OTS、B3 eval constants/audit guard、B4 held-out template 與固定 manifests 協議；`code-reviewer` 上雲前複審 PASS。
+- **訓練**：Kaggle `jeeptsai/pokemon-vgc-v49-bc`（code dataset `jeeptsai/pokemon-sd-bc-v49-code`；`test_train_bc_weighting.py` 訓練前通過；train_bc sha `4f3a22c4...`；同 `bc_v2_synth_v47.npz`、seed52、v41_best init/ref、3 epochs、lr2.5e-5、warmup80、KL0.15、batch128、ots_repeat2；n_train 75,858、batches/epoch 593、1,779 steps；val_loss 2.9556→2.9478→2.9479，加權後不可與 v47/v48 val 直接比）。發現並修正加權分母 clamp 與測試 gate 分母手算 bug（兩次測試失敗後修正；最終訓練前 weighting test 通過）。
+- **逐 epoch 選模（3 個 epoch-end ckpt 全匯出 ONNX；2×1,024 manifests、tactical on 兩側、32 teams/2 opp/4 seeds、seed4242+9001，vs v41）**：
+  - e0：1,038–1,010 = 0.5068（CI 0.4852..0.5284；OTS .5166 / CTS .4971）
+  - e1：1,058–990 = 0.5166（CI 0.4950..0.5382；OTS .5244 / CTS .5088）
+  - **e2：1,071–977 = 0.5229（CI 0.5013..0.5445；OTS .5186 / CTS .5273）** ← 最佳，達 gate（合併 >0.5 且 CI 下界 >0.5）。
+- **e2 對 v47 同兩張 manifests**：**1,028–1,020 = 0.5020（CI 0.4803..0.5236；OTS .5088 / CTS .4951）** → 不顯著退步（略正）。
+- **e2 其他指標**：tactic matrix OTS **20/27**（v41 17、v47 22）、CTS **16/27**（v41 15、v47 15）；real-only：holdout_v2 action .5948/OTS .5000/CTS .5950、value .7259/Brier .1766、target .5736、ally target 42/106；fresh1 action .6062/value .7334/target .5599；chunk6 action .6013/value .7160/target .5808（均不低於 v41，與 v47 相近）；held-out template action .4795/target .4011（v41 .3477/.3496、v47 .5307/.4069）；rare holdout_v2 rare_action .4872（v41 .4359/v47 .4615）、rare_target 0、dmg 0（rare n=39/dmg18 僅 diagnostic）；audit vs v41：step_fail/retry=0、friendly_fire_dmg=5、guard=97、switch=573；per-archetype 仍弱：rain .354/.354、sand .438/.422、sun .375/.312、trick_room .418/.486（與 v47 同屬已知弱項，無新增崩塌）。
+- **升版決定**：v49a_e2 符合事前 gate（合併 CI 下界 >0.5、vs v47 不顯著退步、tactic matrix ≥ v41、real holdout/rare 無退步）；**正式 checkpoint 更新為 v49a_e2**，ONNX `C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_v49\v49a_e2.onnx`（sha256 `6e64b191d1b17d237a084c85e877f13fb1ceebcbb761bdf3ec57bcd2908a3a71`），checkpoint `ckpt_epoch002_end_step001779.pt`（sha256 `0be46b9a9bba9f68081df4e1103048600c5b25c83181cd7a6daff2e3718491c0`）；已更新 audit scripts/play.py docstring/showdown README 預設路徑。
+- **待辦/風險**：OTS human holdout 仍小（holdout_v2 42 slots、fresh1 37、chunk6 20）；rain/sand/sun/trick_room 弱項未解；rare damaging ally-target recall 仍 0（holdout n=18 太小）；held-out template 低於 v47（但高於 v41）；friendly_fire_dmg 由審計記錄（無 hard ban，保留合法 ally target）。
+- **驗證**：`deploy/eval/test_eval_cross_team.py` 3 OK、`deploy/inference/test_mech.py` 5 OK、`deploy/showdown/test_showdown_client.py` 18 OK、`data/scripts/test_synth_dataset.py` 1 OK、`py_compile` OK、`check_worklog.py` PASS、`repo_guard.py` PASS；v49 kernel log 顯示 weighting test OK、train_bc 新檔 sha `4f3a22c4...`；6+2 次 cross-team manifests 與 3 個 holdout diag 實跑完成。
+- **變更檔案**：`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`data/scripts/audit_{human_replays,recent_replays,replays}.py`、`deploy/showdown/{play.py,README.md}`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v48 post-mortem review、review 流程修正、v49a 準備（B1–B4/N1 修正）
 
 - **v48 post-mortem review（code-reviewer 唯讀，PASS 進 v49 準備 / FAIL 上雲）**：

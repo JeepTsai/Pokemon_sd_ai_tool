@@ -11,7 +11,7 @@ rating，不需等待真人思考，直接統計：
 
 用法：
   python data/scripts/audit_human_replays.py \
-    --onnx C:/Users/.../v41.onnx \
+    --onnx C:/Users/.../v49a_e2.onnx \
     --min-rating 1500 \
     --out C:/Users/.../Temp/opencode/human_audit.md
 """
@@ -42,7 +42,7 @@ from policy import (  # noqa: E402
 
 DEFAULT_ONNX = os.path.join(
     os.environ.get("TEMP", r"C:\Users\jepk0\AppData\Local\Temp"),
-    "opencode", "kaggle_export", "output_v41", "v41.onnx")
+    "opencode", "kaggle_export", "output_v49", "v49a_e2.onnx")
 DEFAULT_NPZ = os.path.join(REPO, "data", "datasets",
                            "bc_v1_mixed_aux_sp.npz")
 DEFAULT_INDEX = os.path.join(REPO, "data", "raw", "replay_index.sqlite")

@@ -106,7 +106,8 @@ else:
             g_bce = F.binary_cross_entropy_with_logits(
                 gate, y, reduction="none")
             sw = batch["sample_weight"].view(2, 1)
-            g_exp = (g_bce * sw).sum() / sw.sum()
+            g_w = torch.ones_like(g_bce) * sw
+            g_exp = (g_bce * g_w).sum() / g_w.sum()
             self.assertAlmostEqual(
                 stats["gate_loss_sum"] / stats["gate_loss_n"],
                 float(g_exp), places=5)

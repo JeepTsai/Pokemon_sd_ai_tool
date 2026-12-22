@@ -859,13 +859,13 @@ def compute_loss_and_stats(
         w_slot = torch.where(is_switch, torch.full_like(
             per_slot, sw_w), torch.ones_like(per_slot))
         num = (per_slot_w * w_slot).sum()
-        den = (slot_valid.float() * sw_slot * w_slot).sum().clamp(min=1.0)
+        den = (slot_valid.float() * sw_slot * w_slot).sum().clamp(min=1e-8)
         action_loss = num / den
         action_ce_sum = per_slot_w.sum()
     else:
         action_ce_sum = per_slot_w.sum()
         action_loss = action_ce_sum / (
-            slot_valid.float() * sw_slot).sum().clamp(min=1.0)
+            slot_valid.float() * sw_slot).sum().clamp(min=1e-8)
     action_n = slot_valid.sum()
 
     # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
@@ -891,7 +891,7 @@ def compute_loss_and_stats(
     tgt_w = tgt_valid.float() * sw_slot
     target_ce_sum = (tgt_ce_el * tgt_w).sum()
     target_n = tgt_valid.sum()
-    target_loss = target_ce_sum / tgt_w.sum().clamp(min=1.0)
+    target_loss = target_ce_sum / tgt_w.sum().clamp(min=1e-8)
 
     move_valid = slot_valid & is_move
     mega_n = move_valid.sum()
@@ -899,13 +899,13 @@ def compute_loss_and_stats(
     mega_el = F.binary_cross_entropy_with_logits(
         out["mega"], batch["action_mega"].float(), reduction="none")
     mega_sum = (mega_el * mv_w).sum()
-    mega_loss = mega_sum / mv_w.sum().clamp(min=1.0)
+    mega_loss = mega_sum / mv_w.sum().clamp(min=1e-8)
 
     tera_n = move_valid.sum()
     tera_el = F.binary_cross_entropy_with_logits(
         out["tera"], batch["action_tera"].float(), reduction="none")
     tera_sum = (tera_el * mv_w).sum()
-    tera_loss = tera_sum / mv_w.sum().clamp(min=1.0)
+    tera_loss = tera_sum / mv_w.sum().clamp(min=1e-8)
 
     win = batch["win"]
     win_valid = win >= 0
@@ -915,7 +915,7 @@ def compute_loss_and_stats(
         out["value"], win_f, reduction="none")
     val_w = win_valid.float() * sw_b
     value_sum = (val_el * val_w).sum()
-    value_loss = value_sum / val_w.sum().clamp(min=1.0)
+    value_loss = value_sum / val_w.sum().clamp(min=1e-8)
 
     loss = (action_loss
             + tcfg.target_weight * target_loss
@@ -940,7 +940,7 @@ def compute_loss_and_stats(
             ma_logits, batch["action_mega"].float(), reduction="none")
         ma_w = ma_valid.float() * sw_slot
         ma_sum_t = (ma_el * ma_w).sum()
-        mega_action_loss = ma_sum_t / ma_w.sum().clamp(min=1.0)
+        mega_action_loss = ma_sum_t / ma_w.sum().clamp(min=1e-8)
         ma_n = ma_valid.sum()
         loss = loss + tcfg.mega_action_weight * mega_action_loss
     # 因子化頭輔助損失：族內 CE（move 4 選 1／switch 6 選 1，各自只在
@@ -967,7 +967,7 @@ def compute_loss_and_stats(
             -1, move_slot.clamp(0, 3).unsqueeze(-1)).squeeze(-1)
         mv_w = move_valid.float() * sw_slot
         move_aux_num = (m_ce * mv_w).sum()
-        move_aux_den = mv_w.sum().clamp(min=1.0)
+        move_aux_den = mv_w.sum().clamp(min=1e-8)
         move_aux_loss = move_aux_num / move_aux_den
         s_logp = torch.log_softmax(
             switch_l.masked_fill(~s_safe, -1e9), dim=-1)
@@ -976,13 +976,13 @@ def compute_loss_and_stats(
         sv = slot_valid & is_switch
         sv_w = sv.float() * sw_slot
         switch_aux_num = (s_ce * sv_w).sum()
-        switch_aux_den = sv_w.sum().clamp(min=1.0)
+        switch_aux_den = sv_w.sum().clamp(min=1e-8)
         switch_aux_loss = switch_aux_num / switch_aux_den
         g_w = slot_valid.float() * sw_slot
         g_bce = F.binary_cross_entropy_with_logits(
             gate, is_switch.float(), reduction="none")
         gate_num = (g_bce * g_w).sum()
-        gate_den = g_w.sum().clamp(min=1.0)
+        gate_den = g_w.sum().clamp(min=1e-8)
         gate_loss = gate_num / gate_den
         loss = (loss
                 + tcfg.gate_weight * gate_loss
@@ -1022,7 +1022,7 @@ def compute_loss_and_stats(
         aux_num = (bce * w * active.unsqueeze(-1)
                    * sw_b.view(-1, 1, 1)).sum()
         aux_den = (active * sw_b.unsqueeze(1)).sum() * vdim
-        aux_den = aux_den.clamp(min=1.0)
+        aux_den = aux_den.clamp(min=1e-8)
         aux_move_loss = aux_num / aux_den
         loss = loss + tcfg.aux_move_weight * aux_move_loss
     kl_loss = None
@@ -1044,7 +1044,7 @@ def compute_loss_and_stats(
         kl = kl_terms.sum(dim=-1)
         kl_w = slot_valid.float() * sw_slot
         kl_num = (kl * kl_w).sum()
-        kl_den = kl_w.sum().clamp(min=1.0)
+        kl_den = kl_w.sum().clamp(min=1e-8)
         kl_loss = kl_num / kl_den
         loss = loss + tcfg.kl_coef * kl_loss
 
