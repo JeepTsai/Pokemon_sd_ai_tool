@@ -17,7 +17,7 @@
 - 新增 `gen_tactic_dataset.py` 模板 `gen_parting_shot_ally`（Parting Shot 點隊友正樣本、不生成 forced-foe negative）；待下一次訓練搭配。
 - 教訓：把 switch 合成樣本 weight 拉高到 3.0 會讓 action head 在非威脅局面亂換人；需平衡 negative switch/非換人樣本或降低 weight，不能只看 protect_switch 分項。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`ab8e949`（本批；backfill 於下一 commit）
 
 ---
 
