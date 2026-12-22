@@ -13,7 +13,7 @@
   - `tactic_matrix.py`：`parting_shot_ally_pivot` 改為 `parting_shot_blocked_switch`（預期直接 switch bench，不再要求 Parting Shot→ally）；與 `parting_shot_normal_foe`、`parting_shot_perish_ally` 三個 scenario 並存。
 - 目前結果：v41 三個都 FAIL；v44 `parting_shot_normal_foe` PASS、`parting_shot_perish_ally` PASS、`parting_shot_blocked_switch` FAIL（選 Parting Shot→foe1）；下一版 v46 要用更新後 synth（含 blocked_switch 正樣本、移除免疫 ally 正樣本）。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`3c6adf2`（本批；backfill 於下一 commit）
 
 ---
 
