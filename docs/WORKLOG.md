@@ -5,12 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v60a gate-weight 2.0 結果：switch recall 仍 < .21，reject
+
+- **訓練/匯出**：reviewer PASS；v60-bc v1 COMPLETE（v59a recipe + `--gate-weight 2.0`；total val_loss 加權不可與 v59a 比；gate_acc .8899、gate_loss .317/.316/.3153；val sw_rec .2489/.2261/.2361、sw_pre .4884/.5061/.4896）；ckpt e0/e1/e2 `04a8dc25...`/`7d7e9525...`/`7cf59ddc...`；ONNX e0 `e92aaf7a...`、e1 `a44eeb0d...`、e2 `ef7497af...`。
+- **Holdout_v2**：action .5906/.5940/.5931、target .7327/.7444/.7480、value .7254/.7280/.7283；**switch recall .1907/.1864/.1919（全部 < .21）**、precision .5191/.5545/.5358；e0 action<.5940、e1 OTS .358<.3704。依事前 switch 專項 reject（未跑 primary）；official 維持 v49a_e2。
+- **策略檢討**：v57/v58/v59/v60 四種 switch 干預皆失敗（recall 未達 .21 或 precision 掉/action guardrail 退）；停止 switch 微調，保留 v56a_e2 作最佳候選，下一段改 team preview/team-selection 或結構性 policy 改進。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.29`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v59a gate threat 結果（reject）＋v60a gate-weight 2.0 預註冊
 
 - **v59a**：reviewer B1 修正 test fixture 後 PASS；v59-bc v1 COMPLETE；val action .5129/.5162/.5153、sw_rec .2434/.2224/.2343、gate_acc .8899；ckpt e0/e1/e2 `8d169351...`/`830dbe7f...`/`7806c37c...`；ONNX e0 `578d5c69...`、e1 `e4487919...`、e2 `7dc525e7...`。Holdout_v2 action .5922/.5958/.5941、target .7330/.7441/.7477、value .7248/.7257/.7262；**switch recall .1913/.1748/.1846（<.21）、precision .5278/.5720/.5403**，與 v58a 幾乎相同；依 switch 專項 reject（未跑 primary），official 維持 v49a_e2。教訓：zero-init residual head 在低 lr+KL 下輸出不動；下一步改最佳化強度。
 - **v60a 預註冊**：v59a 完整 recipe 唯一加 `--gate-weight 2.0`（factorized gate BCE 從 .5 提到 2.0，不改 action CE/其他 loss/模型/資料）；4v4 primary（protocol v2）＋全部 guardrails＋switch recall≥.21/precision≥.45；任一 epoch 全過才升版。無新程式碼；等 code-reviewer preflight 後上雲。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.28/§7.29`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`d388eb2`
 
 ---
 
