@@ -21,7 +21,7 @@
 - **Held-out template（action 880/target 698）**：v49 .4795/.4011；e0 .4500/.4011；e1 .4614/.4054；e2 .4727/.3897。
 - **結論**：低 rating/unknown OTS 資料增量僅小幅提升 OTS v4 action，未顯著贏 official，且 tactic matrix/rare recall/template/CTS target 退步 → 依事前 gate **不升 v51a、維持 v49a_e2 official**；v51a artifacts 不部署（client_health：推論碼未變、未上線故無 live smoke；eval step_fail/retry=0）。真正 unseen 高 rating 參考以 holdout_v2/CTS v4/OTS v4 為準（fresh1/chunk6 不再列 gate）。
 - **檔案**：`docs/DIAGNOSTICS.md §7.13`、`docs/WORKLOG.md`、`.okf/lessons-process.md`（新增 v51a 教訓）；無推論程式碼變更。驗證：py_compile/check_worklog/repo_guard PASS。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`3b03c30`（本批；backfill 於下一 commit）
 
 ---
 
