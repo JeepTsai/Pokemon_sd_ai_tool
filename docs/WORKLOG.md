@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v56a_e2 Live 分數線驗證啟動（非 official）
+
+- **使用者選擇**：先對 v56a_e2 做 live 天梯分數線站穩驗證；official 維持 v49a_e2。
+- **事前快照**：格式 `gen9championsvgc2026regmd`；Top-500 floor `T = rpr = 1657.19`（top500 #500 r/rpr=1657.19、elo=1540.19；防守線 T-50=1607.19、fail 線 T-100=1557.19）；測試帳號 `rpr=1310.55`、`rprd=29.84`、W48/L96（144 場，placement 已過）。
+- **第一批**：teams [154,344,195,368] ×2 場 = 8 場，v56a_e2 ONNX、預設 obs_blend/tactical、**不用 --team-order** 走 live 4 帶 2 heuristic preview；輸出 `data/raw/showdown_live/live_v56a_e2_multiteam.jsonl`（gitignored），logs `live_v56a_e2_multiteam_*.log`。背景 shell ID `sh_29e9aadc8001OF3jDWxiTauq1e`。
+- **判準**：先看 client_health 全乾淨與 rating 方向；正常續打至 50+ 場；達 T 後 30–50 場維持 ≥T-50（最好 ≥T）、無連續 20 場破防守線；100 場仍低於 T-100 或回撤>100 且輸低分對手則 rollback/audit。8 場不宣稱成功。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.25`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v56a_e2 事後 confirmatory 4v4（4 seeds, 4,096 games）
 
 - 新增 seeds 7777/8888（非事後改寫預註冊 gate）：e2 vs v49 為 530-494-0=.5176、523-501-0=.5107；與 4242/9001 合併 **2131-1965-0 = .5203（CI .5050–.5355，n=4,096）**；OTS .5112（CI .4896–.5328）、CTS .5293（CI .5077–.5508）；per-archetype OTS/CTS：balance .5414/.5779、rain .3594/.3828、sand .5764/.5347、snow .5250/.7125、sun .4792/.4167、trick_room .4471/.4062；audit friendly_fire_dmg=19、step_fail/retry=0。
