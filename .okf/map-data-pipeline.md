@@ -199,3 +199,13 @@ header → 重跑校準產生器 → make test）。
   已掛 6 小時一次 prompt subagent automation ut_29968a52e001wgNjKoWUdK0Rrw。
   每小時 crawl automation 為 ut_2996651340017oZ5F61jNUuTov（首次下載 118 筆
   >=1500，公開 replay showteam=0 全 CTS）。
+
+## Evaluation holdout 完整性鐵則（2026-12-22 自己抓到）
+- **事件**：`fresh1/recent_bc.npz`（120 高 rating main replays）被當作 unseen fresh 指標多次回報（.6062），實際 replay_ids **120/120 全在 `bc_v2_synth_v47.npz` 訓練集**——raw main chunk4 後來整批入 v47 training；`chunk6_aux_sp.npz` 179 replays 也全為 holdout_v2 子集（非獨立）。其餘 holdout_v2/OTS v3/OTS v4/CTS v4/template holdout 對 v47 交集為 0。
+- **根因**：holdout 以「檔案名稱 / 建立時序」口頭管理，沒有每次訓練前機械核對 `replay_ids` 與當下 train dataset、其他 holdout 的交集；raw chunk 同時被 eval 抽取與後續 training build 使用。
+- **新規則（強制）**：
+  1. 任何 eval / holdout NPZ 產出與每次訓練資料集更新時，必須跑 replay_ids 交集矩陣：`new_train ∩ 每個 holdout == 0` 且 `holdout_i ∩ holdout_j == 0`；非 0 者該檔不得作 unseen/fresh/gate 證據（只能列 legacy in-sample diagnostic）。
+  2. 報告 unseen/fresh 指標前先查該 eval set provenance（哪些 raw chunk、build 日期、training 是否曾納入同 chunk）；同一 raw chunk 入 training 後不可再抽 unseen。
+  3. 新 holdout 應即時凍結 manifest（replay_ids 清單+sha256）且不可再從相同來源 chunk 併入 training；下一版 train dataset 若要加新 raw chunk，必須明確排除所有 eval manifest IDs。
+  4. 重複子集（如 chunk6⊂holdout_v2）只報母集，不得當第二個獨立驗證集灌指標。
+- v51a 起重算 gate 清單移除 fresh1/chunk6；改用 holdout_v2（含 OTS 高 rating 子集）+ CTS holdout v4 + OTS holdout v4 + template holdout + 固定 2×1,024 manifests。

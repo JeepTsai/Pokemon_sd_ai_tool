@@ -5,10 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v51a code-reviewer PASS＋上雲前小修（將啟動訓練）
+
+- **Review**：code-reviewer 實測 PASS（無阻斷）；已核 v51 dataset sha/欄位/無洩漏（new 199 全 in raw replay_ids、不含 h4 2 筆解析失敗、v51∩6 holdouts=0）、old split 全保留（1,008 val replays）、新 199→179 train/20 val、實際訓練 rows 80,818（+6.5%）/632 batches/epoch/1,896 steps、kernel flags 與 v49a 逐項相同、OOM/checkpoint 無虞。
+- **採納非阻斷修正**：
+  - 修正 OTS v4 rating 分佈文字（accepted 92：1200-1299 81 / 1300-1329 6 / >=1330 5；原 57/8/5 筆誤）。
+  - WORKLOG 修正 accepted 199 rating 描述：215 候選池 >=1200 3、>=1300 1；accepted 199 僅 1 筆 >=1200（max 1245）、0 >=1300（皆 bo3）。
+  - `kaggle_v51/train_v51_kaggle.py` 訓練後 assert 3 個 epoch-end ckpts 存在且列出。
+  - `kaggle_export_v51` metadata 加入 `pokemon-sd-bc-v50-code`，export 腳本優先挑含 `test_train_bc_weighting.py` 的 train_bc 目錄（避免抓到 mixed-v1 舊副本）。
+  - OKF `.okf/map-data-pipeline.md` 新增「Evaluation holdout 完整性鐵則」（fresh1/chunk6 教訓＋強制交集矩陣）。`.opencode/opencode.json` 為既有他人變更不動。
+  - Provenance 備註：new OTS 來自 raw bo3-00001 追加檔/sqlite，抽取時排除 h3+v4+舊 holds；新 199 全部單一 OTS-view（auto mode），舊 578 real OTS 是 OTS/CTS 成對 mixed-mode（故 7,988 是 OTS-view rows）。
+- **Gate 執行細節**：對 holdout/tactic matrix 另附 paired CI/差值分項；tie 判讀沿用事前 wr>0.5 & CI 低>0.5 為主、未過即維持 v49a_e2；報告列入 `client_health` live smoke（invalid/error_retry/default=0）與 rare_tactic_recall/decision audit（diagnostic 亦列）。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜Holdout 稽核修正＋v51a 預註冊（新增 199 筆未見 OTS 訓練資料）
 
 - **Holdout 交集稽核（修正）**：`fresh1/recent_bc.npz` 120 replays 全部在 v47 訓練 replay_ids 內（raw main chunk4 已入 v47）→ 先前 fresh1 `.6062` 屬 in-sample legacy diagnostic，之後不得列 unseen/fresh 或升版證據；`chunk6` 179 replays 全部是 holdout_v2 子集（非獨立）。其餘 holdout_v2/chunk6/OTS v3/OTS v4/CTS v4/template holdout 對 v47 交集皆 0。
-- **新 OTS 訓練資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 40 --min-rating 0 --max-downloads 200` 抓 200 新 bo3（全 showteam）；與既有未用候選合計 215，extract 排除 train/holds（含 v4）後 `build_bc_dataset.py --obs-mode auto` accepted 199 replays / 2,774 rows（全 OTS、sample_weight 1.0、sha `c72211e917b7faabd42640249948fe7a4c759e6d719a33ee6dfbc89458137860`）；rating 幾乎全低/unknown（>=1200 僅 3、>=1300 1），不含高參考 OTS holdout v4。
+- **新 OTS 訓練資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 40 --min-rating 0 --max-downloads 200` 抓 200 新 bo3（全 showteam）；與既有未用候選合計 215，extract 排除 train/holds（含 v4）後 `build_bc_dataset.py --obs-mode auto` accepted 199 replays / 2,774 rows（全 OTS、sample_weight 1.0、sha `c72211e917b7faabd42640249948fe7a4c759e6d719a33ee6dfbc89458137860`）；rating 多為低/unknown（215 候選池 >=1200 3、>=1300 1；accepted 199 僅 1 筆 >=1200 max1245、>=1300 為 0），不含高參考 OTS holdout v4。
 - **v51 資料集**：`bc_v2_real_v51_aux_sp.npz`（real_v47 50,852 + new OTS 2,774 = 53,626 rows / 3,325 replays）→ `data/datasets/bc_v2_synth_v51_ots.npz`（+ 原 synth_v47 scale0.35：79,570 rows / 10,275 replays / mode_counts cts 55,836 + ots 23,734 / sha256 `b129be4e47ebbadb8ea8d4693ee3acbb652da3546e6222892db1e9c2d2ee3438`）。與 holdout_v2、chunk6、OTS v3、OTS v4、CTS v4、template holdout replay 交集全 0；seed52 split 舊 v47 資料逐 replay 分配完全保留（新 199 筆 179 train / 20 val）。重建驗證：v47 = merge(real_v47 + synth_v47 0.35) 欄位完全一致；v51 新增 slice 全 is_ots=1 / weight1.0、無 NaN。
 - **v51a 預註冊（單軸）**：與 v49a 完全相同配方（data 除外）：seed52/val0.1、v41_best init+ref、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、ots_repeat2、全部 arch flags、target-ally-weight 預設1.0。Kernel 本地準備 `kaggle_v51/train_v51_kaggle.py`（assert code sha train `c47cff7e...`/test `09d69e11...`、dataset sha `b129be4e...`，先跑 weighting/target test），3 epoch-end ckpts 保留匯出選模。
 - **Gate（事前）**：固定 2×1,024 manifests（tactical 兩側，seed4242+9001）對 official v49a_e2 wr>0.5 且 CI 下界>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5948、CTS v4 action≥.5981、OTS v4（bo3 1200+）action≥.4057 且 protect/status 不降、template holdout 不顯著退；audit step_fail/retry=0；rare/OTS >=1300/>=1330 buckets 僅 diagnostic。fresh1/chunk6 不再作 gate。未達則維持 v49a_e2。
@@ -20,7 +35,7 @@
 ## 2026-12-22｜OTS 高參考 holdout v4（bo3 1200+）baseline：所有版本 action ~.40，優先 OTS 資料擴充
 
 - **新抓 OTS 訓練外資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 30 --min-rating 1200 --max-downloads 120` 下載 93 新 replays（另含 1 筆未見 main OTS 1581），合計 94 筆未入 train/舊 holdouts；`build_bc_dataset.py --obs-mode ots` accepted 92/94（2 筆 parser 錯誤，含 main 1581），全為 bo3 OTS。
-- **Holdout v4**：`data/datasets/bc_v2_ots_holdout_v4_hi_aux_sp.npz`，1,332 rows / 2,122 action slots / 92 replays，sha256 `acc51e8aa5f961ae1b530bc018fe7516058c64e12af07139cb2d66fa2ae8477d`；rating 全 >=1200（1200-1299 57、1300-1329 8、>=1330 5、>=1500 0）；與 train v47/holdout_v2/chunk6/OTS v3/CTS v4/fresh1 replay_ids 交集皆 0。
+- **Holdout v4**：`data/datasets/bc_v2_ots_holdout_v4_hi_aux_sp.npz`，1,332 rows / 2,122 action slots / 92 replays，sha256 `acc51e8aa5f961ae1b530bc018fe7516058c64e12af07139cb2d66fa2ae8477d`；rating 全 >=1200（1200-1299 81、1300-1329 6、>=1330 5、>=1500 0）；與 train v47/holdout_v2/chunk6/OTS v3/CTS v4/fresh1 replay_ids 交集皆 0。
 - **Baseline（OTS>=1200 gate，CTS 1500）**：v41 action .4100 / target .5559 / value .6014 / protect .186 / status .213；v47 .4086 / .5620 / .6194 / .192 / .219；v49a_e2 .4057 / .5680 / .6149 / .192 / .225（bucket 1200-1299 .4001、1300-1329 .4231、1330-1499 .4894）；v50a_e2 .4090 / .5637 / .6156 / .192 / .225（ally 11/19 但 pred_ally_when_foe 25）。
 - **根因數據**：v47 訓練真實 OTS 僅 578 replays / 7,988 rows（bo3 479 + main 99；bo3 >=1300 僅 7、多為 unknown/低 rating；main 99 中 77 >=1300），真實 CTS ~42.9k rows + synthetic 25.9k rows；OTS 監督嚴重不足，且 v41/v47/v49/v50 在此高參考 OTS holdout 幾乎同分 (~.40)，Protect/status/switch recall 全面低。
 - **定位**：v4 為高參考 OTS diagnostic（>=1300/>=1330 小樣本），不單獨作升版 gate；主 gate 仍固定 2×1,024 manifests + tactic matrix，v4 列 OTS 非退步/加分。下一步：先審查後以「新增未見 OTS 訓練 chunk、其餘沿用 v49a 配方」做 v51a 單軸實驗。

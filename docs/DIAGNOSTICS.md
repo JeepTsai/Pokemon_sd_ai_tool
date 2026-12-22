@@ -172,7 +172,7 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 
 ### 7.11 OTS 高參考 holdout v4（bo3 1200+）與 baseline（2026-12-22）
 - **資料**：`data/datasets/bc_v2_ots_holdout_v4_hi_aux_sp.npz`，來源為新抓 `gen9championsvgc2026regmdbo3` 未入訓練/舊 holdouts 的 94 筆（build accepted 92/94，2 筆 parser 錯誤：1 bo3 + 1 main OTS 1581；故實際全為 bo3 OTS），1,332 action rows / 2,122 action slots，sha256 `acc51e8aa5f961ae1b530bc018fe7516058c64e12af07139cb2d66fa2ae8477d`；與 train v47/holdout_v2/chunk6/OTS v3/CTS v4/fresh1 的 replay_ids 交集全為 0。
-- **Rating 分佈**：all 92 replays >=1200（min 1200, max 1402）：1200-1299 57、1300-1329 8、1330-1349+ 5（>=1300 共 11、>=1330 共 5、>=1500 為 0）。slots：1200-1299 1,872、1300-1329 156、1330-1499 94。
+- **Rating 分佈**：all 92 replays >=1200（min 1200, max 1402）：1200-1299 81、1300-1329 6、1330-1349+ 5（>=1300 共 11、>=1330 共 5、>=1500 為 0）。slots：1200-1299 1,872、1300-1329 156、1330-1499 94。
 - **Baseline（`diag_model_errors.py --min-rating-ots 1200 --min-rating-cts 1500`，實際選 1,332 rows / 2,122 slots）**：
   - v41：action .4100、top3 .7974、switch recall .167/precision .210、target .5559、value .6014/Brier .2265、ally 9/19（pred_ally_when_foe 8）；cats protect .186 / status .213
   - v47：action .4086、top3 .7992、switch .188/.232、target .5620、value .6194/.2209；protect .192 / status .219
