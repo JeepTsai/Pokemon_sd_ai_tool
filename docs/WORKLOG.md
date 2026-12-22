@@ -16,7 +16,7 @@
   - OKF `.okf/map-data-pipeline.md` 新增「Evaluation holdout 完整性鐵則」（fresh1/chunk6 教訓＋強制交集矩陣）。`.opencode/opencode.json` 為既有他人變更不動。
   - Provenance 備註：new OTS 來自 raw bo3-00001 追加檔/sqlite，抽取時排除 h3+v4+舊 holds；新 199 全部單一 OTS-view（auto mode），舊 578 real OTS 是 OTS/CTS 成對 mixed-mode（故 7,988 是 OTS-view rows）。
 - **Gate 執行細節**：對 holdout/tactic matrix 另附 paired CI/差值分項；tie 判讀沿用事前 wr>0.5 & CI 低>0.5 為主、未過即維持 v49a_e2；報告列入 `client_health` live smoke（invalid/error_retry/default=0）與 rare_tactic_recall/decision audit（diagnostic 亦列）。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`9a47426`（本批；backfill 於下一 commit）
 
 ---
 
