@@ -15,7 +15,7 @@
 - `synth_v44` 生成完成：`gen_parting_shot_ally` 250 variants（Parting Shot 點隊友正樣本、無 forced-foe negative）；protect 600 variants weight 2.0、switch 500 variants weight 1.5、protect_stall_tr 150；25,442 synth rows；`bc_v2_synth_v44.npz` 70,222 rows（real 44,780 + synth 25,442）。已上傳 Kaggle 並啟動 v44 訓練（init v41、4 epochs、lr 3e-5、KL 0.1、seed 49）。
 - 背景：每小時 watcher / 6h audit 照常；v44 訓練中。
 - **變更檔案**：`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`67963e0`（本批；backfill 於下一 commit）
 
 ---
 
