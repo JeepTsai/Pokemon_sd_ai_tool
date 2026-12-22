@@ -5,13 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v59a gate threat 結果（reject）＋v60a gate-weight 2.0 預註冊
+
+- **v59a**：reviewer B1 修正 test fixture 後 PASS；v59-bc v1 COMPLETE；val action .5129/.5162/.5153、sw_rec .2434/.2224/.2343、gate_acc .8899；ckpt e0/e1/e2 `8d169351...`/`830dbe7f...`/`7806c37c...`；ONNX e0 `578d5c69...`、e1 `e4487919...`、e2 `7dc525e7...`。Holdout_v2 action .5922/.5958/.5941、target .7330/.7441/.7477、value .7248/.7257/.7262；**switch recall .1913/.1748/.1846（<.21）、precision .5278/.5720/.5403**，與 v58a 幾乎相同；依 switch 專項 reject（未跑 primary），official 維持 v49a_e2。教訓：zero-init residual head 在低 lr+KL 下輸出不動；下一步改最佳化強度。
+- **v60a 預註冊**：v59a 完整 recipe 唯一加 `--gate-weight 2.0`（factorized gate BCE 從 .5 提到 2.0，不改 action CE/其他 loss/模型/資料）；4v4 primary（protocol v2）＋全部 guardrails＋switch recall≥.21/precision≥.45；任一 epoch 全過才升版。無新程式碼；等 code-reviewer preflight 後上雲。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.28/§7.29`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v59a 單軸預註冊：slot-level switch-gate threat features
 
 - **依據**：v58a 只在 switch candidate logits 加 threat residual，gate logit 未接觸新特徵，holdout switch recall 未提升（.175-.191）；因此直接把 threat context 加到 factorized gate。
 - **唯一軸**：v56a recipe 全同（v47 data、seed52 split、v41 init/ref、`--target-cand-features --action-dmg-features`、3 epochs、所有超參/checkpoint/ONNX 不變）＋ `--gate-threat-features`：zero-init `gate_threat_head`，輸入 `[slot_out, 10維 gate features]`（active incoming/outgoing ds、lethal、diff、hp；bench safest incoming、best bench diff、active safe），residual 直接加在 gate_logit；無 loss weighting、無 switch_threat_head。
 - **Gate（新 protocol）**：4v4 live-aligned 2×1,024 vs v49a_e2 wr>0.5 & Wilson CI 低界>0.5；6v6 列 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704、CTS v4 .5981/.5846、OTS v4 .4057/protect.192/status.225、OTS v5 .4397、template .4795/.4011、rare 不退、audit clean；switch 專項 holdout_v2 recall≥.21 & precision≥.45；任一 epoch 全過才升版，通過才 live。
 - **檔案**：`training/bc/train_bc.py`（`--gate-threat-features`、`_gate_threat_features`、partial init）、`training/bc/test_train_bc_weighting.py`（gate threat 測試擴充）、`training/bc/README.md`、`docs/DIAGNOSTICS.md §7.28`。本地 py_compile OK；待 code-reviewer preflight PASS 後 staging/上雲。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`d59f2a0`
 
 ---
 
