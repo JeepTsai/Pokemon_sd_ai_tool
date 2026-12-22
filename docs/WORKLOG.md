@@ -11,7 +11,7 @@
 - **Health/行為**：logs 0 個 `|error|`/Invalid choice/fallback（recharge 修正有效）；但 1 次 battle idle timeout（新舊 battle room session 切換 bug 未修）。決策來源 heuristic=7/model=45/force_switch=11，**0 voluntary switch**、Protect=15；顯示 tactical 後仍不換人/過度 Protect，live 分數未改善。
 - **決策**：依使用者「停 live 檢討敗因」原則再次停止 live；official 維持 v49a_e2。下一步回 offline 分析 voluntary switch、team preview/隊伍池強度與 tactical action 行為，不再消耗測試帳號；idle timeout 需在任何 future live 前修。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.25`、`.okf/lessons-process.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`fdd7ea1`
 
 ---
 
