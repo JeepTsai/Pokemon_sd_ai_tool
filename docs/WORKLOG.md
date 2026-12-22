@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v64a 單軸預註冊：clean CTS 資料＋延長 optimization schedule
+
+- **依據**：v63a clean data（3 epochs/1503 steps）clean CTS action .4325/target .7001 改善但 underfit（train .416/val .406），switch/protect/status/template fail；舊資料 v62a 長 schedule 已完成但 leaky 作廢。
+- **唯一軸**：資料 `bc_v2_synth_v63_cleancts.npz`（sha `cf1b1bde…`）、v41 init/ref、seed52、batch128、dropout .2、wd .03、ots_repeat2、所有 v56 flags 不變；只改 `--epochs 8 --lr 4e-5 --warmup-steps 150 --kl-coef 0.10`。Kaggle `jeeptsai/pokemon-vgc-v64-bc`（v63-data、v60-code）；export `v64a_e0..7.onnx`。script 已備，待 reviewer PASS 後 push。
+- **Gate**：沿用 §7.36（4v4 primary 2×1,024 vs v49a_e2；holdout_v2/CTS v4/OTS v4-v5/tactic/template/rare/audit；clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45）；8 epochs 全跑 guardrails，全過才 primary；fail 即 reject、不 live。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.38`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v63a clean live-like CTS 資料結果：多項 guardrail fail，reject（維持 v49a_e2）
 
 - **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v63-bc` COMPLETE（55,844 rows/8,021 replays；val action .403/.406/.406、val sw_rec .087/.104/.113、best_val 3.4142）；ckpt/ONNX e0/e1/e2 `0c995ac6…`/`545901c6…`/`5b048560…`。
