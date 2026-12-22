@@ -355,6 +355,7 @@ class ShowdownClient:
         self.results = {"win": 0, "loss": 0, "draw": 0}
         self.search_started = None
         self.joined_rooms = set()
+        self.finished_rooms = set()
         self.output_fp = None
         self.stop_after_current = False
 
@@ -421,6 +422,7 @@ class ShowdownClient:
         if sess.result in self.results:
             self.results[sess.result] += 1
         self.games_done += 1
+        self.finished_rooms.add(sess.room_id)
         self.cur_battle = None
         if self.games_done < self.games and not self.stop_after_current:
             self._start_search_soon()
@@ -561,6 +563,10 @@ class ShowdownClient:
 
     async def _handle_room_line(self, room_id: str, line: str):
         if not room_id.startswith("battle-"):
+            return
+        # Late lines from a finished battle room must not recreate a stale
+        # BattleSession and starve the next search with an idle timeout.
+        if room_id in getattr(self, "finished_rooms", set()):
             return
         if self.cur_battle is None:
             if line.startswith("|init|battle") or line.startswith("|player|"):

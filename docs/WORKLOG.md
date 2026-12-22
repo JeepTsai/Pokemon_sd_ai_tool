@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Live 敗因分析與 battle idle-timeout 修正（21 tests OK）
+
+- **Live 第二輪（tactical parity + recharge 修正）**：實際寫入 7 筆 1W–6L（team195 第 2 場 idle timeout 未寫入）；profile W49→51/L103→109（本輪 2W–6L）、`elo 1090.54→1071.91`、`rpr 1310.55→1300.23`；logs 無 `|error|`/Invalid/fallback，recharge 修正有效；但 0 voluntary switch（14 次 switch 全 force_switch）、Protect 15 次，敗因仍偏被動/不換位；official 維持 v49a_e2，停止 live。
+- **Audit 注意**：live JSONL 缺 team preview/完整 bring order，`audit_replays.py` action_diff 37/45 不能當 live 品質證據（只用 mirror/fallback flags）；已寫入 §7.25。
+- **Idle-timeout 修正**：`client.py` 新增 `finished_rooms`，`on_battle_end` 記錄完成 room，`_handle_room_line` 忽略 finished room 的 late lines（避免重建舊 BattleSession 卡死新 battle）；新增 regression test `test_finished_battle_room_not_reopened_by_late_lines`；`test_showdown_client.py` **21 tests OK**（含 tactical parity/recharge tests）。待 code-reviewer 複審與未來 live 前仍需再確認。
+- **下一步**：offline 單軸方向聚焦 action policy 主動換人/站位（switch supervision/weight 或 switch candidate features）；team preview/隊伍池以固定 4v4 harness 分離評估；不再直接 live 試錯。
+- **檔案**：`deploy/showdown/client.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md §7.25`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜修正後 tactical live 第二輪：2W–6L、再次停 live
 
 - **第二輪（teams [154,344,195,368] ×2，修正 tactical parity + recharge）**：JSONL 寫入 7 筆 = **1W–6L**（team154 0-2、344 0-2、195 0-1 + idle timeout、368 1-1）；team195 第 2 場遇 `[client] battle idle timeout (240s)` room 舊 battle 2732923537、rc=2 未輸出；profile W 49→51/L 103→109（本輪 2W–6L，8 場）、`elo=1090.54→1071.91`（總 16 場 3W–13L）、`rpr=1310.55→1300.23`；距 Top-500 floor elo=1540.19 仍差約 468。

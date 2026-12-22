@@ -416,6 +416,17 @@ class ShowdownClientOfflineTest(unittest.TestCase):
                                 "|/join battle-gen9-def"])
 
 
+    def test_finished_battle_room_not_reopened_by_late_lines(self):
+        cli = object.__new__(ShowdownClient)
+        cli.cur_battle = None
+        cli.finished_rooms = {"battle-gen9-old"}
+        cli.joined_rooms = set()
+        cli.verbose = False
+        cli.send_room_cmd = lambda *a, **k: None
+        asyncio.run(cli._handle_room_line(
+            "battle-gen9-old", "|player|p1|MDBotVGC|1|1000"))
+        self.assertIsNone(cli.cur_battle)
+
     def test_mega_state_tracks_already_mega_evolved(self):
         lines = [
             "|-mega|p1a: Raichu|Raichu|Raichunite Y",
