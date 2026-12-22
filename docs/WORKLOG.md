@@ -23,7 +23,7 @@
 - **剩餘 N 級（非阻斷）**：N2 同側同回合多次 Ally Switch 僅記最後 mode；N3 Swap event handler（Healing Wish/Lunar Dance slotCondition 未來實作時補）；N4 同回合 pivot 後 swap 的 replacement slot parity 邊界；N7 fallback counter=3 正常不可達。
 - **待辦**：下一版 v47 使用 `bc_v2_synth_v47.npz`（corrected value `win=-1`）與凍結 chunk6 holdout；必要時再重建含 recovery 的 real BC 資料集。
 - **變更檔案**：`sim/include/ids.h`、`sim/include/state.h`、`sim/src/turn.c`、`sim/tests/test_api.c`、`data/scripts/parse_replay.py`、`data/scripts/replay_to_sim.py`、`data/scripts/test_parse_replay.py`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`23c7eb1`（本批；backfill 於下一 commit）
 
 ---
 
