@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v49a_e2 基準封存：live smoke 與 OTS holdout v3 擴充
+
+- **live smoke（不重訓）**：以正式 `v49a_e2.onnx` 跑 `deploy/showdown/play.py --format gen9championsvgc2026regmd --team-index 0 --games 1 --out data/raw/showdown_live/v49a_e2_smoke.jsonl`；1 局 loss（vs HospitalityCheck），replay log 155 lines 無 `|error|`/`Invalid`/`default`，play log 決策皆 model/force_switch、無 fallback；單局僅確認 client health 正常，不代表 live 強度。
+- **OTS 真實資料擴充**：`python data/scripts/watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 12 --min-rating 0 --max-downloads 120` → downloaded 120 / showteam 120；raw `data/raw/replays/replays-gen9championsvgc2026regmdbo3-00001.jsonl.gz`（118 records）。`build_bc_dataset.py ... --obs-mode ots --infer-stat-points --hp-tolerance 100` 建凍結 `data/datasets/bc_v2_ots_holdout_v3_aux_sp.npz`：accepted 114/118、samples **1,610**（全 OTS）、skipped 4（incomplete leads ×3、turn8 replace_apply rc=-4 ×1），sha256 `9ff3f7e114c65ecd310f4a7e2abab1fa8c82b7faa3d5a541d14f12c171828a36`；與 v49 training / holdout_v2 / chunk6 / fresh1 replay_ids 交集皆 0。
+- **OTS v3 基線（min-rating 0；OTS action slots 2,586 / target 1,396）**：v41 / v47 / v49a_e2 分別為 action .3763/.3855/**.3817**、top3 .78、switch recall .154/.167/.154、value acc .6056/.6180/**.6199**、target .5272/.5516/**.5530**、ally target 7/8/8 of 13；rare ally slots 5（dmg 0）僅供 rare 追蹤。備註：bo3 新抓 replay rating 多為 1000–1228，與 min-rating>=1500 的 holdout_v2/fresh/chunk6 不同分布，因此 OTS v3 指標偏低且不可與舊 OTS 直比；需持續累積較高 rating / 更多 OTS 與 rare ally target 樣本，暫不列升版 gate 唯一依據。
+- **檔案**：`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`；raw/dataset 為 ignored artifacts（未提交）。
+- **待辦**：持續補 OTS 真資料（含較高 rating/bo3）；用新 OTS v3 作下一輪修正的 OTS 參考（仍以固定 2×1,024 manifests 為升版主 gate）；下一步做 `mech.py` tactical ablation 與 ally-target 單軸實驗前先診斷新 OTS 錯誤分項。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v49a 單軸修正訓練、逐 epoch cross-team 選模；e2 達 gate 升正式 checkpoint
 
 - **前置**：v48 post-mortem review 完成（B1–B4/N1）；修正 `train_bc.py` 加權損失（gate/move_aux/switch_aux/aux_move/KL 全套 sample_weight；分母 `clamp(min=1e-8)` 避免小權重被 1.0 扭曲）、B2 `--save-epoch-checkpoints`、N1 `ots_repeat` 只重複 real OTS、B3 eval constants/audit guard、B4 held-out template 與固定 manifests 協議；`code-reviewer` 上雲前複審 PASS。
