@@ -10,7 +10,7 @@
 - **使用者同意**：VGC 實際是 bring 4 / lead 2；6v6 非 live 格式且舊 6v6 證據曾受 side-swap bug 影響；v56a_e2 已通過 4v4 gate（.5264 CI .5047-.5479；4-seed .5203 CI .5050-.5355）與全部 guardrails 卻被 legacy 6v6（.5156 CI .4940-.5372）擋下。同意移除 6v6 硬 gate。
 - **新 protocol（v58a 及後續，尚未看 v58a 評估結果）**：primary = 4v4 live-aligned，對官方 v49a_e2 兩個固定 manifests（seeds 4242/9001、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`，每 seed 1,024 場合計 2,048），tactical 兩側，wr>0.5 且 Wilson CI 低界>0.5，報 OTS/CTS 與 per-archetype 不崩塌。**6v6 降為 diagnostic-only**（可跑但不擋升版）。所有 holdout/tactic matrix/template/rare/switch/audit guardrails 維持；switch 專項 holdout recall≥.21 & precision≥.45；任一 epoch 全過才升版；通過才 live。
 - **檔案**：`docs/DIAGNOSTICS.md §7.27`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`42081f0`
 
 ---
 
