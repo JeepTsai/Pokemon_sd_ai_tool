@@ -11,7 +11,7 @@
 - 新增/更新 `data/scripts/test_diag_model_errors.py`（2 tests 覆蓋 bucket 與 1200/1330/1500 mode gates）本機 OK。
 - OTS v3（114 replays）>=1200 僅 6 replays / 78 rows / 121 action slots：v49a_e2 action .4545、target .597（ally 2/2）；v50a_e2 action .4545、target .5821（ally 2/2）。仍屬小樣本 diagnostic，待持續補抓 >=1200/>=1300/>=1330 OTS 真資料。
 - 檔案：`data/scripts/diag_model_errors.py`、`data/scripts/audit_human_replays.py`、`data/scripts/test_diag_model_errors.py`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`c093d0b`（本批；backfill 於下一 commit）
 
 ---
 
