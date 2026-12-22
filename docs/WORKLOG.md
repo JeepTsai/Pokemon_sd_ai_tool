@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正 parser/fallback 後 v41 live smoke：5W–3L、client_health 全乾淨
+
+- 背景 v41fix live smoke 完成（4 隊 154/344/195/368 × 2 場 = 8 場，`data/raw/showdown_live/live_v41fix_multiteam.jsonl`）：
+  - **5W–3L**（修正前 v41 smoke 為 3W–5L；小樣本但方向正向）。
+  - 日誌錯誤：`{}`（0 個 |error|、0 default fallback、0 invalid choice、0 missing target）；所有 decision source = heuristic(teamPreview)/model/force_switch。
+  - audit_replays：games=8 W=5 L=3 audited=54；flags：`action_diff 45`、`force_switch 14`、`mega_diff 6`、`target_suboptimal 4`、`repeat_protect 1`；**mirror_fail 0、error_retry 0、default_decision 0**。
+  - report：`C:\Users\jepk0\AppData\Local\Temp\opencode\audit_v41fix_live.md`。
+- 確認修正有效：parse_replay called move + Ally Switch swap mapping 解決 live mirror fail；fallback_choice_from_request 未倒 active 計數解決 invalid choice error_retry。
+- 目前正式 checkpoint：**v41**；v45 不升；無進行中的背景訓練／live 工作，定時 watcher/6h audit automations 照常運作。
+- **變更檔案**：`docs/WORKLOG.md`、`.okf/lessons-process.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正：對擋 Parting Shot 的回應不應以血量硬分攻擊／換人
 
 - 使用者指出：不能用 HP 高低簡單區分「高 HP 攻擊、低 HP 換人」；實際決策有很多因素（屬性、速度、場地、狀態、對手威脅、道具等）。
