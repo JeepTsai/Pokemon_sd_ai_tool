@@ -335,6 +335,29 @@ else:
             out = model(ids, floats, is_ots=torch.zeros(1, dtype=torch.long),
                         move_damage=torch.zeros(1, 2, 4, 2, 5))
             self.assertEqual(tuple(out["target"].shape), (1, 2, 4, 4))
+            # Single-type Mega regression: Aggron (Steel/Rock) + Aggronite ->
+            # Mega Aggron (pure Steel) vs Fighting must be 2x (log2=1), not 4x.
+            agg_item = int(meta["item_ids"]["aggronite"])
+            ids3 = torch.zeros(1, train_bc.OBS_ID_DIM, dtype=torch.long)
+            floats3 = torch.zeros(1, train_bc.OBS_FLOAT_DIM,
+                                  dtype=torch.float32)
+            ids3[0, 0 * 17 + 0] = 306
+            ids3[0, 0 * 17 + 12] = 0
+            ids3[0, 0 * 17 + 2] = 5
+            ids3[0, 0 * 17 + 3] = agg_item
+            ids3[0, 0 * 17 + 15] = 16   # Steel
+            ids3[0, 0 * 17 + 16] = 12   # Rock
+            floats3[0, 0 * 28 + 0] = 1.0
+            floats3[0, 0 * 28 + 1] = 100.0
+            fight = int(torch.nonzero(
+                (model.move_type_buf == 6)
+                & (model.move_num_buf[:, 0] > 0)
+                & (model.move_num_buf[:, 4] < 0.5))[0, 0].item())
+            cf = torch.zeros(1, 2, 4, dtype=torch.long)
+            cf[:, :, 0] = fight
+            f3 = model._target_candidate_features(ids3, floats3, cf)
+            self.assertEqual(float(f3[0, 0, 0, 0, 13]), 1.0)
+            self.assertAlmostEqual(float(f3[0, 0, 0, 0, 14]), 1.0, places=4)
 
     _ = WeightingTest
 

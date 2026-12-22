@@ -450,8 +450,11 @@ def _load_target_cand_tables():
             abil_raw = (row.get("abilities") or "").split("/")
             abil = int(abil_raw[0]) if abil_raw and abil_raw[0] else 0
             types = [t for t in (row.get("types") or "").split("/") if t]
-            t0 = _TYPE_INDEX.get(types[0].strip().lower(), 0) if types else 0
-            t1 = _TYPE_INDEX.get(types[1].strip().lower(), t0) if len(types) > 1 else (t0 if types else 0)
+            t0 = _TYPE_INDEX.get(types[0].strip().lower(), 20) if types else 20
+            # Single-type forms use neutral 1.0 chart column 20 for type1,
+            # never duplicate type0 (which would square weaknesses/resists).
+            t1 = (_TYPE_INDEX.get(types[1].strip().lower(), 20)
+                  if len(types) > 1 else 20)
             by_name[nm] = [sp, forme, abil, t0, t1]
     rows = []  # item_id, base_sp, base_forme, mega_forme, mega_abil, mt0, mt1
     with io.open(it_path, encoding="utf-8-sig", newline="") as fp:
@@ -1071,7 +1074,7 @@ class EntityTransformerPolicy(nn.Module):
             _c4(tgt_f[:, :, 4]) * _stage(_c4(tgt_f[:, :, 9])),
             _c4(tgt_f[:, :, 6]) * _stage(_c4(tgt_f[:, :, 11]))).clamp(min=1.0)
 
-        def _ds_for(eff):
+        def _ds_for(eff, immune):
             dmg_est = ((22.0 * bp4 * atk_stat / def_stat) / 50.0 + 2.0) \
                 * stab4 * eff
             frac = dmg_est / hp_eff
@@ -1079,10 +1082,11 @@ class EntityTransformerPolicy(nn.Module):
             over = (frac - 1.0).clamp(min=0.0)
             guar = (frac >= 1.0).float()
             ds = hit4 * (capped + 0.25 * guar) - 0.10 * (over / (1.0 + over))
-            return torch.where(dmg4 & (eff > 0.0), ds, torch.zeros_like(ds))
+            return torch.where(
+                dmg4 & (eff > 0.0) & (~immune), ds, torch.zeros_like(ds))
 
-        ds_cur = _ds_for(eff_cur)
-        ds_mega = _ds_for(eff_mega)
+        ds_cur = _ds_for(eff_cur, immune_cur)
+        ds_mega = _ds_for(eff_mega, immune_mega)
         lethal_cur = (dmg4 & (eff_cur > 0.0) & (~immune_cur)
                       & (hp_re > 0.0) & (ds_cur >= 0.97))
         lethal_mega = (mpos_e & dmg4 & (eff_mega > 0.0) & (~immune_mega)

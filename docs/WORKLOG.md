@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v53a code-reviewer FAIL（B1 單屬性 Mega 屬性平方）修正
+
+- **B1**：`_load_target_cand_tables` 單屬性 mega form 原把 `t1=t0` 導致 `eff_mega` 平方（Steel 抗/弱點被算兩次）；已改單屬性 `t1=20`（neutral 1.0），only len(types)>1 用第二屬性；影響 19/97 mappings 已解除。
+- **N1**：`_ds_for(eff, immune)` 現在 immune 目標 ds 歸零（與 mech.target_effect 一致，不再對 Water Absorb/Lightning Rod 等免疫目標給假傷害成本）。
+- **N2**：`test_target_candidate_mega_features` 新增 Aggron (Steel/Rock)+Aggronite 對 Fighting 的單屬性 Mega regression：mega_eff_log == 1.0（2x，不再 4x）；原 Sceptile+Sceptilite Mega ability 測試保留。
+- **N3（docs）**：Mega mapping 實際為 92 items / 97 mappings（Crucibellite skip，無 Crucibelle species）；§7.16 補註單屬性 neutral type1、base-form ds/def 近似（未套 Mega base stats/attacker mega STAB）。
+- Staging `kaggle_v53_code` 更新：train_bc sha `4ba1b4de...`、test sha `312fdddc...`；kernel expected hashes 同步；data/其他 asset hashes 不變。待 code-reviewer 複審 PASS 後上傳 v53 code dataset 並推 v53 kernel。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜停用原 session 6h audit automation（不再回原 session）
 
 - 依使用者指示，原 session `ses_d75ff0883ffeYJ77Sfu8stHmay` 的 `high-elo-replay-audit-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`）已設為 **paused**（`next_due_at=NULL`）；原本最近一次狀態為 failed（creating session location no longer in project）。
