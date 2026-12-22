@@ -25,7 +25,7 @@
 - **Kernel 準備**：`kaggle_v49/train_v49_kaggle.py`（code dataset 以唯一 `test_train_bc_weighting.py` 定位、列印 sha/path、跑 weighting test、檢查 `--save-epoch-checkpoints`；`jeeptsai/pokemon-sd-bc-v49-code` 小資料集待建立/上傳）；複審 K1/D1 修正後再啟動。
 - **驗證**：`py_compile` OK；`deploy/eval/test_eval_cross_team.py` 3 OK；`deploy/inference/test_mech.py` 5 OK；`deploy/showdown/test_showdown_client.py` 18 OK；`data/scripts/test_synth_dataset.py` 1 OK；`training/bc/test_train_bc_weighting.py` 本機 skip（無 torch）；`repo_guard.py` PASS；`check_worklog.py` PASS。
 - **檔案**：`AGENTS.md`、`.okf/lessons-process.md`、`training/bc/train_bc.py`、`training/bc/test_train_bc_weighting.py`、`deploy/eval/eval_cross_team.py`、`deploy/eval/test_eval_cross_team.py`、`data/scripts/gen_tactic_dataset.py`、`data/scripts/eval_synthetic_templates.py`、`data/datasets/bc_v2_synth_template_holdout_aux_sp.npz`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`4962adf`（本批；backfill 於下一 commit）
 
 ---
 
