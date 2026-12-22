@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v64a clean CTS＋長 schedule 結果：clean gate 全 epoch fail，reject（維持 v49a_e2）
+
+- **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v64-bc` COMPLETE（total_steps 4,008，warmup150 未 cap；train action .426→.430、val .403→.411、val_cts .394→.406、val sw_rec .087→.146/sw_pre .357、best_val 3.3055）；8 epoch ONNX `v64a_e0..e7` sha e0 `f8e19372…`、e1 `179bd3d9…`、e2 `df52b7d8…`、e3 `59003010…`、e4 `7b9438a2…`、e5 `6376aafa…`、e6 `2ffb1294…`、e7 `c0b04789…`。
+- **Clean CTS hi gate（v49 baseline .4115/.5555/.6665/.1774/.3561/.2571/.2699；門檻 action≥.4115/target≥.7204/value≥.6665/swrec≥.21/swpre≥.45/prot≥.2571/status≥.2699）**：e0-e7 action .4270-.4377（全 pass）、target .7039-.7196（全未達 .7204）、value .6482-.6577 fail、switch recall .0792-.1434 fail、precision .359-.431 fail、protect .195-.221 fail、status .246-.262 fail → **8 epochs 全 fail，依事前 gate reject，未跑 primary**。
+- **Epoch e3 抽樣其他 guardrails**：holdout_v2 action .5871 fail (<.5940)、target .7548、val .6893、sw .1748 fail、protect .3292/status .3669 大退；CTS v4 action .5962 fail、target .7407、sw .1718 fail、protect/status 大退；OTS v4 action .4359 pass、target .7246、protect .1855 fail、status .2558、sw .1154 fail；OTS v5 action .4623 pass、target .7674、sw .1613 fail；template action .5125 pass、target .4542 pass；rare action .4103 fail/dmg target .0556 diagnostic；tactic matrix OTS 18/27 fail、CTS 16/27 pass。
+- **結論/下一步**：clean data＋長訓練改善 clean CTS action (+2.6pp)、template（.4795→.5125）、OTS v4/v5 action/target，但 switch recall/precision 仍低且 Protect/status 大幅退化；問題已非 schedule/閾值，需結構性診斷 OTS/CTS 配比/`ots_repeat2`/aux loss 與 switch-protect-status 的監督平衡，再預註冊新實驗；official 維持 v49a_e2、live 凍結。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.39`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v64a 單軸預註冊：clean CTS 資料＋延長 optimization schedule
 
 - **依據**：v63a clean data（3 epochs/1503 steps）clean CTS action .4325/target .7001 改善但 underfit（train .416/val .406），switch/protect/status/template fail；舊資料 v62a 長 schedule 已完成但 leaky 作廢。
