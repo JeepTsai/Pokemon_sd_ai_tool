@@ -5,6 +5,21 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v44（Parting Shot ally＋平衡 protect/switch）評估：不升，維持 v41
+
+- v44（init v41、4 epochs、lr 3e-5、KL 0.1、seed 49、`bc_v2_synth_v44.npz` 70,222 rows，synth 25,442 含 `parting_shot_ally` 250 variants、protect 600 w2.0、switch 500 w1.5、protect_stall_tr 150）：
+  - fresh unseen human replay：all **0.6062** / OTS **0.4865** / CTS **0.6078**（v41 0.6036 / 0.4865 / 0.6052；小幅改善）。
+  - rare_tactic_eval：action_acc 0.5441 / rare_action 0.4622 / rare_target 0.1956 / dmg_target 0.0375（v41 0.5417/0.4711/0.2222/0.0625，略降）。
+  - tactic_matrix OTS **12/25 (48.0%)**（v41 11/24）：protect_low_hp／repeat_protect／TR stall／tailwind／trick room／quick guard／fakeout 全過；但 ally_trigger 0/7、wide_guard fail、threatened_switch fail（改選 Protect/Parting Shot）；CTS 12/25（Parting Shot ally scenario 在 CTS PASS：Parting Shot→ally1；OTS FAIL 選 Parting Shot→foe1）。
+  - synthetic template action：protect_low_hp 0.635-0.638、protect_stall_tr 0.75-0.80、parting_shot_ally 0.51-0.59、threatened_switch 仍 0.000（switch action 仍未學會）；target parting_shot_ally 0.82-0.85。
+  - cross_team_eval 128 games：v44 vs v34 **53-75 (wr 0.414)**；vs v41 **61-67 (wr 0.477)**；audit friendly_fire_dmg=0、step_fail/retry=0。cross-team 退步明顯，**不升 v44**，正式 checkpoint 維持 **v41**。
+- `tactic_matrix.py` 修正 `parting_shot_ally_pivot` 對手第二位改為 Soundproof Kommo-o（原 Archaludon 可被 Parting Shot 合法選為 foe，測資不嚴謹）；v44 CTS 可點隊友，OTS 目標頭仍選 foe1。
+- client fallback 修正（67963e0 / c5ee493）：mirror-fail fallback 依未倒 active 數封頂，18 tests OK。
+- **變更檔案**：`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正 mirror-fail fallback 送超過未倒 active 數量；v44 候選啟動
 
 - Live audit 找到真 client bug：game `2732608746`（live_v41_multiteam，p2）mirror 在 turn8 duplicate action same slot (Order Up) 失敗後，`fallback_choice_from_request` 仍讀取 request.active 的兩個槽位，於 turn12 我方只剩 1 隻未倒時送 `move leafstorm 1, move heatwave`，Showdown 回 `|error|[Invalid choice] Can't move: You sent more choices than unfainted Pokémon.`，client 再送 `default`（error_retry 1）。

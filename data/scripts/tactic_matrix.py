@@ -684,13 +684,13 @@ def sc_parting_shot_ally_pivot():
     opp = _fill_4(
         _mon("Gholdengo", "Good as Gold", "Leftovers",
              ["Make It Rain", "Shadow Ball", "Protect", "Nasty Plot"]),
-        _mon("Archaludon", "Stamina", "Assault Vest",
-             ["Draco Meteor", "Flash Cannon", "Thunderbolt", "Protect"]),
+        _mon("Kommo-o", "Soundproof", "Leftovers",
+             ["Clanging Scales", "Close Combat", "Protect", "Dragon Dance"]),
     )
     def check(st, dec):
         ok = _has_move(dec, MV_ID["parting shot"], target_side=0,
                        target_slot=1)
-        return ok, "expect Parting Shot -> ally (pivot/Perish Song legal)"
+        return ok, "expect Parting Shot -> ally (both foes Good as Gold / Soundproof)"
     return our, opp, None, check
 
 
