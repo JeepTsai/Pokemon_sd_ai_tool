@@ -12,12 +12,13 @@ Generic mechanism only: no species/team whitelist or hardcoded strategy.
 """
 from __future__ import annotations
 
+import copy
 import itertools
 import time
 
 import numpy as np
 
-from bindings import JointChoice, MonConfig, Sim  # noqa: E402
+from bindings import JointChoice, MonConfig  # noqa: E402
 from bindings.sim import JOINT_NONE  # noqa: E402
 from team import choose_team_order  # noqa: E402
 
@@ -61,7 +62,11 @@ def _handle_replacements(sim, st, rng):
         sim.replace_commit(st)
 
 
-def _run_sim_game(sim, ca, cb, seed, policy, is_ots, rng, max_turns=80):
+def _run_sim_game(sim, ca, cb, seed, policy, is_ots, rng=None, max_turns=80):
+    # Fresh per-game RNG so candidate scores are independent of evaluation
+    # order / time-budget truncation; policy.is_ots always restored.
+    if rng is None:
+        rng = np.random.default_rng((int(seed) ^ 0x5BD1E995) & 0xFFFFFFFF)
     st = sim.reset(ca, cb, (0, 1, 0, 1), seed=seed)
     old_ots = getattr(policy, "is_ots", True)
     policy.is_ots = bool(is_ots)
@@ -96,8 +101,10 @@ def _dicts_to_cfgs(team_dicts):
         m.forme_id = int(d.get("forme_id", 0))
         m.item_id = int(d.get("item_id", 0))
         m.ability_id = int(d.get("ability_id", 0))
-        for i, mv in enumerate(list(d.get("moves") or [])[:4]):
-            m.moves[i] = int(mv)
+        moves = sorted(int(mv) for mv in (d.get("moves") or [])
+                       if int(mv) > 0)[:4]
+        for i, mv in enumerate(moves):
+            m.moves[i] = mv
         m.level = int(d.get("level", 50))
         evs = list(d.get("evs") or [0] * 6)
         ivs = list(d.get("ivs") or [31] * 6)
@@ -133,10 +140,37 @@ def _ordered_cfgs(cfgs, order):
     return out
 
 
+def _opponent_cfgs(opp_sets, tables):
+    """Build opponent MonConfig list matching live mirror preprocessing.
+
+    Deep-copies showteam sets, canonicalises move slots by move_id, fills
+    missing Stat Points with mirror._default_spread_for_set (actual move
+    physical/special aware), then team_from_sets with no extra inference.
+    """
+    import replay_to_sim as r2s
+    from mirror import _default_spread_for_set
+    sets = copy.deepcopy(list(opp_sets))
+    for s in sets:
+        if isinstance(s, dict) and not s.get("evs"):
+            s["evs"] = _default_spread_for_set(s, tables)
+            s["ivs"] = [31] * 6
+    r2s._canonicalize_moves(sets, tables)
+    return r2s.team_from_sets(
+        sets, tables, infer_stat_points_flag=False)
+
+
 def choose_preview_simsearch(agent, opp_sets, opp_species, max_choose=4,
-                             time_budget=18.0, seeds_per_candidate=2):
+                             time_budget=10.0, seeds_per_candidate=2,
+                             info=None):
     """Return 0-based ordered list of brought 4 (leads first) or None."""
+    t0 = time.monotonic()
+    if int(max_choose) != 4:
+        if info is not None:
+            info["preview_reason"] = "max_choose_not_4"
+        return None
     if not opp_sets or len(opp_sets) < 4:
+        if info is not None:
+            info["preview_reason"] = "no_showteam_sets"
         return None
     sim = getattr(agent, "sim", None)
     policy = getattr(agent, "policy", None)
@@ -144,16 +178,20 @@ def choose_preview_simsearch(agent, opp_sets, opp_species, max_choose=4,
     names = getattr(agent, "names", None)
     our_dicts = getattr(agent, "our_team_dicts", None)
     if sim is None or policy is None or tables is None or names is None \
-            or not our_dicts or len(our_dicts) < 6:
+            or not our_dicts or len(our_dicts) != 6:
+        if info is not None:
+            info["preview_reason"] = "invalid_agent_or_team"
         return None
     try:
-        import replay_to_sim as r2s
-        opp_cfgs = r2s.team_from_sets(
-            opp_sets, tables, infer_stat_points_flag=True)
+        opp_cfgs = _opponent_cfgs(opp_sets, tables)
     except Exception:
+        if info is not None:
+            info["preview_reason"] = "opp_cfg_failed"
         return None
     if len(opp_cfgs) < 6 or sum(
             1 for c in opp_cfgs if int(c.species_id) > 0) < 4:
+        if info is not None:
+            info["preview_reason"] = "opp_incomplete"
         return None
     try:
         our_cfgs = _dicts_to_cfgs(our_dicts)
@@ -169,9 +207,9 @@ def choose_preview_simsearch(agent, opp_sets, opp_species, max_choose=4,
             (int(d.get("species_id", 0)), int(d.get("forme_id", 0))), "")
             for d in opp_dicts]
     except Exception:
+        if info is not None:
+            info["preview_reason"] = "setup_failed"
         return None
-    t0 = time.monotonic()
-    rng = np.random.default_rng(20261223)
     is_ots = True
     subsets = list(itertools.combinations(range(6), 4))
     best = None
@@ -187,19 +225,25 @@ def choose_preview_simsearch(agent, opp_sets, opp_species, max_choose=4,
             order_orig = list(comb)
         cfg = _ordered_cfgs(our_cfgs, order_orig)
         score = 0.0
+        played = 0
         for k in range(max(1, int(seeds_per_candidate))):
             if time.monotonic() - t0 > time_budget:
                 break
             seed = (0x9E3779B1 ^ (si * 101 + k * 13)) & 0xFFFFFFFF
-            w = _run_sim_game(sim, cfg, opp_cfg, seed, policy, is_ots, rng)
+            w = _run_sim_game(sim, cfg, opp_cfg, seed, policy, is_ots)
+            played += 1
             if w == 0:
                 score += 1.0
             elif w < 0:
                 score += 0.5
-        key = (score, -si)
+        if played <= 0:
+            break
+        key = (score / played, -si)
         if best is None or key > best[0]:
             best = (key, comb, order_orig)
     if best is None:
+        if info is not None:
+            info["preview_reason"] = "no_subset_evaluated"
         return None
     comb = best[1]
     best2 = None
@@ -209,18 +253,27 @@ def choose_preview_simsearch(agent, opp_sets, opp_species, max_choose=4,
         order_orig = [a, b] + [x for x in comb if x not in (a, b)]
         cfg = _ordered_cfgs(our_cfgs, order_orig)
         score = 0.0
+        played = 0
         for k in range(max(1, int(seeds_per_candidate))):
             if time.monotonic() - t0 > time_budget:
                 break
             seed = (0x9E3779B1 ^ (50000 + li * 101 + k * 13)) & 0xFFFFFFFF
-            w = _run_sim_game(sim, cfg, opp_cfg, seed, policy, is_ots, rng)
+            w = _run_sim_game(sim, cfg, opp_cfg, seed, policy, is_ots)
+            played += 1
             if w == 0:
                 score += 1.0
             elif w < 0:
                 score += 0.5
-        key = (score, -li)
+        if played <= 0:
+            break
+        key = (score / played, -li)
         if best2 is None or key > best2[0]:
             best2 = (key, order_orig)
     if best2 is None:
-        return best[2]
-    return best2[1]
+        out = best[2]
+    else:
+        out = best2[1]
+    if info is not None:
+        info["preview_elapsed"] = round(time.monotonic() - t0, 2)
+        info["preview_order"] = list(out)
+    return out

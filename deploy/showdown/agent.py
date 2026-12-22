@@ -663,6 +663,13 @@ def choose_team_preview(agent, request: dict, lines):
     max_choose = int(request.get("maxChosenTeamSize") or 4)
     if agent.team_order:
         order = list(agent.team_order)[:max_choose]
+        try:
+            agent.last_preview_info = {
+                "preview_source": "override",
+                "preview_order": [int(x) for x in order],
+            }
+        except Exception:
+            pass
         return "team " + "".join(str(i + 1) for i in order)
     # 對手 showteam（從累積 protocol 行取另一側）
     opp_side = "p2" if agent.side == 0 else "p1"
@@ -691,15 +698,46 @@ def choose_team_preview(agent, request: dict, lines):
             if sp:
                 opp_species.append(sp)
     order = None
+    preview_info = {"preview_source": "heuristic"}
     if opp_sets and getattr(agent, "preview_search", False):
+        sim_info = {}
         try:
+            import time as _time
+            _t0 = _time.monotonic()
             from preview_search import choose_preview_simsearch
             order = choose_preview_simsearch(
-                agent, opp_sets, opp_species, max_choose)
-        except Exception:
+                agent, opp_sets, opp_species, max_choose,
+                info=sim_info)
+            n_team = len(agent.our_team_dicts)
+            if not (isinstance(order, (list, tuple))
+                    and len(order) == max_choose
+                    and len(set(int(x) for x in order)) == max_choose
+                    and all(0 <= int(x) < n_team for x in order)):
+                order = None
+                preview_info = {
+                    "preview_source": "fallback_heuristic",
+                    "preview_elapsed": round(_time.monotonic() - _t0, 2),
+                }
+                preview_info.update(sim_info)
+            else:
+                order = [int(x) for x in order]
+                preview_info = {
+                    "preview_source": "sim",
+                    "preview_elapsed": round(_time.monotonic() - _t0, 2),
+                }
+                preview_info.update(sim_info)
+        except Exception as _exc:
             order = None
+            preview_info = {
+                "preview_source": "fallback_heuristic",
+                "preview_reason": "exception:" + repr(_exc)[:120],
+            }
     if order is None:
         order = choose_team_order(agent.our_team_dicts, opp_species,
                                   max_choose, agent.names,
                                   opp_sets=opp_sets or None)
+    try:
+        agent.last_preview_info = dict(preview_info)
+    except Exception:
+        pass
     return "team " + "".join(str(i + 1) for i in order)

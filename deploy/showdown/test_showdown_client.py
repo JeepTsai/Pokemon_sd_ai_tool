@@ -32,6 +32,7 @@ for p in (HERE, REPO, os.path.join(REPO, "data", "scripts"),
 import numpy as np  # noqa: E402
 import parse_replay as pr  # noqa: E402
 import replay_to_sim as r2s  # noqa: E402
+import preview_search as pv_search  # noqa: E402
 from bindings import Sim  # noqa: E402
 from bindings.sim import (JOINT_MOVE, JOINT_NONE,  # noqa: E402
                           JOINT_SWITCH)
@@ -453,6 +454,64 @@ class ShowdownClientOfflineTest(unittest.TestCase):
                                   self.names, opp_sets=self.sets1)
         self.assertEqual(choice, "team " + "".join(
             str(i + 1) for i in order))
+
+    def test_preview_cfgs_match_live_canonical_moves_and_spreads(self):
+        cfgs = pv_search._dicts_to_cfgs(self.pool[0])
+        for d, c in zip(self.pool[0], cfgs):
+            mids = sorted(int(x) for x in (d.get("moves") or [])
+                          if int(x) > 0)[:4]
+            self.assertEqual(
+                [int(c.moves[i]) for i in range(4)],
+                mids + [0] * (4 - len(mids)))
+        ordered = pv_search._ordered_cfgs(cfgs, [4, 2, 0, 1])
+        self.assertEqual(
+            [int(ordered[i].species_id) for i in range(4)],
+            [int(cfgs[i].species_id) for i in (4, 2, 0, 1)])
+        self.assertEqual([int(ordered[i].species_id)
+                          for i in (4, 5)], [0, 0])
+        # Opponent preprocessing must canonicalize moves and use the same
+        # special-aware/default spread as live mirror.
+        sets = [{
+            "species": "Salamence", "ability": "Intimidate", "item": "",
+            "moves": ["Draco Meteor", "Flamethrower", "Tailwind",
+                      "Protect"],
+            "nature": "Timid", "evs": None, "ivs": None, "level": 50,
+        }]
+        ocfgs = pv_search._opponent_cfgs(sets, self.tables)
+        c0 = ocfgs[0]
+        mids = sorted(self.tables.move_id(m) for m in sets[0]["moves"])
+        self.assertEqual([int(c0.moves[i]) for i in range(4)], mids)
+        self.assertEqual([int(x) for x in c0.evs],
+                         [2, 0, 0, 32, 0, 32])
+
+    def test_team_order_override_beats_preview_search(self):
+        agent = self._agent(FakePolicy(), side=0)
+        agent.team_order = [3, 2, 1, 0]
+        agent.preview_search = True
+        agent.our_sets = self.sets0
+        tp_req = {"teamPreview": True, "maxChosenTeamSize": 4}
+        lines = [f"|showteam|p2|{self.packed1}"]
+        with mock.patch("preview_search.choose_preview_simsearch") as m:
+            choice = choose_team_preview(agent, tp_req, lines)
+        self.assertFalse(m.called)
+        self.assertEqual(choice, "team 4321")
+
+    def test_run_sim_game_restores_is_ots_on_exception(self):
+        class BoomPolicy:
+            def __init__(self):
+                self.is_ots = False
+
+            def choose_actions(self, *args, **kwargs):
+                raise RuntimeError("boom")
+
+        cfgs0 = pv_search._dicts_to_cfgs(self.pool[0])
+        cfgs1 = pv_search._dicts_to_cfgs(self.pool[1])
+        pol = BoomPolicy()
+        with self.assertRaises(RuntimeError):
+            pv_search._run_sim_game(self.sim, cfgs0, cfgs1, 123, pol, True)
+        self.assertFalse(pol.is_ots)
+        self.assertIsNone(pv_search.choose_preview_simsearch(
+            None, [], [], max_choose=2))
 
     def test_mega_state_tracks_already_mega_evolved(self):
         lines = [

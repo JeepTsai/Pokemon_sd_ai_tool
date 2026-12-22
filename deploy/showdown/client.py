@@ -228,6 +228,12 @@ class BattleSession:
             choice = choose_team_preview(agent, req, self.lines)
             source = "heuristic"
             info = {"turn": self.turn, "req": "teamPreview"}
+            pinfo = getattr(agent, "last_preview_info", None)
+            if isinstance(pinfo, dict):
+                info.update(pinfo)
+                psrc = pinfo.get("preview_source")
+                if psrc in ("sim", "fallback_heuristic", "override"):
+                    source = psrc
             if self.client.team_order_debug:
                 info["team_order"] = self.client.team_order_debug
         elif req.get("forceSwitch"):
