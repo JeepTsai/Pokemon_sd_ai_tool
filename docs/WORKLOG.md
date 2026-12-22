@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v54a 特徵＋機制式 target 加權組合結果：不升版，維持 v49a_e2
+
+- **訓練**：Kaggle `jeeptsai/pokemon-vgc-v54-bc`（code v54-code，8 tests OK，preflight PASS；`--target-cand-features --target-mech-weight 3.0`，mask 含 visible Mega trigger，4,747 total/4,304 train）；3 epochs steps 593/1,186/1,779，val_loss 2.9331/2.9059/2.9018，val_target .5664/.5823/.5889，val_ots .4144/.4181/.4176，value .6897/.6874/.6881；ONNX e0 `79a4a6c6...`、e1 `2463675a...`、e2 `3f541075...`（ckpt e2 `62dc3734...`）。
+- **固定 2×1,024 manifests vs v49a_e2**：e0 1048-1000-0 .5117 CI .4901.. .5333（OTS .5117/CTS .5117）；e1 1022-1026-0 .4990 CI .4774.. .5206；e2 1042-1006-0 .5088 CI .4872.. .5304（皆未過主 gate）。e0 audit step_fail/retry=0、friendly_fire_dmg=4、ally_target1623、protect8975、guard75、fake_out1554。
+- **Tactic matrix**：v49 20/16 → e0 20/15、e1 20/15、e2 19/15（全退）。
+- **Holdout v2**：v49 .5940/.5734/ally42-111(pred29)/.7262/.1765；e0 .5915/**.7296**/39-111(37)/.7247/.1780；e1 .5952/**.7421**/40-111(34)/.7253/.1769；e2 .5938/**.7481**/40-111(31)/.7268/.1765。e0 audit all .5915（OTS .3704/CTS .5925）vs v49 .5940；Fake Out mismatch 233/559 vs241/559。
+- **CTS v4**：v49 .5981/.5846/.7252/.1783；e0 .5958/**.7194**/.7274/.1794；e1 .5997/**.7249**/.7239/.1788；e2 .5983/**.7271**/.7242/.1783（pred_ally 升 8→10-11）。
+- **OTS v4**：v49 .4057/.7997/.5680/.6149/protect .192/status .225；e0 .3982/.7955/.6764/.6089/.195/.213；e1 .4095/.8002/.7074/.6089/**.189**/.221；e2 .4086/.8002/.7108/.6141/**.189**/.225（protect 退）。
+- **v5_fresh**：v49 .4397/.8417/.6453/.7538；e0 .4397/.8467/.686/.7385；e1 .4447/.8417/.7442/.7538；e2 .4397/.8417/.7500/.7538。
+- **Rare holdout v2**：v49 rare_action .4872/mech_target 0(n=5)；v54 e0 rare_action .4359，e1/e2 .4872；三者 rare_target/dmg/mech_target **仍 0/0/0**。
+- **Template**：v49 .4795/.4011；e0 .4466/**.2994**；e1 .4693/**.3052**；e2 .4761/**.3066**（target 崩 ~-10pp）。
+- **判定**：依事前 gate 不升 v54a、維持 v49a_e2 official；v54a artifacts 不部署（client_health eval step_fail/retry=0）。結論：loss-level ally weighting 即使有 candidate 機制特徵仍不能學到 rare 真實 trigger target，且破壞 template/target 分佈；停止調權重倍率。下一方向：auxiliary trigger-target head、機制 trigger 合成資料/蒸餾，或推論期機制加權（不改 BC loss），需另案 review。
+- **OKF**：`.okf/map-data-pipeline.md` 新增 target-cand 特徵 + loss weighting 仍失敗的教訓。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v54a review FAIL（B1 測試 fixture）修正
 
 - code-reviewer 抓到 B1：`test_target_candidate_mega_features` 的 Mega mask 測試誤沿用 Aggron ids3（species306/Aggronite/filter），不是 Sceptile+Sceptilite -> Mega Lightning Rod，assertTrue 必敗。已改另建 ids4/floats4：Sceptile species254 forme0 ability65 Overgrow item Sceptilite type Grass + Electric damaging move；mask true、global mega-used bit=2 後 false。
