@@ -5,13 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜Preview search review PASS＋官方 v49a_e2 live pilot 啟動
+
+- **Reviewer**：初版 `1f8415f` FAIL（B1 moves 未 canonical 排序、B2 對手 SP 用 species-only 與 live mirror 不同）；已修 `c1221f8`：`_dicts_to_cfgs` move id 升冪、`_opponent_cfgs` deepcopy→`mirror._default_spread_for_set`→`_canonicalize_moves`→team_from_sets(infer=False)；另補 per-game rng、10s budget、max_choose/隊伍長度驗證、last_preview_info、decision JSONL preview metadata (`b677748`)；`test_showdown_client.py` 26 tests OK；reviewer 複審 PASS。
+- **Live pilot 啟動**：官方 v49a_e2 ONNX + `--preview-mode sim`，teams [154,344,195,368]×2=8 場，輸出 `data/raw/showdown_live/live_v49a_e2_simpreview_multiteam.jsonl`；帳號 MDBotVGC 目前 elo≈1071.91、rpr≈1300.23、W51/L109，Top500 floor elo 1540.19。背景執行中；完成後檢查 preview source/order/elapsed、fallback、client_health 與 rating 走勢。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.30`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜Team-preview C-sim rollout search 實作（inference-only）
 
 - **動機/結果**：4 種 switch 干預失敗後轉向 team preview/team-selection。Temp pilot 以 C sim + 部署 policy 對候選 preview rollout：v56a_e2 simsearch vs heuristic seed4242 102-26-0=.797、seed9001 84-44-0=.656（合計 186-70-0=.7265，256 場；heur-vs-heur sanity .484）；官方 v49a_e2 seed4242 simsearch vs heuristic 96-32-0=.75。pilot 假設對手 heuristic preview，真人可能不同，優勢需 live 驗證。
 - **實作**：新增 `deploy/showdown/preview_search.py`（C-sim rollout、15 subsets + 12 lead orders、2 seeds/candidate、time_budget 18s、fallback heuristic、OTS showteam→team_from_sets）；`agent.choose_team_preview` 在 `agent.preview_search` 且 OTS showteam 時使用；`LiveAgent.preview_search`；`play.py --preview-mode {heur,sim}`（預設 heur，live 驗證後再考慮改預設）；新增 integration/fallback tests，`test_showdown_client.py` 23 tests OK。無 species/team whitelist、無模型/ONNX/offline gate 變更。
 - **下一步/風險**：等 code-reviewer PASS 後以官方 v49a_e2 + `--preview-mode sim` 做 live 分數線小批次（先確認 preview runtime 不 timeout、client_health=0）；若 live 有效可再比較 v56a_e2+simsearch；無效則回 heuristic。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.30`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`1f8415f`
 
 ---
 
