@@ -13,7 +13,7 @@
   - 保留 `gen_parting_shot_foe`（正常打對手）與 `gen_parting_shot_perish_ally`（滅歌／必要 forced-pivot 特殊情況打隊友）；被擋的 Parting Shot 情境不回歸為合成 action label，交由真實 replay 分佈、模型 action/value 與 inference state 特徵決定（tactic_matrix `parting_shot_blocked_response` 僅作為能力診斷，攻擊對手或換人都算合格，只拒絕浪費 Parting Shot 打擋招對手／隊友）。
 - 注意：先前 v44/v45 訓練資料中的 `parting_shot_*` 模板未受此移除影響（v46 才會用更新後資料）。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：（本 commit backfill）
+- **Commit**：`f18f828`（本批；backfill 於下一 commit）
 
 ---
 
