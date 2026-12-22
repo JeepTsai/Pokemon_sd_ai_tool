@@ -232,3 +232,5 @@ are_tactic_eval.py \u7684\u771f\u5be6 replay rare-target recall v36 \u5df2\u5347
   - 待改：ally_trigger 仍 1/7、protect/switch 0/4；status move（如 Parting Shot）在 synthetic-like 狀態仍可能 target ally（需更多 status negative rows 或 move-target 訓練）。
 
 - **修正（2026-12-22 使用者回饋）：Parting Shot 點隊友不是 bug**：滅歌／pivot 體系常把 Parting Shot 點在隊友身上（合法戰術）。不得把「Parting Shot→ally」當成 suboptimal 或 negative target 強制改成 foe；synthetic target-only negative 生成器已排除 Parting Shot。所有 ally-target 合法戰術（含 Parting Shot、WP、Justified、卡場擊殺等）仍保持候選，交由狀態特徵／模型 target head 決定。
+
+- **v43 / live 檢討（2026-12-22）**：`synth_v43` 把 switch 樣本 weight 拉到 3.0 後，v43 雖然 protect_switch 4/4，但 ally_trigger/ally_immune/field_tempo 出現大量錯誤換人（SW2/SW3），tactic_matrix 反而 10/25；不可靠單一 boost 權重。v41 live multiteam 8 場 3W–5L、rating 1020–1097，client 無 choice error，但離線 acc 提升仍未轉成天梯勝率；下一步需 live 敗場 replay audit（`audit_replays.py`）與 Parting Shot ally / ally trigger 正負樣本平衡訓練。

@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v41 live smoke 3W–5L；v43 protect/switch 強化候選（不升）；Parting Shot ally scenario
+
+- v41 multiteam live smoke（4 隊 154/344/195/368 × 2 場 = 8 場，`data/raw/showdown_live/live_v41_multiteam.jsonl`）：**3W–5L**；rating 約 1020–1097。逐場日誌無 invalid choice／default fallback／missing target／mirror fail；僅有 `|error|An opponent has already rejected open team sheets.`（非 choice，client 已忽略）。client_health 無 choice error；離線分數提升尚未轉成天梯明顯勝率。
+- `synth_v43`：25,542 rows / 6,750 variants（protect 800、switch 600、weight 3.0、新 `protect_stall_tr` 150、Parting Shot 排除 forced-foe negative rows）；`bc_v2_synth_v43.npz` 70,322 rows（real 44,780 + synth 25,542）。
+- v43（init v41、4 epochs、lr 3e-5、KL 0.1）：
+  - fresh unseen replay：all 0.6062 / OTS 0.4324 / CTS 0.6086（v41 0.6036 / 0.4865 / 0.6052）。
+  - rare_tactic_eval：action 0.4667 / rare_action 0.4667 / rare_target 0.1600 / dmg_target 0.0375（低於 v41 0.5417/0.4711/0.2222/0.0625）。
+  - tactic_matrix OTS **10/25**（v41 11/24）：protect_switch 4/4（Protect low-HP / repeat / threatened switch / TR stall 全過），但出現**過度換人**（ally_trigger/ally_immune/field_tempo 多處選了 SW2/SW3 錯誤換人），ally_trigger 0/7；不升正式，維持 v41。
+- 新增 `tactic_matrix.py` scenario `parting_shot_ally_pivot`（雙對手 Good as Gold／Soundproof 擋 Parting Shot，需點隊友 pivot）；v41/v42/v43 目前都 FAIL。
+- 新增 `gen_tactic_dataset.py` 模板 `gen_parting_shot_ally`（Parting Shot 點隊友正樣本、不生成 forced-foe negative）；待下一次訓練搭配。
+- 教訓：把 switch 合成樣本 weight 拉高到 3.0 會讓 action head 在非威脅局面亂換人；需平衡 negative switch/非換人樣本或降低 weight，不能只看 protect_switch 分項。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/tactic_matrix.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜修正：Parting Shot 點隊友是滅歌／pivot 合法戰術
 
 - 使用者回饋：Parting Shot 在滅歌體系很常點隊友；因此先前將 Parting Shot→ally 視為 status suboptimal 的判斷錯誤，不可當成 bug 或強制 negative target 改打對手。

@@ -674,6 +674,26 @@ def sc_fakeout_vs_armor_tail():
     return our, opp, None, check
 
 
+def sc_parting_shot_ally_pivot():
+    our = _fill_4(
+        _mon("Incineroar", "Intimidate", "Lum Berry",
+             ["Parting Shot", "Fake Out", "Flare Blitz", "Knock Off"]),
+        _mon("Gholdengo", "Good as Gold", "Leftovers",
+             ["Make It Rain", "Shadow Ball", "Protect", "Nasty Plot"]),
+    )
+    opp = _fill_4(
+        _mon("Gholdengo", "Good as Gold", "Leftovers",
+             ["Make It Rain", "Shadow Ball", "Protect", "Nasty Plot"]),
+        _mon("Archaludon", "Stamina", "Assault Vest",
+             ["Draco Meteor", "Flash Cannon", "Thunderbolt", "Protect"]),
+    )
+    def check(st, dec):
+        ok = _has_move(dec, MV_ID["parting shot"], target_side=0,
+                       target_slot=1)
+        return ok, "expect Parting Shot -> ally (pivot/Perish Song legal)"
+    return our, opp, None, check
+
+
 def sc_protect_stall_tr_last_turn():
     our = _fill_4(
         _mon("Gholdengo", "Good as Gold", "Leftovers",
@@ -726,6 +746,7 @@ SCENARIOS = [
     ("tailwind_tempo", "field_tempo", sc_tailwind_tempo),
     ("fakeout_vs_armor_tail", "fake_out", sc_fakeout_vs_armor_tail),
     ("protect_stall_tr_last_turn", "protect_switch", sc_protect_stall_tr_last_turn),
+    ("parting_shot_ally_pivot", "ally_support", sc_parting_shot_ally_pivot),
 ]
 
 

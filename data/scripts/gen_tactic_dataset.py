@@ -850,6 +850,33 @@ def gen_double_fakeout():
     return our, opp, acts, None, 0.5, "double_fakeout"
 
 
+def gen_parting_shot_ally():
+    """Pivot/Perish Song: Parting Shot ally while foes block status/sound."""
+    user_slot = int(rng.integers(0, 2))
+    partner_slot = 1 - user_slot
+    user_sp = "Incineroar" if rng.random() < 0.6 else SAFE_SPECIES[
+        int(rng.integers(0, len(SAFE_SPECIES)))]
+    partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    while partner_sp == user_sp:
+        partner_sp = SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
+    active = [None, None]
+    active[user_slot] = _mk_mon(
+        user_sp, _random_moveset(required=[tm.MV_ID["parting shot"]]))
+    active[partner_slot] = _mk_mon(partner_sp, _random_moveset())
+    our = _fill_team(active, rng)
+    opp_mons = [
+        _mk_mon("Gholdengo", _random_moveset(), ability_id=283),
+        _mk_mon("Kommo-o", _random_moveset(), ability_id=43),
+    ]
+    rng.shuffle(opp_mons)
+    opp = _fill_team(opp_mons, rng)
+    acts = [_pass(), _pass()]
+    acts[user_slot] = _move_action(
+        our, user_slot, tm.MV_ID["parting shot"],
+        target_side=0, target_slot=partner_slot)
+    return our, opp, acts, None, 1.5, "parting_shot_ally"
+
+
 def gen_protect_stall_tr():
     our_species = [SAFE_SPECIES[int(rng.integers(0, len(SAFE_SPECIES)))]
                    for _ in range(2)]
@@ -886,6 +913,7 @@ TEMPLATES = [
     ("fakeout_target", gen_fakeout_target),
     ("double_fakeout", gen_double_fakeout),
     ("protect_stall_tr", gen_protect_stall_tr),
+    ("parting_shot_ally", gen_parting_shot_ally),
 ]
 
 
