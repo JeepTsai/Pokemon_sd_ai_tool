@@ -925,7 +925,7 @@ class EntityTransformerPolicy(nn.Module):
         type + Mega stone/form mapping). Includes visible Mega evolution
         potential (ability + types) gated by global side mega-used bit.
         """
-        b = int(ids_l.shape[0])
+        b = ids_l.shape[0]
         dev = ids_l.device
         mon_ids = ids_l[:, :NUM_MONS * OBS_MON_IDS].reshape(
             b, NUM_MONS, OBS_MON_IDS)
@@ -958,8 +958,9 @@ class EntityTransformerPolicy(nn.Module):
         atk_tok = torch.stack(atk_toks, dim=1)      # [B,2,17]
         atk_f = torch.stack(atk_fs, dim=1)          # [B,2,28]
         glob = ids_l[:, NUM_MONS * OBS_MON_IDS:]    # [B,30]
-        ally_mega_used = (glob[:, 8] & 2) != 0
-        foe_mega_used = (glob[:, 17] & 2) != 0
+        # ONNX-exportable bit1 check (avoid bitwise & on non-bool tensors).
+        ally_mega_used = torch.remainder(glob[:, 8], 4) >= 2
+        foe_mega_used = torch.remainder(glob[:, 17], 4) >= 2
         mega_used = torch.stack([
             ally_mega_used, ally_mega_used,
             foe_mega_used, foe_mega_used], dim=1)   # [B,4]

@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜v53a target-candidate 機制特徵（含 visible Mega）結果：target 準確率大增但主 gate/rare/tactic 未達，維持 v49a_e2
+
+- **訓練**：Kaggle `jeeptsai/pokemon-vgc-v53-bc`（code v53-code，preflight 8 tests OK，partial init v41_best + zero-init target_cand_head，ref 舊 cfg action KL）；3 epochs steps 593/1,186/1,779，val_loss 2.9364/2.9120/2.9084，val_ots .4117/.4140/.4153，**val_target .5810/.5993/.6075**（v49 ~.475），val value .6905/.6883/.6877。
+- **ONNX export 修正**：首次失敗於 (1) 非 bool tensor bitwise `& 2`（改 `torch.remainder(glob[:,flag],4)>=2`）與 (2) `int(ids_l.shape[0])` 固化 batch=2 造成 dynamic batch Reshape 失敗（改保留 dynamic `ids_l.shape[0]`）；修正後 export v3 成功且 ORT inference 正常；checkpoint 未重訓，用相同 weights 重新匯出 ONNX：e0 `0c63cf59...`、e1 `fb2c83b6...`、e2 `0f20745a...`。
+- **固定 2×1,024 manifests vs official v49a_e2**：e0 1057-991-0 **.5161 CI .4945.. .5377**（OTS .5166/CTS .5156）；e1 1046-1001-1 .5110 CI .4894.. .5326；e2 1032-1016-0 .5039 CI .4823.. .5255。最佳 e0 CI 低 .4945 未達 >.5 主 gate。e0 audit step_fail/retry=0、friendly_fire_dmg=2、ally_target1594、protect9022、guard78、fake_out1546。
+- **Tactic matrix**：v49 20/16 → e0 20/**14**、e1 20/**14**、e2 20/16。
+- **Holdout v2**：v49 .5940/**target .5734**/ally42-111(pred29)/.7262/.1765；e0 .5922/**.7331**/41-111(33)/.7248/.1779；e1 .5958/**.7441**/42-111(31)/.7257/.1768；e2 .5943/**.7477**/42-111(29)/.7263/.1765（**target +16~17pp**）。e0 audit all .5922（OTS .3827/CTS .5932）vs v49 .5940；Fake Out mismatch 232/559 vs 241/559。
+- **CTS v4**：v49 .5981/.5846/.7252/.1783；e0 .5962/**.7202**/.7271/.1793；e1 .5991/**.7264**/.7239/.1787；e2 .5985/**.7312**/.7249/.1783（target +13~15pp）。
+- **OTS v4**：v49 .4057/.7997/.5680/.6149/protect .192/status .225；e0 .3982/.7955/**.6807**/.6059/.198/.215（action 退）；e1 .4090/.8011/**.7100**/.6096/.189/.221（protect 退）；e2 .4072/.8007/**.7134**/.6164/.192/.225（non-regress 達標）。
+- **OTS v5_fresh**：v49 .4397/.8417/.6453/.7538；e0 .4422/.8442/.6802/.7423；e1 .4422/.8417/**.7442**/.7500；e2 .4397/.8417/**.7442**/.7538。
+- **Rare holdout v2**：v49 rare_action .4872/rare_target0/dmg0/mech_action .4/mech_target0(n=5)；e0 rare_action .4359、e1/e2 .4872，三者 rare_target0/dmg0/**mech_target 仍 0.0000**。
+- **Template holdout**：v49 action .4795/target .4011；e0 .4477/.3825；e1 .4670/.4226；e2 .4795/.4327（e0/e1 action 退；e2 追平/升）。
+- **判定**：依事前 gate 不升 v53a、維持 v49a_e2 official；v53a ablation artifacts 不部署（client_health：未上線，eval step_fail/retry=0）。特徵顯著改善 target slot 選擇（foe targeting）但 raw target head 在 rare visible trigger ally slots 仍 0/5；下一步可 review 後嘗試 target-cand features + mechanism-gated ally-trigger weight（v52 機制監督與新特徵組合），或針對 rare 資料補齊。
+- **OKF**：`.okf/map-data-pipeline.md` 加入 Mega 單屬性類型平方、ONNX bitwise/dynamic batch export 陷阱。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v53a code-reviewer FAIL（B1 單屬性 Mega 屬性平方）修正
 
 - **B1**：`_load_target_cand_tables` 單屬性 mega form 原把 `t1=t0` 導致 `eff_mega` 平方（Steel 抗/弱點被算兩次）；已改單屬性 `t1=20`（neutral 1.0），only len(types)>1 用第二屬性；影響 19/97 mappings 已解除。
