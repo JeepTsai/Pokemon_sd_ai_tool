@@ -22,7 +22,7 @@
 - **驗證**：`test_synth_dataset.py` 1 OK；`test_build_bc_dataset.py` 6 OK；`test_parse_replay.py` 13 OK；`test_replay_to_sim.py` 20 OK；`test_showdown_client.py` 18 OK；`py_compile` 相關 pipeline/訓練檔 OK；`check_worklog.py` PASS。未改 `sim/`，無需 c-sim-verifier 重驗。
 - **待辦**：c-sim-verifier 實作 Ally Switch Swap 與 oracle 測試；pivot+same-turn faint 邊界另案；下一步才啟動 v47（用修正後 value 標籤與凍結 chunk6 作 unseen 驗證）。
 - **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`data/scripts/merge_bc_datasets.py`、`data/scripts/test_synth_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`055e5a9`（本批；backfill 於下一 commit）
 
 ---
 
