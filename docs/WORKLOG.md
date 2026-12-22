@@ -15,7 +15,7 @@
   - 結論：現行 default（aw3 + def features）相對 raw/no-def 為 neutral、aw2 偏負；**不改 `mech.py` 推論預設**（保留 tactic matrix OTS 20/CTS 16 的收益）。
 - **下一步決策**：依 v48 post-mortem 建議，rare damaging ally-target 在 holdout_v2 仍 0/18，下一單軸實驗先做 `--target-ally-weight`（2.0~3.0，全體 ally target 通用、非 species/team whitelist），並維持固定 2×1,024 manifests + OTS v3/real holdouts/template/tactic matrix 驗收；同時持續補 OTS/rare 真資料（另凍結訓練用 chunk，不用 holdout_v3）。
 - **檔案**：`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`；未改推論程式碼。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`542053a`（本批；backfill 於下一 commit）
 
 ---
 
