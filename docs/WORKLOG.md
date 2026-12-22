@@ -16,7 +16,7 @@
 - **v50a pre-flight review**：code-reviewer FAIL（1 阻斷）：`test_train_bc_weighting.py::test_target_ally_weight` 手算 CE 未傳 `label_smoothing=0.02`（差 2.7e-5/1e-4，places=5 會失敗）；已修正手算 `label_smoothing=float(t0.label_smoothing)`，test hash `09d69e112ad9...`、train_bc hash `c47cff7e28b8...`，同步 `kaggle_v50_code`。N1：v50a 預註冊 rare holdout/dmg gate 語意矛盾，已明確改為 rare holdout/OTS v3 僅 diagnostic、不單獨決定升版（DIAGNOSTICS §7.8）；升版主 gate 為 2×1,024 manifests 對 v49a_e2、tactic matrix、real holdout（OTS>=1300/CTS>=1500 分開）、held-out template、audit/client。
 - **檔案**：`data/scripts/diag_model_errors.py`、`data/scripts/audit_human_replays.py`、`data/scripts/test_diag_model_errors.py`、`training/bc/test_train_bc_weighting.py`、`training/bc/train_bc.py`、`training/bc/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 - **驗證**：`test_diag_model_errors.py` 2 OK、`test_eval_cross_team.py` 3 OK、`py_compile` OK；v50 weighting/target test 本機無 torch skip（Kaggle 訓練前跑）；review final recheck 待回覆。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ec4d58c`（本批；backfill 於下一 commit）
 
 ---
 
@@ -28,7 +28,7 @@
 - **選模/驗收**：固定 2×1,024 manifests（tactical on 兩側，seed4242+9001）對 official v49a_e2（paired）與 v41 參考；3 epoch ckpts 全匯出 ONNX 選最佳。升版 gate：對 v49a_e2 合併 wr>0.5 且 CI 下界>0.5、rare ally/dmg holdout 改善不退步、tactic matrix OTS/CTS ≥ 20/16、real holdouts/OTS v3/held-out template 不顯著退步、client tests/audit step_fail/retry=0；否則維持 v49a_e2。OTS v3/rare holdout 僅 diagnostic。
 - **風險**：ally target 監督比例低（real 2.2pp + synth 4.7% target valid），weight 2.5 可能增加非觸發 ally target；以 friendly_fire audit、real/OTS target precision、tactic matrix 監控，任何退步回退。
 - **驗證**：py_compile OK；`deploy/eval/test_eval_cross_team.py` 3 OK；`repo_guard.py` PASS；`test_train_bc_weighting.py` 本機無 torch skip（將於 Kaggle kernel 訓練前先跑）；code-reviewer pre-flight review 待回覆。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ec4d58c`（本批；backfill 於下一 commit）
 
 ---
 
