@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜修正：對擋 Parting Shot 的回應不應以血量硬分攻擊／換人
+
+- 使用者指出：不能用 HP 高低簡單區分「高 HP 攻擊、低 HP 換人」；實際決策有很多因素（屬性、速度、場地、狀態、對手威脅、道具等）。
+- 修正：
+  - `gen_tactic_dataset.py` 移除 `gen_parting_shot_blocked_response` 及其 HP-based attack/switch label 模板（避免把 HP heuristic 寫入 BC 訓練資料）。
+  - 保留 `gen_parting_shot_foe`（正常打對手）與 `gen_parting_shot_perish_ally`（滅歌／必要 forced-pivot 特殊情況打隊友）；被擋的 Parting Shot 情境不回歸為合成 action label，交由真實 replay 分佈、模型 action/value 與 inference state 特徵決定（tactic_matrix `parting_shot_blocked_response` 僅作為能力診斷，攻擊對手或換人都算合格，只拒絕浪費 Parting Shot 打擋招對手／隊友）。
+- 注意：先前 v44/v45 訓練資料中的 `parting_shot_*` 模板未受此移除影響（v46 才會用更新後資料）。
+- **變更檔案**：`data/scripts/gen_tactic_dataset.py`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：（本 commit backfill）
+
+---
+
 ## 2026-12-22｜避免 Parting Shot 擋招情境學成「只會換人不進攻」
 
 - 使用者指出風險：若把「對手 Good as Gold／Soundproof 擋 Parting Shot」的合成資料一律 label 成換人，模型可能學成遇到擋 Parting Shot 就不進攻、只會換人。

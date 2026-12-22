@@ -1027,7 +1027,6 @@ TEMPLATES = [
     ("fakeout_target", gen_fakeout_target),
     ("double_fakeout", gen_double_fakeout),
     ("protect_stall_tr", gen_protect_stall_tr),
-    ("parting_shot_blocked_response", gen_parting_shot_blocked_response),
     ("parting_shot_perish_ally", gen_parting_shot_perish_ally),
     ("parting_shot_foe", gen_parting_shot_foe),
 ]
