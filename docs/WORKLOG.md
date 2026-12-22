@@ -5,13 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜清理 code-reviewer 遺留背景審計程序
+
+- **問題**：使用者發現子代理未清掉；檢查 `Win32_Process` 發現 code-reviewer 先前啟動的兩個背景 shell（`audit55_integrity.py` PID 18816/父 5916、`audit55_integrity2.py` PID 6408/父 20384）仍在跑，佔住子代理 session 並持續載入大型 NPZ。
+- **處理**：終止上述 4 個遺留 PowerShell/Python 程序；子代理隨即正常結束並回報第二個背景腳本因資源限制被終止、不影響 v55a PASS 結論。僅保留 v55a Kaggle kernel status watcher（PID 7352），未影響訓練。
+- **教訓（已寫入 `.okf/lessons-process.md`）**：subagent 禁止啟動未等待的背景審計腳本；大量 NPZ 完整性檢查用精簡 foreground 腳本＋timeout；subagent 完成後檢查並清理其遺留 process tree。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v55a code-reviewer PASS＋資料上傳完成＋Kernel 已 push（等待訓練）
 
 - **Reviewer 複審**：首次 FAIL 僅 B1（`train_v55_kaggle.py` EXPECTED_TEST_SHA 仍為舊 `312fdddc…`，實際 staged/repo test 為 `7ad6cea7…36ebf`）；修正後 reviewer 確認 PASS，資料完整性/holdout 0 overlap/seed52 split 保留/recipe/checkpoint/OOM 均無阻斷。並依 note 於 `docs/DIAGNOSTICS.md §7.21` 加註 rating metadata unknown/provenance 風險與 `ots_repeat 2` 權重說明。
 - **上傳**：`jeeptsai/pokemon-sd-bc-v55-code`、`jeeptsai/pokemon-sd-bc-v55-data` 建立並 ready；hash 與 `kaggle_v55_code`/`kaggle_v55_data` expected 一致（train_bc `21025b4a…`、test `7ad6cea7…`、npz `fed0896…`）。
 - **Kernel**：`jeeptsai/pokemon-vgc-v55-bc` version 1 已 push，狀態 QUEUED；使用 v53a recipe（`--target-cand-features`，3 epochs，3 個 epoch-end checkpoints，sources mixed-v1 + v55-code + v55-data）。
 - **下一步**：等訓練完成 → 檢查 kernel log/ckpt 數量 → 建 v55 ckpts dataset → push export kernel → 下載 ONNX → 依 §7.21 gate 評估固定 manifests、holdouts、tactic matrix 與 audit。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`0441a06`（本批；backfill 於下一 commit）
 
 ---
 
