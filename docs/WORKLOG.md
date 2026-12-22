@@ -9,7 +9,7 @@
 
 - 依使用者指示，原 session `ses_d75ff0883ffeYJ77Sfu8stHmay` 的 `high-elo-replay-audit-6h`（`aut_29968a52e001wgNjKoWUdK0Rrw`）已設為 **paused**（`next_due_at=NULL`）；原本最近一次狀態為 failed（creating session location no longer in project）。
 - 原 session 的另一個 `high-elo-replay-watcher`（`aut_2996651340017oZ5F61jNUuTov`，1h main watcher）**維持 active**（每小時 shell 可正常執行，不依賴使用者回到原 session）；目前專案自動化只剩此 1h watcher active、6h audit paused；先前誤建的 `aut_29d4a0fbb001PpehlujIA21Mi4` 已刪除。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`46ee03f`（本批；backfill 於下一 commit）
 
 ---
 
