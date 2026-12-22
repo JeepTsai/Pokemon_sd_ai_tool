@@ -12,7 +12,7 @@
 - **其他 guardrail**：tactic matrix **OTS 19/27（<20）、CTS 14/27（<16）**；template action **.434/.468/.465（<.4795）**、target .427/.443/.440；rare e0 rare_action .4615（<.4872），e1/e2 .4872。
 - **判定**：依事前規則多項 fail → **reject v61a、official 維持 v49a_e2**，未跑 primary 4v4；無新 checkpoint 升版。教訓：純高 rating main CTS 資料（25,318 CTS / 12 OTS rows）提升平均 action/target/value 與 CTS/OTS action，但讓 switch 預測更保守（recall 大降）且拖累 tactic/template/early protect；資料軸需混合/加權保留 OTS/tactic/switch 行為，不能把「更多高 rating CTS」當單向解。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.32`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：c1e72dd
 
 ---
 
@@ -23,7 +23,7 @@
 - **雲端**：Kaggle data dataset `jeeptsai/pokemon-sd-bc-v61-data` 已建立（private, npz sha 對應）；kernel `kaggle_v61`（id `jeeptsai/pokemon-vgc-v61-bc`，重用 v60 code dataset、v61 data、mixed-v1）script 已寫好，assert train/test/asset/data sha + 3 epoch ckpt/resume；**尚未 push，待 code-reviewer preflight PASS**。
 - **事前 gate**：protocol v2 4v4 live-aligned 2×1,024 vs official `v49a_e2`（seeds 4242/9001、bring4/heur preview、tactical 兩側）合併 wr>0.5 & Wilson CI low>0.5，報 OTS/CTS + per-archetype；6v6 diagnostic-only；tactic matrix OTS≥20/CTS≥16；holdout_v2 action≥.5940/target≥.5734/OTS≥.3704；CTS v4 .5981/.5846；OTS v4 .4057/protect .192/status .225；OTS v5 .4397；template .4795/.4011；rare 不退；audit clean；switch 專項 recall≥.21 & precision≥.45。未過即 reject 維持 v49a_e2；通過且 reviewer PASS 後才評估 live。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.32`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：d2518ac
 
 ---
 
@@ -34,7 +34,7 @@
 - **驗證**：`test_showdown_client.py` **28 tests OK**（新增 HH joint 2 案例、Fake Out terrain/priority block）、`test_mech.py` 8 OK、`test_eval_cross_team.py` 7 OK；tactic matrix v49a_e2 **OTS 20/27、CTS 16/27**（不退步）；C-sim 對 MaxDmg（live 配置，16 teams×2 opp×2 sides）**OTS 47-17=.734 / CTS 39-25=.609**（修正前 48-16=.75 / 35-29=.547）；對 Random 64-0/64-0。live 54 決策重播：protect 14/HH 14/switch 3/**HH→Protect 0**，10/54 決策改變（移除浪費 HH 或 blocked Fake Out，如 game6 t1/game7 t2 Fake Out 改招、game5 t1 HH 改成攻擊搭配）。
 - **限制/待辦**：C sim 本身仍未實作 Psychic Terrain/Queenly Majesty priority 擋招（rollout/自對弈機制近似，待 c-sim-verifier 案）；official 維持 v49a_e2；live 重測待下一輪。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.31`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：d2518ac
 
 ---
 
