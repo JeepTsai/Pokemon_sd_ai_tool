@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜Holdout 稽核修正＋v51a 預註冊（新增 199 筆未見 OTS 訓練資料）
+
+- **Holdout 交集稽核（修正）**：`fresh1/recent_bc.npz` 120 replays 全部在 v47 訓練 replay_ids 內（raw main chunk4 已入 v47）→ 先前 fresh1 `.6062` 屬 in-sample legacy diagnostic，之後不得列 unseen/fresh 或升版證據；`chunk6` 179 replays 全部是 holdout_v2 子集（非獨立）。其餘 holdout_v2/chunk6/OTS v3/OTS v4/CTS v4/template holdout 對 v47 交集皆 0。
+- **新 OTS 訓練資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 40 --min-rating 0 --max-downloads 200` 抓 200 新 bo3（全 showteam）；與既有未用候選合計 215，extract 排除 train/holds（含 v4）後 `build_bc_dataset.py --obs-mode auto` accepted 199 replays / 2,774 rows（全 OTS、sample_weight 1.0、sha `c72211e917b7faabd42640249948fe7a4c759e6d719a33ee6dfbc89458137860`）；rating 幾乎全低/unknown（>=1200 僅 3、>=1300 1），不含高參考 OTS holdout v4。
+- **v51 資料集**：`bc_v2_real_v51_aux_sp.npz`（real_v47 50,852 + new OTS 2,774 = 53,626 rows / 3,325 replays）→ `data/datasets/bc_v2_synth_v51_ots.npz`（+ 原 synth_v47 scale0.35：79,570 rows / 10,275 replays / mode_counts cts 55,836 + ots 23,734 / sha256 `b129be4e47ebbadb8ea8d4693ee3acbb652da3546e6222892db1e9c2d2ee3438`）。與 holdout_v2、chunk6、OTS v3、OTS v4、CTS v4、template holdout replay 交集全 0；seed52 split 舊 v47 資料逐 replay 分配完全保留（新 199 筆 179 train / 20 val）。重建驗證：v47 = merge(real_v47 + synth_v47 0.35) 欄位完全一致；v51 新增 slice 全 is_ots=1 / weight1.0、無 NaN。
+- **v51a 預註冊（單軸）**：與 v49a 完全相同配方（data 除外）：seed52/val0.1、v41_best init+ref、3 epochs、batch128、lr2.5e-5、warmup80、KL0.15、ots_repeat2、全部 arch flags、target-ally-weight 預設1.0。Kernel 本地準備 `kaggle_v51/train_v51_kaggle.py`（assert code sha train `c47cff7e...`/test `09d69e11...`、dataset sha `b129be4e...`，先跑 weighting/target test），3 epoch-end ckpts 保留匯出選模。
+- **Gate（事前）**：固定 2×1,024 manifests（tactical 兩側，seed4242+9001）對 official v49a_e2 wr>0.5 且 CI 下界>0.5；tactic matrix OTS/CTS ≥20/16；holdout_v2 action≥.5948、CTS v4 action≥.5981、OTS v4（bo3 1200+）action≥.4057 且 protect/status 不降、template holdout 不顯著退；audit step_fail/retry=0；rare/OTS >=1300/>=1330 buckets 僅 diagnostic。fresh1/chunk6 不再作 gate。未達則維持 v49a_e2。
+- **檔案**：`docs/DIAGNOSTICS.md §7.12`、`docs/WORKLOG.md`、temp `kaggle_v51/*`、datasets `bc_v2_ots_train_v51_aux_sp.npz` / `bc_v2_real_v51_aux_sp.npz` / `bc_v2_synth_v51_ots.npz`。尚未上傳/訓練，待 code-reviewer PASS。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜OTS 高參考 holdout v4（bo3 1200+）baseline：所有版本 action ~.40，優先 OTS 資料擴充
 
 - **新抓 OTS 訓練外資料**：`watch_replays.py --format gen9championsvgc2026regmdbo3 --pages 30 --min-rating 1200 --max-downloads 120` 下載 93 新 replays（另含 1 筆未見 main OTS 1581），合計 94 筆未入 train/舊 holdouts；`build_bc_dataset.py --obs-mode ots` accepted 92/94（2 筆 parser 錯誤，含 main 1581），全為 bo3 OTS。
