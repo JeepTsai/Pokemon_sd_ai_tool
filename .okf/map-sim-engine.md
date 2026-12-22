@@ -106,3 +106,10 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
     priority>0.1、目標在其側 → cant（PP 已扣、FakeOut onTry 前）。
 - 測試：sim/tests/test_api.c §7 共 126 PASS；rollout 指紋 6a1b5e42；
   sanitize-trap/dll/bindings 26 PASS。
+
+## M3g N2c（2026-12-23）：priority-block parity（Psychic Terrain / Queenly Majesty / Dazzling）
+
+- `sim/src/turn.c` Armor Tail `onFoeTryMove` gate（約 2677 行）擴充為 `ABILITY_ARMORTAIL || ABILITY_QUEENLYMAJESTY || ABILITY_DAZZLING`（side-wide、resolve_priority_x10 > 1、ignored/mold 檢查同前）；Dazzling 不在 Reg M-D mask，但引擎支援。
+- `turn.c` `hitStepTryHitEvent` 階段 1（priority-4 Wide/Quick Guard 後、priority-3 Protect 家族前）新增 Psychic Terrain `onTryHit`: `field.terrain==TERRAIN_PSYCHIC && resolve_priority_x10>1 && mv->target!=TARGET_SELF && tgts[i].side!=act->side && !(volatile_flags & VOL_SEMI_INVULNERABLE) && mon_grounded(target)` → blocked（alive=0；PP 已扣、無傷/無 secondary、無 PRNG）；foeSide 由外圈 `foe_side_move` 排除。
+- `sim/tests/test_api.c` §7 新增 10 checks（grounded Fake Out 擋、Flying target 不擋、Queenly Fake Out/Prankster Spore、Dazzling override）；test_api **145 PASS**；全套 staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 145、encode 63；sanitize-trap PASS；bench 1T/4T/8T 11744/33333/57803 g/s、agg_fnv c192ac2 不變。
+- 已知未建模（沿用原註）：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove 對 perishsong/flowershield/rototiller target-all 例外未細分；Windows 無 ASAN runtime（僅 trap）。

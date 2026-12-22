@@ -232,3 +232,9 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **B2（已修）**：duration-only volatile（allyswitch duration 2）必須在 residual_step handler 收集時加入 `kind=9`（order=0/subOrder=2/speed=speed_cache）參與 speedSort 平局洗牌；只在尾部獨立倒數 loop 會漏掉與同速 flinch handler 的 tie-shuffle 1 draw。或 oracle end seed `30954,58228,1566,4235`；test_api (16) 已錨定 B1/B2 seed。
 - **N1/N2**：replay resync override 放 `SideState.reserved[0]` bits0..1（不可佔 `BattleState.reserved` bits1..4——那是 battle_replace_apply 槽位 mask）；mode1=PrepareHit fail、2=force success、3=force success + onHit NOT_FAIL。限制：每側 2 bits，同回合多發只記最後一個；pivot 後 swap parity（N4）與 Swap event（Healing Wish/Lunar Dance slotCondition，N3）尚未建模。
 - **驗證**：make test（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 135、encode 63）、test-bindings 26、sanitize-trap 全綠、rollout fingerprint `0x6A1B5E42`；chunk5 first434 rebuild 434/434、samples 6072、skipped 0（原 387/434、5312、47）；bench 1T 9.4–11.3k / 8T 57–58k games/s、agg_fnv `c192ac2`。
+
+## §12 註解 vs 實作與場地 onTryHit parity（2026-12-23，N2c）
+
+- **發生過**：`turn.c` 註解寫「Armor Tail / Queenly Majesty / Dazzling 系 TryMove」但條件只檢查 `ABILITY_ARMORTAIL`（214/219 被漏）；且 `moves.js` psychicterrain 的 `onTryHitPriority 4`（擋 effective priority >0.1 打 grounded 敵方目標）完全未移植，導致 Fake Out 在 Psychic Terrain 仍造成傷害/flinch（live replay 與 sim 不一致）。
+- **規則**：凡註解列出「系/家族」能力、道具、場地時，必須逐 ID 核對條件式，不可用單一 ID 代表；新增 terrain/ability 的 Showdown condition 時要 grep dist 的 `onTryHit`/`onTryMove` 與優先度（priority 4 在 preserve? guard 後、protect priority3 前），並確認不新增 PRNG 消耗。修法後 `test_api.c` 加 10 checks（test_api 145 PASS），全套校準/指紋不變。
+- **未建模殘留**：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove target-all 例外清單（perishsong/flowershield/rototiller）未細分。

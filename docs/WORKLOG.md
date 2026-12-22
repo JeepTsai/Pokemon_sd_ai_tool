@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C sim priority-block parity 修正（Psychic Terrain / Queenly Majesty / Dazzling）
+
+- **背景**：§7.31 live replay 確認 Fake Out 被 Psychic Terrain 擋下，但 C 引擎只檢查 Armor Tail(296) 且完全沒有 Psychic Terrain onTryHit priority 擋招；推論 heuristic 修正無法替代 sim 對齊（rollout/self-play/校準）。
+- **修改**：`sim/src/turn.c`：(1) Armor Tail TryMove gate 擴充 `ABILITY_ARMORTAIL || ABILITY_QUEENLYMAJESTY || ABILITY_DAZZLING`（side-wide、effective priority>0.1、mold/ignored 不變）；(2) hitStepTryHitEvent 階段 1（priority-4 Wide/Quick Guard 後、priority-3 Protect 前）新增 Psychic Terrain onTryHit：`field.terrain==TERRAIN_PSYCHIC && resolve_priority_x10>1 && mv->target!=TARGET_SELF && tgts[i].side!=act->side && !(volatile_flags & VOL_SEMI_INVULNERABLE) && mon_grounded(target)` → blocked（PP 已扣、無傷/secondary、無 PRNG；foeSide 由 `foe_side_move` 排除）。`sim/tests/test_api.c` §7 新增 10 checks（grounded Fake Out 擋、Flying target 不擋、Queenly Fake Out、Prankster Spore、Dazzling override）。無 ABI/結構/資料佈局/推論/模型/ONNX 變更。
+- **驗證（repo 實跑）**：`cd sim && mingw32-make test` 全 PASS：staticdb 189、damage 409/13056、turn 12558、multiturn 19678、test_api **145 PASS**（原135+10）、encode 63；rollout fingerprint `6a1b5e42`。`mingw32-make sanitize-trap` 全 PASS（Windows 無 ASAN，僅 trap）。bench 20000×300：1T 11,744 / 2T 18,657 / 4T 33,333 / 8T 57,803 games/s、agg_fnv `c192ac2` 不變、1T==多執行緒逐 byte PASS。c-sim-verifier 唯讀驗證先以暫存複本確認同結果（未改 repo），本 session 套用後重跑通過。
+- **已知殘留**：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove target-all 例外清單未細分；Dazzling 不在 Reg M-D mask（只支援 custom/override 測試）。official 維持 v49a_e2。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.33`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md §12`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v61a 高 rating 未用 replay 資料擴充結果：多項 guardrail/switch 失敗，reject（維持 v49a_e2）
 
 - **訓練/匯出**：reviewer preflight PASS；Kaggle `pokemon-vgc-v61-bc` COMPLETE（106,314 train/10,794 val；train action .519/.522/.525、val .533/.536/.536、val_ots .406/.407/.407、val_cts .565/.568/.568、val sw_rec .182/.176/.180、best_val 2.8068）。ckpt e0/e1/e2 `d6fe3bbe…`/`cdc17e59…`/`3bf09818…`；ONNX e0 `f3aad9fc…`、e1 `bdf57d67…`、e2 `276f5586…`（export kernel COMPLETE）。

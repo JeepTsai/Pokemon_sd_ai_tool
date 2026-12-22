@@ -1548,6 +1548,199 @@ int main(int argc, char** argv) {
             }
         }
 
+        /* (17) Psychic Terrain (vendor moves.js psychicterrain.onTryHitPriority 4):
+         * Fake Out (priority +3) vs grounded target is blocked (no damage, no
+         * flinch, PP deducted, target still acts); vs Flying target it is not. */
+        {
+            MonConfig ta_pt[TEAM_SIZE];
+            MonConfig tb_pt[TEAM_SIZE];
+            memcpy(ta_pt, ga_g, sizeof(ta_pt));
+            memcpy(tb_pt, gb_g, sizeof(tb_pt));
+            BattleState pts;
+            rc = sim_reset(ta_pt, tb_pt, leads_g, 0x6A6F0u, &pts);
+            check(rc == SIM_OK, "Psychic Terrain reset == 0, got %d", rc);
+            pts.field.terrain = (uint8_t)TERRAIN_PSYCHIC;
+            pts.field.terrain_turns = 5u;
+            const uint16_t pt_ground_hp0 = pts.mons[0][1].hp;
+            const uint16_t pt_atk_hp0 = pts.mons[1][1].hp;
+            const uint8_t pt_pp0 = pts.mons[1][1].pp[0];
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;    /* Fake Out (+3) */
+                cj.act[1][1].target_side = 0u;
+                cj.act[1][1].target_slot = 1u;
+                cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][1].move_slot = 1u;    /* Body Slam (target acts if not flinched) */
+                cj.act[0][1].target_side = 1u;
+                cj.act[0][1].target_slot = 1u;
+                rc = sim_step(&pts, &cj, NULL);
+            }
+            check(rc == 0 &&
+                      pts.mons[0][1].hp == pt_ground_hp0 &&
+                      pts.mons[1][1].hp < pt_atk_hp0 &&
+                      pts.mons[1][1].pp[0] == (uint8_t)(pt_pp0 - 1u),
+                  "Psychic Terrain: grounded Fake Out blocked (target hp %u->%u, "
+                  "user hp %u->%u, pp %u->%u)",
+                  (unsigned)pt_ground_hp0, (unsigned)pts.mons[0][1].hp,
+                  (unsigned)pt_atk_hp0, (unsigned)pts.mons[1][1].hp,
+                  (unsigned)pt_pp0, (unsigned)pts.mons[1][1].pp[0]);
+        }
+        {
+            MonConfig ta_ptu[TEAM_SIZE];
+            MonConfig tb_ptu[TEAM_SIZE];
+            memcpy(ta_ptu, ga_g, sizeof(ta_ptu));
+            memcpy(tb_ptu, gb_g, sizeof(tb_ptu));
+            ta_ptu[1] = (MonConfig)API_MON(130u, 22u, 127u, 258u, 439u, 182u);
+            BattleState ptu;
+            rc = sim_reset(ta_ptu, tb_ptu, leads_g, 0x6A6F1u, &ptu);
+            check(rc == SIM_OK, "Psychic Terrain Flying reset == 0, got %d", rc);
+            ptu.field.terrain = (uint8_t)TERRAIN_PSYCHIC;
+            ptu.field.terrain_turns = 5u;
+            const uint16_t ptu_gy_hp0 = ptu.mons[0][1].hp;
+            const uint16_t ptu_atk_hp0 = ptu.mons[1][1].hp;
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;    /* Fake Out (+3) */
+                cj.act[1][1].target_side = 0u;
+                cj.act[1][1].target_slot = 1u;
+                cj.act[0][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][1].move_slot = 0u;    /* Waterfall (if not flinched) */
+                cj.act[0][1].target_side = 1u;
+                cj.act[0][1].target_slot = 1u;
+                rc = sim_step(&ptu, &cj, NULL);
+            }
+            check(rc == 0 &&
+                      ptu.mons[0][1].hp < ptu_gy_hp0 &&
+                      ptu.mons[1][1].hp == ptu_atk_hp0,
+                  "Psychic Terrain: Flying target not blocked (Gyarados hp %u->%u, "
+                  "attacker hp %u->%u)",
+                  (unsigned)ptu_gy_hp0, (unsigned)ptu.mons[0][1].hp,
+                  (unsigned)ptu_atk_hp0, (unsigned)ptu.mons[1][1].hp);
+        }
+        /* (18) Queenly Majesty / Dazzling: same onFoeTryMove semantics as Armor
+         * Tail (side-wide, effective priority > 0.1; Prankster status included). */
+        {
+            MonConfig ta_qm[TEAM_SIZE];
+            MonConfig tb_qm[TEAM_SIZE];
+            memcpy(ta_qm, ga_g, sizeof(ta_qm));
+            memcpy(tb_qm, gb_g, sizeof(tb_qm));
+            ta_qm[0] = (MonConfig)API_MON(763u, 214u, 34u, 182u, 0u, 0u); /* Tsareena Queenly Majesty */
+            BattleState qms;
+            rc = sim_reset(ta_qm, tb_qm, leads_g, 0x6A6F2u, &qms);
+            check(rc == SIM_OK, "Queenly Majesty reset == 0, got %d", rc);
+            const uint16_t qm_tgt_hp0 = qms.mons[0][0].hp;
+            const uint16_t qm_atk_hp0 = qms.mons[1][1].hp;
+            const uint8_t qm_pp0 = qms.mons[1][1].pp[0];
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;    /* Fake Out (+3) */
+                cj.act[1][1].target_side = 0u;
+                cj.act[1][1].target_slot = 0u;
+                cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][0].move_slot = 0u;    /* Body Slam */
+                cj.act[0][0].target_side = 1u;
+                cj.act[0][0].target_slot = 1u;
+                rc = sim_step(&qms, &cj, NULL);
+            }
+            check(rc == 0 &&
+                      qms.mons[0][0].hp == qm_tgt_hp0 &&
+                      qms.mons[1][1].hp < qm_atk_hp0 &&
+                      qms.mons[1][1].pp[0] == (uint8_t)(qm_pp0 - 1u),
+                  "Queenly Majesty: Fake Out cant (target hp %u->%u, user hp %u->%u, pp %u->%u)",
+                  (unsigned)qm_tgt_hp0, (unsigned)qms.mons[0][0].hp,
+                  (unsigned)qm_atk_hp0, (unsigned)qms.mons[1][1].hp,
+                  (unsigned)qm_pp0, (unsigned)qms.mons[1][1].pp[0]);
+        }
+        {
+            MonConfig ta_qs[TEAM_SIZE];
+            MonConfig tb_qs[TEAM_SIZE];
+            memcpy(ta_qs, ga_g, sizeof(ta_qs));
+            memcpy(tb_qs, gb_g, sizeof(tb_qs));
+            ta_qs[0] = (MonConfig)API_MON(981u, 214u, 34u, 182u, 0u, 0u); /* Farigiraf Queenly Majesty */
+            tb_qs[1] = (MonConfig)API_MON(115u, 158u, 147u, 34u, 0u, 0u); /* Kangaskhan Prankster Spore */
+            BattleState qss;
+            rc = sim_reset(ta_qs, tb_qs, leads_g, 0x6A6F3u, &qss);
+            check(rc == SIM_OK, "Queenly Majesty Prankster reset == 0, got %d", rc);
+            const uint16_t qs_atk_hp0 = qss.mons[1][1].hp;
+            const uint8_t qs_pp0 = qss.mons[1][1].pp[0];
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;    /* Spore (base 0 + Prankster = +1) */
+                cj.act[1][1].target_side = 0u;
+                cj.act[1][1].target_slot = 0u;
+                cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][0].move_slot = 0u;    /* Body Slam */
+                cj.act[0][0].target_side = 1u;
+                cj.act[0][0].target_slot = 1u;
+                rc = sim_step(&qss, &cj, NULL);
+            }
+            check(rc == 0 &&
+                      qss.mons[0][0].status == 0u &&
+                      qss.mons[1][1].hp < qs_atk_hp0 &&
+                      qss.mons[1][1].pp[0] == (uint8_t)(qs_pp0 - 1u),
+                  "Queenly Majesty: Prankster Spore blocked (status=%u, user hp %u->%u, pp %u->%u)",
+                  (unsigned)qss.mons[0][0].status,
+                  (unsigned)qs_atk_hp0, (unsigned)qss.mons[1][1].hp,
+                  (unsigned)qs_pp0, (unsigned)qss.mons[1][1].pp[0]);
+        }
+        {
+            /* Dazzling (219) is not in the Reg M-D ruleset mask; override the
+             * runtime ability after a legal reset to exercise the new branch. */
+            MonConfig ta_dz[TEAM_SIZE];
+            MonConfig tb_dz[TEAM_SIZE];
+            memcpy(ta_dz, ga_g, sizeof(ta_dz));
+            memcpy(tb_dz, gb_g, sizeof(tb_dz));
+            ta_dz[0] = (MonConfig)API_MON(981u, 296u, 34u, 182u, 0u, 0u); /* Farigiraf (legal Armor Tail) */
+            BattleState dzs;
+            rc = sim_reset(ta_dz, tb_dz, leads_g, 0x6A6F4u, &dzs);
+            check(rc == SIM_OK, "Dazzling override reset == 0, got %d", rc);
+            dzs.mons[0][0].current_ability_id = ABILITY_DAZZLING;
+            const uint16_t dz_tgt_hp0 = dzs.mons[0][0].hp;
+            const uint16_t dz_atk_hp0 = dzs.mons[1][1].hp;
+            {
+                JointChoice cj;
+                memset(&cj, 0, sizeof(cj));
+                for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                    for (int k2 = 0; k2 < 2; k2++)
+                        cj.act[s2][k2].target_side = 0xFFu;
+                cj.act[1][1].kind = (uint8_t)JOINT_MOVE;
+                cj.act[1][1].move_slot = 0u;    /* Fake Out (+3) */
+                cj.act[1][1].target_side = 0u;
+                cj.act[1][1].target_slot = 0u;
+                cj.act[0][0].kind = (uint8_t)JOINT_MOVE;
+                cj.act[0][0].move_slot = 0u;    /* Body Slam */
+                cj.act[0][0].target_side = 1u;
+                cj.act[0][0].target_slot = 1u;
+                rc = sim_step(&dzs, &cj, NULL);
+            }
+            check(rc == 0 &&
+                      dzs.mons[0][0].hp == dz_tgt_hp0 &&
+                      dzs.mons[1][1].hp < dz_atk_hp0,
+                  "Dazzling: Fake Out cant (target hp %u->%u, user hp %u->%u)",
+                  (unsigned)dz_tgt_hp0, (unsigned)dzs.mons[0][0].hp,
+                  (unsigned)dz_atk_hp0, (unsigned)dzs.mons[1][1].hp);
+        }
+
     }
 
     /* ------------------------------------------------------------------ */

@@ -2674,7 +2674,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             if (hti < 0) continue;
             const MonState* holder = &s->mons[1 - act->side][hti];
             if (holder->hp == 0u) continue;
-            if (holder->current_ability_id != ABILITY_ARMORTAIL) continue;
+            if (holder->current_ability_id != ABILITY_ARMORTAIL &&
+                holder->current_ability_id != ABILITY_QUEENLYMAJESTY &&
+                holder->current_ability_id != ABILITY_DAZZLING) continue;
             if (mon_ability_ignored(holder)) continue;
             if (mon_ability_blocked_by_mold(db, attacker, holder)) continue;
             for (int i = 0; i < n_tgts; i++) {
@@ -2821,6 +2823,21 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 }
             }
         }
+        /* Psychic Terrain (vendor data/moves.js psychicterrain condition,
+         * onTryHitPriority 4): priority > 0.1 blocks on targets on the foe
+         * side that are grounded and not semi-invulnerable (self/ally and
+         * foeSide moves excluded; placed after priority-4 guards and before
+         * priority-3 Protect family). PP already deducted; no PRNG. */
+        if (s->field.terrain == TERRAIN_PSYCHIC &&
+            resolve_priority_x10(s, attacker, mv) > 1 &&
+            mv->target != TARGET_SELF &&
+            tgts[i].side != (int8_t)act->side &&
+            (target->volatile_flags & VOL_SEMI_INVULNERABLE) == 0u &&
+            mon_grounded(target)) {
+            alive[i] = 0;
+            continue;
+        }
+
         /* TryHit 事件（守住家族攔截；onTryHitPriority 3）——
          * 不分敵我（Showdown onTryHit 不檢查來源陣營——N3）；self 目標之
          * own volatile 於本回合尚未設立（攔截先於 effect dispatch）→ 不自擋。 */
