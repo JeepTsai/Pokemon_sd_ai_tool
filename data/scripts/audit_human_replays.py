@@ -12,7 +12,7 @@ rating，不需等待真人思考，直接統計：
 用法：
   python data/scripts/audit_human_replays.py \
     --onnx C:/Users/.../v49a_e2.onnx \
-    --min-rating-ots 1300 --min-rating-cts 1500 \
+    --min-rating-ots 1200 --min-rating-cts 1500 \
     --out C:/Users/.../Temp/opencode/human_audit.md
 """
 from __future__ import annotations
@@ -137,8 +137,8 @@ def main(argv=None):
         DEFAULT_ONNX) else None)
     ap.add_argument("--min-rating", type=float, default=None,
                     help="legacy global override for both modes")
-    ap.add_argument("--min-rating-ots", type=float, default=1300.0,
-                    help="OTS rating floor (top500 ~1330; >=1300 high-reference)")
+    ap.add_argument("--min-rating-ots", type=float, default=1200.0,
+                    help="OTS rating floor (broad ref >=1200; high-ref >=1300; top500 ~1330)")
     ap.add_argument("--min-rating-cts", type=float, default=1500.0,
                     help="CTS rating floor (default 1500)")
     ap.add_argument("--max-samples", type=int, default=0)

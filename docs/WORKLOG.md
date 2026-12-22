@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-22｜OTS rating 參考池放寬至 >=1200（保留 >=1300/>=1330 buckets）
+
+- 依使用者建議，將 `diag_model_errors.py` / `audit_human_replays.py` 的 OTS 預設 rating 門檻由 1300 放寬為 **1200**（CTS 維持 1500；`--min-rating` 仍可全域 override），bucket 改為 `<1200 / 1200-1299 / 1300-1329 / 1330-1499 / 1500-1599 / 1600-1699 / >=1700 / unknown`；top500 (~1330) 與高參考 (>=1300) 仍以各自 bucket 分開報告，不混算。
+- 新增/更新 `data/scripts/test_diag_model_errors.py`（2 tests 覆蓋 bucket 與 1200/1330/1500 mode gates）本機 OK。
+- OTS v3（114 replays）>=1200 僅 6 replays / 78 rows / 121 action slots：v49a_e2 action .4545、target .597（ally 2/2）；v50a_e2 action .4545、target .5821（ally 2/2）。仍屬小樣本 diagnostic，待持續補抓 >=1200/>=1300/>=1330 OTS 真資料。
+- 檔案：`data/scripts/diag_model_errors.py`、`data/scripts/audit_human_replays.py`、`data/scripts/test_diag_model_errors.py`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-22｜v50a `--target-ally-weight 2.5` 結果（不升版，維持 v49a_e2）＋CTS holdout v4
 
 - **v50a 訓練**：Kaggle `jeeptsai/pokemon-vgc-v50-bc`（code `pokemon-sd-bc-v50-code`；review FAIL B1 label_smoothing 測試已修，recheck PASS；train_bc sha `c47cff7e...`、test `09d69e11...`；3 epochs/1,779 steps，val_loss 2.9503→2.9406→2.9402；3 epoch-end ckpt 全匯出 `output_v50/v50a_e0/e1/e2.onnx`；export kernel 首次因 temp 檔 BOM 失敗，去 BOM 後重跑成功）。

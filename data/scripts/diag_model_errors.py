@@ -11,7 +11,7 @@ treated as real-only (synthetic rows with win<0 can be excluded via --no-synth).
 Usage:
   python data/scripts/diag_model_errors.py --npz <file.npz> \
       --onnx v41=<path> --onnx v47=<path> \
-      --min-rating-ots 1300 --min-rating-cts 1500 \
+      --min-rating-ots 1200 --min-rating-cts 1500 \
       --json out.json --md out.md
 """
 from __future__ import annotations
@@ -53,11 +53,13 @@ def _load_move_meta():
 
 
 def _bucket(r):
-    """Rating buckets; OTS top-500 threshold is ~1330 (high-ref >=1300)."""
+    """Rating buckets; OTS top-500 threshold is ~1330; broad ref >=1200."""
     if r <= 0:
         return "unknown"
+    if r < 1200:
+        return "<1200"
     if r < 1300:
-        return "<1300"
+        return "1200-1299"
     if r < 1330:
         return "1300-1329"
     if r < 1500:
@@ -70,9 +72,9 @@ def _bucket(r):
 
 
 def _select_by_rating(is_ots, sample_rating, min_rating=None,
-                      min_rating_ots=1300.0, min_rating_cts=1500.0):
-    """Mode-specific rating gate: OTS top500 ~1330 (reference >=1300),
-    CTS uses 1500; explicit min_rating overrides both (legacy/ablation)."""
+                      min_rating_ots=1200.0, min_rating_cts=1500.0):
+    """Mode-specific rating gate: OTS broad reference >=1200 (top500 ~1330;
+    high-reference >=1300), CTS 1500; explicit min_rating overrides both."""
     if min_rating is not None:
         mo = mc = float(min_rating)
     else:
@@ -374,8 +376,8 @@ def main(argv=None):
     ap.add_argument("--index", default=DEFAULT_INDEX)
     ap.add_argument("--min-rating", type=float, default=None,
                     help="legacy global override for both modes (e.g. 0 for low-rating diagnostic)")
-    ap.add_argument("--min-rating-ots", type=float, default=1300.0,
-                    help="OTS rating floor (top500 ~1330; >=1300 high-reference)")
+    ap.add_argument("--min-rating-ots", type=float, default=1200.0,
+                    help="OTS rating floor (broad reference >=1200; high-ref >=1300; top500 ~1330)")
     ap.add_argument("--min-rating-cts", type=float, default=1500.0,
                     help="CTS rating floor (default 1500)")
     ap.add_argument("--max-samples", type=int, default=0)
