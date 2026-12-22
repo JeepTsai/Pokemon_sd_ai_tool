@@ -454,7 +454,10 @@ else:
             self.assertEqual(float(feats[0, 2, 0]), 0.0)     # Ground immune
             self.assertEqual(float(feats[0, 2, 2]), 0.0)
             self.assertEqual(float(feats[0, 2, 9]), 1.0)     # safe
-            self.assertEqual(float(feats[0, 0, 0]), 0.0)     # empty slot
+            # Active member 0 is present (Normal filler) and also takes the
+            # Electric hit from the active foe.
+            self.assertGreater(float(feats[0, 0, 0]), 0.9)
+            self.assertEqual(float(feats[0, 0, 2]), 1.0)
             self.assertEqual(int(torch.count_nonzero(
                 model.switch_threat_head[2].weight)), 0)
             self.assertEqual(int(torch.count_nonzero(
@@ -477,6 +480,10 @@ else:
                 tuple(gf.shape),
                 (1, 2, train_bc.GATE_THREAT_FEAT_DIM))
             self.assertTrue(torch.isfinite(gf).all())
+            self.assertEqual(float(gf[0, 0, 2]), 1.0)   # active lethal in
+            self.assertEqual(float(gf[0, 0, 6]), 1.0)   # active hp ratio
+            self.assertEqual(float(gf[0, 0, 7]), 0.0)   # bench safest in
+            self.assertEqual(float(gf[0, 0, 8]), 0.0)   # bench best diff
             self.assertEqual(int(torch.count_nonzero(
                 model2.gate_threat_head[2].weight)), 0)
             self.assertEqual(int(torch.count_nonzero(
@@ -485,7 +492,9 @@ else:
                           is_ots=torch.zeros(1, dtype=torch.long),
                           move_damage=torch.zeros(1, 2, 4, 2, 5))
             self.assertEqual(tuple(out2["action"].shape), (1, 2, 10))
+            self.assertEqual(tuple(out2["gate"].shape), (1, 2))
             self.assertTrue(torch.isfinite(out2["action"]).all())
+            self.assertTrue(torch.isfinite(out2["gate"]).all())
 
         def test_action_dmg_features(self):
             mcfg = train_bc.ModelConfig(
