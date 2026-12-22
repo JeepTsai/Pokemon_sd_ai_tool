@@ -11,7 +11,7 @@
 - **重大 harness bug（formalize gate #2 時抓到）**：舊 `eval_cross_team.py` 6v6 `cand_side=1` 分支仍把 `pol_c` 放 side0 但用 side1 勝負計 candidate 勝，導致 swap 場把實力差抵銷至期望 ≈.50；per-team/per-arch/audit 也錯歸屬。歷史 6v6 cross-team 數字（v49 升 official、v53/v54/v55 gate）不可再當實力證據；§7.23 4v4 診斷用正確 swap 的 temp script 仍有效。已在 repo 修正 candidate side0/1 policy 映射、candidate team/archetype 歸屬；新增 `--bring4 --cand-preview/--base-preview`（live 4 帶 2 heuristic preview）、JSON `cand_order/base_order`/`cand_team...`、`deploy/eval/summarize_cross_team.py`（params 相容＋pooled Wilson CI）；`test_eval_cross_team.py` 7 tests 全綠。reviewer 確認 protocol blocker PASS，要求之 per-arch attribution 修正已完成。
 - **Gate 命令**：6v6：`eval_cross_team.py --teams 32 --opponents 2 --seeds 4 --modes ots,cts --seed {4242,9001}`；4v4：同上加 `--bring4 --cand-preview heur --base-preview heur`（每 seed OTS+CTS 合計 1,024，兩 seeds 共 2,048），兩者均以 `summarize_cross_team.py` 計 pooled Wilson CI；v49 baseline 需在修正 harness 重測（不再沿用舊 6v6 數字）。live 驗證按 §7.23 Top-500 分數線站穩 gate。
 - **檔案**：`deploy/eval/eval_cross_team.py`、`deploy/eval/summarize_cross_team.py`、`deploy/eval/test_eval_cross_team.py`、`docs/DIAGNOSTICS.md §7.23`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`6d6bc27`
 
 ---
 
