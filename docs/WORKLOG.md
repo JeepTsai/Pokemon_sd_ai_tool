@@ -22,7 +22,7 @@
 - **驗證**：`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK、`python deploy/expectimax/test_shallow_search.py` 7 OK、`py_compile` OK；`diag_search_value.py` smoke（teams4/max-states6/rollouts4/seed31337）PASS + 完整 200-state 執行 PASS；`diag_candidate_recall.py` 預設/擴大/全候選空間檢查完成。
 - **待辦／風險**：步驟 3 評估設計方案 A/B 待使用者確認後執行（不可先用正式 seed 調參）；完整評估前 official 維持 v49a_e2、shallow_search 預設關閉；`.opencode/opencode.json` 為使用者變更不納入 commit。
 - **變更檔案**：`deploy/expectimax/diag_search_value.py`、`deploy/expectimax/diag_candidate_recall.py`（新增）、`deploy/expectimax/test_diag_candidate_recall.py`（新增）、`deploy/README.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`5a11766`
 
 ---
 
@@ -39,7 +39,7 @@
 - **Smoke**：`diag_search_value.py --teams 4 --max-states 6 --rollouts 4 --seed 31337` 通過（n_states=6/n_pairs=18、pred .4756 vs rollout .3333、two_sided_sum_mean 1.255、fallback_unsupported 0、exact_roll_pairs 0、fallback_roll_pairs 18、elapsed 3.6s）。
 - **待辦／風險**：完整版步驟 1 尚未執行（本條目寫於執行前）；後續依判讀規則進 steps 3/4；`.opencode/opencode.json` 為使用者變更不納入 commit。
 - **變更檔案**：`deploy/expectimax/diag_search_value.py`、`deploy/expectimax/diag_candidate_recall.py`（新增）、`deploy/expectimax/test_diag_candidate_recall.py`（新增）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`5a11766`
 
 ---
 
