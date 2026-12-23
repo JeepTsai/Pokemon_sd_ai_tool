@@ -408,7 +408,7 @@ else:
             el = el * torch.where(
                 is_sw, torch.full_like(el, 1.5), torch.ones_like(el))
             sw = batch["sample_weight"].view(2, 1)
-            exp = float((el * sw).sum() / sw.sum())
+            exp = float((el * sw).sum() / sw.expand(2, 2).sum())
             self.assertAlmostEqual(
                 s1["switch_margin_loss_sum"] / s1["switch_margin_loss_n"],
                 exp, places=5)
