@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜正式採納 protocol v3（switch 專項改相對現任不退步＋過度換人防護；v70b 起適用）
+
+- **依據**：使用者決定採納 protocol v3（參數用 §7.51 草案預設值）；§7.51 原文不改，新增 `docs/DIAGNOSTICS.md` §7.54 為正式生效條文。
+- **v3 內容**：
+  1. switch 專項改為相對現任 official 不退步，clean CTS hi 與 holdout_v2 同步適用（目前 v49a_e2 基準：clean CTS hi recall .1774／precision .3561；holdout_v2 recall .184／precision .5375；升版後以新 official 重新量測）。
+  2. 過度換人防護：候選在該 holdout 的預測換人率 ≤ 1.5× 人類實際換人率（clean CTS hi 上限 15.8%；holdout_v2 上限 13.8%）。
+  3. 舊門檻 recall≥.21／precision≥.45 仍須回報但不阻擋。
+  4. 必報診斷（不阻擋）：`diag_switch_frontier.py` 的 recall@P≥.45／AUC／分回合 recall／bootstrap CI；並在 `bc_v2_real_cts_holdout_v70_hi.npz` 回報同一組指標。
+  5. 只適用 v3 公告後才訓練的候選（v70b 起），不追溯 v66–v69，不自動升版任何既有候選。
+  6. 其餘一切不變：tactic matrix OTS≥20／CTS≥16、holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等防護項目與 primary 4v4（2×1,024 對現任 official，勝率>.5 且 Wilson CI 下界>.5）維持原門檻。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.54）、`.okf/map-data-pipeline.md`（新增一條通則）、`docs/WORKLOG.md`。
+- **驗證**：文件新增，未動 `sim/`、holdout、gate 以外項目；official 維持 `v49a_e2`、live 凍結。
+- **Commit**：本批 commit（hash 下一 commit 回填）
+
+---
+
 ## 2026-12-23｜交接：protocol v3 採納與 v70b（合成權重 0.68）待執行；後續依計畫 007
 
 - **做到哪**：

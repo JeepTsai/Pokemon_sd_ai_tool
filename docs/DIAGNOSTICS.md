@@ -626,3 +626,21 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **B2 訓練資料 `bc_v2_synth_v70_priorcts.npz`**：訓練池＝v65 的 3,616 場 ∪ 2,528 場 free no-showteam rating≥1500 replay（free pool 2,828 − manifest 300；其中 1,771 場曾用於已作廢的 v61 leaky 資料、757 場從未進任何 npz）＝6,144 場（raw 6,144/6,144 found）→ `build_bc_dataset --obs-mode both --cts-prior-fill --infer-stat-points --hp-tolerance 100` accepted 6,128／skipped 16（samples 100,278＝OTS 14,950＋CTS 85,328、turns 42,713/42,762、reveal conflicts 2）→ 併 `synth_v47.npz`（25,944 rows）`--synth-scale 0.35` → **126,222 rows／13,078 replays（real 6,128＋synth 6,950）／mode cts 98,300 ots 27,922／weight sum 109,166.9／sha256 `09064a3af21dfc44107100742cef67253136dbea4c4af71c700e0ec35c2506a5`**。與既有 9 個 holdout npz 及新 manifest 300 ids 交集皆為 0。來源 switch rate：real-CTS prior-fill 10,733/109,325（.0982）、OTS replay 2,456/23,643（.1039）、synth 500/13,272（.0377）。Caveat：prior-fill CTS 合法招式數 mean 3.664／<4 15.2%（v65 3.893／10.3%）——新抓 replay 的 prior 覆蓋較低，列為監控項（若 v70 action/目標退步需先查此分佈）。
 - **唯一軸（相對 v69a）**：唯一改 `--data`（v65→v70 npz）；v69a 架構/recipe/flags/8ep/lr4e-5/warmup150/KL.10/init+ref v41/seed52/ots_repeat2 全不變（含 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2 --gate-pos-weight 2.0 --switch-margin-weight 1.5 --switch-margin-pos-weight 1.5`）。Kaggle：data dataset `jeeptsai/pokemon-sd-bc-v70-data`（ready，npz sha 同上）、code `pokemon-sd-bc-v60-code`（train_bc `1cd5d8a9…`／test `79d6f7d0…`）、kernel `jeeptsai/pokemon-vgc-v70-bc`（scripts 已備）；export kernel `jeeptsai/pokemon-vgc-v70-export`（`v70a_e0..7.onnx`）。**待 code-reviewer preflight PASS 與使用者同意後才 push 訓練 kernel**。
 - **Gate（完全沿用 §7.47，不改門檻）**：clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45；既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit；4v4 primary 2×1,024 vs `v49a_e2`；8 epoch guardrails 全過才 primary；fail reject、不 live。另必報（不擋）：`diag_switch_frontier.py` 分回合／recall@P≥.45／AUC／CI、以及新 real-CTS holdout 診斷。protocol v3（§7.51）尚未獲同意、本實驗仍走 v2 門檻。
+
+
+### 7.54 Protocol v3 採納（2026-12-23，使用者同意）
+
+- **狀態**：使用者已決定採納 protocol v3（參數用 §7.51 草案預設值）；§7.51 原始提案內容不改，本節為正式生效條文。
+- **1. switch 專項改為相對現任 official 不退步**（兩個 holdout 同時適用）：
+  - clean CTS hi：switch recall 與 precision 都不低於現任 official 同 holdout 值（目前 v49a_e2：recall .1774、precision .3561）。
+  - holdout_v2：switch recall 與 precision 都不低於現任 official 同 holdout 值（目前 v49a_e2：recall .184、precision .5375）。
+  - 基準是「現任 official」；升版後以新的 official 重新量測基準值。
+- **2. 過度換人防護**：候選在該 holdout 的預測換人率不得超過人類實際換人率的 1.5 倍。
+  - clean CTS hi：人類 10.52%（265／2,520），上限 15.8%。
+  - holdout_v2：人類 9.17%（1,636／17,838），上限 13.8%。
+- **3.** 舊門檻 recall≥.21、precision≥.45 仍須回報，但不再阻擋。
+- **4. 必報診斷（不阻擋）**：
+  - 以 `data/scripts/diag_switch_frontier.py` 回報 recall@P≥.45、AUC、分回合 recall、bootstrap CI。
+  - 在 `data/datasets/bc_v2_real_cts_holdout_v70_hi.npz` 回報同一組指標（僅供診斷）。
+- **5. 適用範圍**：只適用 v3 公告後才訓練的候選（v70b 起）。不追溯 v66–v69，也不因此自動升版任何既有候選。
+- **6. 其他一切不變**：tactic matrix OTS≥20／CTS≥16、holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等防護項目維持原門檻；primary 4v4 維持 2×1,024 場對現任 official，勝率大於 .5 且 Wilson CI 下界大於 .5。
