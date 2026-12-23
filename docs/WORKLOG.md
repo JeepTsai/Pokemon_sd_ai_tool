@@ -21,7 +21,7 @@
   - Verifier N 級處理：N1 clear 測試已改 count=16 殘留 nibble（原測無效）；N2 新增 PRNG parity regression＋`test_api.c` 檔頭更新（多擊/混亂/thread 仍為 verifier 外探針，列後續 regression）；N3 setter clamp count<=16；N4 api.h/turn.h/turn.c/sim.py/README parity 措辭全部加 control-flow caveat；N5 OKF/plan/WORKLOG 本批同步。
 - **變更檔案**：`sim/include/api.h`、`sim/include/turn.h`、`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`bindings/sim.py`、`bindings/test_bindings.py`、`bindings/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`docs/WORKLOG.md`。
 - **待辦／風險**：`deploy/expectimax/shallow_search.py` 尚未切到 forced roll 列舉（仍 RNG branch fallback；下步 C1/整合）；C1 Steam Engine / Weather Ball・Terrain Pulse / grounded 缺口 / target-all 例外待做；C2 Encore/Disable/Taunt、C3 Illusion、C4 Commander、C5 Neutralizing Gas 尚未動 sim。
-- **Commit**：待回填
+- **Commit**：`361dc94`
 
 ---
 
