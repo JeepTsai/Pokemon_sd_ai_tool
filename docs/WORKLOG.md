@@ -23,7 +23,7 @@
 - **變更檔案**：`deploy/expectimax/diag_search_value.py`（新增）、`docs/DIAGNOSTICS.md`（§7.57）、`deploy/README.md`、`.opencode/plans/008-shallow-search.md`（狀態）、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`（新增）、`docs/WORKLOG.md`。
 - **驗證**：`py_compile` OK；`diag_search_value.py` 實際跑 16-state（elapsed 9.7s）與 40-state（elapsed 27.5s）並輸出 JSON；plan 009 為文件（未改 sim/）；official 維持 `v49a_e2`、live 凍結。
 - **待辦／風險**：value 校準需另案（validation-only）；plan 009 C0 實作需 c-sim-verifier 與 bindings ABI 同步；C1–C5 每批獨立 commit；不得在未預註冊下重訓/改 gate。
-- **Commit**：待回填
+- **Commit**：`a37ad15`
 
 ---
 
