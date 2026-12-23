@@ -542,9 +542,10 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual((act["target_side"], act["target_pos"]), ("p1", "a"))
 
 
-    def test_missing_target_move_translated_to_pass(self):
-        # Encore 強制已失效 Fake Out：log 無目標（|[still] 且無 -anim）。
-        # 應以 pass 近似，不可讓 C request validation 終止整場重建。
+    def test_missing_target_move_uses_default_target(self):
+        # Log 無目標（|[still] 且無 -anim）的 explicit-target 招式：C2 已
+        # 實作 Encore/Disable/Taunt request 驗證，不再以 pass 近似；補合法
+        # 預設目標（第一個存活敵方槽）並照常執行/扣 PP。
         log = OTS_HEADER + """|turn|1
 |move|p1a: Garchomp|Protect|p1a: Garchomp
 |-singleturn|p1a: Garchomp|Protect
@@ -567,12 +568,17 @@ class TestReplayToSim(unittest.TestCase):
 |upkeep
 """
         parsed = make_parsed(log, rid="test-missing-target")
+        seen = []
         rep = r2s.simulate_replay(parsed, self.sim, self.tables,
-                                  resync=True)
+                                  resync=True, on_turn=seen.append)
         self.assertEqual(rep["status"], "ok", rep["reason"])
         self.assertEqual(rep["turns_simulated"], 2)
-        self.assertTrue(any("missing target" in w
-                            for w in rep["warnings"]))
+        self.assertFalse(any("missing target" in w
+                             for w in rep["warnings"]))
+        # p2b Sableye's targetless Tackle gets default foe target p1a (0,0).
+        act = seen[0]["actions"][1][1]
+        self.assertEqual(act["kind"], JOINT_MOVE)
+        self.assertEqual((act["target_side"], act["target_slot"]), (0, 0))
 
     def test_on_turn_callback_snapshots(self):
         parsed = make_parsed(OTS_FULL)

@@ -33,9 +33,10 @@ encode 對 foe_cts 遮蔽；C 引擎尚未事件驅動寫入）。未公開性�
 
 近似（必記於 meta_json，不可當精確還原）：OTS EV 全 0（assume_evs）、
 PRNG seed=crc32(replay_id)、resync 以 log HP 對齊 active、pivot 換人近似、
-CTS 未揭示欄位維持 0 與己方全場 reveal 近似、模擬器未支援機制（Commander
-等）。預設只收 status=="ok" 的完整重播；`--include-partial` 容許 stopped
-場次已成功重播的回合。
+CTS 未揭示欄位維持 0 與己方全場 reveal 近似、C 引擎尚未完整建模的少數
+邊緣機制。C1–C5（Commander/Illusion/Encore/Disable/Taunt/Neutralizing
+Gas/Weather Ball 等）已不再列為模擬器未支援近似。預設只收 status=="ok"
+的完整重播；`--include-partial` 容許 stopped 場次已成功重播的回合。
 
 CLI：
   python data/scripts/build_bc_dataset.py data/raw/replays/*.gz \

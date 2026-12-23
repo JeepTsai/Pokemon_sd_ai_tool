@@ -159,19 +159,25 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   tactical/obs_blend；沿用 `choose_actions` 相同評分與 target picker）取每槽
   top-k class 與所有合法 target（含 ally-target，最多 `max_targets_per_move`），
   joint 依 policy 分數排序後取上限；對我方×對手候選 pair clone `BattleState` →
-  `sim.step`（KO 後補替換）→ 模型 value head（sigmoid）評估。`roll_branches`
-  為 deterministic Gen5-RNG 分支平均（預設 4；C API 尚無單次 roll 強制接口）。
+  C 模擬器（KO 後補替換）→ 模型 value head（sigmoid）評估。C0 精確 roll：
+  整回合只有單一 damaging roll 時用 `sim.step_forced_rolls` 列舉 roll_idx
+  0..15（16 分支均勻平均）；無 damaging roll 則單步；多目標/多擊/未知
+  roll 數（保守 fallback）用 deterministic Gen5-RNG `roll_branches` 分支平均
+  （預設 4；report `roll_mode`/health 計數）。
   `use_matrix_game=True` 以 regret matching 解小型零和矩陣並輸出 mixed
   strategy（`sample_mixed=True` 抽樣，否則取對 col mixed 的 best response）。
   Rerank 以 `prior_weight × action agreement(plain policy)` 正則化（預設 0.15），
   避免未校準 value head 覆寫 tactic 目標（wp_aqua_jet 實測 prior 0 會選 foe0）。
-- Fallback：`unsupported_reason` 偵測 active Illusion/Neutralizing Gas/Steam
-  Engine/Commander 或 Encore/Disable 招式 → 直接回傳 plain policy（health
-  計數）；CTS 或非 greedy/非 OTS 不啟用搜尋；逾時回傳已找到最佳候選或 fallback。
-- 測試：`python deploy/expectimax/test_shallow_search.py` 6 tests OK（RPS/
-  dominated matrix solver、determinism + state immutability、unsupported
-  fallback、candidate space keeps all legal classes/ally targets、matrix game、
-  time limit）；另 `test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、
+- Fallback：`unsupported_reason` 的 C0–C5 清單已清空（Illusion/Neutralizing
+  Gas/Steam Engine/Commander/Encore/Disable 皆已由 C 引擎建模；hook 保留給
+  未來未建模機制並計 health fallback_unsupported）；CTS 或非 greedy/非 OTS
+  不啟用搜尋；逾時回傳已找到最佳候選或 fallback。
+- 測試：`python deploy/expectimax/test_shallow_search.py` 7 tests OK（RPS/
+  dominated matrix solver、determinism + state immutability、formerly
+  unsupported supported + fallback hook、exact 16-roll enumeration 對照
+  手動 `step_forced_rolls` 平均 + multi-roll fallback、candidate space keeps
+  all legal classes/ally targets、matrix game、time limit）；另
+  `test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、
   `test_showdown_client.py` 28 OK；`py_compile` OK。
 - Pilot（v49a_e2 同模型 candidate=search vs baseline=純 BC，OTS only）：
   - tactic matrix：預設搜尋 OTS **20/27**（=baseline）、CTS fallback **16/27**；
@@ -193,9 +199,11 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   16-state 小樣本同向（pred .513 vs rollout .458、top1 .563、ECE .158）。
   → value head 對 post-step 狀態高估且候選排序接近隨機，是搜索無增益主因；
   先做校準/直接 payoff 特徵或短 rollout blend 再重新 ablation。
-- **C 端 deferred 規劃**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`
-  （精確 damage-roll API、Steam Engine、Weather Ball/Terrain Pulse、
-  grounded 缺口、Encore/Disable/Taunt、Illusion、Commander、Neutralizing Gas
-  的分批順序/ABI/測試/回滾；尚未動 `sim/`）。
+- **C 端 deferred 機制（C0–C6）**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`；
+  C0 精確 damage-roll API、C1a Steam Engine/Weather Ball/Terrain Pulse、
+  C1b/C1c grounding/weather、C2 Encore/Disable/Taunt、C3 Illusion、
+  C4 Commander、C5 Neutralizing Gas、C6 資料管線/搜尋清理已完成；精確 roll
+  期望已接上搜尋但 `shallow_search=False` 預設不變，value head 校準/ablation
+  仍待後續。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。

@@ -73,6 +73,25 @@ class FakePolicy:
         return None
 
 
+class HpPolicy(FakePolicy):
+    """Value logit depends on total active HP ratio (proves roll aggregation)."""
+
+    def _forward(self, sim, st, side):
+        out = list(super()._forward(sim, st, side))
+        hp_sum = 0.0
+        max_sum = 0.0
+        for sd in (0, 1):
+            for sl in (0, 1):
+                ti = int(st.active_slots[sd][sl])
+                if ti < 0:
+                    continue
+                mon = st.mons[sd][ti]
+                hp_sum += float(mon.hp)
+                max_sum += float(mon.max_hp)
+        out[2] = 4.0 * (hp_sum / max_sum if max_sum > 0 else 0.5) - 2.0
+        return tuple(out)
+
+
 def _state(sim, name="wp_aqua_jet"):
     scenarios = {n: b for n, c, b in tm.SCENARIOS}
     our, opp, mutate, check = scenarios[name]()
@@ -126,38 +145,96 @@ class ShallowSearchTest(unittest.TestCase):
         self.assertEqual(s1.health["searched"], 1)
         self.assertGreater(s1.last_stats["steps"], 0)
 
-    def test_unsupported_ability_and_move_fallback(self):
+    def test_formerly_unsupported_now_supported_and_fallback(self):
         st = _state(self.sim)
         tables = load_static_tables()
         abil = {str(v).strip().lower(): int(k)
                 for k, v in tables["abilities"].items()}
         ti = int(st.active_slots[0][0])
         saved = int(st.mons[0][ti].current_ability_id)
-        st.mons[0][ti].current_ability_id = abil["illusion"]
-        self.assertIsNotNone(ss.unsupported_reason(FakePolicy(), st))
+        # C3/C4/C5 mechanics are now modeled by C sim -> no fallback.
+        for name in ("illusion", "neutralizing gas", "commander"):
+            st.mons[0][ti].current_ability_id = abil[name]
+            self.assertIsNone(ss.unsupported_reason(FakePolicy(), st))
         st.mons[0][ti].current_ability_id = saved
-        self.assertIsNone(ss.unsupported_reason(FakePolicy(), st))
-        # unsupported move check (Encore id from moves.csv)
+        # C2 Encore/Disable moves are modeled -> no fallback.
         import csv
         ids = {}
         with open(os.path.join(REPO, "data", "static", "moves.csv"),
                   encoding="utf-8", newline="") as fp:
             for row in csv.DictReader(fp):
                 ids[(row.get("name") or "").strip().lower()] = int(row["move_id"])
-        old = int(st.mons[0][ti].cfg.moves[0])
-        st.mons[0][ti].cfg.moves[0] = ids["encore"]
-        self.assertEqual(ss.unsupported_reason(FakePolicy(), st),
-                         "unsupported_move")
-        st.mons[0][ti].cfg.moves[0] = old
-        self.assertIsNone(ss.unsupported_reason(FakePolicy(), st))
-        # ability fallback -> searcher returns None (plain policy path)
-        st.mons[0][ti].current_ability_id = abil["illusion"]
-        pol = FakePolicy()
-        s = ss.ShallowSearcher(pol, {"roll_branches": 1})
-        res = s.choose_actions(self.sim, st, 0, np.random.RandomState(0))
-        self.assertIsNone(res)
-        self.assertEqual(s.health["fallback_unsupported"], 1)
-        st.mons[0][ti].current_ability_id = saved
+        old_move = int(st.mons[0][ti].cfg.moves[0])
+        for name in ("encore", "disable"):
+            st.mons[0][ti].cfg.moves[0] = ids[name]
+            self.assertIsNone(ss.unsupported_reason(FakePolicy(), st))
+        st.mons[0][ti].cfg.moves[0] = old_move
+        # The hook still triggers clean fallback when an unsupported id exists.
+        saved_cache = ss._UNSUPPORTED_IDS
+        try:
+            ss._UNSUPPORTED_IDS = ({abil["illusion"]}, set())
+            st.mons[0][ti].current_ability_id = abil["illusion"]
+            pol = FakePolicy()
+            s = ss.ShallowSearcher(pol, {"roll_branches": 1})
+            res = s.choose_actions(self.sim, st, 0, np.random.RandomState(0))
+            self.assertIsNone(res)
+            self.assertEqual(s.health["fallback_unsupported"], 1)
+        finally:
+            ss._UNSUPPORTED_IDS = saved_cache
+            st.mons[0][ti].current_ability_id = saved
+
+    def test_exact_roll_enumeration_and_multi_roll_fallback(self):
+        st = _state(self.sim)
+        pol = HpPolicy()
+        ti = int(st.active_slots[0][0])
+        mid = int(ss.mon_move_id(st.mons[0][ti], 0))
+        meta = ss._move_meta()[mid]
+        self.assertNotEqual(meta["category"], "status")
+        self.assertGreater(meta["base_power"], 0)
+        own = [ss._empty_action(), ss._empty_action()]
+        opp = [ss._empty_action(), ss._empty_action()]
+        own[0] = {
+            "kind": JOINT_MOVE, "move_slot": 0,
+            "target_side": 1, "target_slot": 0,
+            "mega": 0, "tera": 0, "switch_team_idx": 0,
+        }
+        s = ss.ShallowSearcher(pol, {"roll_branches": 3})
+        val, steps = s._pair_value(self.sim, st, 0, own, opp)
+        self.assertEqual(steps, 16)
+        self.assertEqual(s.health["exact_roll_pairs"], 1)
+        self.assertEqual(s.last_stats.get("roll_mode"), "exact16")
+        # Manual exact expectation across forced rolls 0..15.
+        vals = []
+        for r in range(16):
+            st2 = ss.BattleState.from_buffer_copy(bytes(st))
+            ch = JointChoice()
+            pol._choice_actions_into(ch, {0: own, 1: opp})
+            rc = self.sim.step_forced_rolls(st2, ch, [r])
+            if rc != 0:
+                continue
+            if int(st2.game_over) != 0:
+                vals.append(1.0 if int(st2.winner) == 0 else 0.0)
+                continue
+            pol._resolve_faints(self.sim, st2)
+            vals.append(ss._value_prob(pol, self.sim, st2, 0))
+        self.assertEqual(len(vals), 16)
+        self.assertAlmostEqual(val, float(np.mean(vals)), places=7)
+        # Two damaging single-target moves -> multi-roll fallback branches.
+        oti = int(st.active_slots[1][0])
+        omid = int(ss.mon_move_id(st.mons[1][oti], 3))
+        ometa = ss._move_meta()[omid]
+        self.assertNotEqual(ometa["category"], "status")
+        opp2 = [dict(ss._empty_action()), dict(ss._empty_action())]
+        opp2[0] = {
+            "kind": JOINT_MOVE, "move_slot": 3,
+            "target_side": 0, "target_slot": 0,
+            "mega": 0, "tera": 0, "switch_team_idx": 0,
+        }
+        s2 = ss.ShallowSearcher(pol, {"roll_branches": 3})
+        _v2, steps2 = s2._pair_value(self.sim, st, 0, own, opp2)
+        self.assertEqual(steps2, 3)
+        self.assertEqual(s2.health["fallback_roll_pairs"], 1)
+        self.assertEqual(s2.last_stats.get("roll_mode"), "fallback")
 
     def test_candidate_space_keeps_all_legal_classes_and_ally_targets(self):
         st = _state(self.sim, "wp_aqua_jet")

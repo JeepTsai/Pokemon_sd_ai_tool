@@ -1098,16 +1098,33 @@ def build_choice(turn: dict, state, sets_by_side: dict,
                     ja.target_side = 0 if ts == "p1" else 1
                     ja.target_slot = 0 if tp == "a" else 1
                 else:
-                    # 招式在 log 中無目標（如 Encore 強制已失效 Fake Out
-                    # `|move|...|Fake Out||[still]`）：以 pass 近似，避免
-                    # C request validation rc=-3 停場；HP 由 resync 對齊。
-                    ja.kind = JOINT_NONE
-                    ja.move_slot = 0
-                    ja.target_side = 0xFF
-                    ja.target_slot = 0xFF
-                    warnings.append(f"target move {a.get('move')} missing "
-                                    f"target; using pass")
-                    continue
+                    # 招式在 replay log 中無目標（例如失敗而未動畫的招式、
+                    # Encore 強制招 `|move|...||[still]`）：C2 已實作
+                    # Encore/Disable/Taunt 與 request 驗證，不可再以 pass
+                    # 近似（會漏算行動/PP 與 volatile 時序）；改為補上合法
+                    # 預設目標（規範上 log 仍保有招式與結果事件）。
+                    ts_i = None
+                    tp_i = None
+                    if tgt_cls in ("adjacentally", "adjacentallyorself"):
+                        other = 1 - slot
+                        oti = int(state.active_slots[side_i][other])
+                        if oti >= 0 and int(state.mons[side_i][oti].hp) > 0:
+                            ts_i, tp_i = side_i, other
+                        elif tgt_cls == "adjacentallyorself":
+                            ts_i, tp_i = side_i, slot
+                    else:
+                        for fslot in range(2):
+                            fti = int(state.active_slots[1 - side_i][fslot])
+                            if (fti >= 0 and
+                                    int(state.mons[1 - side_i][fti].hp) > 0):
+                                ts_i, tp_i = 1 - side_i, fslot
+                                break
+                    if ts_i is not None:
+                        ja.target_side = ts_i
+                        ja.target_slot = tp_i
+                    else:
+                        ja.target_side = 0xFF
+                        ja.target_slot = 0xFF
             else:
                 ja.target_side = 0xFF
                 ja.target_slot = 0xFF

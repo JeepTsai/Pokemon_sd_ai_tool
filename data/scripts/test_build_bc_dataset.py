@@ -224,6 +224,11 @@ class TestBuildBcDataset(unittest.TestCase):
         self.assertEqual(meta["mode_counts"], {"ots": 4, "cts": 4})
         self.assertTrue(meta["approximations"])
         self.assertTrue(any("CTS" in s for s in meta["approximations"]))
+        # C1-C5 已建模機制不得再列為 simulator-unsupported 近似。
+        self.assertFalse(any(
+            k in s for s in meta["approximations"]
+            for k in ("Commander", "Illusion", "Encore", "Disable",
+                      "Neutralizing Gas")))
         # 雙視角：每回合 2 列，perspective 交替 0/1
         self.assertEqual(list(npz["perspective"]), [0, 1, 0, 1, 0, 1, 0, 1])
         self.assertEqual(list(npz["turn"]), [1, 1, 2, 2, 1, 1, 2, 2])

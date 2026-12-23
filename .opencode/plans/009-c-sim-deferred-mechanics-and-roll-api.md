@@ -1,7 +1,7 @@
 # 009 — C 模擬器 deferred 機制與精確 roll API 實作規劃
 
 > 日期：2026-12-23
-> 狀態：**C0、C1a、C1b、C1c、C2、C3、C4、C5 已實作並經 c-sim-verifier PASS（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP；C1b Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid grounding＋accuracy；C1c weather suppression（Cloud Nine/Air Lock/Mega Sol/Utility Umbrella）＋Gravity flag 禁用＋Ingrain trapping＋onFoeTryMove target-all 例外＋Roost 純飛行邊界＋ally ability/speed wiring（test_api PASS=192）；C2 Encore/Disable/Taunt＋Mental Herb＋Aroma Veil＋request mask（test_api PASS=212）；C3 Illusion 狀態/破功/Transform 互斥/encode 對手假冒（test_api PASS=223）；C4 Commander＋champions target/retarget＋base species（test_api PASS=231）；C5 Neutralizing Gas 有效特性單一入口＋onSwitchIn/onEnd 重啟＋pending-faint/cached speedSort/Trace raw+onUpdate/Commander cancel 修正（test_api PASS=242、verifier B1–B6 全 PASS）。C6（資料管線/搜尋清理）進行中；Gravity/Smack Down semi-invulnerable 取消與部分 weather residual per-mon handlers 等殘留未實作。
+> 狀態：**C0、C1a、C1b、C1c、C2、C3、C4、C5、C6 已全部實作完成（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP；C1b Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid grounding＋accuracy；C1c weather suppression（Cloud Nine/Air Lock/Mega Sol/Utility Umbrella）＋Gravity flag 禁用＋Ingrain trapping＋onFoeTryMove target-all 例外＋Roost 純飛行邊界＋ally ability/speed wiring（test_api PASS=192）；C2 Encore/Disable/Taunt＋Mental Herb＋Aroma Veil＋request mask（test_api PASS=212）；C3 Illusion 狀態/破功/Transform 互斥/encode 對手假冒（test_api PASS=223）；C4 Commander＋champions target/retarget＋base species（test_api PASS=231）；C5 Neutralizing Gas 有效特性單一入口＋onSwitchIn/onEnd 重啟＋pending-faint/cached speedSort/Trace raw+onUpdate/Commander cancel 修正（test_api PASS=242、verifier B1–B6 全 PASS）；C6 shallow_search 接 C0 精確 roll（單一 roll 列舉 16、無 roll 單步、多 roll fallback）、移除 C2–C5 unsupported 集合、replay_to_sim 移除無目標 pass 近似、資料 README/BC meta 近似清理與測試更新（未重訓、未改 gate）。Gravity/Smack Down semi-invulnerable 取消與部分 weather residual per-mon handlers 等少數邊緣未建模（已列 N）。
 > 其餘為規劃；對應 `.opencode/plans/008-shallow-search.md` 的前提缺口，以及 2026-12-23 淺層搜尋 fallback 清單。
 > 權威：Showdown 行為以 `data/vendor/pokemon-showdown/data/{abilities,moves,conditions}.ts`、`data/vendor/pokemon-showdown/sim/{pokemon,battle}.ts` 為準；C 契約見 `.okf/map-sim-engine.md`、實作紀律見 `.okf/lessons-coding-c.md`。
 > 每個 batch 實作後必須交 `c-sim-verifier`（編譯/校準/sanitize-trap/吞吐/指紋），並更新 `docs/WORKLOG.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`。
@@ -161,6 +161,7 @@
 - `deploy/expectimax/shallow_search.py`：
   - C0 完成後把 `roll_branches` 分支平均替換為精確 roll 列舉（保留 fallback）；C2/C3/C4 完成後逐步縮小 `unsupported_reason` 集合；更新測試與 `deploy/README.md`。
   - 保留 value 校準診斷（`diag_search_value.py`）作每次 ablation 前置；未達 gain gate 不設 `shallow_search=True` 預設。
+- **C6 完成狀態（2026-12-23）**：`deploy/expectimax/shallow_search.py` 單一 damaging roll 以 `step_forced_rolls` 精確列舉 0..15（無 roll 單步；多目標/多擊/未知 roll 數保守 fallback `roll_branches`）；`_UNSUPPORTED_ABILITY_NAMES`/`_UNSUPPORTED_MOVE_NAMES` 清空；`replay_to_sim.build_choice` 對 log 無目標 explicit-target 招式補合法預設目標（不再 pass 近似/警告）；`data/README.md` 與 `build_bc_dataset.py` meta/README 移除 C2–C5 已修近似；測試 shallow 7 / replay_to_sim 21 / parse_replay 14 / build_bc 6 / eval_cross_team 7 全 PASS，未重訓/未改 gate。
 
 ## 9. 驗證與交付規則（每批）
 

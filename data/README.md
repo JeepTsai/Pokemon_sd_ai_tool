@@ -101,10 +101,13 @@ EV 用 `assume_evs`、IV 31、未知欄位維持 0。`RevealTracker` 在每回�
 
 已知近似：能力點數全 0、CTS 性格中性、CTS 未揭示欄位為 0、CTS 己方
 視角以全場 reveal 近似（log 未必揭露玩家全部配置）、PRNG seed 由
-replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disable
-選招、Gravity/Smack Down 的 semi-invulnerable 取消與 weather residual
-per-mon handlers 等）→ 嚴格 `--hp-tolerance 0`
-下 7 場 OTS 皆於前 1–2 回合 hp mismatch 停損（EV 全 0 近似主導）。
+replay_id 衍生、模擬器尚未完整建模的邊緣機制（Gravity/Smack Down 的
+semi-invulnerable 取消與部分 weather residual per-mon handlers（Rain
+Dish/Ice Body/Solar Power）等）→ 嚴格 `--hp-tolerance 0`
+下 OTS 早期 hp mismatch 主要由 EV 全 0 近似主導。
+C1–C5 已補齊：Weather Ball/Terrain Pulse/Steam Engine、grounded/weather、
+Encore/Disable/Taunt、Illusion、Commander、Neutralizing Gas 不再列為
+模擬器未支援近似；歷史統計條目保留原樣，未自動重建資料或重訓。
 
 **BC 資料集重建模式（`--resync` + `on_turn`，2026-12-20）**：
 - `resync=True` 以 replay log 的 HP 百分比逐回合對齊模擬 active hp，並依

@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C6 資料管線與淺層搜尋清理（精確 roll 列舉／移除 C2–C5 unsupported／無目標近似）
+
+- **範圍**：plan 009 Tier C6（Python／文件 only，未改 `sim/`、未改 gate/official `v49a_e2`/live 凍結、未重訓、未自動重建資料）。
+- **變更**：
+  - `deploy/expectimax/shallow_search.py`：新增 `_move_meta`/`_estimate_roll_plan`；`_pair_value` 對單一 damaging roll 用 `sim.step_forced_rolls` 精確列舉 roll 0..15（16 分支均勻平均），無 damaging roll 單步，多目標/多擊/未知 roll 數保守 fallback `roll_branches`；health/last_stats 增加 `exact_roll_pairs`/`fallback_roll_pairs`/`roll_mode`；清空 `_UNSUPPORTED_ABILITY_NAMES`（Illusion/Neutralizing Gas/Commander）與 `_UNSUPPORTED_MOVE_NAMES`（Encore/Disable），保留 fallback hook。
+  - `deploy/expectimax/test_shallow_search.py`：更新 formerly-unsupported/fallback hook 測試，新增 exact 16-roll 對照手動 `step_forced_rolls` 平均＋multi-roll fallback 測試（7 tests）。
+  - `data/scripts/replay_to_sim.py`：移除 explicit-target 招式 log 無目標時的 `JOINT_NONE` pass 近似與 warning，改補合法預設目標（adjacentAlly→存活隊友/自身；其餘→第一個存活敵方槽）；`data/scripts/test_replay_to_sim.py` 更新為驗證預設目標與無 missing-target warning（21 tests）。
+  - `data/scripts/test_parse_replay.py`：新增 `|cant|` 與 Encore/Taunt/Disable `-start`/`-end` volatile 事件追蹤測試（14 tests）。
+  - `data/README.md`／`data/scripts/build_bc_dataset.py`：移除 C1–C5 已修機制（Commander、Illusion、Encore/Disable、Weather Ball 等）的模擬器未支援近似註記，僅保留尚未建模邊緣（Gravity/Smack Down semi-invulnerable 取消、部分 weather residual per-mon handlers 等）；`test_build_bc_dataset.py` 加 meta approximations 不含已修機制斷言（6 tests）；未改 meta schema。
+  - `deploy/README.md`：更新 shallow search 精確 roll/fallback/unsupported/C6 完成說明。
+- **驗證**：`test_shallow_search.py` 7 OK、`test_replay_to_sim.py` 21 OK、`test_parse_replay.py` 14 OK、`test_build_bc_dataset.py` 6 OK、`deploy/eval/test_eval_cross_team.py` 7 OK、`py_compile` OK；C5 端 `test_api` 242/`test_bindings` 28/rollout 0x6A1B5E42 維持不變。
+- **待辦/風險**：未重建 BC 資料集；shallow_search 仍 opt-in 預設 False，value head 校準/ablation 與 multi-roll 精確組合列舉留待後續；Gravity/Smack Down semi-invulnerable 等少數邊緣仍未建模。
+- **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/README.md`、`data/scripts/replay_to_sim.py`、`data/scripts/test_replay_to_sim.py`、`data/scripts/test_parse_replay.py`、`data/scripts/build_bc_dataset.py`、`data/scripts/test_build_bc_dataset.py`、`data/README.md`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`docs/WORKLOG.md`
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C5 Neutralizing Gas（有效特性入口＋onSwitchIn/onEnd 重啟＋pending-faint/speed cache/Trace/Commander 修正）
 
 - **範圍**：plan 009 Tier C5（全圖鑑機制，非 Reg M-D legal；BattleState layout 不變、未改 gate；rollout 指紋 0x6A1B5E42 不變、sizeof=1632）。

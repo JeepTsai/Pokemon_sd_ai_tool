@@ -8,17 +8,24 @@ Inference-only.  Uses only legal actions from `sim.legal_actions` and the
 visible observation (OTS mode); no species/team whitelist, no hard bans.
 Every legal action class and every legal target (including ally targets) is
 kept in the candidate space and ranked by policy log-prob before the joint
-cap.  For each joint candidate pair the C simulator steps a cloned state over
-deterministic RNG branches (damage/roll chance expectation; default 16) and
-the ONNX value head evaluates the resulting state.  Optional small zero-sum
-matrix game over our x opponent candidates returns a mixed strategy.
+cap.  For each joint candidate pair the C simulator steps a cloned state with
+exact damage-roll enumeration when the joint turn has a single damage roll
+(16 forced rolls 0..15 via `sim.step_forced_rolls`), deterministic single step
+when no roll can occur, and the legacy deterministic Gen5-RNG branch average
+(`roll_branches`, default 4) as fallback for multi-target / multi-hit / unknown
+roll counts.  The ONNX value head evaluates the resulting state.  Optional
+small zero-sum matrix game over our x opponent candidates returns a mixed
+strategy.
 
-Unsupported mechanics are detected from static ability/move tables and cause
-a clean fallback to the plain policy (never silently trust a wrong sim step).
+All mechanisms listed in earlier plans (C0-C5: forced rolls, Steam Engine,
+Weather Ball/Terrain Pulse, grounded/weather fixes, Encore/Disable/Taunt,
+Illusion, Commander, Neutralizing Gas) are now modeled by the C simulator; the
+unsupported_reason hook is kept for future mechanisms and clean fallback.
 """
 from __future__ import annotations
 
 import csv
+import json
 import sys
 import time
 from dataclasses import dataclass, fields
@@ -52,10 +59,9 @@ from bindings.sim import (  # noqa: E402
 )
 
 MASK64 = 0xFFFFFFFFFFFFFFFF
-_UNSUPPORTED_ABILITY_NAMES = frozenset({
-    "illusion", "neutralizing gas", "commander",
-})
-_UNSUPPORTED_MOVE_NAMES = frozenset({"encore", "disable"})
+# C0-C5 已完成；保留集合供未來 C 端尚未建模機制使用（目前皆已支援）。
+_UNSUPPORTED_ABILITY_NAMES = frozenset()
+_UNSUPPORTED_MOVE_NAMES = frozenset()
 
 
 @dataclass
@@ -100,6 +106,138 @@ def _empty_action():
     return {"kind": JOINT_NONE, "move_slot": 0,
             "target_side": 0xFF, "target_slot": 0xFF,
             "mega": 0, "tera": 0, "switch_team_idx": 0}
+
+
+_MOVE_META_CACHE = None
+
+
+def _move_meta():
+    """Lazy table: move_id -> {category, base_power, target, multihit}.
+
+    Uses data/static/moves.csv for category/power/target and canonical
+    showdown_dex.json for multihit (moves.csv has no multihit column).
+    """
+    global _MOVE_META_CACHE
+    if _MOVE_META_CACHE is not None:
+        return _MOVE_META_CACHE
+    rows = {}
+    with open(os.path.join(_REPO, "data", "static", "moves.csv"),
+              encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row["move_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            rows[mid] = {
+                "moveid": (row.get("moveid") or "").strip().lower(),
+                "category": (row.get("category") or "").strip().lower(),
+                "base_power": float(row.get("base_power") or 0),
+                "target": (row.get("target") or "").strip().lower(),
+            }
+    mh = {}
+    dex_path = os.path.join(_REPO, "data", "raw", "showdown_dex.json")
+    if os.path.exists(dex_path):
+        try:
+            with open(dex_path, encoding="utf-8") as fp:
+                data = json.load(fp)
+            for m in data.get("moves", []):
+                name = str(m.get("id") or "").strip().lower()
+                if name:
+                    mh[name] = m.get("multihit")
+        except Exception:
+            mh = {}
+    for mid, meta in rows.items():
+        meta["multihit"] = mh.get(meta.get("moveid", ""))
+    _MOVE_META_CACHE = rows
+    return _MOVE_META_CACHE
+
+
+def _estimate_roll_plan(st, acts_by_side, policy=None):
+    """Return 0, 1, or None.
+
+    0: no damaging move can roll this turn (exact single step).
+    1: exactly one single-target, non-multihit damaging roll (exact 16).
+    None: multi-target/multi-hit/unknown -> fallback RNG branches.
+    Conservative: any uncertainty returns None (never silently treats a
+    multi-roll turn as exact single-roll).
+    """
+    meta = _move_meta()
+    total = 0
+    for side in (0, 1):
+        acts = acts_by_side.get(side) or []
+        for slot in range(2):
+            a = acts[slot] if slot < len(acts) else None
+            if not a or int(a.get("kind", 0)) != int(JOINT_MOVE):
+                continue
+            ti = int(st.active_slots[side][slot])
+            if ti < 0:
+                continue
+            mon = st.mons[side][ti]
+            if int(mon.hp) <= 0:
+                continue
+            if (int(mon.volatile_flags) & (1 << 63)) != 0:
+                continue
+            mid = int(mon_move_id(mon, int(a.get("move_slot", 0))))
+            m = meta.get(mid)
+            if not m:
+                return None
+            if m["category"] == "status":
+                continue
+            if m["base_power"] <= 0:
+                return None
+            mh = m.get("multihit")
+            if mh is not None:
+                return None
+            tgt = m["target"]
+            if tgt == "alladjacent":
+                n = 0
+                for s2 in (0, 1):
+                    for sl2 in range(2):
+                        if s2 == side and sl2 == slot:
+                            continue
+                        ti2 = int(st.active_slots[s2][sl2])
+                        if ti2 < 0:
+                            continue
+                        m2 = st.mons[s2][ti2]
+                        if int(m2.hp) <= 0:
+                            continue
+                        if (int(m2.volatile_flags) & (1 << 63)) != 0:
+                            continue
+                        if (int(m2.volatile_flags) & (1 << 54)) != 0:
+                            continue
+                        n += 1
+                if n > 1:
+                    return None
+                total += n
+                if total > 1:
+                    return None
+                continue
+            if tgt == "alladjacentfoes":
+                n = 0
+                for sl2 in range(2):
+                    ti2 = int(st.active_slots[1 - side][sl2])
+                    if ti2 < 0:
+                        continue
+                    m2 = st.mons[1 - side][ti2]
+                    if int(m2.hp) <= 0:
+                        continue
+                    if (int(m2.volatile_flags) & (1 << 63)) != 0:
+                        continue
+                    if (int(m2.volatile_flags) & (1 << 54)) != 0:
+                        continue
+                    n += 1
+                if n > 1:
+                    return None
+                total += n
+                if total > 1:
+                    return None
+                continue
+            if tgt in ("foeside", "allyside", "allyteam", "all", "allies"):
+                return None
+            total += 1
+            if total > 1:
+                return None
+    return total
 
 
 def _valid_targets(policy, st, side, move_id):
@@ -421,6 +559,8 @@ class ShallowSearcher:
             "fallback_error": 0, "fallback_timeout": 0,
             "matrix_games": 0, "total_candidates": 0,
             "total_steps": 0, "total_ms": 0.0,
+            "exact_roll_pairs": 0, "exact_roll_steps": 0,
+            "fallback_roll_pairs": 0, "fallback_roll_steps": 0,
         }
         self.last_stats = {}
 
@@ -551,30 +691,68 @@ class ShallowSearcher:
 
     def _pair_value(self, sim, st, side, own_acts, opp_acts):
         cfg = self.cfg
+        acts_by_side = {side: own_acts, 1 - side: opp_acts}
+        roll_plan = _estimate_roll_plan(st, acts_by_side, self.policy)
         vals = []
         steps = 0
-        for r in range(cfg.roll_branches):
-            st2 = BattleState.from_buffer_copy(bytes(st))
-            if r > 0:
-                # deterministic Gen5-RNG branch (first 8 raw bytes = gen5.x)
-                base = int(st2.rng.raw[0]) & MASK64
-                delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
-                mixed = (base ^ delta)
-                if mixed == 0:
-                    mixed = 0x9E3779B97F4A7C15
-                st2.rng.raw[0] = mixed
-            ch = JointChoice()
-            self.policy._choice_actions_into(
-                ch, {side: own_acts, 1 - side: opp_acts})
-            rc = sim.step(st2, ch)
-            steps += 1
-            if rc != 0:
-                continue
-            if int(st2.game_over) != 0:
-                vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
-                continue
-            self.policy._resolve_faints(sim, st2)
-            vals.append(_value_prob(self.policy, sim, st2, side))
+        if roll_plan == 0:
+            # No damage roll possible this turn: one exact step.
+            forced_plans = [[]]
+            mode = "exact0"
+        elif roll_plan == 1:
+            # Single damaging roll: exact uniform enumeration of roll_idx 0..15.
+            forced_plans = [[r] for r in range(16)]
+            mode = "exact16"
+        else:
+            # Multi-target / multi-hit / unknown: legacy deterministic RNG
+            # branch average as explicit fallback (roll_branches).
+            forced_plans = None
+            mode = "fallback"
+        if forced_plans is not None:
+            for forced in forced_plans:
+                st2 = BattleState.from_buffer_copy(bytes(st))
+                ch = JointChoice()
+                self.policy._choice_actions_into(ch, acts_by_side)
+                rc = sim.step_forced_rolls(st2, ch, forced)
+                steps += 1
+                if rc != 0:
+                    continue
+                if int(st2.game_over) != 0:
+                    vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
+                    continue
+                self.policy._resolve_faints(sim, st2)
+                vals.append(_value_prob(self.policy, sim, st2, side))
+            self.health["exact_roll_pairs"] = (
+                self.health.get("exact_roll_pairs", 0) + 1)
+            self.health["exact_roll_steps"] = (
+                self.health.get("exact_roll_steps", 0) + steps)
+        else:
+            for r in range(cfg.roll_branches):
+                st2 = BattleState.from_buffer_copy(bytes(st))
+                if r > 0:
+                    # deterministic Gen5-RNG branch (first 8 raw bytes = gen5.x)
+                    base = int(st2.rng.raw[0]) & MASK64
+                    delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
+                    mixed = (base ^ delta)
+                    if mixed == 0:
+                        mixed = 0x9E3779B97F4A7C15
+                    st2.rng.raw[0] = mixed
+                ch = JointChoice()
+                self.policy._choice_actions_into(ch, acts_by_side)
+                rc = sim.step(st2, ch)
+                steps += 1
+                if rc != 0:
+                    continue
+                if int(st2.game_over) != 0:
+                    vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
+                    continue
+                self.policy._resolve_faints(sim, st2)
+                vals.append(_value_prob(self.policy, sim, st2, side))
+            self.health["fallback_roll_pairs"] = (
+                self.health.get("fallback_roll_pairs", 0) + 1)
+            self.health["fallback_roll_steps"] = (
+                self.health.get("fallback_roll_steps", 0) + steps)
+        self.last_stats["roll_mode"] = mode
         if not vals:
             return None, steps
         return float(np.mean(vals)), steps

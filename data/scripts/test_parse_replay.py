@@ -411,6 +411,37 @@ class TestParseLog(unittest.TestCase):
         self.assertEqual(drag_reps[0]["species"], "Floette")
         self.assertEqual(drag_reps[0]["after_turn"], 2)
 
+    def test_cant_and_lock_volatile_events(self):
+        log = """|player|p1|A|1|1600
+|player|p2|B|2|1600
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|start
+|switch|p1a: Garchomp|Garchomp, L50, M|100/100
+|switch|p2a: Pikachu|Pikachu, L50, M|100/100
+|turn|1
+|move|p2a: Pikachu|Protect|p2a: Pikachu
+|-singleturn|p2a: Pikachu|Protect
+|move|p1a: Garchomp|Encore|p2a: Pikachu
+|-start|p2a: Pikachu|Encore|Protect
+|move|p1a: Garchomp|Taunt|p2a: Pikachu
+|-start|p2a: Pikachu|move: Taunt
+|upkeep
+|turn|2
+|move|p1a: Garchomp|Disable|p2a: Pikachu
+|-start|p2a: Pikachu|Disable|Protect|[from] move: Disable
+|cant|p2a: Pikachu|Disable
+|-end|p2a: Pikachu|Encore
+|-end|p2a: Pikachu|move: Taunt
+|upkeep
+"""
+        p = pr.parse_log(log)
+        t1, t2 = p["turns"]
+        self.assertIn("-start", [e[0] for e in t1["events"]])
+        self.assertIn("-end", [e[0] for e in t2["events"]])
+        self.assertEqual(t2["actions"][-1]["kind"], "cant")
+        self.assertEqual(t2["actions"][-1]["reason"], "Disable")
+
     def test_illusion_replace_reattributes(self):
         p = pr.parse_log(ILLUSION_LOG)
         # lead 顯示 Audino，但 replace 後來源紀錄改寫為真實物種 Zoroark-Hisui
