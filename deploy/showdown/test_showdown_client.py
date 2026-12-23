@@ -45,7 +45,7 @@ from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
                    choose_team_preview, fallback_choice_from_request,
                    format_choice_from_actions, mega_state_from_lines)
-from client import ShowdownClient  # noqa: E402
+from client import LiveAgent, ShowdownClient  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
 from team import (StaticNames, assign_ev_spreads,  # noqa: E402
                   choose_team_order, meta_team_to_sets, team_to_packed)
@@ -81,6 +81,21 @@ class FakePolicy(OnnxPolicy):
         return (act, tgt, 0.0, ids, floats, self.mega_logits.copy(),
                 np.zeros(2, dtype=np.float32),
                 np.zeros((2, 4), dtype=np.float32))
+
+
+class FakeSearcher:
+    """Records live search calls and returns the plain actions unchanged."""
+
+    def __init__(self):
+        self.calls = []
+        self.health = {"calls": 0}
+        self.last_stats = {"mode": "fake"}
+
+    def choose_actions(self, sim, st, side, rng, allowed_by_slot=None,
+                       allowed_team_indices=None, base_acts=None):
+        self.calls.append((allowed_by_slot, allowed_team_indices, base_acts))
+        self.health["calls"] += 1
+        return [dict(a) for a in base_acts] if base_acts else None
 
 
 class ShowdownClientOfflineTest(unittest.TestCase):
@@ -330,10 +345,12 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         req = self._request_for_state(state)
         agent = self._agent(FakePolicy(cls0=0, cls1=0))
         agent.our_sets = our_sets
+        agent.searcher = FakeSearcher()
         choice, info = choose_move_choice(agent, req, lines, "test-cts-1")
         self.assertIsNotNone(choice, msg=str(info))
         self.assertTrue(choice.startswith("move "), msg=choice)
         self.assertFalse(agent.policy.is_ots)
+        self.assertEqual(agent.searcher.calls, [])
 
     def test_force_switch_and_team_preview(self):
         req = {
@@ -634,6 +651,37 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         mid1 = int(state.mons[0][ti0].cfg.moves[1])
         self.assertIn(f"move {pr.to_id(self.names.moves[mid1])}", choice)
         self.assertIn(" 1", choice)
+
+    def test_live_agent_creates_searcher_from_config(self):
+        agent = LiveAgent(
+            self.sim, self.tables, self.names, FakePolicy(), self.pool[0],
+            shallow_search_config={"payoff": "value"})
+        self.assertIsNotNone(agent.searcher)
+        self.assertIn("calls", agent.get_search_health())
+        agent_off = LiveAgent(
+            self.sim, self.tables, self.names, FakePolicy(), self.pool[0])
+        self.assertIsNone(agent_off.searcher)
+        self.assertEqual(agent_off.get_search_health(), {})
+
+    def test_live_shallow_search_uses_request_legality_and_plain_base(self):
+        mir = build_mirror_state(self.sim, self.tables, "test-live-search-1",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        pol = FakePolicy(cls0=0, cls1=0)
+        agent = self._agent(pol)
+        agent.searcher = FakeSearcher()
+        choice, info = choose_move_choice(
+            agent, req, self._base_lines(), "test-live-search-1")
+        self.assertIsNotNone(choice, msg=str(info))
+        self.assertEqual(info["source"], "model_search")
+        self.assertEqual(len(agent.searcher.calls), 1)
+        allowed, team_idx, base_acts = agent.searcher.calls[0]
+        self.assertEqual(len(allowed), 2)
+        self.assertTrue(all(isinstance(x, set) for x in allowed))
+        self.assertIsNone(team_idx)
+        self.assertIsNotNone(base_acts)
+        self.assertEqual(len(base_acts), 2)
 
     def test_fallback_recharge_pseudo_move_gets_target(self):
         agent = self._agent(FakePolicy(), team_order=None)

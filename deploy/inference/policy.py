@@ -1350,7 +1350,7 @@ class OnnxPolicy:
     def choose_actions(self, sim, st, side, rng, allowed_team_indices=None,
                        _skip_search=False):
         if (self.shallow_search and not _skip_search and self.is_ots
-                and self.greedy and allowed_team_indices is None):
+                and self.greedy):
             if self._shallow_searcher is None:
                 import sys as _sys
                 _ex = os.path.join(REPO, "deploy", "expectimax")
@@ -1359,7 +1359,9 @@ class OnnxPolicy:
                 from shallow_search import ShallowSearcher
                 self._shallow_searcher = ShallowSearcher(
                     self, self.shallow_search_config)
-            acts = self._shallow_searcher.choose_actions(sim, st, side, rng)
+            acts = self._shallow_searcher.choose_actions(
+                sim, st, side, rng,
+                allowed_team_indices=allowed_team_indices)
             if acts is not None:
                 return acts
         (act_logits, tgt_logits, _, ids, floats,

@@ -1,7 +1,7 @@
 # 011 — rollout4 淺層搜尋推廣預註冊（inference-layer promotion）
 
 > 日期：2026-12-24
-> 狀態：**三項決策已確認（2026-12-24），待執行**：confirmatory seeds `246810`/`135791`；人類 OTS 泛化門檻為 **rating ≥1300**（1500 為 CTS 門檻，OTS 不適用）；離線 gate 通過後包含 live parity 實作（G7），但不送 ranked games，live 解凍另由使用者決定。本文件只定義推廣 gate 與執行順序；在 gate 通過前 official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
+> 狀態：**G1–G7 已執行完成（2026-12-24）**：G1 confirmatory fresh seeds 246810/135791 合併 2,465-1,631-0、wr **.6018**、95% CI **[.5867,.6167]**（兩 seed CI 下界皆 >.5）；G2 tactic matrix OTS 20/27、search_harm 0；G3 OTS ≥1300 人類 replay 31 場／683 slots，search 相對 pure action −0.15pp、target 0.00pp（non-inferiority 2pp 內）；G4 recall pure 20/any 21/search 20、search_harm 0；G5 audit step_fail/retry 0、switch rate 0.72%；G6 診斷 p95 495.4ms、tactic p95 1,140.8ms/max 1,279.9ms、0 timeout；G7 live parity 已實作（`allowed_by_slot`/`base_acts`、`--shallow-search-config`、search_health）且 `test_shallow_search.py` 14 OK、`test_showdown_client.py` 30 OK。**Gate 全過，僅成為候選；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設，待使用者決定是否將 rollout4 指定為正式推論設定／解凍 live。**
 > 前一份計畫：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（步驟 1–4 已完成；步驟 4 主設定通過預註冊 gate，code-reviewer 複驗 PASS）。
 > 權威：行為以 `sim/`、`deploy/expectimax/shallow_search.py` 與 `.okf/oracle-notes.md` 為準；結果記入 `docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 
@@ -113,3 +113,16 @@
 - 27 情境 tactic 分項、per-team/per-archetype、audit 分類、延遲分布、health 全部必報。
 - code-reviewer 推廣審查 PASS；official/live 的最終變更由使用者決定，不自動升版。
 - 若未通過，失敗原因與下一步選項寫入 WORKLOG，plan 010/011 狀態行更新。
+
+## 8. 執行結果（2026-12-24）
+
+- **G1**：seeds 246810/135791 各 2,048 場 OTS，候選 `v49a_e2 + rollout4_sampled` vs 純 BC：
+  - 246810：1,230-818-0，wr .6006，CI [.5792,.6216]；search calls 14,524、rollout_total 116,192、unfinished 0、timeouts 0、fallback 0/0/0、avg 267.1ms。
+  - 135791：1,235-813-0，wr .6030，CI [.5817,.6240]；calls 13,786、rollout_total 110,288、unfinished 0、timeouts 0、fallback 0/0/0、avg 259.3ms。
+  - **合併 2,465-1,631-0，wr .6018，95% CI [.5867,.6167]** → 主要指標通過。Per-archetype：balance .6661（n=1,728）、rain .5625（n=320）、sand .6680（n=256）、snow .6042（n=192）、sun .6719（n=128）、trick_room .5170（n=1,472；CI [.4915,.5424]）。
+- **G2/G4**：tactic matrix OTS **20/27**（category：ally_immune 1/1、ally_sacrifice 2/2、ally_support 3/4、ally_trigger 5/7、fake_out 3/3、field_tempo 1/3、opponent_prediction 2/2、protect_switch 3/5）；`diag_candidate_recall` pure 20/any 21/search chosen 20、**search_harm 0**；search_health calls 27/searched 27、fallback 0、rollout_total 216、unfinished 8、timeouts 0。
+- **G3**：`audit_search_human_replay.py`（新增）在 OTS ≥1300 的 31 場／215 decisions／683 slots 上：pure action .4231、search action **.4217**（−0.15pp）、target 兩者 **.5591**（0.00pp）、search_changed 3.37%、switch rate pure/search 6.88% 同、human 8.35%；各 rating bucket 差異均在 2pp non-inferiority 內（1300–1329 action +0.48pp、1330–1499 −1.39pp、≥1500 0.00pp）。search health calls 430、fallback 0、rollout_total 3,440、unfinished 0、timeouts 0。樣本 31 場低於建議 50 場但 683 slots 高於 500 states，列為小樣本限制。
+- **G5**：G1 audit pooled move 51,155／switch 405／none 5,060（slot 56,620）→ switch rate **0.72%** ≤15.78%；ally_target 1,905、friendly_fire_dmg 529（候選行為計數）；step_fail/step_retry **0/0**。Decision audit 以 G3 的 search_changed/action/target 分項與 tactic `search_harm=0` 覆蓋。
+- **G6**：200 個 seed 31337 診斷狀態 mean 262.51ms/p50 256.84ms/p95 495.38ms/max 633.93ms；27 個 tactic 情境 mean 811.7ms/p50 736.98ms/p95 1,140.75ms/max 1,279.90ms（0 timeout）；G1 eval avg 259.3–267.1ms → 全部在 1–2 秒內，health timeout/fallback 0。
+- **G7**：`ShallowSearcher.generate_candidates/choose_actions` 新增 `allowed_by_slot`、`allowed_team_indices`、`base_acts`；`OnnxPolicy.choose_actions` 允許 `allowed_team_indices` 進入搜尋；`LiveAgent` 可由 `shallow_search_config` 建立 searcher；`play.py --shallow-search-config`；`choose_move_choice` 以 plain actions 為 base、request 合法 class 過濾、重設 Mega/tera 後沿用既有 mega 選擇；client 記錄 `search_stats`/`search_error` 與 record `search_health`。測試：`test_shallow_search.py` **14 OK**、`test_showdown_client.py` **30 OK**（含 live search request legality、CTS 不啟用、LiveAgent searcher 建立）。
+- **判定**：G1–G7 全過（G3 小樣本限制已註明）→ rollout4 成為 official 推論堆疊候選；**尚未自動升版**，official/live/預設值維持原狀，待使用者決定。

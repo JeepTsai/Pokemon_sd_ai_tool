@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 推廣 gate G1–G7 全過：confirmatory 4,096 場 wr .6018、tactic 20/27、人類 OTS non-inferiority、live parity 完成；rollout4 仍為候選
+
+- **範圍**：依 `.opencode/plans/011-rollout4-shallow-search-promotion.md` 執行 G1–G7；本機推論/評估與 live parity 程式碼，未訓練、未改 `sim/`、未改 official `v49a_e2`/live 凍結/`shallow_search=False` 預設。
+- **G1 confirmatory 4v4 OTS（fresh seeds 246810/135791，v49a_e2+rollout4 vs 純 BC）**：
+  - 246810：1,230-818-0，wr **.6006**，CI [.5792,.6216]；calls 14,524、rollout_total 116,192、unfinished 0、timeouts 0、fallback 0/0/0、avg 267.1ms/call。
+  - 135791：1,235-813-0，wr **.6030**，CI [.5817,.6240]；calls 13,786、rollout_total 110,288、unfinished 0、timeouts 0、fallback 0/0/0、avg 259.3ms/call。
+  - **合併 2,465-1,631-0，wr .6018，95% CI [.5867,.6167]** → 主要指標通過；per-archetype：balance .6661（n=1,728）、rain .5625（n=320）、sand .6680（n=256）、snow .6042（n=192）、sun .6719（n=128）、trick_room .5170（n=1,472，CI [.4915,.5424]）。
+- **G2/G4**：tactic matrix OTS **20/27**（ally_immune 1/1、ally_sacrifice 2/2、ally_support 3/4、ally_trigger 5/7、fake_out 3/3、field_tempo 1/3、opponent_prediction 2/2、protect_switch 3/5）；`diag_candidate_recall` pure 20/any 21/search chosen 20、**search_harm 0**；search_health calls 27/searched 27、fallback 0/0/0、rollout_total 216、unfinished 8、timeouts 0、avg 811.4ms/call。
+- **G3 人類 OTS replay 泛化（新工具 `data/scripts/audit_search_human_replay.py`，OTS ≥1300）**：31 場／215 decisions／683 slots（v5_fresh 18＋OTS v4 1300+ 11＋4 場未入任何 npz 的 raw OTS ≥1300；replay_ids 與訓練/holdout npz 交集 0）。pure action .4231、search action **.4217**（−0.15pp）；target 兩者 **.5591**（0.00pp）；search_changed 3.37%；switch rate pure/search 6.88% 同、human 8.35%；各 rating bucket 差異均在 non-inferiority 2pp 內（1300–1329 +0.48pp、1330–1499 −1.39pp、≥1500 0.00pp）。search health calls 430、fallback 0、rollout_total 3,440、unfinished 0、timeouts 0。限制：31 場低於建議 50 場，但 683 slots 高於 500 states，列小樣本。
+- **G5**：G1 audit pooled move 51,155／switch 405／none 5,060（slot 56,620）→ switch rate **0.72%** ≤15.78%；ally_target 1,905、friendly_fire_dmg 529（候選行為計數）；step_fail/step_retry **0/0**；decision audit 由 G3 action/target/search_changed 與 tactic search_harm 覆蓋。
+- **G6**：200 個 seed 31337 診斷狀態 mean 262.51ms/p50 256.84ms/p95 495.38ms/max 633.93ms；27 個 tactic 情境 mean 811.7ms/p50 736.98ms/p95 **1,140.75ms**/max **1,279.90ms**、0 timeout；G1 eval avg 259.3–267.1ms → 全部在 1–2 秒內，health timeout/fallback 0。
+- **G7 live parity**：`ShallowSearcher.generate_candidates/choose_actions` 新增 `allowed_by_slot`、`allowed_team_indices`、`base_acts`；`OnnxPolicy.choose_actions` 允許 `allowed_team_indices` 進入搜尋；`LiveAgent` 可由 `shallow_search_config` 建立 searcher；`play.py --shallow-search-config`；`choose_move_choice` 以 plain actions 為 base、request 合法 class 過濾、重設 Mega/tera 後沿用既有 mega 選擇；client 記錄 `search_stats`/`search_error` 與 record `search_health`。測試：`test_shallow_search.py` **14 OK**、`test_showdown_client.py` **30 OK**（含 live search request legality、CTS 不啟用、LiveAgent searcher 建立）。
+- **驗證**：`python deploy/expectimax/test_shallow_search.py` 14 OK；`python deploy/showdown/test_showdown_client.py` 30 OK；`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK；`python deploy/eval/test_eval_cross_team.py` 7 OK；`python deploy/inference/test_mech.py` 8 OK；`py_compile` OK；`audit_search_human_replay.py` 與 G1/G2/G4/G6 指令皆 exit 0。
+- **判定**：G1–G7 全過（G3 小樣本限制已註明）→ rollout4 成為 official 推論堆疊候選；**尚未自動升版**，official/live/預設值維持原狀，待使用者決定是否將 `rollout4_sampled.json` 指定為正式部署設定或解凍 live。
+- **變更檔案**：`data/scripts/audit_search_human_replay.py`（新增）、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/inference/policy.py`、`deploy/showdown/agent.py`、`deploy/showdown/client.py`、`deploy/showdown/play.py`、`deploy/showdown/test_showdown_client.py`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 決策確認：seeds 246810/135791、OTS 人類門檻 1300、離線 gate 後做 live parity
 
 - **決策**：使用者確認 Plan 011 三項設定：confirmatory seeds 使用 `246810`/`135791`（各 2,048 場 OTS）；人類 OTS 泛化門檻為 **rating ≥1300**（1500 為 CTS 門檻，OTS 不適用），以現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）為起點，不足再補抓未見 OTS ≥1300；離線 gate 通過後包含 live parity/health 實作（G7），但不送 ranked games，live 解凍另由使用者決定。

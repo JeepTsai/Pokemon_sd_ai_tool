@@ -437,6 +437,37 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
             a["target_side"] = ts
             a["target_slot"] = tsl
         acts.append(a)
+    # Optional live rollout shallow search (OTS only).  Reuse the plain
+    # actions as the prior/base so request legality and fallbacks stay exact.
+    searcher = getattr(agent, "searcher", None)
+    if searcher is not None and bool(getattr(policy, "is_ots", False)):
+        plain_acts = [dict(a) for a in acts]
+        plain_chosen = list(chosen)
+        try:
+            s_acts = searcher.choose_actions(
+                sim, state, side, agent.rng,
+                allowed_by_slot=allowed_slots, base_acts=plain_acts)
+            if s_acts is not None:
+                for a in s_acts:
+                    # Mega/tera eligibility is request-driven and re-applied
+                    # below; never let search create an illegal double Mega.
+                    a["mega"] = 0
+                    a["tera"] = 0
+                acts = s_acts
+                for slot, a in enumerate(acts):
+                    kind = int(a.get("kind", 0))
+                    if kind == JOINT_MOVE:
+                        chosen[slot] = int(a.get("move_slot", 0))
+                    elif kind == JOINT_SWITCH:
+                        chosen[slot] = 4 + int(a.get("switch_team_idx", 0))
+                    else:
+                        chosen[slot] = None
+                info["source"] = "model_search"
+                info["search_stats"] = dict(searcher.last_stats)
+        except Exception as exc:  # keep plain policy on any search error
+            info["search_error"] = repr(exc)
+            acts = plain_acts
+            chosen = plain_chosen
     resolve_fakeout_collision(
         policy, sim, state, side, acts, tgt_logits, rng, ids, floats)
     # Mega: decide at most ONE slot via shared helper (prior/smart gate keeps
@@ -481,7 +512,8 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         info["source"] = "fallback"
         info["reason"] = reason
         return None, info
-    info["source"] = "model"
+    if info.get("source") != "model_search":
+        info["source"] = "model"
     info["classes"] = chosen
     info["value_logit"] = float(val_logit)
     return choice, info

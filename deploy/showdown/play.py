@@ -72,6 +72,9 @@ def main(argv=None) -> int:
                     choices=("heur", "sim"),
                     help="team preview: heur (default) or sim (C-sim "
                          "rollout search when OTS showteam available)")
+    ap.add_argument("--shallow-search-config", default=None,
+                    help="optional JSON/file SearchConfig to enable rollout "
+                         "shallow search for live OTS decisions")
     ap.add_argument("--username", default=os.environ.get("PS_USERNAME"))
     ap.add_argument("--password", default=os.environ.get("PS_PASSWORD"))
     ap.add_argument("--guest", action="store_true",
@@ -146,6 +149,13 @@ def main(argv=None) -> int:
               "ranked ladder needs registered login", flush=True)
 
     tables = r2s.StaticTables()
+    search_cfg = None
+    if args.shallow_search_config:
+        if os.path.isfile(args.shallow_search_config):
+            with open(args.shallow_search_config, encoding="utf-8") as fp:
+                search_cfg = json.load(fp)
+        else:
+            search_cfg = json.loads(args.shallow_search_config)
     with Sim() as sim:
         policy = OnnxPolicy(
             [args.onnx], is_ots=True, target_mode=args.target_mode,
@@ -156,7 +166,8 @@ def main(argv=None) -> int:
         agent = LiveAgent(sim, tables, names, policy, team_data,
                           team_order=order, seed=args.seed,
                           our_sets=our_sets,
-                          preview_search=(args.preview_mode == "sim"))
+                          preview_search=(args.preview_mode == "sim"),
+                          shallow_search_config=search_cfg)
         client = ShowdownClient(
             agent, packed, args.format, username=args.username,
             password=args.password, games=args.games, out_path=out_path,

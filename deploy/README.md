@@ -180,7 +180,7 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   config/bounds/determinism/state immutability、候選共用 seed、blend 公式、
   top1/side=1、部分 timeout/abort、timeout fallback）；另
   `test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、
-  `test_mech.py` 8 OK、`test_showdown_client.py` 28 OK；`py_compile` OK。
+  `test_mech.py` 8 OK、`test_showdown_client.py` 30 OK；`py_compile` OK。
 - Pilot（v49a_e2 同模型 candidate=search vs baseline=純 BC，OTS only）：
   - tactic matrix：預設搜尋 OTS **20/27**（=baseline）、CTS fallback **16/27**；
     config B/D/C 亦 20/27；wp_aqua_jet prior_weight 0 fail、0.15/0.3 pass。

@@ -30,7 +30,8 @@ import websockets
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                     os.pardir, os.pardir))
 for _p in (REPO, os.path.join(REPO, "data", "scripts"),
-           os.path.join(REPO, "deploy", "inference")):
+           os.path.join(REPO, "deploy", "inference"),
+           os.path.join(REPO, "deploy", "expectimax")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -78,7 +79,7 @@ class LiveAgent:
 
     def __init__(self, sim, tables, names, policy, our_team_dicts,
                  team_order=None, seed=42, our_sets=None,
-                 preview_search=False):
+                 preview_search=False, shallow_search_config=None):
         self.sim = sim
         self.tables = tables
         self.names = names
@@ -89,6 +90,17 @@ class LiveAgent:
         self.preview_search = bool(preview_search)
         self.rng = np.random.RandomState(int(seed))
         self.side = 0  # 每場戰鬥由 request.side.id 更新
+        self.shallow_search_config = dict(shallow_search_config or {})
+        self.searcher = None
+        if self.shallow_search_config:
+            from shallow_search import ShallowSearcher
+            self.searcher = ShallowSearcher(policy,
+                                            self.shallow_search_config)
+
+    def get_search_health(self):
+        if self.searcher is None:
+            return {}
+        return dict(self.searcher.health)
 
 
 class BattleSession:
@@ -272,7 +284,8 @@ class BattleSession:
             "reason": info.get("reason"),
         }
         for _k in ("preview_source", "preview_order",
-                   "preview_elapsed", "preview_reason"):
+                   "preview_elapsed", "preview_reason",
+                   "search_stats", "search_error"):
             if info.get(_k) is not None:
                 dec[_k] = info[_k]
         self.decisions.append(dec)
@@ -327,6 +340,7 @@ class BattleSession:
                 "model": self.client.model_label,
                 "seconds": round(time.time() - self.start_time, 2),
                 "decisions": self.decisions[:300],
+                "search_health": self.client.agent.get_search_health(),
             },
         }
 

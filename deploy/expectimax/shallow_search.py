@@ -287,7 +287,8 @@ def _log_softmax_legal(act_logits, legal):
 
 
 def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
-                        top_k=None, max_joint=None):
+                        top_k=None, max_joint=None, allowed_by_slot=None,
+                        allowed_team_indices=None):
     """Generate ranked joint-action candidates for `side`.
 
     Returns list of dicts {actions: [slot0, slot1], logp: float,
@@ -324,6 +325,13 @@ def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
     for slot in range(2):
         ti = int(st.active_slots[side][slot])
         lc = legal_classes(mask, slot)
+        if allowed_by_slot is not None:
+            allow = set(allowed_by_slot[slot]) if slot < len(
+                allowed_by_slot) else set()
+            lc = [c for c in lc if c in allow]
+        if allowed_team_indices is not None:
+            allow_team = set(int(x) for x in allowed_team_indices)
+            lc = [c for c in lc if c < 4 or (c - 4) in allow_team]
         if ti < 0 or not lc:
             per_slot.append([{
                 "action": _empty_action(), "logp": 0.0,
@@ -584,7 +592,8 @@ class ShallowSearcher:
         self.last_stats = {}
         self._rollout_abort = False
 
-    def choose_actions(self, sim, st, side, rng):
+    def choose_actions(self, sim, st, side, rng, allowed_by_slot=None,
+                       allowed_team_indices=None, base_acts=None):
         t0 = time.perf_counter()
         self.health["calls"] += 1
         self.last_stats = {}
@@ -599,7 +608,10 @@ class ShallowSearcher:
             self.last_stats = {"fallback": reason}
             return None
         try:
-            return self._search(sim, st, side, rng, t0)
+            return self._search(sim, st, side, rng, t0,
+                                allowed_by_slot=allowed_by_slot,
+                                allowed_team_indices=allowed_team_indices,
+                                base_acts=base_acts)
         except Exception as exc:  # noqa: BLE001 -- always safe fallback
             self.health["fallback_error"] += 1
             self.last_stats = {"fallback": "error:%r" % (exc,)}
@@ -609,11 +621,14 @@ class ShallowSearcher:
             self.health["total_ms"] += elapsed_ms
             self.last_stats["elapsed_ms"] = round(elapsed_ms, 2)
 
-    def _search(self, sim, st, side, rng, t0):
+    def _search(self, sim, st, side, rng, t0, allowed_by_slot=None,
+                allowed_team_indices=None, base_acts=None):
         cfg = self.cfg
         side = int(side)
         self._rollout_abort = False
-        own = generate_candidates(self.policy, sim, st, side, cfg, rng)
+        own = generate_candidates(self.policy, sim, st, side, cfg, rng,
+                                  allowed_by_slot=allowed_by_slot,
+                                  allowed_team_indices=allowed_team_indices)
         opp = generate_candidates(
             self.policy, sim, st, 1 - side, cfg, rng,
             top_k=cfg.opp_top_k_per_slot,
@@ -622,9 +637,17 @@ class ShallowSearcher:
             self.health["fallback_error"] += 1
             self.last_stats = {"fallback": "no_candidates"}
             return None
-        base_acts = None
-        if hasattr(self.policy, "choose_actions"):
+        if base_acts is None and hasattr(self.policy, "choose_actions"):
             try:
+                if allowed_team_indices is None:
+                    base_acts = self.policy.choose_actions(
+                        sim, st, side, rng, _skip_search=True)
+                else:
+                    base_acts = self.policy.choose_actions(
+                        sim, st, side, rng,
+                        allowed_team_indices=allowed_team_indices,
+                        _skip_search=True)
+            except TypeError:
                 base_acts = self.policy.choose_actions(
                     sim, st, side, rng, _skip_search=True)
             except Exception:

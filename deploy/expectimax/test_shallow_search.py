@@ -320,6 +320,32 @@ class ShallowSearchTest(unittest.TestCase):
         self.assertEqual(s.health["fallback_error"]
                          + s.health["fallback_timeout"], 1)
 
+    def test_generate_candidates_allowed_by_slot_filters(self):
+        st = _state(self.sim)
+        pol = FakePolicy()
+        cfg = ss.SearchConfig(top_k_per_slot=10, max_joint_candidates=1000,
+                              opp_top_k_per_slot=1,
+                              opp_max_joint_candidates=1,
+                              max_targets_per_move=4)
+        mask = self.sim.legal_actions(st, 0)
+        allowed = []
+        for slot in range(2):
+            lc = ss.legal_classes(mask, slot)
+            allowed.append({int(lc[0])})
+        cands = ss.generate_candidates(
+            pol, self.sim, st, 0, cfg, np.random.RandomState(0),
+            allowed_by_slot=allowed)
+        self.assertTrue(cands)
+        for cand in cands:
+            for slot, a in enumerate(cand["actions"]):
+                if int(a["kind"]) == JOINT_MOVE:
+                    cls = int(a["move_slot"])
+                elif int(a["kind"]) == JOINT_SWITCH:
+                    cls = 4 + int(a["switch_team_idx"])
+                else:
+                    cls = None
+                self.assertIn(cls, allowed[slot])
+
     def test_rollout_payoff_defaults_and_config(self):
         cfg = ss.SearchConfig()
         self.assertEqual(cfg.payoff, "value")
