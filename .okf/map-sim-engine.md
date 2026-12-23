@@ -190,3 +190,13 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - `api.c`：fill_action_mask commanding slot 全 bit0（pass only）；sim_damage_preview spread target 計數排除 commanding。
 - 測試：test_api §7h 8 checks（配對 boosts/trapped、request mask、Body Slam retarget Dondozo、spread EQ、Dondozo faint 解除、mid-turn switch-in 配對+cancel、Imposter Ditto 不配對）；total api PASS=231。Showdown champions oracle probes S1/S2/S3/S9a/S9b PASS（精確 HP/PP/RNG：S1 Dondozo 241→221 RNG [59286,33957,2817,54109]、S2 [34942,6073,64421,41952]、S3 full dmg 241→199、RNG 一致）。
 - 殘留 N：§7h 精確 HP/RNG 斷言待補、Unaware ModifyBoost PRNG 既存差異、Helping Hand log、onDragOut/U-turn self-switch、encode 無 commanding 欄位、既有 tera mask 與 champions 差異。
+
+
+## §15 C5 Neutralizing Gas（2026-12-23，c-sim-verifier PASS）
+
+- 有效特性單一入口（`statcalc.c`，`turn.h` 公開）：`battle_ng_active(s)`、`mon_ability_ignored_ctx(s,mon)`、`mon_effective_ability(s,mon)`；cantsuppress ID 表、Gastro Acid、Ability Shield、commanding、transformed NG notransform 例外；`mon_weather_suppressing(s,mon)`、`mon_calc_speed`/`mon_build_damage_input`/preview/all turn ability 判定改讀 effective ability。
+- NG 事件（`turn.c`）：`ng_on_switch_in`（onSwitchInPriority=2；包含破除 active Illusion、Ability Shield/commanding 例外）、`ng_on_end`（transformed/其他 active NG/ending guard；speedSort 後對 active 非 source/非 Ability Shield/非 cantsuppress 呼叫 ability Start，支援 pending-faint；重啟 Commander 經 `TurnQueue* q` cancelAction、Trace 經 seek/onUpdate）。觸發：SwitchIn NG priority 2、switch_out、faint、Gastro Acid、Mummy、NG 自身 onEnd。
+- B 修正：`battle_ng_active`/`ng_other_active`/`ng_on_switch_in`/`ng_on_end` 改排除 `MON_PERM_FAINTED` 而非 hp==0（pending-faint NG 仍抑制同招式其他目標、仍參與 onEnd Start 重啟）；`resolve_faints`/`faint_mon`/`residual_direct_damage`/`residual_step` threading `speed_cache`＋`TurnQueue* q`（NG onEnd 用既有速度快取，保留 speedSort PRNG）；Trace raw ability 篩選/複製＋`vol.cud_chew_berry_arg` bit1 seek＋`run_update_event` onUpdate 重試（sample 含 n=1、hp=0 setAbility fail 仍 sample）；`mon_ability_end_volatiles`/Transform/Mega/setAbility 路徑清 seek 與 `MON_NG_ENDING_BIT`（N2）。
+- 測試：test_api §7i 共 11 checks（NG 抑制 Thick Fat/Ability Shield、NG switch-in 抑制 Intimidate、NG onEnd restart、Illusion break、pending-faint NG/Weak Armor、pending-faint Intimidate、Commander cancel、Trace raw/onUpdate）；total api **PASS=242 FAIL=0**；trap/bindings/bench PASS；rollout 0x6A1B5E42 不變、sizeof=1632、agg_fnv=c192ac2。
+- Showdown oracle probes：G0/G0b/G1–G5、B1–B6（PRNG 串流含 B6 +25 抽）、NG+Cloud Nine/Weather Ball、NG+Commander、NG+Wandering Spirit、Illusion/Ability Shield、Imposter NG、Trace Ability Shield/兩候選 sample 全 PASS。
+- 殘留 N：Slow Start volatile/strong weathers 未建模（N1）、cantsuppress 硬列 ID/notransform 未全由 StaticDB flag 驅動（N3）、encode 未反映被抑制 ability（N4）、faintQueue FIFO 未精確（N5）。

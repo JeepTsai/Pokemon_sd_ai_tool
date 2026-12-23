@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C5 Neutralizing Gas（有效特性入口＋onSwitchIn/onEnd 重啟＋pending-faint/speed cache/Trace/Commander 修正）
+
+- **範圍**：plan 009 Tier C5（全圖鑑機制，非 Reg M-D legal；BattleState layout 不變、未改 gate；rollout 指紋 0x6A1B5E42 不變、sizeof=1632）。
+- **C 變更**：
+  - `sim/src/statcalc.c`：新增有效特性單一入口 `battle_ng_active`／`mon_ability_ignored_ctx`／`mon_effective_ability`（cantsuppress/notransform/Gastro/Ability Shield/commanding 例外）；`mon_weather_suppressing(s,mon)`、speed/damage input 改讀 effective；`battle_ng_active` 只排除 `MON_PERM_FAINTED`（pending-faint NG 仍抑制）。
+  - `sim/src/turn.c`：全 turn ability 判定改讀 effective；新增 `ng_on_switch_in`（NG onSwitchIn priority 2、破 Illusion）與 `ng_on_end`（speedSort 後重啟 active 特性、支援 pending-faint、傳 q 讓 Commander cancelAction）；掛勾 switch-in/out、faint、Gastro Acid、Mummy；`ability_start_event_ex` 加 depth/q/allow_fainted；Trace 改 raw ability 篩選＋`vol.cud_chew_berry_arg` bit1 seek＋`run_update_event` onUpdate 重試；`resolve_faints`／`faint_mon`／`residual_*` threading `speed_cache` 與 q；setAbility/Mega/Transform/Mummy 清 ability-state bits（N2）。
+  - `sim/include/turn.h`：公開 NG effective helper 宣告與 `MON_NG_ENDING_BIT` alias。
+  - `sim/src/api.c`：`preview_ability_on` 改 effective ability。
+  - `sim/tests/test_api.c`：§7i 共 11 checks（Thick Fat/Ability Shield、NG switch-in/onEnd、Illusion break、pending-faint NG/Weak Armor、pending-faint Intimidate、Commander cancel、Trace raw/onUpdate）；test_api **PASS=242 FAIL=0**。
+- **驗證（c-sim-verifier）**：初輪 FAIL（B1–B6：Commander cancel、Trace raw、pending-faint onEnd、pending-faint NG、Trace onUpdate、speedSort 快取）→ 修正後 **PASS（B=0）**：`make -B test` 0 warning/err（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 242、encode 63）；sanitize-trap PASS；test-bindings 28 PASS；bench 8T ~21.3k games/s、agg_fnv c192ac2；Showdown oracle G0–G5、B1–B6（含 B6 PRNG +25 抽）全 PASS。
+- **刻意未做（N/後續）**：Slow Start volatile/強天氣 onEnd、cantsuppress 硬列 ID/notransform 未全由 StaticDB flag 驅動、encode 未反映被抑制 ability、faintQueue FIFO 未精確。
+- **變更檔案**：`sim/include/turn.h`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/src/api.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C4 Commander＋champions commanding target／retarget＋base species
 
 - **範圍**：plan 009 Tier C4（BattleState layout 不變、未改 gate；狀態存於既有 VOL_COMMANDER_ACTIVE/VOL_TRAPPED 與未用 vol byte；非 Commander 隊伍 rollout 指紋不變）。

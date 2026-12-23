@@ -156,10 +156,16 @@ int mon_is_grounded_ctx(const BattleState* s, const MonState* mon,
                         uint16_t ab_id);
 
 /* C1c 天氣抑制（見 statcalc.c）。 */
-int mon_weather_suppressing(const MonState* mon);
+int mon_weather_suppressing(const BattleState* s, const MonState* mon);
 uint8_t field_effective_weather(const BattleState* s);
 uint8_t mon_effective_weather(const BattleState* s, const MonState* mon,
                               int mega_sol_active);
+
+/* C5 Neutralizing Gas：有效特性判定單一入口。 */
+#define MON_NG_ENDING_BIT MON_PERM_CUD_CHEW_PENDING
+int battle_ng_active(const BattleState* s);
+int mon_ability_ignored_ctx(const BattleState* s, const MonState* mon);
+uint16_t mon_effective_ability(const BattleState* s, const MonState* mon);
 
 /* C3 Illusion：回傳假冒目標 team_idx（0..5），無 active illusion → -1。 */
 int mon_illusion_target(const BattleState* s, int side, const MonState* mon);

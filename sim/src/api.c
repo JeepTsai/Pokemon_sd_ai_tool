@@ -444,15 +444,10 @@ static int drive_replaces(BattleState* st, PCG32_Rng* pr) {
 /* 傷害預覽（M4-b 附加：唯讀；不消耗 PRNG、不改狀態）                              */
 /* ------------------------------------------------------------------------- */
 
-static int preview_ability_on(const MonState* mon, uint16_t ability) {
-    if (mon->current_ability_id != ability) return 0;
-    if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u) {
-        const AbilityEntry* ab = staticdb_get_ability(&g_db, ability);
-        if (!ab || (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) {
-            return 0;
-        }
-    }
-    return 1;
+static int preview_ability_on(const BattleState* s, const MonState* mon,
+                              uint16_t ability) {
+    (void)g_db;
+    return mon_effective_ability(s, mon) == ability;
 }
 
 static uint16_t preview_clamp_u16(uint32_t v) {
@@ -462,8 +457,8 @@ static uint16_t preview_clamp_u16(uint32_t v) {
 static uint8_t preview_hit_pct(const BattleState* s, const MonState* att,
                                const MonState* def, const MoveEntry* mv) {
     if (mv->accuracy == 0u || mv->target == TARGET_SELF) return 100u;
-    if (preview_ability_on(att, ABILITY_NOGUARD) ||
-        preview_ability_on(def, ABILITY_NOGUARD)) return 100u;
+    if (preview_ability_on(s, att, ABILITY_NOGUARD) ||
+        preview_ability_on(s, def, ABILITY_NOGUARD)) return 100u;
     int accuracy = (int)mv->accuracy;
     if (mv->effect_id == 2u) {   /* OHKO */
         int diff = (int)att->cfg.level - (int)def->cfg.level;
@@ -475,10 +470,10 @@ static uint8_t preview_hit_pct(const BattleState* s, const MonState* att,
         if (s->field.gravity_turns > 0u) {
             accmod = effect_chain(accmod, 6840, 4096);
         }
-        if (preview_ability_on(att, ABILITY_COMPOUNDEYES)) {
+        if (preview_ability_on(s, att, ABILITY_COMPOUNDEYES)) {
             accmod = effect_chain(accmod, 5325, 4096);
         }
-        if (preview_ability_on(att, ABILITY_HUSTLE) &&
+        if (preview_ability_on(s, att, ABILITY_HUSTLE) &&
             mv->category == CATEGORY_PHYSICAL) {
             accmod = effect_chain(accmod, 3277, 4096);
         }
@@ -576,7 +571,7 @@ int sim_damage_preview(const BattleState* s, uint8_t attacker_side,
         int sf_move = (mv->spare[0] & MOVE_SPARE_HAS_SECONDARY) != 0u;
         int sf_boostflag =
             (mv->spare[0] & MOVE_SPARE_SHEER_FORCE_BOOST) != 0u;
-        int sf_holder = preview_ability_on(att, ABILITY_SHEERFORCE);
+        int sf_holder = preview_ability_on(s, att, ABILITY_SHEERFORCE);
         din.move.sheer_force_boosted =
             (uint8_t)(sf_holder && (sf_move || sf_boostflag));
     }
@@ -615,7 +610,7 @@ int sim_damage_preview(const BattleState* s, uint8_t attacker_side,
     if (mh >= 1 && mh <= 4) {
         hmin = hmax = hmean_num = (uint32_t)(mh + 1);
     } else if (mh == 6) {
-        if (preview_ability_on(att, ABILITY_SKILLLINK)) {
+        if (preview_ability_on(s, att, ABILITY_SKILLLINK)) {
             hmin = hmax = hmean_num = 5u;
         } else {
             /* [2,5] ?? = turn.c MH_TABLE?20 ??2?7?3?7?4?3?5?3?

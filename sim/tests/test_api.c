@@ -3093,6 +3093,276 @@ int main(int argc, char** argv) {
     }
 
     /* ------------------------------------------------------------------ */
+    section("7i. C5 Neutralizing Gas");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_ng[TEAM_SIZE], tb_ng[TEAM_SIZE];
+        memcpy(ta_ng, API_TEAM_A, sizeof(ta_ng));
+        memcpy(tb_ng, API_TEAM_B, sizeof(tb_ng));
+        ta_ng[0] = (MonConfig)API_MON(445u, 24u, MOVE_ICEBEAM, 0u, 0u, 0u);
+        ta_ng[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        tb_ng[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        BattleState ng;
+        rc = sim_reset(ta_ng, tb_ng, API_LEADS, 0x6A760u, &ng);
+        check(rc == SIM_OK, "C5 NG team reset OK (rc=%d)", rc);
+        DamagePreview ng_base, ng_on, ng_shield;
+        rc = sim_damage_preview(&ng, 0, 0, 0, 1, 0, &ng_base);
+        ng.mons[0][1].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+        rc = sim_damage_preview(&ng, 0, 0, 0, 1, 0, &ng_on);
+        ng.mons[1][0].current_item_id = ITEM_ABILITYSHIELD;
+        rc = sim_damage_preview(&ng, 0, 0, 0, 1, 0, &ng_shield);
+        check(rc == SIM_OK && ng_base.dmg_mean > 0u &&
+                  ng_on.dmg_mean >= ng_base.dmg_mean * 3u / 2u &&
+                  ng_shield.dmg_mean == ng_base.dmg_mean,
+              "NG suppresses Thick Fat; Ability Shield blocks suppression (base %u ng %u shield %u)",
+              (unsigned)ng_base.dmg_mean, (unsigned)ng_on.dmg_mean,
+              (unsigned)ng_shield.dmg_mean);
+
+        /* NG switch-in (priority 2) suppresses later Intimidate; NG switch-out
+         * onEnd restarts active Intimidate sorted by speed. */
+        MonConfig ta_s[TEAM_SIZE], tb_s[TEAM_SIZE];
+        memcpy(ta_s, API_TEAM_A, sizeof(ta_s));
+        memcpy(tb_s, API_TEAM_B, sizeof(tb_s));
+        ta_s[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        ta_s[2] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        tb_s[2] = (MonConfig)API_MON(130u, 22u, 0u, 0u, 0u, 0u); /* Intimidate */
+        BattleState ngs;
+        rc = sim_reset(ta_s, tb_s, API_LEADS, 0x6A761u, &ngs);
+        check(rc == SIM_OK, "C5 NG restart team reset OK (rc=%d)", rc);
+        ngs.mons[0][2].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+        JointChoice cng;
+        memset(&cng, 0, sizeof(cng));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cng.act[s2][k2].target_side = 0xFFu;
+        cng.act[0][1].kind = (uint8_t)JOINT_SWITCH;
+        cng.act[0][1].switch_team_idx = 2u;
+        rc = sim_step(&ngs, &cng, NULL);
+        memset(&cng, 0, sizeof(cng));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cng.act[s2][k2].target_side = 0xFFu;
+        cng.act[1][1].kind = (uint8_t)JOINT_SWITCH;
+        cng.act[1][1].switch_team_idx = 2u;
+        rc = sim_step(&ngs, &cng, NULL);
+        check(rc == 0 &&
+                  (ngs.mons[0][0].volatile_flags & VOL_COMMANDER_ACTIVE) == 0u &&
+                  ngs.mons[0][0].boosts[0] == 0,
+              "NG active suppresses Gyarados Intimidate (rc=%d atk=%d)",
+              rc, (int)ngs.mons[0][0].boosts[0]);
+        memset(&cng, 0, sizeof(cng));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cng.act[s2][k2].target_side = 0xFFu;
+        cng.act[0][1].kind = (uint8_t)JOINT_SWITCH;
+        cng.act[0][1].switch_team_idx = 1u;
+        rc = sim_step(&ngs, &cng, NULL);
+        check(rc == 0 && ngs.mons[0][0].boosts[0] == -1 &&
+                  ngs.mons[0][1].boosts[0] == 0,
+              "NG onEnd restarts Intimidate (rc=%d garchomp_atk=%d new_atk=%d)",
+              rc, (int)ngs.mons[0][0].boosts[0],
+              (int)ngs.mons[0][1].boosts[0]);
+
+        /* NG switch-in ends active Illusion. */
+        MonConfig ta_il[TEAM_SIZE], tb_il[TEAM_SIZE];
+        memcpy(ta_il, API_TEAM_A, sizeof(ta_il));
+        memcpy(tb_il, API_TEAM_B, sizeof(tb_il));
+        ta_il[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        ta_il[2] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        tb_il[0] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, 0u, 0u, 0u, 0u);
+        BattleState ngi;
+        rc = sim_reset(ta_il, tb_il, API_LEADS, 0x6A762u, &ngi);
+        ngi.mons[0][2].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+        const int pre_ill = mon_illusion_target(&ngi, 1, &ngi.mons[1][0]);
+        memset(&cng, 0, sizeof(cng));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cng.act[s2][k2].target_side = 0xFFu;
+        cng.act[0][1].kind = (uint8_t)JOINT_SWITCH;
+        cng.act[0][1].switch_team_idx = 2u;
+        rc = sim_step(&ngi, &cng, NULL);
+        check(rc == 0 && pre_ill == 5 &&
+                  (ngi.mons[1][0].volatile_flags & MON_PERM_ILLUSION_BROKEN) != 0u &&
+                  ngi.mons[1][0].vol.locked_move_slot == 0xFFu &&
+                  mon_illusion_target(&ngi, 1, &ngi.mons[1][0]) == -1,
+              "NG switch-in ends Illusion (rc=%d pre=%d flags=%llx)",
+              rc, pre_ill,
+              (unsigned long long)ngi.mons[1][0].volatile_flags);
+
+        /* C5 B4：同回合 EQ 擊倒 NG 時，pending-faint NG 仍抑制 Weak Armor
+         * （hp 已 0 但尚未 resolveFaints，不得提前解除 NG）。 */
+        {
+            MonConfig ta[TEAM_SIZE], tb[TEAM_SIZE];
+            memcpy(ta, API_TEAM_A, sizeof(ta));
+            memcpy(tb, API_TEAM_B, sizeof(tb));
+            ta[0] = (MonConfig)API_MON(445u, 24u, 89u, 0u, 0u, 0u);  /* EQ */
+            ta[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+            tb[0] = (MonConfig)API_MON(143u, 0u, 0u, 0u, 0u, 0u);
+            tb[1] = (MonConfig)API_MON(143u, 0u, 0u, 0u, 0u, 0u);
+            BattleState stb4;
+            rc = sim_reset(ta, tb, API_LEADS, 0x6A763u, &stb4);
+            stb4.mons[1][0].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+            stb4.mons[1][1].current_ability_id = ABILITY_WEAKARMOR;
+            stb4.mons[1][0].hp = 1u;
+            JointChoice cb4;
+            memset(&cb4, 0, sizeof(cb4));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cb4.act[s2][k2].target_side = 0xFFu;
+            cb4.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cb4.act[0][0].move_slot = 0u;
+            rc = sim_step(&stb4, &cb4, NULL);
+            check(rc == 0 &&
+                      (stb4.mons[1][0].volatile_flags & MON_PERM_FAINTED) != 0u &&
+                      stb4.mons[1][1].boosts[1] == 0 &&
+                      stb4.mons[1][1].boosts[4] == 0,
+                  "NG pending-faint still suppresses Weak Armor on same spread hit (rc=%d weak_flags=%llx def=%d spe=%d)",
+                  rc,
+                  (unsigned long long)stb4.mons[1][1].volatile_flags,
+                  (int)stb4.mons[1][1].boosts[1],
+                  (int)stb4.mons[1][1].boosts[4]);
+        }
+
+        /* C5 B3：EQ 同回合擊倒 NG 與 Intimidate 持有者，pending-faint teammate
+         * 仍參與 NG onEnd 的 Start 重啟（Showdown getAllActive 只排除 fainted）。 */
+        {
+            MonConfig ta[TEAM_SIZE], tb[TEAM_SIZE];
+            memcpy(ta, API_TEAM_A, sizeof(ta));
+            memcpy(tb, API_TEAM_B, sizeof(tb));
+            ta[0] = (MonConfig)API_MON(445u, 24u, 89u, 0u, 0u, 0u);
+            ta[1] = (MonConfig)API_MON(142u, 46u, 0u, 0u, 0u, 0u);  /* Flying, Pressure */
+            tb[0] = (MonConfig)API_MON(143u, 0u, 0u, 0u, 0u, 0u);
+            tb[1] = (MonConfig)API_MON(143u, 0u, 0u, 0u, 0u, 0u);
+            BattleState stb3;
+            rc = sim_reset(ta, tb, API_LEADS, 0x6A764u, &stb3);
+            stb3.mons[1][0].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+            stb3.mons[1][1].current_ability_id = 22u;   /* Intimidate */
+            stb3.mons[1][0].hp = 1u;
+            stb3.mons[1][1].hp = 1u;
+            JointChoice cb3;
+            memset(&cb3, 0, sizeof(cb3));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cb3.act[s2][k2].target_side = 0xFFu;
+            cb3.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cb3.act[0][0].move_slot = 0u;
+            rc = sim_step(&stb3, &cb3, NULL);
+            check(rc == 0 &&
+                      (stb3.mons[1][0].volatile_flags & MON_PERM_FAINTED) != 0u &&
+                      (stb3.mons[1][1].volatile_flags & MON_PERM_FAINTED) != 0u &&
+                      stb3.mons[0][0].boosts[0] == -1 &&
+                      stb3.mons[0][1].boosts[0] == -1,
+                  "NG onEnd restarts pending-faint Intimidate (rc=%d boosts=%d/%d)",
+                  rc, (int)stb3.mons[0][0].boosts[0],
+                  (int)stb3.mons[0][1].boosts[0]);
+        }
+
+        /* C5 B1：NG onEnd 重啟 Commander 時傳入佇列 → 取消 Tatsugiri 當回合
+         * 已排定招式（Protec PP 不扣；Dondozo 照常行動）。 */
+        {
+            MonConfig ta[TEAM_SIZE], tb[TEAM_SIZE];
+            memcpy(ta, API_TEAM_A, sizeof(ta));
+            memcpy(tb, API_TEAM_B, sizeof(tb));
+            ta[0] = (MonConfig)API_MON(977u, 0u, MOVE_PROTECT, 0u, 0u, 0u);
+            ta[1] = (MonConfig)API_MON(978u, 0u, MOVE_PROTECT, 0u, 0u, 0u);
+            tb[0] = (MonConfig)API_MON(1000u, 283u, MOVE_PROTECT, 0u, 0u, 0u);
+            tb[1] = (MonConfig)API_MON(143u, 0u, MOVE_PROTECT, 0u, 0u, 0u);
+            tb[2] = (MonConfig)API_MON(1019u, 0u, MOVE_PROTECT, 0u, 0u, 0u);
+            BattleState stb1;
+            rc = sim_reset(ta, tb, API_LEADS, 0x6A765u, &stb1);
+            stb1.mons[0][1].current_ability_id = ABILITY_COMMANDER;
+            stb1.mons[1][1].current_ability_id = ABILITY_NEUTRALIZINGGAS;
+            const uint8_t tpp_before = stb1.mons[0][1].pp[0];
+            const uint8_t dpp_before = stb1.mons[0][0].pp[0];
+            JointChoice cb1;
+            memset(&cb1, 0, sizeof(cb1));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cb1.act[s2][k2].target_side = 0xFFu;
+            cb1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+            cb1.act[0][0].move_slot = 0u;
+            cb1.act[0][1].kind = (uint8_t)JOINT_MOVE;
+            cb1.act[0][1].move_slot = 0u;
+            cb1.act[1][0].kind = (uint8_t)JOINT_MOVE;
+            cb1.act[1][0].move_slot = 0u;
+            cb1.act[1][1].kind = (uint8_t)JOINT_SWITCH;
+            cb1.act[1][1].switch_team_idx = 2u;
+            rc = sim_step(&stb1, &cb1, NULL);
+            check(rc == 0 &&
+                      (stb1.mons[0][1].volatile_flags & VOL_COMMANDER_ACTIVE) != 0u &&
+                      stb1.mons[0][0].boosts[0] == 2 &&
+                      stb1.mons[0][1].pp[0] == tpp_before &&
+                      stb1.mons[0][0].pp[0] + 1u == dpp_before,
+                  "NG onEnd restart Commander cancels queued Tatsugiri move (rc=%d cmd=%llx ddz_atk=%d tpp=%u/%u dpp=%u/%u)",
+                  rc,
+                  (unsigned long long)stb1.mons[0][1].volatile_flags,
+                  (int)stb1.mons[0][0].boosts[0],
+                  (unsigned)stb1.mons[0][1].pp[0], (unsigned)tpp_before,
+                  (unsigned)stb1.mons[0][0].pp[0], (unsigned)dpp_before);
+        }
+
+        /* C5 B2：Trace 以原始 ability 篩選/複製（Gastro Acid 抑制的 Intimidate
+         * 仍可被複製）；另一對手 Commander(notrace) 排除。 */
+        {
+            MonConfig ta[TEAM_SIZE], tb[TEAM_SIZE];
+            memcpy(ta, API_TEAM_A, sizeof(ta));
+            memcpy(tb, API_TEAM_B, sizeof(tb));
+            ta[0] = (MonConfig)API_MON(445u, ABILITY_COMMANDER, 0u, 0u, 0u, 0u);
+            ta[1] = (MonConfig)API_MON(130u, 22u, 0u, 0u, 0u, 0u);
+            tb[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+            tb[1] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+            tb[2] = (MonConfig)API_MON(1000u, ABILITY_TRACE, 0u, 0u, 0u, 0u);
+            BattleState stb2;
+            rc = sim_reset(ta, tb, API_LEADS, 0x6A766u, &stb2);
+            stb2.mons[0][1].volatile_flags |= VOL_GASTRO_ACID;
+            JointChoice cb2;
+            memset(&cb2, 0, sizeof(cb2));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cb2.act[s2][k2].target_side = 0xFFu;
+            cb2.act[1][1].kind = (uint8_t)JOINT_SWITCH;
+            cb2.act[1][1].switch_team_idx = 2u;
+            rc = sim_step(&stb2, &cb2, NULL);
+            check(rc == 0 &&
+                      stb2.mons[1][2].current_ability_id == 22u &&
+                      stb2.mons[0][0].boosts[0] == -1 &&
+                      stb2.mons[0][1].boosts[0] == -1,
+                  "Trace copies raw Gastro-suppressed Intimidate (rc=%d ab=%u boosts=%d/%d)",
+                  rc, (unsigned)stb2.mons[1][2].current_ability_id,
+                  (int)stb2.mons[0][0].boosts[0],
+                  (int)stb2.mons[0][1].boosts[0]);
+        }
+
+        /* C5 B5：Trace 無初始候選時 seek 保留，Update 重試成功（raw 篩選）。 */
+        {
+            MonConfig ta[TEAM_SIZE], tb[TEAM_SIZE];
+            memcpy(ta, API_TEAM_A, sizeof(ta));
+            memcpy(tb, API_TEAM_B, sizeof(tb));
+            ta[0] = (MonConfig)API_MON(1000u, ABILITY_TRACE, 0u, 0u, 0u, 0u);
+            ta[1] = (MonConfig)API_MON(1019u, 0u, 0u, 0u, 0u, 0u);
+            tb[0] = (MonConfig)API_MON(143u, ABILITY_COMMANDER, 0u, 0u, 0u, 0u);
+            tb[1] = (MonConfig)API_MON(130u, ABILITY_COMMANDER, 0u, 0u, 0u, 0u);
+            tb[2] = (MonConfig)API_MON(445u, ABILITY_ROUGHSKIN, 0u, 0u, 0u, 0u);
+            BattleState stb5;
+            rc = sim_reset(ta, tb, API_LEADS, 0x6A767u, &stb5);
+            const uint16_t pre_ab = stb5.mons[0][0].current_ability_id;
+            JointChoice cb5;
+            memset(&cb5, 0, sizeof(cb5));
+            for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+                for (int k2 = 0; k2 < 2; k2++)
+                    cb5.act[s2][k2].target_side = 0xFFu;
+            cb5.act[1][1].kind = (uint8_t)JOINT_SWITCH;
+            cb5.act[1][1].switch_team_idx = 2u;
+            rc = sim_step(&stb5, &cb5, NULL);
+            check(rc == 0 && pre_ab == ABILITY_TRACE &&
+                      stb5.mons[0][0].current_ability_id == ABILITY_ROUGHSKIN,
+                  "Trace onUpdate retry picks new foe Rough Skin (rc=%d ab=%u->%u)",
+                  rc, (unsigned)pre_ab,
+                  (unsigned)stb5.mons[0][0].current_ability_id);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
     section("8. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();

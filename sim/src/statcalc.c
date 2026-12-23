@@ -65,6 +65,59 @@ static const int8_t NATURE_MINUS[25] = {
     STAT_SPE, -1, STAT_SPD, STAT_SPE, STAT_SPE, -1, STAT_ATK
 };
 
+/* C5 Neutralizing Gas 中樞（before mon_recalc_stats）。 */
+static int ability_cantsuppress_id(uint16_t id) {
+    switch (id) {
+    case 121u: case 161u: case 176u: case 197u:
+    case 208u: case 209u: case 210u: case 211u:
+    case 213u: case 225u: case 241u: case 248u:
+    case 266u: case 267u: case 278u: case 307u:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+int battle_ng_active(const BattleState* s) {
+    if (s == NULL) return 0;
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0 || ti >= TEAM_SIZE) continue;
+            const MonState* m = &s->mons[side][ti];
+            /* C5 B4：pending-faint（hp=0 但尚未 resolveFaints 標 PERM_FAINTED）
+             * 仍為 active，NG 持續抑制同回合其他目標的 DamagingHit 特性。 */
+            if ((m->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if (m->current_ability_id != ABILITY_NEUTRALIZINGGAS) continue;
+            if (m->transformed) continue;
+            if ((m->volatile_flags & VOL_GASTRO_ACID) != 0u) continue;
+            if ((m->volatile_flags & MON_NG_ENDING_BIT) != 0u) continue;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int mon_ability_ignored_ctx(const BattleState* s, const MonState* mon) {
+    if (mon == NULL) return 0;
+    const uint16_t ab = mon->current_ability_id;
+    /* notransform flags：NG transformed → ignored（其餘未建模 notransform 能力同） */
+    if (mon->transformed && ab == ABILITY_NEUTRALIZINGGAS) return 1;
+    if (ability_cantsuppress_id(ab)) return 0;
+    if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u) return 1;
+    if ((mon->volatile_flags & VOL_COMMANDER_ACTIVE) != 0u) return 0;
+    if (mon->current_item_id == ITEM_ABILITYSHIELD) return 0;
+    if (ab == ABILITY_NEUTRALIZINGGAS) return 0;
+    if (s != NULL && battle_ng_active(s)) return 1;
+    return 0;
+}
+
+uint16_t mon_effective_ability(const BattleState* s, const MonState* mon) {
+    if (mon == NULL) return 0u;
+    if (mon_ability_ignored_ctx(s, mon)) return 0u;
+    return mon->current_ability_id;
+}
+
 void mon_recalc_stats(MonState* mon, const SpeciesEntry* entry) {
     uint8_t nid = mon->cfg.nature_id;
     int8_t plus = -1, minus = -1;
@@ -98,6 +151,7 @@ void mon_recalc_stats(MonState* mon, const SpeciesEntry* entry) {
 /* ------------------------------------------------------------------------- */
 
 int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, const StaticDB* db) {
+    (void)db;
     uint32_t spe = mon->stats[STAT_SPE];
 
     /* getStat：能力階級（boosts 陣列序 Atk/Def/SpA/SpD/Spe/Acc/Eva → Spe = 4）。
@@ -114,11 +168,9 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
 
     /* ModifySpe 事件鏈：event.modifier（4096 定點）逐 handler 累積。 */
     uint32_t mod = 4096u;
-    const uint16_t abid = mon->current_ability_id;
     const uint16_t itid = mon->current_item_id;
-    const AbilityEntry* ab = staticdb_get_ability(db, abid);
-    const int ignored = (mon->volatile_flags & VOL_GASTRO_ACID) != 0 &&
-                        !(ab && (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS));
+    /* C5：Gastro Acid / Neutralizing Gas / Ability Shield / cantsuppress 統一入口。 */
+    const uint16_t abid = mon_effective_ability(s, mon);
     /* C1c：field.isWeather 用 field_effective_weather（Cloud Nine/Air Lock）；
      * pokemon.effectiveWeather（Chlorophyll/Swift Swim）另受 Utility Umbrella；
      * 速度計算時 activePokemon 為 null → 不套 Mega Sol。 */
@@ -126,7 +178,7 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
     const uint8_t mw = mon_effective_weather(s, mon, 0);
 
     /* --- priority 0、holder speed > 0：ability（subOrder 7）→ item（subOrder 8）--- */
-    if (!ignored && abid != ABILITY_NONE) {
+    if (abid != ABILITY_NONE) {
         if (abid == ABILITY_QUICKFEET && mon->status != 0u) {
             mod = fx_chain(mod, 6144u);            /* ×1.5 */
         } else if (abid == ABILITY_UNBURDEN && (mon->volatile_flags & VOL_UNBURDEN) != 0u &&
@@ -201,14 +253,12 @@ int32_t mon_effective_speed(const BattleState* s, int side, int slot, const Stat
 /* C1c：天氣抑制（Cloud Nine/Air Lock/Mega Sol/Utility Umbrella）              */
 /* ------------------------------------------------------------------------- */
 
-/* field.suppressingWeather()：任一場上活體具 Cloud Nine(13)/Air Lock(76)，
- * 且未被 Gastro Acid 抑制（兩者皆非 cantsuppress）。 */
-int mon_weather_suppressing(const MonState* mon) {
+/* field.suppressingWeather()：任一場上活體具有效 Cloud Nine(13)/Air Lock(76)。 */
+int mon_weather_suppressing(const BattleState* s, const MonState* mon) {
     if (mon == NULL || mon->hp == 0u) return 0;
     if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) return 0;
-    if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u) return 0;
-    return mon->current_ability_id == ABILITY_CLOUDNINE ||
-           mon->current_ability_id == ABILITY_AIRLOCK;
+    const uint16_t ab = mon_effective_ability(s, mon);
+    return ab == ABILITY_CLOUDNINE || ab == ABILITY_AIRLOCK;
 }
 
 uint8_t field_effective_weather(const BattleState* s) {
@@ -217,7 +267,7 @@ uint8_t field_effective_weather(const BattleState* s) {
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0 || ti >= TEAM_SIZE) continue;
-            if (mon_weather_suppressing(&s->mons[side][ti])) return WEATHER_NONE;
+            if (mon_weather_suppressing(s, &s->mons[side][ti])) return WEATHER_NONE;
         }
     }
     return s->field.weather;
@@ -291,7 +341,7 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
         out->tera_state = TERA_STATE_NONE;
     }
     out->tera_type = mon->cfg.tera_type;
-    out->ability_id = mon->current_ability_id;
+    out->ability_id = mon_effective_ability(s, mon);
     out->item_id = mon->current_item_id;
     out->species_id = mon->current_species_id;
     out->hp = mon->hp;
@@ -317,6 +367,8 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
     if ((mon->volatile_flags & VOL_UNBURDEN) != 0u) bv |= DMON_VOL_FLAG_UNBURDEN;
     out->battle_volatile_flags = bv;
     if (mon->current_ability_id != 0u) {
+        /* C5：Gastro Acid / NG / Ability Shield / cantsuppress 已於
+         * mon_effective_ability 內處理（保留舊 Gastro 例外檢核由 helper 覆蓋）。 */
         const AbilityEntry* ab = staticdb_get_ability(db, mon->current_ability_id);
         if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u &&
             !(ab && (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS))) {
@@ -345,7 +397,7 @@ int mon_is_grounded_ctx(const BattleState* s, const MonState* mon,
 }
 
 int mon_is_grounded(const MonState* mon) {
-    return mon_is_grounded_ctx(NULL, mon, mon->current_ability_id);
+    return mon_is_grounded_ctx(NULL, mon, mon_effective_ability(NULL, mon));
 }
 
 void build_damage_input(const BattleState* s,
@@ -467,11 +519,7 @@ void build_damage_input(const BattleState* s,
         if (ai >= 0 && s->mons[attacker_side][ai].hp > 0u &&
             (s->mons[attacker_side][ai].volatile_flags & MON_PERM_FAINTED) == 0u) {
             const MonState* ally = &s->mons[attacker_side][ai];
-            uint16_t aab = ally->current_ability_id;
-            if ((ally->volatile_flags & VOL_GASTRO_ACID) != 0u) {
-                const AbilityEntry* ae = staticdb_get_ability(db, aab);
-                if (!ae || (ae->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) aab = 0u;
-            }
+            const uint16_t aab = mon_effective_ability(s, ally);
             out->field.attacker_ally_ability_id = aab;
             out->field.attacker_ally_speed =
                 (uint16_t)mon_calc_speed(s, ally, attacker_side, db);
@@ -482,11 +530,7 @@ void build_damage_input(const BattleState* s,
         if (di >= 0 && s->mons[defender_side][di].hp > 0u &&
             (s->mons[defender_side][di].volatile_flags & MON_PERM_FAINTED) == 0u) {
             const MonState* ally = &s->mons[defender_side][di];
-            uint16_t dab = ally->current_ability_id;
-            if ((ally->volatile_flags & VOL_GASTRO_ACID) != 0u) {
-                const AbilityEntry* ae = staticdb_get_ability(db, dab);
-                if (!ae || (ae->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) dab = 0u;
-            }
+            const uint16_t dab = mon_effective_ability(s, ally);
             out->field.defender_ally_ability_id = dab;
             out->field.defender_ally_speed =
                 (uint16_t)mon_calc_speed(s, ally, defender_side, db);

@@ -300,3 +300,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **Commander baseSpecies**：Transform/Imposter 改 current_species_id 但 Showdown baseSpecies 不變；用 transformed ? pre_species_id : current_species_id，兩側皆需。
 - **Update 時序 guard**：Commander onUpdate 必須在 `queue.peek().choice==='runSwitch'` 時 return；switch action tail Update 若提前配對會漏掉 cancelAction(target move)。run_update_event 需要 q 指標。
 - **target retarget 與 PRNG**：idle changes 不改 target 的 draw（queue build/tail_resort）與 runMove 改 target 的 draw 分開；精確 oracle probe 用固定 seed 對照 HP/PP/RNG words 才能抓到少 1 draw。
+
+
+## §20 C5 Neutralizing Gas / pending-faint / Trace 教訓（2026-12-23，verifier B1–B6 → 修正 PASS）
+
+- **hp==0 不等於 fainted**：Showdown `faint()` 只設 hp=0+faintQueued，`fainted` 要到 resolveFaints 逐個處理才設；NG 有效性、`getAllActive`、ng_onEnd 重啟、pending-faint 同招式後續目標的 DamagingHit 特性（Weak Armor 等）都必須用 `MON_PERM_FAINTED` 排除，不可用 hp==0 早退（B3/B4）。
+- **ability Start 對 pending-faint 不檢查 hp**：NG onEnd `singleEvent('Start', getAbility(),...)` 可對 hp=0 pending-faint active 重啟 Intimidate 等；`ability_start_event_ex` 需 `allow_fainted`。但 Showdown `setAbility` 開頭 `if (!this.hp) return false;`，Trace 在 hp=0 時會先 sample 再 fail setAbility（B3/B5）。
+- **NG onEnd speedSort 用既有 pokemon.speed 快取**：不要在 faint/onEnd 路徑重算速度；C 需把該回合 `speed_cache` threading 到 `resolve_faints`/`faint_mon`/residual（B6；rain Swift Swim 同速平局多洗 1 次 PRNG）。同時 onEnd 必須帶 `TurnQueue* q`，Commander onStart/onUpdate 才能 `cancelAction` 取消同回合已排定 Tatsugiri 行動（B1）。
+- **Trace 篩選/複製用 raw ability**：`target.getAbility().flags.notrace` 與 `target.ability !== noability` 不受 Gastro/NG 抑制影響（B2）；只有 Trace 持有者自身是否 ignored 看 effective。`abilityState.seek` 屬於能力狀態，換特性/Transform/clearVolatile 必須清除；`run_update_event` 需重試 seek 並消耗 Showdown `sample` 的 `random(n)`（含 n=1），否則 PRNG 整條偏移（B5）。
+- **能力狀態旗標清理**：NG `abilityState.ending` 以 `MON_NG_ENDING_BIT` 暫存時，任何非 NG `setAbility`/Mummy/Skill Swap/Transform/Mega 路徑都要清 `ending` 與 Trace seek（N2）；否則後續再取得 NG 會誤判。
