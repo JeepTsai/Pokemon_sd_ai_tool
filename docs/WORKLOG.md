@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜新增 plan 011 草案：rollout4 淺層搜尋推廣預註冊（inference-layer promotion；待三項決策）
+
+- **背景**：plan 010 步驟 4 主設定（`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`）已通過預註冊 4v4 gate（合併 wr .6387、CI [.6238,.6532]）且 code-reviewer 複驗 PASS；但這是推論層候選（CTS 搜尋關閉），不能直接套 protocol v3 的 OTS+CTS 模型 gate，且現有證據為同模型確定性自對弈。故新增 `.opencode/plans/011-rollout4-shallow-search-promotion.md`，事前固定推廣 gate 與補證據順序。
+- **Plan 011 重點**：G0 artifact/測試防呆；G1 confirmatory fresh seeds OTS 4v4（建議 246810/135791 各 2,048 場，合併 wr>.5 且 Wilson CI 下界>.5）；G2 tactic matrix OTS ≥20/27＋search_harm 0＋27 情境分項；G3 未見 OTS 人類 replay search-vs-pure 一致率（建議 rating≥1500、non-inferiority margin 2pp）；G4 rare/tactic 類別；G5 cross-team audit/decision audit；G6 延遲 p50/p95/max 與 health；G7 live parity（`allowed_by_slot`/`base_acts`、client search_health）與 live 解凍另待使用者同意。
+- **待使用者確認**：(1) confirmatory seeds 246810/135791 或沿用 7777/8888；(2) 人類 OTS 資料要新抓 ≥1500（建議）或先用 v5_fresh 1300+ diagnostic；(3) live 是否只在離線 gate 通過後再評估解凍。另可選人類一致率 margin（草案 2pp）。
+- **狀態**：草案，未改程式碼、未改 official `v49a_e2`、live 凍結、`shallow_search=False` 預設；三項決策確認後才生效並執行。
+- **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`（新增）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜plan 010 步驟 4 code-reviewer 複驗 PASS（B=0）；剩餘 N 級建議已記 OKF/WORKLOG；候選維持 v49a_e2、live 凍結
 
 - **複驗結果**：code-reviewer 複驗 commit `a2c247a` 的最終判定 **PASS（B 級 0）**；原 B1（tactic matrix 27 情境分項）已完整落入 `docs/DIAGNOSTICS.md` §7.61 與 WORKLOG；N2/N4/N5/N6/N7 修正經逐項確認無新 B、不改變正式評估語意（正式評估 `rollout_timeouts=0`/`fallback_timeout=0`/`rollout_total=236,816` 精確不變）；`deploy/expectimax/search_configs/rollout4_sampled.json` 與正式 temp config `config_match=True`；`.okf/lessons-process.md` 已回寫教訓。

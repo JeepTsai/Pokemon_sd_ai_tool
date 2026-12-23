@@ -1,0 +1,117 @@
+# 011 — rollout4 淺層搜尋推廣預註冊（inference-layer promotion）
+
+> 日期：2026-12-24
+> 狀態：**草案，待使用者確認三個決策後生效**（fresh seeds、人類 OTS 資料來源、live 解凍時機）。本文件只定義推廣 gate 與執行順序；在 gate 通過前 official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
+> 前一份計畫：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（步驟 1–4 已完成；步驟 4 主設定通過預註冊 gate，code-reviewer 複驗 PASS）。
+> 權威：行為以 `sim/`、`deploy/expectimax/shallow_search.py` 與 `.okf/oracle-notes.md` 為準；結果記入 `docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+
+## 0. 背景與為何需要獨立的推廣 gate
+
+- plan 010 步驟 4 已量測：`v49a_e2.onnx` + `rollout4_sampled.json`（payoff=rollout、rollout_count=4、opp_first_action=sampled、prior_weight=0.15、time_limit_ms=1500、SearchConfig 其餘預設）對同一個 `v49a_e2` 純 BC，在 OTS 4v4（seeds 4242/9001 各 2,048 場、合計 4,096 場）得到 **2,616-1,480-0、wr .6387、95% CI [.6238,.6532]**；tactic matrix OTS 20/27、`search_harm=0`、switch rate 0.542%、延遲診斷 p95 495ms、fallback/timeout 全 0（`docs/DIAGNOSTICS.md` §7.61）。
+- 這是**推論層候選**，不是新的 ONNX 模型：CTS 下搜尋關閉，兩側都是同一個純 BC；protocol v3 的標準模型 gate（OTS+CTS 2×1,024 vs official）不能直接套用，否則 CTS 會被無資訊量的 0.5 稀釋。
+- 同時，step 4 的證據仍是**同模型確定性自對弈**：1-ply best-response 對「精確 greedy baseline」的增益可能高於對人類或異質對手；推廣前必須補 AGENTS 要求的泛化證據（fresh human replay、rare/tactic、decision audit、client health），不能只憑 self-play 升版或解凍 live。
+
+## 1. 目的與範圍
+
+**目的**：事前固定「`v49a_e2` + rollout4 淺層搜尋」是否可成為 official 推論堆疊的判定準則，並補齊推廣所需的可重現證據與 live parity。
+
+**候選定義（凍結）**：
+- ONNX：`%LOCALAPPDATA%\Temp\opencode\kaggle_export\output_v49\v49a_e2.onnx`（sha256 `6e64b191d1b17d237a084c85e877f13fb1ceebcbb761bdf3ec57bcd2908a3a71`）。
+- 搜尋設定：`deploy/expectimax/search_configs/rollout4_sampled.json`（與 step 4 正式評估使用的 temp config 內容相等；`config_match=True`）。
+- 程式碼：`deploy/expectimax/shallow_search.py`＋`test_shallow_search.py` 13 tests OK；code-reviewer 複驗 PASS（B=0）。
+- 行為：只在 OTS 啟用；CTS、非 greedy、`allowed_team_indices` 衝突或逾時時回退純 policy並記 health。
+
+**非目標**：不重新訓練、不改 `sim/`、不改 gate 門檻、不凍結新的 holdout、不在本計畫內直接解凍 live（live 另需第 6 節的離線 gate 通過與使用者同意）。
+
+## 2. 待使用者確認的三個決策（生效前必須回填）
+
+1. **Confirmatory seeds**：建議使用從未用於本候選的 `246810`、`135791`（各 2,048 場 OTS；合計 4,096 場）。若要沿用 7777/8888，需註明它們曾用於 v53/v56 的其他候選，但未用於本搜尋候選。
+2. **人類 OTS 泛化資料**：建議新抓未見過的 OTS 公開 replay（rating ≥1500，目標 ≥50 場／≥500 個 model-decision states），凍結 manifest 後才跑 search-vs-pure 人類一致率；若使用者接受，可先用現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）作 diagnostic，但不得宣稱滿足 AGENTS 的 ≥1500 fresh human replay 指標。
+3. **Live 時機**：建議本計畫只做到「離線 promotion gate 通過＋live parity/health 準備完成」，是否解凍 live 做 Top-500 分數線驗證另由使用者決定；未經同意不改 `play.py` 預設、不送 ranked games。
+
+（可選第四個決策：人類一致率 non-inferiority margin，草案 2.0pp；見 §4 G3。）
+
+## 3. 推廣 gate（事前固定；任一未過即不升版）
+
+### G0. Artifact 與回歸防呆
+- `python deploy/expectimax/test_shallow_search.py` → 13 tests OK；`test_diag_candidate_recall.py` 2 OK；`test_eval_cross_team.py` 7 OK；`test_mech.py` 8 OK；`py_compile` OK。
+- 確認 ONNX sha256 與 §1 相同；`deploy/expectimax/search_configs/rollout4_sampled.json` 可載入且欄位與 step 4 正式評估一致。
+- 記錄 git commit、Python 版本、`sim` 指紋（rollout 指紋 `0x6A1B5E42`、`sizeof(BattleState)=1632` 不變；本計畫不動 `sim/`）。
+
+### G1. Confirmatory 4v4 OTS（主要指標）
+- 設定：同一 `v49a_e2.onnx`（candidate=search vs baseline=純 BC）、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 16 --modes ots --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json`。
+- seeds：`246810`、`135791` 各 2,048 場（合計 4,096 場 OTS）；不可用 4242/9001（已用於 step 3/4）或任何調參 seed。
+- 通過條件：合併 paired 勝率 **> .50 且 Wilson 95% CI 下界 > .50**；各 seed 分開報告（不取代主要指標）；per-team/per-archetype 分項必報。
+- 若合併通過但任一 seed < .48，列為警告並在報告中說明，不自動否決（除非使用者要求更嚴格）。
+
+### G2. Tactic matrix 與候選召回
+- `python data/scripts/tactic_matrix.py --onnx <v49a_e2.onnx> --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json --json <out>`：OTS **≥20/27**，且 27 情境分項（含 category、失敗清單）寫入 `docs/DIAGNOSTICS.md`。
+- `python deploy/expectimax/diag_candidate_recall.py --onnx <v49a_e2.onnx> --search-config deploy/expectimax/search_configs/rollout4_sampled.json --json <out>`：`search_harm=0`（無「純 policy pass 但搜尋選別的動作 fail」）；pure/any/search chosen 分項必報。
+- CTS：搜尋關閉，報告純 BC 的 16/27 作對照，不列為 search gate。
+
+### G3. 人類 OTS replay 泛化（AGENTS `fresh_human_replay_acc`）
+- 工具：擴充 `data/scripts/audit_replays.py`（或新增 `audit_search_human.py`）以 `replay_to_sim`/mirror 重建每個決策的 C 狀態，對同一狀態跑：
+  - pure BC：`policy.choose_actions(..., _skip_search=True)`；
+  - search：`ShallowSearcher(policy, rollout4_sampled).choose_actions(...)`；
+  - 比較兩者與人類實際 choice 的 action class、target、switch/protect 類別。
+- 資料：未見過 OTS replay（rating ≥1500 優先；若不足，依 §2 決策使用 v5_fresh 並標註 diagnostic）。replay_ids 必須與所有訓練/holdout npz 交集為 0，manifest 版本控制。
+- 通過條件（草案，待確認 margin）：search 的 action top1 與 target 決策一致率相對 pure BC **不低于 -2.0pp**（non-inferiority），且 switch/protect/ally-target 各類別無崩塌（任一類別相對下降 >5pp 需列出並解釋）；同時回報 overall/OTS/rating bucket 與 `fresh_human_replay_acc`。
+- 若人類樣本不足 ≥1500，不得以本項宣稱通過；只能作 diagnostic，並在升版決議中明列限制。
+
+### G4. Rare tactic / 戰術類別
+- 以 `diag_candidate_recall.py` 的 `search_chosen_pass` 與 tactic matrix 27 情境作為 state-based rare/tactic 指標；`rare_tactic_eval.py` 的 raw BC 指標因 ONNX 未變可直接沿用並註明「非 search 決策」。
+- 通過條件：ally_trigger/ally_sacrifice/protect_switch 等類別不低於 pure BC（20/27、search_harm 0 已滿足）；若未來新增 state-based rare 工具，需補 `rare_tactic_recall` 數字與失敗 case。
+
+### G5. Cross-team / decision audit
+- G1 的 confirmatory 4,096 場即 cross-team 評估；另保留 step 4 的 4,096 場作為先前證據（不重複計入 primary）。
+- `eval_cross_team.py` audit：`step_fail=0`、`step_retry=0`；`friendly_fire_dmg`、`ally_target`、`switch`、`protect`、`guard`、`fake_out` 分項必報；switch rate ≤1.5×人類（≤15.78%）。
+- `decision_audit_categories`：以 `audit_replays.py`（live/replay）或 G3 工具輸出 action_diff/target_suboptimal/friendly_fire 等分類；search 相對 pure 的差異需列代表 case。
+
+### G6. 延遲與 health
+- 量測集：200 個 seed 31337 診斷狀態＋27 個 tactic 情境；正式 SearchConfig `rollout4_sampled.json`。
+- 通過條件：p50/p95/max 均在 1–2 秒內（建議 p95 <1.5s、max <2s）；`fallback_unsupported=0`、`fallback_error=0`、`rollout_timeouts=0`；`rollout_unfinished` rate ≤0.1%；eval `step_fail/retry=0`。
+- 正式 4v4 的 `search_health` 只有 total_ms/calls，需在報告中註明 p50/p95/max 的量測集，不可把 avg 當分布。
+
+### G7. Live readiness（離線 gate 通過後才做）
+- `deploy/showdown/agent.py` 需支援 request 合法性：`ShallowSearcher.generate_candidates`/`choose_actions` 加上 `allowed_by_slot`、`allowed_team_indices`、`base_acts` 參數；live 先算 plain acts，再以搜尋 rerank，候選不得超出 Showdown request 合法 class/target。
+- `play.py` 新增 `--shallow-search-config`（預設 off）；client 記錄 `search_health`（calls/searched/fallback_unsupported/error/timeout、rollout_total/unfinished/timeouts）到 live JSONL；`client_health` 正式 live 必須 fallback_unsupported/error/timeout=0（timeout 若發生需列原因）。
+- Parity tests：`test_showdown_client.py` 新增「live path 呼叫 search、request 過濾生效、search fallback 回 plain、CTS 不啟用」；`test_shallow_search.py` 補 `allowed_by_slot` 與 `base_acts` 測試。
+- Live 解凍與 Top-500 分數線驗證依 `docs/DIAGNOSTICS.md` §7.23/§7.25 規則，需使用者另行同意；本計畫不自動送 ranked games。
+
+## 4. 執行順序與指令
+
+1. **G0**：跑測試、確認 artifact sha256、記錄 commit。
+2. **G1**：兩個 confirmatory seeds 平行執行（各約 1 小時）：
+   ```
+   python deploy/eval/eval_cross_team.py --onnx <v49a_e2.onnx> --baseline <v49a_e2.onnx> --bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 16 --seed 246810 --modes ots --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json --out <tmp>/A_246810.json
+   python deploy/eval/eval_cross_team.py --onnx <v49a_e2.onnx> --baseline <v49a_e2.onnx> --bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 16 --seed 135791 --modes ots --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json --out <tmp>/B_135791.json
+   python deploy/eval/summarize_cross_team.py <tmp>/A_246810.json <tmp>/B_135791.json
+   ```
+3. **G2/G4**：tactic matrix、diag_candidate_recall；把 27 情境分項寫入 DIAGNOSTICS。
+4. **G3**：建立/凍結人類 OTS holdout（若需要新抓資料，先跑 `crawl_replays.py`/`extract_replays_by_ids.py`/`build_bc_dataset.py`，manifest 與 replay_id 交集稽核），再跑 search-vs-pure 人類一致率。
+5. **G5/G6**：整理 confirmatory audit、延遲分布、health；若 G1–G6 全過，撰寫升版候選報告並交 code-reviewer（推廣審查）。
+6. **G7**：live parity 實作與測試；是否解凍 live 由使用者決定。
+
+## 5. 通過、回滾與紀錄
+
+- **通過**：G1–G6 全過（G3 若資料不足則只能「有條件通過」，需使用者明確接受限制）→ 成為 official 推論堆疊候選；先交 code-reviewer，再由使用者決定是否將 `rollout4_sampled.json` 指定為正式部署設定。程式庫預設 `shallow_search=False` 建議維持，改由部署/eval 明確傳入 config，避免破壞舊 baseline 再現性。
+- **未通過**：維持 official `v49a_e2`、live 凍結、`shallow_search=False`；記錄失敗項目與原因，回到 plan 010 §8 分歧點（自打對弈訓練／live 回饋／檢討與組隊工具）或 Stage 2/3 研究。
+- **不可事後改 gate**：seeds、margin、資料集、thresholds 於執行前寫入本文件與 WORKLOG；執行後只能往前修訂並保留原紀錄。
+
+## 6. 風險與緩解
+
+| 風險 | 嚴重度 | 緩解 | 回滾 |
+|---|---|---|---|
+| 同模型 self-play 高估增益 | 高 | G3 人類 replay＋多隊/archetype＋live 前 parity；報告限制 | 不升版、不解凍 live |
+| confirmatory seeds 偶然失敗 | 中 | 兩個 fresh seeds、合併 CI、各 seed 分報 | 不升版 |
+| 人類 OTS ≥1500 樣本不足 | 高 | 新抓並凍結 manifest；不足時只作 diagnostic | 不得宣稱通過 G3 |
+| live request 合法性/parity bug | 高 | G7 allowed_by_slot/base_acts 測試、client health | 停用 live search、回純 BC |
+| 延遲/timeout 在 live 發生 | 中 | 量 tactic/診斷狀態 p95/max、time_limit fallback、health 必報 | 降低 rollout_count（需新預註冊）或停用 |
+| search 傷害特定戰術 | 中 | tactic matrix 27 分項、search_harm、rare 類別 | 不升版 |
+
+## 7. 完成定義
+
+- G0–G6 的數據與指令寫入 `docs/DIAGNOSTICS.md` 新節與 WORKLOG；G3 資料 manifest/sha256 與 replay_id 交集稽核有紀錄。
+- 27 情境 tactic 分項、per-team/per-archetype、audit 分類、延遲分布、health 全部必報。
+- code-reviewer 推廣審查 PASS；official/live 的最終變更由使用者決定，不自動升版。
+- 若未通過，失敗原因與下一步選項寫入 WORKLOG，plan 010/011 狀態行更新。
