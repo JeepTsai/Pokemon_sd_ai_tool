@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v66a 單軸預註冊：class-balanced protect/status/switch action loss
+
+- **依據**：v65 prior-filled clean CTS（value 全過、target 6/8 pass、action 全 pass）仍有 switch recall .121-.170、protect .154-.247 不足；v64 Protect 預測 8.85% vs actual 14.15%。
+- **程式修改**：`training/bc/train_bc.py` 新增 `_action_class_kind_table`（moves.csv/ids move ID 動態判定 protect/status/switch）與 TrainConfig/CLI `--protect-weight`/`--status-weight`；action CE 對 protect/status/switch 標籤乘權重（opt-in，不改合法遮罩/模型輸出/target/aux/gate，default 1.0）。py_compile OK；待 code-reviewer PASS。
+- **實驗**：v66 唯一軸 = 同 v65 data/recipe/8ep/lr4e-5/warmup150/KL.10 + `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`；Kaggle `pokemon-vgc-v66-bc`（v65-data、v60-code）、export `v66a_e0..7.onnx` scripts 已備；gate 完全沿用 §7.36/§7.41（clean CTS hi + 既有 guardrails + 4v4 primary；fail reject、不 live）。official 維持 v49a_e2。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v65a prior-filled clean CTS 結果：clean gate 未全過，reject（維持 v49a_e2）
 
 - **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v65-bc` COMPLETE（steps 5,984、val action .415、val_cts .415、val sw_rec .116/.389、best 3.3793）；8 epoch ONNX e0..e7 sha `5f9396fc…`/`ad8c8287…`/`28803932…`/`73d31a5f…`/`b44f9a7d…`/`90cbd9be…`/`d30a28cb…`/`fbecf152…`。

@@ -188,6 +188,40 @@ def _find_asset(base_dir: str, name: str, fallback_rel: str) -> str:
         f"move_features 需要 {name}（找過 {cand} 與 {cand2}）")
 
 
+_MOVE_CLASS_TABLE_CACHE = None
+
+
+def _action_class_kind_table(base_dir: str = "."):
+    """Move-id -> 0 other / 1 protect-family / 2 status / 3 damaging."""
+    global _MOVE_CLASS_TABLE_CACHE
+    if _MOVE_CLASS_TABLE_CACHE is not None:
+        return _MOVE_CLASS_TABLE_CACHE
+    moves_path = _find_asset(base_dir, "moves.csv", "data/static/moves.csv")
+    table = torch.zeros((1280,), dtype=torch.long)
+    protect_names = {
+        "protect", "detect", "spikyshield", "banefulbunker", "kingsshield",
+        "obstruct", "silktrap", "burningbulwark",
+    }
+    with io.open(moves_path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp):
+            try:
+                mid = int(row.get("move_id", ""))
+            except ValueError:
+                continue
+            if not (0 <= mid < 1280):
+                continue
+            nm = (row.get("name") or "").lower().replace(" ", "").replace("-", "")
+            cat = (row.get("category") or "").strip().lower()
+            if nm in protect_names:
+                table[mid] = 1
+            elif cat == "status":
+                table[mid] = 2
+            else:
+                table[mid] = 3
+    _MOVE_CLASS_TABLE_CACHE = table
+    return table
+
+
 def _load_move_feature_tables(base_dir: str):
     """載入靜態 move 特徵與屬性相剋表（供 pointer head 使用）。"""
     moves_path = _find_asset(base_dir, "moves.csv", "data/static/moves.csv")
@@ -658,6 +692,8 @@ class TrainConfig:
     tera_weight: float = 0.2
     value_weight: float = 0.5
     switch_weight: float = 1.0
+    protect_weight: float = 1.0
+    status_weight: float = 1.0
     # factorized_head 輔助損失權重（move/switch 族內 CE＋switch gate BCE）
     move_aux_weight: float = 0.5
     switch_aux_weight: float = 0.5
@@ -1894,11 +1930,37 @@ def compute_loss_and_stats(
     per_slot = (1.0 - eps) * nll + eps * smooth
     per_slot = torch.where(slot_valid, per_slot, torch.zeros_like(per_slot))
     per_slot_w = per_slot * sw_slot
-    # switch 類別在資料中僅 ~12% 且預測率過低；可選 switch_weight 加權
+    # opt-in class-balance weighting: switch / protect / status labels.
     sw_w = float(tcfg.switch_weight)
-    if sw_w != 1.0:
-        w_slot = torch.where(is_switch, torch.full_like(
-            per_slot, sw_w), torch.ones_like(per_slot))
+    pr_w = float(getattr(tcfg, "protect_weight", 1.0))
+    st_w = float(getattr(tcfg, "status_weight", 1.0))
+    if sw_w != 1.0 or pr_w != 1.0 or st_w != 1.0:
+        mon_ids = batch["ids"].long().view(b_, NUM_MONS, OBS_MON_IDS)
+        label_kind = torch.zeros((b_, 2), dtype=torch.long,
+                                 device=per_slot.device)
+        tbl = _action_class_kind_table().to(per_slot.device)
+        ms = move_slot.clamp(0, NUM_MOVE_SLOTS - 1)
+        for m in range(TEAM_SIZE):
+            tok = mon_ids[:, m, :]
+            pos = tok[:, 12]
+            sp = tok[:, 0]
+            for ss in (0, 1):
+                sel = (pos == ss) & (sp > 0)
+                if not bool(sel.any()):
+                    continue
+                mids = tok.gather(1, (5 + ms[:, ss]).unsqueeze(1)).squeeze(1)
+                kk = tbl[mids.clamp(0, 1279)]
+                label_kind[:, ss] = torch.where(sel, kk, label_kind[:, ss])
+        w_slot = torch.ones_like(per_slot)
+        if sw_w != 1.0:
+            w_slot = torch.where(is_switch, torch.full_like(w_slot, sw_w),
+                                 w_slot)
+        if pr_w != 1.0:
+            w_slot = torch.where((label_kind == 1) & is_move,
+                                 torch.full_like(w_slot, pr_w), w_slot)
+        if st_w != 1.0:
+            w_slot = torch.where((label_kind == 2) & is_move,
+                                 torch.full_like(w_slot, st_w), w_slot)
         num = (per_slot_w * w_slot).sum()
         den = (slot_valid.float() * sw_slot * w_slot).sum().clamp(min=1e-8)
         action_loss = num / den
@@ -2725,6 +2787,7 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--label-smoothing 必須在 [0, 1)")
     for _name in ("weight_decay", "target_weight", "mega_weight",
                   "tera_weight", "value_weight", "switch_weight",
+                  "protect_weight", "status_weight",
                   "move_aux_weight", "switch_aux_weight", "gate_weight",
                   "aux_move_weight", "aux_neg_weight", "mega_action_weight",
                   "kl_coef"):
@@ -2732,6 +2795,10 @@ def train(args: argparse.Namespace) -> int:
             raise ValueError(f"--{_name.replace('_', '-')} 必須 >= 0")
     if args.switch_weight <= 0:
         raise ValueError("--switch-weight 必須 > 0")
+    if args.protect_weight <= 0:
+        raise ValueError("--protect-weight 必須 > 0")
+    if args.status_weight <= 0:
+        raise ValueError("--status-weight 必須 > 0")
     if args.target_ally_weight <= 0:
         raise ValueError("--target-ally-weight 必須 > 0")
     if args.target_mech_weight <= 0:
@@ -2857,6 +2924,8 @@ def train(args: argparse.Namespace) -> int:
         tera_weight=args.tera_weight,
         value_weight=args.value_weight,
         switch_weight=args.switch_weight,
+        protect_weight=args.protect_weight,
+        status_weight=args.status_weight,
         move_aux_weight=args.move_aux_weight,
         switch_aux_weight=args.switch_aux_weight,
         gate_weight=args.gate_weight,
@@ -3010,6 +3079,8 @@ def train(args: argparse.Namespace) -> int:
         "pointer_head": bool(args.pointer_head),
         "switch_mlp": bool(args.switch_mlp),
         "switch_weight": float(args.switch_weight),
+        "protect_weight": float(args.protect_weight),
+        "status_weight": float(args.status_weight),
         "move_features": bool(args.move_features),
         "damage_features": bool(args.damage_features),
         "prior_features": bool(args.prior_features),
@@ -3313,6 +3384,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                          "ally token；預設關）")
     ap.add_argument("--switch-weight", type=float, default=1.0,
                     help="action loss 中 switch 樣本權重（緩解 switch 預測率過低）")
+    ap.add_argument("--protect-weight", type=float, default=1.0,
+                    help="action loss 中 Protect 家族標籤權重（class balance）")
+    ap.add_argument("--status-weight", type=float, default=1.0,
+                    help="action loss 中非 Protect status 招式標籤權重")
     ap.add_argument("--move-features", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="pointer head 加入靜態 move 特徵（type/power/priority/"
