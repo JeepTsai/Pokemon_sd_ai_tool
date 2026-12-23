@@ -122,3 +122,12 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - 注意語意：PRNG draw parity 只在控制流不變時成立（若強制 roll 改變 KO/樹果/Sturdy 分支，後續事件抽數自然不同）。
 - 測試：`test_api` §7b（PASS=153 總計；含 preview min/max、spread nibble 順序、count=0 parity、count>16 保狀態、count=16 殘留 nibble 清除、natural vs forced RNG raw parity）；`test_bindings.py` 28 PASS（wrapper forced 0/15、invalid roll 16）；`sanitize-trap` 全 PASS；bench 1T 11.3k / 4T 33.6k / 8T 57.5k games/s（無顯著退化）。
 - 未做：無人呼叫端（`deploy/expectimax/shallow_search.py` 尚未切到精確列舉，仍為 RNG branches fallback）；C1+ 機制見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`。
+
+
+## §9 C1a Steam Engine / Weather Ball / Terrain Pulse（2026-12-23，c-sim-verifier PASS）
+
+- `turn.c run_damaging_hit_handlers` default ability 新增 `ABILITY_STEAMENGINE`（abilities.ts:4568）：Fire/Water 命中 → Spe +6（`mon_change_boost(..., idx4, 6)`；受既有 Gastro Acid/Mold Breaker target guard 管）。
+- `effective_move_type(const BattleState*, const MonState*, const MoveEntry*)`：Weather Ball（moves.ts:20699；sunny/harsh→Fire、rain/heavy→Water、sand→Rock、snow→Ice）與 Terrain Pulse（moves.ts:19272；terrain!=NONE 且有效 grounded→Electric/Grassy/Psychic/Misty）typed；5 個 turn.c 呼叫點傳 state；Liquid Voice 保留。`statcalc.c build_damage_input` 同步設 `type_override` 與 `base_power_override=100`（天氣/地形存在時；無則 Normal 50）。
+- C1a N1/N2 修正：`statcalc.c mon_is_grounded_ab` 加 `ABILITY_EELEVATE`；`turn.c mon_grounded` 對 Gastro Acid 抑制 Levitate/Eelevate 做 grounded consistent；Ground TryHit Levitate 免疫含 Eelevate。
+- 未建模（列 C1b）：`effectiveWeather` 天氣抑制（Cloud Nine/13、Mega Sol/314、Utility Umbrella/410）；Gravity/Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid 全量 grounding 缺口（`field.gravity_turns`/`VOL_SMACK_DOWN`/`VOL_ROOST` 已有欄位未消費）；onFoeTryMove target-all 例外。
+- 測試：`test_api` §7c 8 checks（Weather Ball 四天氣 type map + BP×2 + rain Weather Ball→Steam Engine、Ice Beam 不觸發、Terrain Pulse grounded/flying/none、Gastro Acid Levitate grounded、Eelevate not grounded）；total PASS=161；`test_bindings` 28 PASS、trap PASS、bench ~11.1k/34.2k/56.3k g/s（無顯著退化）、rollout 指紋不變。

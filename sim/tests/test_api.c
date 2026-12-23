@@ -17,6 +17,9 @@
  *   7b. C0 sim_step_forced_rolls：forced roll 0/15 對 preview min/max、
  *       spread nibble 順序、count=0 parity、count>16 保狀態、override 清除、
  *       forced 與 natural 的 PRNG 消耗 parity。
+ *   7c. C1a Steam Engine（Water/Fire +6 Spe）、Weather Ball（四天氣動態
+ *       type/BP×2）、Terrain Pulse（接地者地形 type/BP×2、飛行者不變）、
+ *       Gastro Acid 抑制 Levitate 接地、Eelevate 不接地（共 8 checks）。
  *
  * 用法：test_api [static_dir]（預設 ../data/static——載入 staticdb.bin 與
  * ruleset_reg_md.bin）。
@@ -1857,6 +1860,130 @@ int main(int argc, char** argv) {
         check(rca == 0 && rcb == 0 &&
                   memcmp(&fpa, &fpb, sizeof(fpa)) == 0,
               "forced override cleared after call (rc %d/%d)", rca, rcb);
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("7c. C1a Steam Engine / Weather Ball / Terrain Pulse");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_wb[TEAM_SIZE], tb_wb[TEAM_SIZE];
+        memcpy(ta_wb, API_TEAM_A, sizeof(ta_wb));
+        memcpy(tb_wb, API_TEAM_B, sizeof(tb_wb));
+        ta_wb[0] = (MonConfig)API_MON(445u, 24u, MOVE_WEATHERBALL, 0u, 0u, 0u);
+        BattleState wb;
+        rc = sim_reset(ta_wb, tb_wb, API_LEADS, 0x6A701u, &wb);
+        check(rc == SIM_OK, "Weather Ball reset == 0, got %d", rc);
+        DamagePreview wb_none, wb_sun, wb_rain, wb_sand, wb_ice;
+        rc = sim_damage_preview(&wb, 0, 0, 0, 1, 0, &wb_none);
+        wb.field.weather = WEATHER_SUNNY;
+        rc = sim_damage_preview(&wb, 0, 0, 0, 1, 0, &wb_sun);
+        wb.field.weather = WEATHER_RAIN;
+        rc = sim_damage_preview(&wb, 0, 0, 0, 1, 0, &wb_rain);
+        wb.field.weather = WEATHER_SANDSTORM;
+        rc = sim_damage_preview(&wb, 0, 0, 0, 1, 0, &wb_sand);
+        wb.field.weather = WEATHER_SNOW;
+        rc = sim_damage_preview(&wb, 0, 0, 0, 1, 0, &wb_ice);
+        check(rc == SIM_OK && wb_none.dmg_mean == 0u &&
+                  wb_sun.dmg_mean > wb_rain.dmg_mean &&
+                  wb_rain.dmg_mean > wb_sand.dmg_mean &&
+                  wb_sand.dmg_mean > 0u && wb_ice.dmg_mean > 0u,
+              "Weather Ball type map (none %u, sun %u, rain %u, sand %u, ice %u)",
+              (unsigned)wb_none.dmg_mean, (unsigned)wb_sun.dmg_mean,
+              (unsigned)wb_rain.dmg_mean, (unsigned)wb_sand.dmg_mean,
+              (unsigned)wb_ice.dmg_mean);
+
+        /* Base power doubles under weather (Snorlax neutral: Normal50 vs Rock100;
+         * use sand to avoid rain/sun 1.5x matching-type damage modifier). */
+        MonConfig tb_sn[TEAM_SIZE];
+        memcpy(tb_sn, API_TEAM_B, sizeof(tb_sn));
+        tb_sn[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        BattleState wbs;
+        rc = sim_reset(ta_wb, tb_sn, API_LEADS, 0x6A702u, &wbs);
+        DamagePreview sn_none, sn_sand;
+        rc = sim_damage_preview(&wbs, 0, 0, 0, 1, 0, &sn_none);
+        wbs.field.weather = WEATHER_SANDSTORM;
+        rc = sim_damage_preview(&wbs, 0, 0, 0, 1, 0, &sn_sand);
+        check(rc == SIM_OK && sn_none.dmg_mean > 0u &&
+                  sn_sand.dmg_mean * 10u >= sn_none.dmg_mean * 19u &&
+                  sn_sand.dmg_mean * 10u <= sn_none.dmg_mean * 21u,
+              "Weather Ball BP double (none %u -> sand %u)",
+              (unsigned)sn_none.dmg_mean, (unsigned)sn_sand.dmg_mean);
+
+        /* Rain Weather Ball (Water) triggers Steam Engine Spe+6 in turn.c. */
+        BattleState wbt;
+        rc = sim_reset(ta_wb, tb_wb, API_LEADS, 0x6A703u, &wbt);
+        wbt.mons[1][0].current_ability_id = ABILITY_STEAMENGINE;
+        wbt.field.weather = WEATHER_RAIN;
+        wbt.field.weather_turns = 5u;
+        JointChoice cw;
+        memset(&cw, 0, sizeof(cw));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cw.act[s2][k2].target_side = 0xFFu;
+        cw.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cw.act[0][0].move_slot = 0u;
+        cw.act[0][0].target_side = 1u;
+        cw.act[0][0].target_slot = 0u;
+        rc = sim_step(&wbt, &cw, NULL);
+        check(rc == 0 && wbt.mons[1][0].boosts[4] == 6,
+              "Rain Weather Ball -> Steam Engine Spe+6 (rc=%d spe=%d)",
+              rc, (int)wbt.mons[1][0].boosts[4]);
+
+        /* Non-Fire/Water Ice Beam does not trigger Steam Engine. */
+        BattleState sei;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 0x6A704u, &sei);
+        sei.mons[1][0].current_ability_id = ABILITY_STEAMENGINE;
+        memset(&cw, 0, sizeof(cw));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cw.act[s2][k2].target_side = 0xFFu;
+        cw.act[0][1].kind = (uint8_t)JOINT_MOVE;
+        cw.act[0][1].move_slot = 1u;   /* Dragonite Ice Beam */
+        cw.act[0][1].target_side = 1u;
+        cw.act[0][1].target_slot = 0u;
+        rc = sim_step(&sei, &cw, NULL);
+        check(rc == 0 && sei.mons[1][0].boosts[4] == 0,
+              "Ice Beam does not trigger Steam Engine (rc=%d spe=%d)",
+              rc, (int)sei.mons[1][0].boosts[4]);
+
+        /* Terrain Pulse: grounded Garchomp gets Psychic type+BP; Flying Dragonite stays Normal. */
+        MonConfig ta_tp[TEAM_SIZE], tb_tp[TEAM_SIZE];
+        memcpy(ta_tp, API_TEAM_A, sizeof(ta_tp));
+        memcpy(tb_tp, API_TEAM_B, sizeof(tb_tp));
+        ta_tp[0] = (MonConfig)API_MON(445u, 24u, MOVE_TERRAINPULSE, 0u, 0u, 0u);
+        ta_tp[1] = (MonConfig)API_MON(149u, 39u, MOVE_TERRAINPULSE, 0u, 0u, 0u);
+        BattleState tp;
+        rc = sim_reset(ta_tp, tb_tp, API_LEADS, 0x6A705u, &tp);
+        DamagePreview tp_none, tp_psy0, tp_psy1;
+        rc = sim_damage_preview(&tp, 0, 0, 0, 1, 0, &tp_none);
+        tp.field.terrain = TERRAIN_PSYCHIC;
+        tp.field.terrain_turns = 5u;
+        rc = sim_damage_preview(&tp, 0, 0, 0, 1, 0, &tp_psy0);
+        rc = sim_damage_preview(&tp, 0, 1, 0, 1, 0, &tp_psy1);
+        check(rc == SIM_OK && tp_none.dmg_mean == 0u &&
+                  tp_psy0.dmg_mean > 0u && tp_psy1.dmg_mean == 0u,
+              "Terrain Pulse grounded=%u flying=%u none=%u (rc=%d)",
+              (unsigned)tp_psy0.dmg_mean, (unsigned)tp_psy1.dmg_mean,
+              (unsigned)tp_none.dmg_mean, rc);
+
+        /* N1/N2 regression: Gastro Acid suppresses Levitate grounding, and
+         * Eelevate is a non-grounded ability like Levitate. */
+        BattleState tpg;
+        rc = sim_reset(ta_tp, tb_tp, API_LEADS, 0x6A706u, &tpg);
+        tpg.mons[0][0].current_ability_id = ABILITY_LEVITATE;
+        tpg.mons[0][0].volatile_flags |= VOL_GASTRO_ACID;
+        tpg.field.terrain = TERRAIN_PSYCHIC;
+        tpg.field.terrain_turns = 5u;
+        DamagePreview tp_gastro;
+        rc = sim_damage_preview(&tpg, 0, 0, 0, 1, 0, &tp_gastro);
+        check(rc == SIM_OK && tp_gastro.dmg_mean > 0u,
+              "Gastro Acid suppresses Levitate grounding (mean=%u)",
+              (unsigned)tp_gastro.dmg_mean);
+        tpg.mons[0][0].current_ability_id = ABILITY_EELEVATE;
+        tpg.mons[0][0].volatile_flags &= ~VOL_GASTRO_ACID;
+        rc = sim_damage_preview(&tpg, 0, 0, 0, 1, 0, &tp_gastro);
+        check(rc == SIM_OK && tp_gastro.dmg_mean == 0u,
+              "Eelevate not grounded (mean=%u)", (unsigned)tp_gastro.dmg_mean);
     }
 
     /* ------------------------------------------------------------------ */

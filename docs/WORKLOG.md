@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C1a：Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP 實作＋c-sim-verifier PASS
+
+- **範圍**：plan 009 Tier C1a；不動 encode/bindings ABI layout、不改 gate/live；official `v49a_e2`、live 凍結。
+- **C 變更**：
+  - `sim/src/turn.c`：`run_damaging_hit_handlers` default ability 新增 `case ABILITY_STEAMENGINE`（vendor abilities.ts:4568）：Fire/Water 命中 → `mon_change_boost(..., Spe idx4, +6)`；`effective_move_type` 改為 `(const BattleState*, const MonState*, const MoveEntry*)`，新增 Weather Ball（sun/harsh→Fire、rain/heavy→Water、sand→Rock、snow→Ice）與 Terrain Pulse（terrain≠NONE 且 `mon_grounded(attacker)` → 四種地形對應 type；否則 Normal），Liquid Voice 保留；5 個呼叫點改傳 `s`。
+  - `sim/src/statcalc.c build_damage_input`：Weather Ball 依 `s->field.weather` 設 `type_override` 與 `base_power_override=100`（無天氣維持 Normal 50）；Terrain Pulse 在 terrain≠NONE 且 grounded（以 `out->attacker.ability_id` 判）設對應 `type_override` + `base_power_override=100`（否則 Normal 50）。
+  - `sim/tests/test_api.c` §7c 6 checks：Weather Ball type map（none 0/sun 105/rain 52/sand 17/ice 17）、BP double（none 15→sand 30，避開 rain/sun 1.5× 天氣加成）、rain Weather Ball→Steam Engine Spe+6、Ice Beam 不觸發 Steam Engine、Terrain Pulse grounded 22 / flying 0 / none 0；檔頭覆蓋清單更新。`test_api` **PASS=159 FAIL=0**；damage 409/13056、turn 12558、multiturn 19678、staticdb 189、encode 63 不變。
+- **驗證（c-sim-verifier 第一輪 PASS B=0、N1–N5；N1/N2 已修正後 delta 複驗）**：
+  - `mingw32-make -B test` 0 warnings/errors；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **161**（§7c 8 checks）、encode 63 全 PASS；`sanitize-trap` 全 PASS（Windows 無 ASAN runtime）。
+  - `test-bindings` **28 PASS**；rollout 256 場聚合指紋 **`0x6A1B5E42`**、`sizeof(BattleState)=1632` 不變；bench（20000×300）：1T **11,062**、4T **34,188**、8T **56,338** games/s（agg_fnv `c192ac2`，門檻 3,000；與前版 11.3k/33.6k/57.5k 噪音內）。
+  - 獨立 oracle probes：Weather Ball vs Gholdengo none 0(immune)/sun 105/rain 52/sand 17/ice 17，harsh_sun 105/heavy_rain 52/strong_winds 0；vs Snorlax(拔 Thick Fat) none15/sun45/rain45/sand30/ice30（BP×2＋晴雨1.5×正確）；Steam Engine Flamethrower/Sun Weather Ball/雨 Weather Ball→+6、Snow Weather Ball/Ice Beam→0、雨 Weather Ball vs Water Absorb HP128→172；Terrain Pulse grounded Garchomp none15/Electric・Grassy・Psychic38/Misty30，Flying Dragonite 四地形18=none、Gholdengo Electric44/Grassy22/Psychic22/Misty17；接地判定 grounded 38、Air Balloon 15、Levitate 15、Levitate+Gastro Acid 38。
+  - N1/N2 修正：`mon_grounded` 對 Gastro Acid 抑制 Levitate/Eelevate 採有效接地；`statcalc mon_is_grounded_ab` 加 `ABILITY_EELEVATE`、Turn Ground TryHit 免疫亦接受 Eelevate；§7c 增 2 checks（Gastro Acid Levitate mean22、Eelevate mean0）→ api PASS=161。
+  - 殘留 N3（Cloud Nine/Mega Sol/Utility Umbrella 天氣抑制）/N4（Gravity/Smack Down/Ingrain/Roost/Iron Ball grounding 缺口）/N5（§7c 間接斷言、未測 Fire trigger 等可選補強）已列 C1b/後續；本次 oracle 已實測 Fire/Water、四地形與接地主要路徑。
+- **變更檔案**：`sim/src/turn.c`、`sim/src/statcalc.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`deploy/expectimax/shallow_search.py`（Steam Engine 移出 unsupported fallback）、`data/README.md`（近似清單更新）、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **待辦／風險**：`shallow_search.unsupported_reason` 可移除 Steam Engine（仍需保留 Illusion/Neutralizing Gas/Commander/Encore/Disable）；C1b grounded 缺口（Gravity/Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid）與 onFoeTryMove target-all 例外、C2 Encore/Disable/Taunt、C3 Illusion、C4 Commander、C5 Neutralizing Gas 尚未做。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C0 精確 damage-roll API（`sim_step_forced_rolls`）實作＋c-sim-verifier 複驗 PASS；開始執行 plan 009
 
 - **範圍**：依 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md` Tier C0；不改 BattleState layout/編碼/既有預設行為、不改 `encode` schema、不改 gate；official `v49a_e2`、live 凍結。

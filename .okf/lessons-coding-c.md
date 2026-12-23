@@ -247,3 +247,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **N4 文件精確度**：forced API 只保證每次 roll 消耗相同的自然 PRNG；若傷害改變 KO/樹果/Sturdy 等控制流，後續 PRNG 路徑自然不同——註解/README 寫「control flow unchanged when no extra KO/berry branch」。
 - **N2 驗收覆蓋**：PRNG draw parity（forced vs natural `rng.raw` 相同）、spread nibble 順序、多擊與混亂自傷 roll 都要有 regression/獨立探針；verifier 外部探針已證 multi-hit/confusion/thread 隔離 PASS，提交測試至少鎖 PRNG parity。
 - **N5 文件同步**：sim 改動後 WORKLOG、本檔、`map-sim-engine.md`、`test_api.c` 檔頭覆蓋清單必須同 commit／同批更新；`.opencode/opencode.json` 不混入。
+
+
+## §14 C1a 實作教訓（2026-12-23，c-sim-verifier PASS + N1–N5）
+
+- **move_id ≠ vendor num**：C 測試務必用 `MOVE_WEATHERBALL`/`MOVE_TERRAINPULSE` 常數或查 `data/static/moves.csv`（Weather Ball move_id=327、Terrain Pulse=803；moves.ts `num` 311/805 不是 staticdb move_id）；用錯 ID 會靜默測試另一招。
+- **天氣 test 要分離 1.5× 天氣傷害加成**：Weather Ball BP×2 在 rain/sun 另外乘 1.5× 天氣傷害；驗 BP×2 用 sand（Rock 無天氣傷害加成；注意目標屬性別用會被沙暴 SpD boost 的 Rock），或明確扣除 1.5×。
+- **同一 grounded 判定要只有一個有效特性來源**：`statcalc` 用 `out->attacker.ability_id`（已 Gastro Acid/Mold），`turn.c` 曾用 raw `current_ability_id`；Turn Pulse/Absorb 兩端分歧。修正以 `mon_ability_ignored(mon)` 對 Levitate/Eelevate 委派，並在 `statcalc.c mon_is_grounded_ab` 加 `ABILITY_EELEVATE`（vendor pokemon.ts:2179 `['levitate','eelevate']`）。
+- **Weather Ball/Terrain Pulse 繼承全域 weather 抑制缺口**：Cloud Nine/Mega Sol/Utility Umbrella 未建模（N3）與 Gravity/Smack/Roost/Ingrain/Iron Ball（N4）列 C1b；未修前不要在文件宣稱完整 Weather Ball 天氣語意。
+- **N5 覆蓋**：新增 type map/BP/Steam Engine/terrain/preview 測試後，同步 `test_api.c` 檔頭、`docs/WORKLOG.md`（worklog_prepend）、OKF 與 plan 009 狀態；commit 前跑 c-sim-verifier + trap + bench。

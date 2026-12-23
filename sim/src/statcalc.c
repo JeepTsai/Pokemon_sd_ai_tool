@@ -257,7 +257,7 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
  * ab_id 為「已考慮 Gastro Acid / Mold Breaker 抑制」後之有效特性。 */
 static int mon_is_grounded_ab(const MonState* mon, uint16_t ab_id) {
     if (mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING) return 0;
-    if (ab_id == ABILITY_LEVITATE) return 0;
+    if (ab_id == ABILITY_LEVITATE || ab_id == ABILITY_EELEVATE) return 0;
     if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
     return 1;
 }
@@ -306,6 +306,47 @@ void build_damage_input(const BattleState* s,
     if (out->attacker.ability_id == ABILITY_LIQUIDVOICE &&
         (mv->effect_flags & MOVE_FLAG_SOUND) != 0u) {
         out->move.type_override = TYPE_WATER;
+    }
+    /* Weather Ball (moves.ts:20699): type/BP depends on effective weather;
+     * doubles basePower to 100 under any weather. No weather -> Normal 50. */
+    if (mv->move_id == MOVE_WEATHERBALL) {
+        switch (s->field.weather) {
+        case WEATHER_SUNNY:
+        case WEATHER_HARSH_SUNSHINE:
+            out->move.type_override = TYPE_FIRE;
+            out->move.base_power_override = 100u;
+            break;
+        case WEATHER_RAIN:
+        case WEATHER_HEAVY_RAIN:
+            out->move.type_override = TYPE_WATER;
+            out->move.base_power_override = 100u;
+            break;
+        case WEATHER_SANDSTORM:
+            out->move.type_override = TYPE_ROCK;
+            out->move.base_power_override = 100u;
+            break;
+        case WEATHER_SNOW:
+            out->move.type_override = TYPE_ICE;
+            out->move.base_power_override = 100u;
+            break;
+        default:
+            break;
+        }
+    }
+    /* Terrain Pulse (moves.ts:19272): grounded attacker gets terrain type and
+     * basePower 100 when any terrain is active; Flying/Levitate/Air Balloon
+     * stays Normal 50. */
+    if (mv->move_id == MOVE_TERRAINPULSE &&
+        s->field.terrain != TERRAIN_NONE &&
+        mon_is_grounded_ab(attacker, out->attacker.ability_id)) {
+        switch (s->field.terrain) {
+        case TERRAIN_ELECTRIC: out->move.type_override = TYPE_ELECTRIC; break;
+        case TERRAIN_GRASSY: out->move.type_override = TYPE_GRASS; break;
+        case TERRAIN_PSYCHIC: out->move.type_override = TYPE_PSYCHIC; break;
+        case TERRAIN_MISTY: out->move.type_override = TYPE_FAIRY; break;
+        default: break;
+        }
+        out->move.base_power_override = 100u;
     }
     /* Last Respects（vendor moves.js basePowerCallback）：
      * basePower = 50 + 50 * side.totalFainted（計算時 fainted 含 hp=0/

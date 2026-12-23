@@ -102,7 +102,8 @@ EV 用 `assume_evs`、IV 31、未知欄位維持 0。`RevealTracker` 在每回�
 已知近似：能力點數全 0、CTS 性格中性、CTS 未揭示欄位為 0、CTS 己方
 視角以全場 reveal 近似（log 未必揭露玩家全部配置）、PRNG seed 由
 replay_id 衍生、模擬器未支援機制（Commander、Illusion、Encore/Disable
-選招、Weather Ball 動態屬性/威力等）→ 嚴格 `--hp-tolerance 0`
+選招、Gravity/Smack Down/Ingrain/Roost/Iron Ball 等 grounding 缺口、
+Cloud Nine/Mega Sol/Utility Umbrella 天氣抑制等）→ 嚴格 `--hp-tolerance 0`
 下 7 場 OTS 皆於前 1–2 回合 hp mismatch 停損（EV 全 0 近似主導）。
 
 **BC 資料集重建模式（`--resync` + `on_turn`，2026-12-20）**：

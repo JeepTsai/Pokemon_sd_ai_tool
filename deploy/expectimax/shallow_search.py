@@ -53,7 +53,7 @@ from bindings.sim import (  # noqa: E402
 
 MASK64 = 0xFFFFFFFFFFFFFFFF
 _UNSUPPORTED_ABILITY_NAMES = frozenset({
-    "illusion", "neutralizing gas", "steam engine", "commander",
+    "illusion", "neutralizing gas", "commander",
 })
 _UNSUPPORTED_MOVE_NAMES = frozenset({"encore", "disable"})
 

@@ -262,9 +262,17 @@ static int set_terrain_ability(BattleState* s, uint8_t t, MonState* source,
     }
 }
 
-/* isGrounded()（turn 層；M3c-5）：委派 statcalc 全量判定
- *（非飛行系、非 Levitate、非 Air Balloon；Gravity 等屬 M3d）。 */
+/* isGrounded()（turn 層；C1a 補 Eelevate/Gastro Acid）：委派 statcalc
+ * mon_is_grounded_ab；Gastro Acid 抑制可抑制特性（Levitate/Eelevate）。 */
 static int mon_grounded(const MonState* mon) {
+    if (mon_ability_ignored(mon) &&
+        (mon->current_ability_id == ABILITY_LEVITATE ||
+         mon->current_ability_id == ABILITY_EELEVATE)) {
+        if (mon->current_types[0] == TYPE_FLYING ||
+            mon->current_types[1] == TYPE_FLYING) return 0;
+        if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
+        return 1;
+    }
     return mon_is_grounded(mon);
 }
 
@@ -381,11 +389,41 @@ static int mon_ability_ignored(const MonState* mon) {
 }
 
 /* Liquid Voice (abilities.ts onModifyType): sound moves become Water while the
- * attacker's ability is active (Gastro Acid suppresses it).  Used by every
- * consumer after ModifyType: damage already uses DamageMove.type_override from
- * statcalc.c; this helper covers hit handlers/redirect/absorb/ability checks. */
-static uint8_t effective_move_type(const MonState* attacker,
+ * attacker's ability is active (Gastro Acid suppresses it).  Weather Ball and
+ * Terrain Pulse (moves.ts:20699/19272) also modifyType/basePower dynamically.
+ * Used by every consumer after ModifyType: damage already uses
+ * DamageMove.type_override from statcalc.c; this helper covers hit handlers/
+ * redirect/absorb/ability checks. */
+static uint8_t effective_move_type(const BattleState* s,
+                                   const MonState* attacker,
                                    const MoveEntry* mv) {
+    if (mv->move_id == MOVE_WEATHERBALL) {
+        if (s != NULL) {
+            switch (s->field.weather) {
+            case WEATHER_SUNNY:
+            case WEATHER_HARSH_SUNSHINE: return TYPE_FIRE;
+            case WEATHER_RAIN:
+            case WEATHER_HEAVY_RAIN: return TYPE_WATER;
+            case WEATHER_SANDSTORM: return TYPE_ROCK;
+            case WEATHER_SNOW: return TYPE_ICE;
+            default: break;
+            }
+        }
+        return mv->type;
+    }
+    if (mv->move_id == MOVE_TERRAINPULSE) {
+        if (s != NULL && attacker != NULL &&
+            s->field.terrain != TERRAIN_NONE && mon_grounded(attacker)) {
+            switch (s->field.terrain) {
+            case TERRAIN_ELECTRIC: return TYPE_ELECTRIC;
+            case TERRAIN_GRASSY: return TYPE_GRASS;
+            case TERRAIN_PSYCHIC: return TYPE_PSYCHIC;
+            case TERRAIN_MISTY: return TYPE_FAIRY;
+            default: break;
+            }
+        }
+        return mv->type;
+    }
     if (attacker != NULL &&
         attacker->current_ability_id == ABILITY_LIQUIDVOICE &&
         !mon_ability_ignored(attacker) &&
@@ -2221,7 +2259,7 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                                       const int32_t (*speed_cache)[2]) {
     const int contact = move_makes_contact(attacker, mv);
     const int move_is_physical = (mv->category == CATEGORY_PHYSICAL);
-    const uint8_t mtype = effective_move_type(attacker, mv);
+    const uint8_t mtype = effective_move_type(s, attacker, mv);
     /* compareLeftToRightOrder：order asc → priority desc → index asc（array target
      * 之 handler.index = 目標在 damagedTargets 之次序）。故先跑「全部目標」之
      * order1（Rough Skin/Iron Barbs/Aftermath），再跑全部目標之 order2
@@ -2293,6 +2331,13 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
             case ABILITY_THERMALEXCHANGE:
                 if (mtype == TYPE_FIRE) {
                     (void)mon_change_boost(s, target, t_side, attacker, act->side, 0, 1);
+                }
+                break;
+            case ABILITY_STEAMENGINE:
+                /* vendor abilities.ts:4568 steamengine onDamagingHit:
+                 * Water/Fire -> boost({spe: 6}). */
+                if (mtype == TYPE_FIRE || mtype == TYPE_WATER) {
+                    (void)mon_change_boost(s, target, t_side, attacker, act->side, 4, 6);
                 }
                 break;
             case ABILITY_RATTLED:
@@ -2602,7 +2647,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     const int8_t rti = s->active_slots[rside][rslot];
                     const uint16_t rab =
                         s->mons[rside][rti].current_ability_id;
-                    const uint8_t eff_type = effective_move_type(attacker, mv);
+                    const uint8_t eff_type = effective_move_type(s, attacker, mv);
                     int is_rod = 0;
                     if (rab == ABILITY_LIGHTNINGROD && eff_type == TYPE_ELECTRIC) is_rod = 1;
                     if (rab == ABILITY_STORMDRAIN && eff_type == TYPE_WATER) is_rod = 1;
@@ -2919,7 +2964,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 (!mon_ability_ignored(target) &&
                  !mon_ability_blocked_by_mold(db, attacker, target))
                     ? target->current_ability_id : (uint16_t)0u;
-            const uint8_t mt = effective_move_type(attacker, mv);
+            const uint8_t mt = effective_move_type(s, attacker, mv);
             int blocked = 0;
             if ((ab == ABILITY_WATERABSORB && mt == TYPE_WATER) ||
                 (ab == ABILITY_VOLTABSORB && mt == TYPE_ELECTRIC) ||
@@ -3007,8 +3052,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         /* Levitate（isGrounded → null → -immune [from] ability）：
          * Ground 招式 + 非飛行系（飛行系已由 typechart 攔）；
          * Gravity/Smack Down 等接地條件屬 M3d */
-        if (effective_move_type(attacker, mv) == TYPE_GROUND &&
-            target->current_ability_id == ABILITY_LEVITATE &&
+        if (effective_move_type(s, attacker, mv) == TYPE_GROUND &&
+            (target->current_ability_id == ABILITY_LEVITATE ||
+             target->current_ability_id == ABILITY_EELEVATE) &&
             !mon_ability_ignored(target) &&
             !mon_ability_blocked_by_mold(db, attacker, target) &&
             !mon_has_type(target, TYPE_FLYING)) {
@@ -3281,7 +3327,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                      * 條件與 effects.c 同一判定；於 phase B 消耗。 */
                     berry_i[i] = effects_resist_berry_applies(&din);
                     type_mod_i[i] = move_type_mod_vs(
-                        db, effective_move_type(attacker, mv), target);
+                        db, effective_move_type(s, attacker, mv), target);
                 }
                 dmg = (damaging || fixed_mode) ? damage_calc_roll(&din, roll_idx) : 0;
             }
