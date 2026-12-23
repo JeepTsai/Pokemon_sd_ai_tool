@@ -22,7 +22,7 @@
 - **follow-up 複審**：code-reviewer 確認程式與測試 PASS（B2/B3/N1–N7 已修正、waiver 文件如實記錄），但指出兩項證據阻斷：① WORKLOG 未更新（本條補上）；② G3 manifest key `audited_replay_ids` 無法被 audit script 讀取。已修正 script 接受 `replay_ids`/`audited_replay_ids`/`extra_replay_ids`、新增 `data/scripts/test_audit_search_human_replay.py` 2 OK、manifest 單獨驅動重跑 G3 得到相同 31 場/215 decisions/683 slots（overall/by_bucket 相同，僅 total_ms 不同）；README/plan/DIAGNOSTICS 同步更新。
 - **狀態**：official OTS 部署設定維持 `v49a_e2` + `deploy/expectimax/search_configs/rollout4_sampled.json`（config 未改）；official ONNX 仍 `v49a_e2`；live ranked 仍凍結；`OnnxPolicy` 預設 `shallow_search=False` 保留。待提交後回填 commit hash。
 - **變更檔案**：`.okf/lessons-process.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`data/scripts/audit_search_human_replay.py`、`data/scripts/test_audit_search_human_replay.py`（新增）、`data/datasets/holdout_manifests/ots_search_human_plan011.json`（新增，force-add 因 data/datasets gitignore）、`deploy/README.md`、`deploy/expectimax/search_configs/README.md`、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/showdown/README.md`、`deploy/showdown/agent.py`、`deploy/showdown/client.py`、`deploy/showdown/play.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`27255c3`
 
 ---
 
