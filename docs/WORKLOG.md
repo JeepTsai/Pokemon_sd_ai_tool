@@ -5,6 +5,29 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v70a 預註冊＋資料建置（Stage 3-B）：凍結 real-CTS 診斷 holdout、新增 prior-filled 資料 126,222 rows（待 reviewer PASS 與使用者同意後推訓練）
+
+- **依計畫**：`.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 3-B（D1 gap < 3pp → 訓練端下一軸 (c)）；base recipe 採 v69a（§7.52）；protocol v3 草案已寫入 §7.51（未實施）。
+- **B1 凍結診斷用 real-CTS holdout（不進 gate）**：從「未出現在任何 `data/datasets/*.npz`」的 no-showteam rating≥1500 downloaded replay（1,057 場）按 rating 分層（≥1700／1600–1699／1500–1599 各 100 場，seed 20261223）→ 300 場 raw 抽出（新工具 `data/scripts/extract_replays_by_ids.py`，3 tests OK）→ `build_bc_dataset --obs-mode cts --cts-prior-fill --infer-stat-points --hp-tolerance 100` → accepted 290／skipped 10 → `data/datasets/bc_v2_real_cts_holdout_v70_hi.npz`（4,054 rows／6,208 有效槽／550 voluntary switch＝8.86%／sha `29fb5b0679488f98f607cc7850524cc097477cb8b1998adb39d2971398b95cd7`）；manifest 進版控 `docs/holdout_manifests/real_cts_hi_v70.json`（300 ids 全列）。診斷 baseline（bias 0，bootstrap 2000）：v49 recall .115/.236/AUC .675、v68e2 .060/.258/.737、v68e7 .089/.277/.741；皆無 precision≥.45 掃描點；turn1 recall .040/.000/.020。
+- **B2 訓練資料 `bc_v2_synth_v70_priorcts.npz`**：訓練池＝v65 3,616 ∪ free 2,528（free 2,828 − manifest 300；含 1,771 場曾用於已作廢 v61 leaky 資料、757 場新抓）＝6,144 場，raw 全找到 → build both+prior-fill accepted 6,128／skipped 16（samples 100,278＝OTS 14,950＋CTS 85,328）→ 併 `synth_v47.npz` 0.35 → **126,222 rows／13,078 replays／cts 98,300 ots 27,922／weight 109,166.9／sha256 `09064a3af21dfc44107100742cef67253136dbea4c4af71c700e0ec35c2506a5`**；與 9 個既有 holdout npz 及新 manifest 300 ids 交集皆 0；real-CTS switch rate .0982（v65 .1079）、prior-fill 合法招式 mean 3.664／<4 15.2%（v65 3.893／10.3%）列為監控 caveat。
+- **唯一軸（相對 v69a）**：只改 `--data`；flags/recipe/init/ref/seed52 全同；Kaggle data dataset `jeeptsai/pokemon-sd-bc-v70-data` 已建立 ready；scripts 備於 `%TEMP%\opencode\kaggle_v70` 與 `kaggle_export_v70`；**尚未 push 訓練 kernel（待 reviewer PASS＋使用者同意）**。
+- **Gate（沿用 §7.47 不改）**：clean CTS hi 全指標（含 switch recall≥.21 & precision≥.45）＋既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit＋4v4 primary 2×1,024 vs v49a_e2；8 epoch 全跑 guardrails、全過才 primary；fail reject、不 live。另必報 `diag_switch_frontier.py` 與新 real-CTS holdout 診斷（不擋）。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.53）、`docs/holdout_manifests/real_cts_hi_v70.json`、`data/scripts/extract_replays_by_ids.py`、`data/scripts/test_extract_replays_by_ids.py`、`docs/WORKLOG.md`（npz 於 gitignored `data/datasets/`）。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
+## 2026-12-23｜v69a 匯出與評估：margin loss 強度 ×3 未移動 frontier，reject（維持 v49a_e2；loss 權重軸結案）
+
+- **訓練狀態**：`pokemon-vgc-v69-bc` 在本段前已同配方 COMPLETE（log：data sha `bffb0a8e…`、train_bc `1cd5d8a9…`、test `79d6f7d0…`、args 含 `--switch-margin-weight 1.5 --switch-margin-pos-weight 1.5`、5,984 steps、best_val 4.0264、18 tests OK、8 epoch-end ckpt）；reviewer preflight **PASS**（M1 不重推同內容訓練；M2 先建 ckpts dataset）。由 `kaggle_v69_out` 下載 8 個 epoch-end ckpt（12,467,417 B）→ 上傳 `jeeptsai/pokemon-sd-bc-v69-ckpts`（ready，8 檔）→ 推 `jeeptsai/pokemon-vgc-v69-export` v1 COMPLETE → 下載 `v69a_e0..e7.onnx`（4,556,912 B；sha256 前 8 碼 e0 `15eee67e`、e1 `c5638683`、e2 `ac9e4240`、e3 `2fc6cb4c`、e4 `c9636605`、e5 `1fa194eb`、e6 `46309d2b`、e7 `218d5353`）。
+- **Clean CTS hi（門檻 action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45）**：e0 .4095/.7091/.6734/.3753/.3775/swrec .1396/.4302；e1 .4286/.7181/.6771/.2674/.2902/.1472/.4756；e2 .4302/.7264/.6696/.3033/.3183/.1660/.4681；e3 .4329/.7226/.6803/.3059/.3198/.1660/.4314；e4 .4294/.7256/.6696/.3445/.3573/.1849/.4224；e5 .4310/.7279/.6759/.3368/.3448/.1736/.4554；e6 .4313/.7271/.6753/.3470/.3573/.1849/.4623；e7 .4310/.7286/.6784/.3342/.3479/.1887/.4464。無 epoch 全過（e6 僅 switch recall .1849 fail；e7 另 precision .4464 差 .0036）→ reject，未跑 primary/其他 guardrails；official 維持 v49a_e2。
+- **frontier 診斷**（`diag_switch_frontier.py`，bootstrap 2000）：同 epoch v68→v69 recall e2 .1698→.1660、e6 .1811→.1849、e7 .1849→.1887；recall@P≥.45 e2 .1698→.1660、e6 .1698→.1849、e7 .1698→.1623；AUC e2 .749→.756、e6 .756→.765、e7 .756→.765。v69e6 掃描 b=−.1 .1623/.4778、b=0 .1849/.4623、b=+.1 .1925/.4215、b=+.2 .2189/.4056 → 無 recall≥.21 & precision≥.45 點。**loss 權重軸結案**。
+- **同批**：新增 `data/scripts/extract_replays_by_ids.py`＋測試（3 tests OK，給 v70 資料建置用）；Protocol v3 提案寫入 §7.51（僅草案，未實施）。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.51 草案、§7.52 v69 結果）、`.okf/map-data-pipeline.md`、`data/scripts/extract_replays_by_ids.py`、`data/scripts/test_extract_replays_by_ids.py`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜switch recall 停滯診斷 D1–D3 完成：遮蔽非主因、門檻高於現任、v68a_e2 診斷性 4v4 顯著勝過 v49a_e2（不升版）
 
 - **範圍**：依 `.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 1 執行（本機、不訓練、不改 gate／凍結 holdout、不推 Kaggle、不改 `sim/`；official 維持 v49a_e2、live 凍結）。新增 `data/scripts/diag_switch_frontier.py`＋`data/scripts/test_diag_switch_frontier.py`（7 tests OK：手算 recall/precision、AUC 並列與單類、負 bias recall@P45、無 switch 槽排除、無 NaN、多 npz offset、缺欄報錯）。`diag_model_errors.py --min-rating 0` 重現 clean CTS hi v49 .1774/.3561、v68e7 .1849/.4224，新工具 b=0 完全一致。
