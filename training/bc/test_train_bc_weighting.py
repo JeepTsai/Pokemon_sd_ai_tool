@@ -390,6 +390,49 @@ else:
                 self.assertAlmostEqual(
                     float(s0[key]), float(s1[key]), places=5)
 
+        def test_switch_margin_loss(self):
+            batch = self._batch()
+            model = _DummyModel(1.0)
+            t0 = train_bc.TrainConfig()
+            t1 = train_bc.TrainConfig(
+                switch_margin_weight=0.5,
+                switch_margin_pos_weight=1.5)
+            loss0, s0 = train_bc.compute_loss_and_stats(model, batch, t0)
+            loss1, s1 = train_bc.compute_loss_and_stats(model, batch, t1)
+            raw = model.out["action"].float()
+            sw_max = raw[..., 4:].max(-1).values
+            mv_max = raw[..., :4].max(-1).values
+            gap = sw_max - mv_max
+            is_sw = batch["action_kind"].long() == 2
+            el = F.softplus(torch.where(is_sw, -gap, gap))
+            el = el * torch.where(
+                is_sw, torch.full_like(el, 1.5), torch.ones_like(el))
+            sw = batch["sample_weight"].view(2, 1)
+            exp = float((el * sw).sum() / sw.sum())
+            self.assertAlmostEqual(
+                s1["switch_margin_loss_sum"] / s1["switch_margin_loss_n"],
+                exp, places=5)
+            self.assertAlmostEqual(
+                float(loss1) - float(loss0), 0.5 * exp, places=4)
+            for key in ("action_loss_sum", "target_loss_sum",
+                        "gate_loss_sum", "move_aux_loss_sum",
+                        "switch_aux_loss_sum", "value_sum"):
+                self.assertAlmostEqual(
+                    float(s0[key]), float(s1[key]), places=5)
+            # 無合法 switch 的槽位必須排除且不得產生 NaN。
+            batch["legal_switch_mask"][0, 0] = 0
+            loss0b, _ = train_bc.compute_loss_and_stats(model, batch, t0)
+            loss1b, s1b = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertTrue(torch.isfinite(loss1b))
+            fam = torch.tensor([[False, True], [True, True]])
+            wt = sw.expand(2, 2) * fam.float()
+            exp2 = float((el * sw * fam.float()).sum() / wt.sum())
+            self.assertAlmostEqual(
+                s1b["switch_margin_loss_sum"]
+                / s1b["switch_margin_loss_n"], exp2, places=5)
+            self.assertAlmostEqual(
+                float(loss1b) - float(loss0b), 0.5 * exp2, places=4)
+
         def test_target_candidate_mega_features(self):
             mcfg = train_bc.ModelConfig(
                 d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,

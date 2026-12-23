@@ -694,6 +694,8 @@ class TrainConfig:
     switch_weight: float = 1.0
     protect_weight: float = 1.0
     status_weight: float = 1.0
+    switch_margin_weight: float = 0.0
+    switch_margin_pos_weight: float = 1.0
     # factorized_head 輔助損失權重（move/switch 族內 CE＋switch gate BCE）
     move_aux_weight: float = 0.5
     switch_aux_weight: float = 0.5
@@ -1973,6 +1975,10 @@ def compute_loss_and_stats(
         action_loss = action_ce_sum / (
             slot_valid.float() * sw_slot).sum().clamp(min=1e-8)
     action_n = slot_valid.sum()
+    switch_margin_loss = None
+    sm_sum = None
+    sm_den = None
+    sm_w = float(getattr(tcfg, "switch_margin_weight", 0.0))
 
     # 目標：僅顯式目標招（action_target_side/slot 為 0/1；否則 255）
     tgt_side = batch["action_target_side"].long()
@@ -2047,6 +2053,30 @@ def compute_loss_and_stats(
             + tcfg.mega_weight * mega_loss
             + tcfg.tera_weight * tera_loss
             + tcfg.value_weight * value_loss)
+    if sm_w > 0.0:
+        # switch-vs-move 決策 margin 輔助損失：直接監督最終合法 action
+        # logits 的 max(switch) vs max(move) gap（與 argmax 決策一致）。
+        raw_act = out["action"].float()
+        leg_logits = torch.where(
+            legal_bits, raw_act, torch.full_like(raw_act, -1e9))
+        has_mv = legal_bits[..., :NUM_MOVE_SLOTS].any(dim=-1)
+        has_sw = legal_bits[..., NUM_MOVE_SLOTS:].any(dim=-1)
+        fam_valid = slot_valid & has_mv & has_sw
+        mv_max = leg_logits[..., :NUM_MOVE_SLOTS].max(dim=-1).values
+        sw_max = leg_logits[..., NUM_MOVE_SLOTS:].max(dim=-1).values
+        gap = torch.where(fam_valid, sw_max - mv_max,
+                          torch.zeros_like(sw_max))
+        sm_pos_w = float(getattr(tcfg, "switch_margin_pos_weight", 1.0))
+        sm_el = F.softplus(torch.where(is_switch, -gap, gap))
+        if sm_pos_w != 1.0:
+            sm_el = sm_el * torch.where(
+                is_switch, torch.full_like(sm_el, sm_pos_w),
+                torch.ones_like(sm_el))
+        sm_wt = fam_valid.float() * sw_slot
+        sm_sum = (sm_el * sm_wt).sum()
+        sm_den = sm_wt.sum().clamp(min=1e-8)
+        switch_margin_loss = sm_sum / sm_den
+        loss = loss + sm_w * switch_margin_loss
     # Action-conditioned Mega head：只在可 Mega 且出招的槽做 BCE（時機監督）
     mega_action_loss = None
     ma_sum_t = torch.zeros((), device=kind.device)
@@ -2268,6 +2298,11 @@ def compute_loss_and_stats(
                 "kl_loss_sum": float(kl_num.detach()),
                 "kl_loss_n": float(kl_den.detach()),
             })
+    if switch_margin_loss is not None:
+        stats.update({
+            "switch_margin_loss_sum": float(sm_sum.detach()),
+            "switch_margin_loss_n": float(sm_den.detach()),
+        })
     return loss, stats
 
 
@@ -2298,6 +2333,7 @@ def _summarize_stats(acc: Dict[str, float]) -> Dict[str, float]:
         "gate_loss": _div("gate_loss_sum", "gate_loss_n"),
         "move_aux_loss": _div("move_aux_loss_sum", "move_aux_loss_n"),
         "switch_aux_loss": _div("switch_aux_loss_sum", "switch_aux_loss_n"),
+        "switch_margin_loss": _div("switch_margin_loss_sum", "switch_margin_loss_n"),
         "aux_move_loss": _div("aux_move_loss_sum", "aux_move_loss_n"),
         "aux_pos_top5": _div("aux_hit_n", "aux_pos_n"),
         "kl_loss": _div("kl_loss_sum", "kl_loss_n"),
@@ -2796,6 +2832,7 @@ def train(args: argparse.Namespace) -> int:
     for _name in ("weight_decay", "target_weight", "mega_weight",
                   "tera_weight", "value_weight", "switch_weight",
                   "protect_weight", "status_weight",
+                  "switch_margin_weight", "switch_margin_pos_weight",
                   "move_aux_weight", "switch_aux_weight", "gate_weight",
                   "gate_pos_weight",
                   "aux_move_weight", "aux_neg_weight", "mega_action_weight",
@@ -2810,6 +2847,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--status-weight 必須 > 0")
     if args.gate_pos_weight <= 0:
         raise ValueError("--gate-pos-weight 必須 > 0")
+    if args.switch_margin_pos_weight <= 0:
+        raise ValueError("--switch-margin-pos-weight 必須 > 0")
     if args.target_ally_weight <= 0:
         raise ValueError("--target-ally-weight 必須 > 0")
     if args.target_mech_weight <= 0:
@@ -2937,6 +2976,8 @@ def train(args: argparse.Namespace) -> int:
         switch_weight=args.switch_weight,
         protect_weight=args.protect_weight,
         status_weight=args.status_weight,
+        switch_margin_weight=args.switch_margin_weight,
+        switch_margin_pos_weight=args.switch_margin_pos_weight,
         move_aux_weight=args.move_aux_weight,
         switch_aux_weight=args.switch_aux_weight,
         gate_weight=args.gate_weight,
@@ -3093,6 +3134,8 @@ def train(args: argparse.Namespace) -> int:
         "switch_weight": float(args.switch_weight),
         "protect_weight": float(args.protect_weight),
         "status_weight": float(args.status_weight),
+        "switch_margin_weight": float(args.switch_margin_weight),
+        "switch_margin_pos_weight": float(args.switch_margin_pos_weight),
         "move_features": bool(args.move_features),
         "damage_features": bool(args.damage_features),
         "prior_features": bool(args.prior_features),
@@ -3401,6 +3444,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="action loss 中 Protect 家族標籤權重（class balance）")
     ap.add_argument("--status-weight", type=float, default=1.0,
                     help="action loss 中非 Protect status 招式標籤權重")
+    ap.add_argument("--switch-margin-weight", type=float, default=0.0,
+                    help="switch-vs-move decision-margin 輔助損失權重"
+                         "（0=關閉；以最終合法 action logits 的 max switch"
+                         " − max move gap 做 softplus margin BCE）")
+    ap.add_argument("--switch-margin-pos-weight", type=float, default=1.0,
+                    help="switch margin BCE 正例（switch）權重")
     ap.add_argument("--move-features", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="pointer head 加入靜態 move 特徵（type/power/priority/"

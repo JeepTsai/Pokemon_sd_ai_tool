@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v68a 單軸預註冊：switch-vs-move decision-margin auxiliary loss
+
+- **依據**：v67 診斷顯示 switch 排序瓶頸（TP44/FP50/FN221、turn1 0 預測、margin threshold 無法同時達 recall≥.21/precision≥.45；v67 gate-pos-weight 幾乎無效）。
+- **程式**：`training/bc/train_bc.py` 新增 opt-in `switch_margin_weight`（default 0.0）與 `switch_margin_pos_weight`（default 1.0，>0）：對最終合法 action logits 計算 `gap = max legal switch − max legal move`，switch 列 `softplus(-gap)`、非 switch 列 `softplus(gap)`（正例乘 pos weight），只對 move/switch 兩族皆有合法選項的 slot_valid 槽加權平均；不改合法遮罩/輸出/其他 loss；meta 儲存。`test_train_bc_weighting.py` 新增 `test_switch_margin_loss`（手算 BCE、loss 差、其他項不變、無合法 switch 槽排除/無 NaN）。
+- **v68 唯一軸（相對 v67a）**：同 v65 資料 `bffb0a8e…`、v65/v66 recipe 與參數、v66 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`、v67 `--gate-pos-weight 2.0`；只新增 `--switch-margin-weight 0.5 --switch-margin-pos-weight 1.5`。Kaggle `pokemon-vgc-v68-bc`（data v65-data、code v60-code 新版）＋ export `v68a_e0..7.onnx` scripts 已備；gate 沿用 §7.36/§7.41 不改門檻。official 維持 v49a_e2；待 reviewer PASS 後 push。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v67a gate-pos-weight 結果：switch recall 仍不足 reject；診斷後下一軸 v68 switch-vs-move margin loss
 
 - **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v67-bc` COMPLETE（5,984 steps，best_val 3.4849；val action .408、val_sw_rec .092→.127）；新測試 `test_action_class_weights`/`test_gate_pos_weight` 先行 OK；8 ckpt上傳→export COMPLETE，ONNX `v67a_e0..e7` sha e0 `13fc641b…`、e1 `b52bd500…`、e2 `df437b2e…`、e3 `602198c6…`、e4 `a5e50a5d…`、e5 `5a0b249a…`、e6 `c0b85caa…`、e7 `908420ba…`。
