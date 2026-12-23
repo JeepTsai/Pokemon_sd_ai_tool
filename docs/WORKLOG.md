@@ -5,6 +5,14 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v69a 單軸預註冊：--switch-margin-weight 0.5→1.5（沿用 v68 code/data）
+
+- **依據**：v68 margin loss 讓 top3 switch class .347→.430、recall .166→.1849，方向正向但不足以過 clean CTS gate；e2 其他全過、recall .1698。
+- **唯一軸**：同 v65 data sha `bffb0a8e…`、同 v66/v67/v68 所有 flags/recipe（protect 1.5/status 1.25/switch 1.2、gate-pos 2.0、margin-pos 1.5）、同 code sha `1cd5d8a9…`/test `79d6f7d0…`；只改 `--switch-margin-weight 1.5`（原 0.5）。Kaggle `pokemon-vgc-v69-bc`、export `v69a_e0..7.onnx` scripts 已備；gate 不變，待 reviewer PASS 後 push。official 維持 v49a_e2。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v68a switch-margin loss 結果：ranking 改善但 clean CTS gate 仍 fail，reject；下一軸 v69 提高 margin 強度
 
 - **訓練/匯出**：首次 push 於 test 階段失敗（未訓練、未 checkpoint）：`test_switch_margin_loss` 分母少算每列 2 slot；修正 test（commit `1e4fb70`，更新 `EXPECTED_TEST_SHA=79d6f7d0…`、重傳 code dataset）reviewer 複核 PASS 後重推 v68 version2 COMPLETE（8 ep / 5,984 steps，`test_switch_margin_loss` pass，best_val 3.6658 含 margin loss 不可比）；8 ckpt→v68-ckpts ready→export COMPLETE，ONNX `v68a_e0..e7` sha e0 `0c0f75bc…`、e1 `9b534371…`、e2 `e705e509…`、e3 `70324a20…`、e4 `a828bcce…`、e5 `9f9648e5…`、e6 `fdc1de17…`、e7 `fe5ed79e…`。
