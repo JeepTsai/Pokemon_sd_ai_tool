@@ -121,13 +121,16 @@ header → 重跑校準產生器 → make test）。
   `mon_transform_into/clear`、`mon_move_id()`、`encode` 與資料管線
   `|-transform|` 歸戶／`RevealTracker`／pivot restore，見 map-sim-engine
   §4；非未支援項目）。Illusion/Zoroark 的資料管線 `|replace|` 回溯歸戶
-  已修，`ids.h` 預留 `MON_PERM_ILLUSION_BROKEN`；**C 引擎仍未建模
-  Illusion ability 本體**（破功前假冒 species/屬性與部分失敗條件），
-  live mirror 在破功前仍屬近似。Encore 強制已失效招
+  已修；C 引擎 C3（2026-12-23）已建模 Illusion 本體（破功前假冒
+  species/type/ability 顯示、onDamagingHit/onEnd/Transform 互斥，見
+  `map-sim-engine.md` §13）。Encore 強制已失效招
   （`|move|...||[still]` 無目標）原本令 C request 驗證回 rc=-3 停場；
-  2026-12-21 已讓 `build_choice` 對無目標的 explicit-target move 以
-  `JOINT_NONE` pass 近似（加 warning，並有
-  `test_missing_target_move_translated_to_pass`），不再停場。
+  2026-12-21 曾以 pass 近似，2026-12-23 C2/C6 完成後已移除：`build_choice`
+  對無目標的 explicit-target move 補合法預設目標（adjacentAlly→存活隊友／
+  自身，其餘→第一個存活敵方槽），不再 pass/不再發 missing-target warning
+  （`test_missing_target_move_uses_default_target`）；Commander（C4）、
+  Neutralizing Gas（C5）、Encore/Disable/Taunt（C2）亦不再列為 C 未支援
+  近似。
 - 實測 2026-12-21：95 場 CTS `--resync` → ok=92/95、turns=672/683
   （98.4%）；全 102 場（7 OTS + 95 CTS）`--include-partial` →
   samples=1442（OTS 98 + CTS 1344）、合法動作 2345/2345。

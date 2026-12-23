@@ -17,7 +17,7 @@
   - `deploy/README.md`：更新 shallow search 精確 roll/fallback/unsupported/C6 完成說明。
 - **驗證**：`test_shallow_search.py` 7 OK、`test_replay_to_sim.py` 21 OK、`test_parse_replay.py` 14 OK、`test_build_bc_dataset.py` 6 OK、`deploy/eval/test_eval_cross_team.py` 7 OK、`py_compile` OK；C5 端 `test_api` 242/`test_bindings` 28/rollout 0x6A1B5E42 維持不變。
 - **待辦/風險**：未重建 BC 資料集；shallow_search 仍 opt-in 預設 False，value head 校準/ablation 與 multi-roll 精確組合列舉留待後續；Gravity/Smack Down semi-invulnerable 等少數邊緣仍未建模。
-- **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/README.md`、`data/scripts/replay_to_sim.py`、`data/scripts/test_replay_to_sim.py`、`data/scripts/test_parse_replay.py`、`data/scripts/build_bc_dataset.py`、`data/scripts/test_build_bc_dataset.py`、`data/README.md`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`docs/WORKLOG.md`
+- **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/README.md`、`data/scripts/replay_to_sim.py`、`data/scripts/test_replay_to_sim.py`、`data/scripts/test_parse_replay.py`、`data/scripts/build_bc_dataset.py`、`data/scripts/test_build_bc_dataset.py`、`data/README.md`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`
 - **Commit**：`e8cad91`
 
 ---
