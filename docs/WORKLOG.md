@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v65a：CTS prior-fill 結構修改實作＋新 clean 資料預註冊
+
+- **結構修改**：`replay_to_sim.py` 新增 `_load_cts_prior`/`_cts_prior_fill`（meta_teams_ots prior 匹配已揭露 move/ability/item，補齊4招/item/ability/nature），`build_cts_sets(prior_fill=)`、`simulate_replay(cts_prior_fill=)`；`build_bc_dataset.py` 新 `--cts-prior-fill`；`test_replay_to_sim.py` 新增 `CtsPriorFillTest` → 21 tests OK；`test_build_bc_dataset.py` 6 OK；3-record CTS smoke mean legal moves 3.876、ally active full4。
+- **資料**：3,619 real train replays union raw 全數找到；`--obs-mode both --cts-prior-fill --infer-stat-points --hp-tolerance 100` accepted 3,616 / skipped 3；real 64,754 rows（OTS 14,950 / clean CTS 49,804，CTS mean moves 3.893 /<4 10.3% vs leaky 2.53/75.4%）；merge synth_v47 0.35 → `bc_v2_synth_v65_priorcts.npz` **90,698 rows / 10,566 replays / weight 73,642.9 / mode ots27,922 cts62,776 / sha `bffb0a8e…`**；Kaggle `pokemon-sd-bc-v65-data` 已上傳。
+- **實驗**：v65 唯一改資料（同 v64a recipe/8ep/lr4e-5/warmup150/KL.10/v41 init/ref/seed52）；kernel `pokemon-vgc-v65-bc`、export `v65a_e0..7.onnx` scripts 已備；gate 沿用 §7.36/§7.38（primary 4v4 + clean CTS hi 全指標 + 既有 guardrails）。待 code-reviewer preflight PASS 後 push；成功前 official v49a_e2、live 凍結。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.41`、`.okf/map-data-pipeline.md`、與前版 §7.40。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v64 結構診斷：Protect/switch 系統性低估；clean paired-CTS 失去真實 CTS 多樣性
 
 - **診斷數據**：holdout_v2 actual Protect/status/switch =14.15%/7.12%/9.17%；v49 預測 14.39%/6.18%/3.14%；v64e3 預測 **8.85%**/5.95%/3.10%；攻擊類別 accuracy 反升（phys .703→.721、spec .669→.709），係系統性低估支援/防守/換人。v63/v64 real clean 資料僅 1,071 OTS replays→29,900 paired rows（real valid slots 47,286 vs 舊 v47 79,855，unique decisions 大減）；paired CTS 只是 OTS 全資訊標籤在對手隱藏視角的複製，非真實 CTS 玩家行為；`ots_repeat2` 更使 real OTS 有效權重≈2× real CTS。

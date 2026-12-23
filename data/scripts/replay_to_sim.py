@@ -335,8 +335,136 @@ REVEAL_ABILITY_BIT = 0x20
 REVEAL_TERA_BIT = 0x40
 
 
+_CTS_PRIOR_CACHE = None
+
+
+def _load_cts_prior():
+    """Build species -> meta-team member candidates for CTS prior completion."""
+    global _CTS_PRIOR_CACHE
+    if _CTS_PRIOR_CACHE is not None:
+        return _CTS_PRIOR_CACHE
+    static = os.path.join(REPO_ROOT, "data", "static")
+    sp_rev = {}
+    with io.open(os.path.join(static, "species.csv"), encoding="utf-8",
+                 newline="") as fp:
+        for row in csv.DictReader(fp):
+            sp_rev[int(row["species_id"])] = row["name"]
+    mv_rev = {}
+    with io.open(os.path.join(static, "moves.csv"), encoding="utf-8",
+                 newline="") as fp:
+        for row in csv.DictReader(fp):
+            mv_rev[int(row["move_id"])] = row["name"]
+    ab_rev = {}
+    with io.open(os.path.join(static, "abilities.csv"), encoding="utf-8",
+                 newline="") as fp:
+        for row in csv.DictReader(fp):
+            ab_rev[int(row["ability_id"])] = row["name"]
+    it_rev = {}
+    with io.open(os.path.join(static, "items.csv"), encoding="utf-8",
+                 newline="") as fp:
+        for row in csv.DictReader(fp):
+            it_rev[int(row["item_id"])] = row["name"]
+    nat_names = {}
+    dex_path = os.path.join(REPO_ROOT, "data", "raw", "showdown_dex.json")
+    with io.open(dex_path, encoding="utf-8") as fp:
+        dex = json.load(fp)
+    for idx, nat in enumerate(dex.get("natures", [])):
+        nat_names[idx] = nat.get("name") or ""
+    pool_path = os.path.join(static, "meta_teams_ots.json")
+    by_species = {}
+    move_counts = {}
+    if os.path.isfile(pool_path):
+        with io.open(pool_path, encoding="utf-8") as fp:
+            teams = (json.load(fp).get("teams") or [])
+        for team in teams:
+            for d in team:
+                sid = int(d.get("species_id", 0))
+                if sid <= 0:
+                    continue
+                moves = [mv_rev[int(m)] for m in (d.get("moves") or [])
+                         if int(m) in mv_rev]
+                cand = {
+                    "moves": moves,
+                    "item": it_rev.get(int(d.get("item_id", 0)), ""),
+                    "ability": ab_rev.get(int(d.get("ability_id", 0)), ""),
+                    "nature": nat_names.get(int(d.get("nature_id", 0)), ""),
+                }
+                by_species.setdefault(sid, []).append(cand)
+                mc = move_counts.setdefault(sid, {})
+                for mv in moves:
+                    mc[mv] = mc.get(mv, 0) + 1
+    _CTS_PRIOR_CACHE = (by_species, move_counts)
+    return _CTS_PRIOR_CACHE
+
+
+def _cts_prior_fill(sets_by_side, tables, stats):
+    """Fill missing moves/item/ability/nature of CTS sets from meta pool prior."""
+    by_species, move_counts = _load_cts_prior()
+    for side in ("p1", "p2"):
+        for s in sets_by_side.get(side) or []:
+            species = s.get("species") or ""
+            if not species:
+                continue
+            try:
+                sid, _forme = tables.species_lookup(species)
+            except KeyError:
+                continue
+            cands = by_species.get(int(sid), [])
+            obs_moves = [pr.to_id(m) for m in (s.get("moves") or [])]
+            best = None
+            best_score = -1
+            for cand in cands:
+                cm = {pr.to_id(m) for m in cand["moves"]}
+                score = 100 * int(all(k in cm for k in obs_moves))
+                if cand["ability"] and pr.to_id(cand["ability"]) == pr.to_id(
+                        s.get("ability") or ""):
+                    score += 10
+                if cand["item"] and pr.to_id(cand["item"]) == pr.to_id(
+                        s.get("item") or ""):
+                    score += 5
+                if score > best_score:
+                    best_score = score
+                    best = cand
+            if best is None:
+                # fallback: species-only prior candidates / empty candidate
+                best = {"moves": [], "item": "", "ability": "", "nature": ""}
+            if not s.get("ability") and best.get("ability"):
+                s["ability"] = best["ability"]
+                stats["abilities"] = stats.get("abilities", 0) + 1
+            if not s.get("item") and best.get("item"):
+                s["item"] = best["item"]
+                stats["items"] = stats.get("items", 0) + 1
+            if not s.get("nature") and best.get("nature"):
+                s["nature"] = best["nature"]
+            have = {pr.to_id(m) for m in s.get("moves") or []}
+            added = 0
+            for mv in best.get("moves") or []:
+                k = pr.to_id(mv)
+                if k in have or len(s["moves"]) >= 4:
+                    continue
+                s["moves"].append(mv)
+                have.add(k)
+                added += 1
+            if len(s.get("moves") or []) < 4:
+                for mv, _cnt in sorted(
+                        (move_counts.get(int(sid), {}) or {}).items(),
+                        key=lambda kv: (-kv[1], kv[0])):
+                    k = pr.to_id(mv)
+                    if k in have or len(s["moves"]) >= 4:
+                        continue
+                    s["moves"].append(mv)
+                    have.add(k)
+                    added += 1
+            if added:
+                stats["prior_moves_filled"] = (
+                    stats.get("prior_moves_filled", 0) + added)
+    stats["prior_fill"] = True
+    return sets_by_side
+
+
 def build_cts_sets(parsed: dict, tables: StaticTables,
-                   assume_evs=(0, 0, 0, 0, 0, 0)) -> tuple:
+                   assume_evs=(0, 0, 0, 0, 0, 0),
+                   prior_fill: bool = False) -> tuple:
     """CTS（無 showteam）隊伍重建：poke 物種＋log 全場 reveal。
 
     回傳 (sets_by_side, stats)。近似（必須記入資料集 metadata）：
@@ -466,6 +594,8 @@ def build_cts_sets(parsed: dict, tables: StaticTables,
             elif pr.to_id(s["tera_type"]) != pr.to_id(value):
                 stats["conflicts"].append(
                     f"{side} {s['species']}: tera {s['tera_type']} vs {value}")
+    if prior_fill:
+        _cts_prior_fill(sets_by_side, tables, stats)
     # 跨模式一致的招式槽順序（move_id 升冪），與 OTS 共用 canonical 排序
     for side in ("p1", "p2"):
         _canonicalize_moves(sets_by_side[side], tables)
@@ -1005,7 +1135,8 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
                     on_turn=None, resync: bool = False,
                     live_prefix: bool = False,
                     sets_override: Optional[dict] = None,
-                    infer_stat_points_flag: bool = False) -> dict:
+                    infer_stat_points_flag: bool = False,
+                    cts_prior_fill: bool = False) -> dict:
     rid = parsed.get("replay_id") or ""
     turns_list = parsed.get("turns", [])
     report = {
@@ -1044,7 +1175,7 @@ def simulate_replay(parsed: dict, sim: Sim, tables: StaticTables,
         else:
             report["mode"] = "cts"
             sets_by_side, cts_stats = build_cts_sets(
-                parsed, tables, assume_evs)
+                parsed, tables, assume_evs, prior_fill=cts_prior_fill)
             report["reveal_stats"] = cts_stats
         if sets_override:
             for side_key, ov in sets_override.items():

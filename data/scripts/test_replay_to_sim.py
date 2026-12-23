@@ -658,5 +658,33 @@ class TestReplayToSim(unittest.TestCase):
         self.assertEqual(int(st.mons[1][1].volatile_flags) & (1 << 63), 0)
 
 
+class CtsPriorFillTest(unittest.TestCase):
+    def test_cts_prior_fill_completes_moves_from_meta_pool(self):
+        tables = r2s.StaticTables()
+        parsed = {
+            "poke": {
+                "p1": [{"species": "Metagross", "level": 50}]
+                + [{"species": "", "level": 50}] * 5,
+                "p2": [{"species": "Incineroar", "level": 50}]
+                + [{"species": "", "level": 50}] * 5,
+            },
+            "reveal_events": [
+                {"side": "p1", "species": "Metagross",
+                 "kind": "move", "value": "Protect"},
+            ],
+        }
+        raw_sets, _ = r2s.build_cts_sets(parsed, tables, prior_fill=False)
+        self.assertEqual(len(raw_sets["p1"][0]["moves"]), 1)
+        filled, stats = r2s.build_cts_sets(parsed, tables, prior_fill=True)
+        moves = filled["p1"][0]["moves"]
+        self.assertIn("Protect", moves)
+        self.assertEqual(len(moves), 4)
+        self.assertTrue(stats.get("prior_fill"))
+        self.assertGreaterEqual(int(stats.get("prior_moves_filled", 0)), 3)
+        # canonical move_id order retained after prior fill
+        ids = [tables.move_id(m) for m in moves]
+        self.assertEqual(ids, sorted(ids))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

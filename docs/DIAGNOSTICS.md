@@ -483,3 +483,13 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   2. **監督結構**：針對 Protect/status/switch 稀疏或低估，考慮 auxiliary move-class（protect/status/switch）heads/loss 或 class-balanced gate，而非只調 schedule/global switch bias；需與 (1) 分軸預註冊。
   3. **驗證**：clean CTS holdout hi + v3low、holdout_v2/holdout_v2 OTS、OTS v4/v5、template/tactic/rare/audit、primary 4v4；Protect 預測率與 recall 必須回到接近人類 prior（~14%），switch recall≥.21/precision≥.45；不得以 leaky future 特徵或 hardcode species/team 取回分數。
 - v64a 結果已 reject（§7.39），official 維持 v49a_e2；等結構修改方案預註冊 + reviewer PASS 再上雲。
+
+
+### 7.41 v65a 單軸預註冊：prior-filled clean live-like CTS 資料（§7.40 結構修改）
+- **結構修改已實作**：
+  - `data/scripts/replay_to_sim.py`：新增 `_load_cts_prior` / `_cts_prior_fill`，對無 showteam CTS replay 以 `data/static/meta_teams_ots.json` 為 species prior，依已揭露招式/特性/道具挑選最匹配 set，補齊缺少招式至4招與 item/ability/nature（canonical move_id 排序不變）；`build_cts_sets(..., prior_fill=False)` 新增 opt-in；`simulate_replay(..., cts_prior_fill=False)` 傳遞。
+  - `data/scripts/build_bc_dataset.py` 新增 `--cts-prior-fill`（collect_episode/build_dataset 傳遞）；`test_replay_to_sim.py` 新增 `CtsPriorFillTest`（21 tests OK），`test_build_bc_dataset.py` 6 tests OK。
+  - 3-record CTS smoke：prior-fill 後 ally active full4 moves、legal moves mean 3.876（<4 12.4%）、無未來 ally 洩漏（opponent 由 RevealTracker 時序遮罩）。
+  - **新資料 `bc_v2_synth_v65_priorcts.npz`**：union 3,619 真實 train replays（v47/v51/v55；raw 0 missing）`--obs-mode both --cts-prior-fill --infer-stat-points --hp-tolerance 100` → accepted 3,616 / skipped 3（replace_apply rc=-4）、real **64,754 rows（OTS 14,950 / CTS 49,804；replay 3,616）**，CTS valid slots mean **3.893** / <4 10.3%（vs leaky 2.53/75.4%），與 OTS 分佈一致；merge `synth_v47` 0.35 → **90,698 rows / 10,566 replays / weight sum 73,642.9 / mode ots 27,922 cts 62,776 / sha `bffb0a8e9aaf5dff680c24f6ee6ddae01bd615f78639c80fb2b9938fb11c6ef1`**。與 frozen holdouts replay 交集 0（相同 train replay union）。Kaggle data dataset `pokemon-sd-bc-v65-data` 已建立。
+- **v65a 唯一軸（相對 v64a）**：recipe/架構/8 epochs/lr4e-5/warmup150/KL.10/init/ref v41/seed52/所有 flags 完全不變，只換 `--data` 為 v65 prior-filled clean CTS（解決 paired-OTS relabel 失去真實 CTS 隱藏資訊行為與 unique decision 量問題）。Kaggle `jeeptsai/pokemon-vgc-v65-bc`（data `pokemon-sd-bc-v65-data`、code `v60-code`）；8 epoch ckpt 匯出 `v65a_e0..7.onnx`；需 code-reviewer preflight PASS 後 push。
+- **事前 gate（完全沿用 §7.36/§7.38）**：protocol v2 4v4 primary 2×1,024 vs v49a_e2；既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit + switch 專項；clean CTS hi：action≥.4115、target≥.7204、value≥.6665、protect≥.2571、status≥.2699、switch recall≥.21 & precision≥.45。8 epoch 全跑 guardrails，全過才 primary；fail 即 reject、不 live。特別檢視 Protect 預測率應回近 actual ~14%（v64 8.85% 低估）、CTS mode 不崩塌。

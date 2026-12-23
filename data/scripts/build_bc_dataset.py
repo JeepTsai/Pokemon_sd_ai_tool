@@ -188,7 +188,8 @@ def _row_from_turn(rec: dict, sim: Sim, perspective: int, is_ots: bool,
 def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
                     assume_evs=(0, 0, 0, 0, 0, 0), hp_tolerance: int = 100,
                     obs_modes=(True,),
-                    infer_stat_points_flag: bool = False) -> tuple:
+                    infer_stat_points_flag: bool = False,
+                    cts_prior_fill: bool = False) -> tuple:
     """單一 replay → (rows: list[dict], report: dict)。
 
     使用 resync=True 的近似重建；只收 step rc==0 的回合。winner 標籤取
@@ -235,7 +236,8 @@ def collect_episode(parsed: dict, sim: Sim, tables: r2s.StaticTables,
     report = r2s.simulate_replay(
         parsed, sim, tables, assume_evs=assume_evs,
         hp_tolerance=hp_tolerance, on_turn=_on_turn, resync=True,
-        infer_stat_points_flag=infer_stat_points_flag)
+        infer_stat_points_flag=infer_stat_points_flag,
+        cts_prior_fill=cts_prior_fill)
     report.pop("state", None)
     report["rows"] = len(rows)
     return rows, report
@@ -326,7 +328,8 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                   obs_mode: str = "auto", max_replays: int = 0,
                   include_partial: bool = False,
                   min_turns: int = 1,
-                  infer_stat_points_flag: bool = False) -> tuple:
+                  infer_stat_points_flag: bool = False,
+                  cts_prior_fill: bool = False) -> tuple:
     """解析全部輸入 → (npz dict, stats dict)。
 
     obs_mode：auto（OTS 場→is_ots=True、CTS 場→False）／ots／cts／
@@ -372,7 +375,8 @@ def build_dataset(paths: list, sim: Optional[Sim] = None,
                 rows, rep = collect_episode(
                     parsed, sim, tables, assume_evs=assume_evs,
                     hp_tolerance=hp_tolerance, obs_modes=modes,
-                    infer_stat_points_flag=infer_stat_points_flag)
+                    infer_stat_points_flag=infer_stat_points_flag,
+                    cts_prior_fill=cts_prior_fill)
                 rs = rep.get("reveal_stats")
                 if isinstance(rs, dict):
                     for k in stats["reveal"]:
@@ -487,6 +491,10 @@ def main(argv: Optional[list] = None) -> int:
                          "強制或雙視角（both 對 OTS 場次另產 CTS 遮罩增廣）")
     ap.add_argument("--max-replays", type=int, default=0)
     ap.add_argument("--min-turns", type=int, default=1)
+    ap.add_argument("--cts-prior-fill", action="store_true",
+                    help="no-showteam CTS: fill missing own/opponent moves/"
+                         "item/ability/nature from meta_team_pool prior before "
+                         "simulation; opponent stays temporally masked")
     ap.add_argument("--include-partial", action="store_true",
                     help="容許 stopped 場次已成功重播的回合")
     args = ap.parse_args(argv)
@@ -500,7 +508,8 @@ def main(argv: Optional[list] = None) -> int:
         args.paths, assume_evs=assume_evs, hp_tolerance=args.hp_tolerance,
         obs_mode=args.obs_mode, max_replays=args.max_replays,
         include_partial=args.include_partial, min_turns=args.min_turns,
-        infer_stat_points_flag=args.infer_stat_points)
+        infer_stat_points_flag=args.infer_stat_points,
+        cts_prior_fill=args.cts_prior_fill)
     save_dataset(npz, args.out)
     print("[bc] " + json.dumps(stats, ensure_ascii=False, sort_keys=True))
     print(f"[bc] wrote {args.out} samples={npz['ids'].shape[0]} "
