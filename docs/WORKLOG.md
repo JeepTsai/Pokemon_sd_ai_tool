@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v70b 資料建置＋單軸預註冊（合成權重 0.68、合成有效佔比 14.69%；補 §7.53 N1/N2 更正；待 reviewer 複核後推送）
+
+- **步驟 1 完成**：protocol v3 正式採納寫入 `docs/DIAGNOSTICS.md §7.54`、OKF 通則與 WORKLOG（commit `66ac0ed`）。
+- **v70b 資料**：`merge_bc_datasets.py --real bc_v2_real_v70_priorcts.npz --synth synth_v47.npz --synth-scale 0.68 --out data/datasets/bc_v2_synth_v70b_priorcts.npz` → 126,222 rows／13,078 replays（real 6,128＝v65 3,616＋新 2,512；synth 6,950）／mode cts 98,300、ots 27,922／weight sum **117,547.96**（real 100,278.0 每列 1.0；synth 25,397.0×0.68＝17,269.96）／**合成有效佔比 14.69%**／sha256 `d93249c862a57cf700818fe4545cfe5ebf7c7d42b6e07a39acad7f6a30f718fa`。註：草案原估 117,728／15.0% 係假設 synth 每列權重 1（25,944×0.68）；實際 synth_v47 有混合 sample_weight（0.3/0.5/0.6/1.0/1.2/1.5，總和 25,397.0），故實際 14.69%（v70 0.35 實際 8.14%），維持約 15% 目標。replay_id 交集聚：9 個既有 holdout npz 與 manifest 300 ids 皆為 0。
+- **文件更正**：於 §7.53 尾端新增 reviewer N1（prior-fill 品質同分母重算：有效槽 v65 3.893/10.3% vs v70 3.898/9.9%；全部槽位 v65 3.690/15.2% vs v70 3.671/15.3%）與 N2（skip 16 場：15 場 turn1 即完整動作、1 場無動作，全數排除於訓練與 holdout 外）。
+- **Kaggle 準備**：`kaggle_v70b`（train_v70b_kaggle.py，EXPECTED_DATA_SHA 更新、npz 名、out_dir v70b_bc，其餘參數與 v70 相同）、`kaggle_export_v70b`（export_v70b.py，輸出 v70b_e*）、`kaggle_v70b_data`；`kaggle datasets create` → `jeeptsai/pokemon-sd-bc-v70b-data` 狀態 ready，`kaggle datasets files` 已列出 `bc_v2_synth_v70b_priorcts.npz`（16,874,574 B）。
+- **預註冊**：`docs/DIAGNOSTICS.md §7.55`（v70b 單軸：只改 `--data`；v3 gate 首次適用；必報 OTS 指標與 real-CTS 診斷 holdout）。訓練 kernel 與 export kernel 尚未推送，待 code-reviewer 複核 PASS。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.53 更正、§7.55）、`docs/WORKLOG.md`（npz 於 gitignored `data/datasets/`）。
+- **驗證**：merge 成功；npz 統計與交集以驗證腳本核對（rows/replays/modes/weight sum/share/sha/intersections）；Kaggle dataset ready。
+- **Commit**：本批 commit（hash 下一 commit 回填）
+
+---
+
 ## 2026-12-23｜正式採納 protocol v3（switch 專項改相對現任不退步＋過度換人防護；v70b 起適用）
 
 - **依據**：使用者決定採納 protocol v3（參數用 §7.51 草案預設值）；§7.51 原文不改，新增 `docs/DIAGNOSTICS.md` §7.54 為正式生效條文。

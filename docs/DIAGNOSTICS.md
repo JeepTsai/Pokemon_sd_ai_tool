@@ -628,6 +628,8 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **Gate（完全沿用 §7.47，不改門檻）**：clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45；既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit；4v4 primary 2×1,024 vs `v49a_e2`；8 epoch guardrails 全過才 primary；fail reject、不 live。另必報（不擋）：`diag_switch_frontier.py` 分回合／recall@P≥.45／AUC／CI、以及新 real-CTS holdout 診斷。protocol v3（§7.51）尚未獲同意、本實驗仍走 v2 門檻。
 
 
+- **更正／補充（reviewer N1，2026-12-23）**：先前記錄的「prior-fill CTS 合法招式數 mean 3.664／不足 4 招 15.2%（v65 3.893／10.3%）」用了不同分母。以相同定義重算：只算有效槽 v65 3.893／10.3%、v70 3.898／9.9%；算全部槽位 v65 3.690／15.2%、v70 3.671／15.3%——prior-fill 品質與 v65 相當。
+- **更正／補充（reviewer N2，2026-12-23）**：v70 訓練池跳過的 16 場中，15 場在 turn 1 即有完整動作，1 場（`gen9championsvgc2026regmd-2732169697`）沒有任何動作；16 場皆已排除於訓練資料與 holdout 之外。
 ### 7.54 Protocol v3 採納（2026-12-23，使用者同意）
 
 - **狀態**：使用者已決定採納 protocol v3（參數用 §7.51 草案預設值）；§7.51 原始提案內容不改，本節為正式生效條文。
@@ -644,3 +646,17 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - 在 `data/datasets/bc_v2_real_cts_holdout_v70_hi.npz` 回報同一組指標（僅供診斷）。
 - **5. 適用範圍**：只適用 v3 公告後才訓練的候選（v70b 起）。不追溯 v66–v69，也不因此自動升版任何既有候選。
 - **6. 其他一切不變**：tactic matrix OTS≥20／CTS≥16、holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等防護項目維持原門檻；primary 4v4 維持 2×1,024 場對現任 official，勝率大於 .5 且 Wilson CI 下界大於 .5。
+
+
+### 7.55 v70b 單軸預註冊（合成權重 0.68；protocol v3 首個候選）（2026-12-23）
+
+- **實驗目的**：在合成有效佔比維持約 15%（拉回 v49 時期水準）的前提下，把真實 CTS 決策量增加約 1.7 倍，檢驗 tactic matrix 能否回到門檻，同時保住其他指標（稀釋假說）。
+- **相對 v69a 的唯一改動**：只有訓練資料，從 v65 npz 換成 v70b npz（`--data`）。v70b 組成：v65 的 3,616 場真實 replay，加上 2,512 場新的 no-showteam replay（rating≥1500；free pool 2,528 場扣除 manifest 300 後入池，其中 16 場 build skip），以 `--obs-mode both --cts-prior-fill` 產生 100,278 rows（OTS 14,950＋CTS 85,328）為真實部分；再併 `synth_v47.npz`（25,944 rows）`--synth-scale 0.68`。
+- **資料驗證**：`data/datasets/bc_v2_synth_v70b_priorcts.npz`：126,222 rows／13,078 replays（real 6,128＋synth 6,950）／mode cts 98,300、ots 27,922／sample_weight 總和 **117,547.96**（真實 100,278.0，每列 1.0；合成 25,397.0×0.68＝17,269.96）／**合成有效佔比 14.69%**／sha256 `d93249c862a57cf700818fe4545cfe5ebf7c7d42b6e07a39acad7f6a30f718fa`。註：§7.55 草案原估權重總和約 117,728／佔比約 15.0%，是以「合成每列權重 1」估算（25,944×0.68＝17,642）；實際 `synth_v47.npz` 內含混合 sample_weight（0.3/0.5/0.6/1.0/1.2/1.5，總和 25,397.0），故實際 17,269.96／14.69%（對照 v70 0.35 實際為 8.14%）。與 `holdout`/`fresh`/`v3low`/`cts_v4`/`template` 等 9 個既有 npz 及 `docs/holdout_manifests/real_cts_hi_v70.json` 300 ids 的 replay_id 交集全為 0。
+- **訓練參數**：沿用 v69a 全部 flags／recipe／架構／init+ref v41／seed52／8 epoch（`--lr 4e-5 --warmup-steps 150 --kl-coef 0.10 --protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2 --gate-pos-weight 2.0 --switch-margin-weight 1.5 --switch-margin-pos-weight 1.5 --batch-size 128 --ots-repeat 2` 等）；每 epoch 998 batch，共 7,984 步。code `pokemon-sd-bc-v60-code`（train_bc `1cd5d8a9…`／test `79d6f7d0…`）；data `jeeptsai/pokemon-sd-bc-v70b-data`（ready）；訓練 kernel `jeeptsai/pokemon-vgc-v70b-bc`、匯出 kernel `jeeptsai/pokemon-vgc-v70b-export`（scripts 已備，待 code-reviewer PASS）。
+- **Gate（protocol v3 首次適用）**：
+  - tactic matrix：OTS≥20 且 CTS≥16（先檢查，為此路線主精神關卡）。
+  - switch 專項依 §7.54 v3：clean CTS hi 與 holdout_v2 的 recall 與 precision 皆不低於現任 official `v49a_e2`（clean CTS hi .1774／.3561；holdout_v2 .184／.5375），且預測換人率 ≤ 1.5× 人類實際（clean CTS hi 15.8%；holdout_v2 13.8%）；舊門檻 .21／.45 仍回報但不阻擋。
+  - 其他防護項目維持原門檻（holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等）；8 個 epoch 全數評估，全過者才跑 primary 4v4（2×1,024，seeds 4242/9001，勝率>.5 且 Wilson CI 下界>.5）；任一項未過即 reject、不 live。
+- **必須回報**：`diag_switch_frontier.py` 結果（clean CTS hi 與 real-CTS 診斷 holdout）、`bc_v2_real_cts_holdout_v70_hi.npz` 診斷指標、OTS 相關指標（OTS v4、OTS v5 的 action 與 target，以及 holdout_v2 的 OTS action），確認 CTS 比例提高未稀釋 OTS。
+- **Commit**：本批 commit（hash 下一 commit 回填）
