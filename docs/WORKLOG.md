@@ -19,7 +19,7 @@
 - **預註冊（`docs/DIAGNOSTICS.md` §7.60，待執行）**：主設定 `payoff=rollout, rollout_count=8, rollout_max_turns=30, opp_first_action=sampled, blend_weight=0.5, prior_weight=0.15, time_limit_ms=1500`＋SearchConfig 其餘預設；消融 `opp_first_action=top1`；4v4 設計同步驟 3 方案 A（OTS only、seeds 4242/9001 各 2,048 場合計 4,096 場，v49a_e2 search vs 純 BC、bring4+heur preview）；主要指標合併 wr >.50 且 Wilson CI 下界 >.50；防護 tactic matrix OTS ≥20/27 且 search_harm 0、switch rate ≤15.78%、延遲 p50/p95/max 在 1–2 秒、health 記錄 rollout_unfinished/timeouts/fallback；未過維持 `shallow_search=False`、official `v49a_e2`、live 凍結並進 plan 010 §8 分歧點（需使用者決定方向）。估計每 seed ~2 小時（兩 seed 平行約 2 小時；top1 消融另計）。
 - **待辦／風險**：步驟 4 正式 4v4 評估（主設定兩 seed＋top1 消融）尚未執行，執行前需確認是否投入 ~2–4 小時背景運算；`.opencode/opencode.json` 為使用者變更不納入 commit。
 - **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/README.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`c899fae`
 
 ---
 
