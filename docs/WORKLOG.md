@@ -21,7 +21,7 @@
 - **驗證**：`eval_cross_team.py` 兩個 seed 皆 exit 0（A.json/B.json）；`summarize_cross_team.py A.json B.json` exit 0；`tactic_matrix.py --shallow-search` exit 0；延遲量測（暫存目錄腳本，未留 repo）完成；未改 `sim/`、未動 `.opencode/opencode.json`。
 - **待辦／風險**：步驟 4 尚未實作；rollout payoff 估計每決策約 1.3–2 秒（16 rollouts×2–3 候選）接近/超過上限，須先量延遲決定 rollout_count；sun/trick_room 等 archetype 退步與 switch rate 遠低於人類列後續診斷；`.opencode/opencode.json` 為使用者變更不納入 commit。
 - **變更檔案**：`docs/DIAGNOSTICS.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`deploy/README.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`4d1a4da`
 
 ---
 
