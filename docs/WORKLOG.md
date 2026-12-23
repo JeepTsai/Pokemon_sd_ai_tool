@@ -12,7 +12,7 @@
 - **待使用者確認**：(1) confirmatory seeds 246810/135791 或沿用 7777/8888；(2) 人類 OTS 資料要新抓 ≥1500（建議）或先用 v5_fresh 1300+ diagnostic；(3) live 是否只在離線 gate 通過後再評估解凍。另可選人類一致率 margin（草案 2pp）。
 - **狀態**：草案，未改程式碼、未改 official `v49a_e2`、live 凍結、`shallow_search=False` 預設；三項決策確認後才生效並執行。
 - **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`（新增）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`8d4185c`
 
 ---
 
