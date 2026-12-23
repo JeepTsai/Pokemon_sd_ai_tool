@@ -243,7 +243,18 @@ static void fill_action_mask(const BattleState* s, int side,
         const MonState* mon = &s->mons[side][ti];
         if (mon->hp == 0u) continue;             /* 未替換之死者 → 全 bit 0 */
 
-        /* 出招：turn_step -3 條件之鏡像（turn.c 約 2053-2066）＋存在性。 */
+        /* 出招：turn_step -3 條件之鏡像（turn.c 約 2053-2066）＋存在性＋
+         * C2 Encore/Disable/Taunt request 層禁用。 */
+        const int enc_on = (mon->volatile_flags & VOL_ENCORE) != 0u;
+        const uint16_t enc_id = enc_on
+            ? mon_move_id(mon, (int)((mon->vol.encore_info >> 4) & 0x03u))
+            : 0u;
+        const int dis_on = (mon->volatile_flags & VOL_DISABLE) != 0u;
+        const uint16_t dis_id = dis_on
+            ? mon_move_id(mon, (int)((mon->vol.disable_info >> 4) & 0x03u))
+            : 0u;
+        const int taunt_on = ((mon->volatile_flags & VOL_TAUNT) != 0u ||
+                              mon->vol.taunt_turns != 0u);
         for (int ms = 0; ms < MOVE_SLOTS; ms++) {
             const uint16_t mv_id = mon_move_id(mon, ms);
             if (mv_id == MOVE_NONE) continue;
@@ -256,6 +267,12 @@ static void fill_action_mask(const BattleState* s, int side,
                 if (mve == NULL) continue;
                 if (s->field.gravity_turns > 0u &&
                     (mve->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                    continue;
+                }
+                if (enc_on && enc_id != 0u && mv_id != enc_id) continue;
+                if (dis_on && dis_id != 0u && mv_id == dis_id) continue;
+                if (taunt_on && mve->category == CATEGORY_STATUS &&
+                    mv_id != MOVE_MEFIRST) {
                     continue;
                 }
             }

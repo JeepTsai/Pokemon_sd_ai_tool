@@ -926,6 +926,23 @@ static void run_update_event(BattleState* s,
             /* onUpdate：無晴天/電氣場地時消耗並 addVolatile(fromBooster) */
             (void)booster_energy_try_use(s, mon);
             break;
+        case ITEM_MENTALHERB:
+            /* items.ts:3929 Mental Herb onUpdate：有 taunt/encore/disable
+             * （等）時 useItem 消耗並清除所有條件。 */
+            if ((mon->volatile_flags &
+                 (VOL_TAUNT | VOL_ENCORE | VOL_DISABLE)) != 0u ||
+                mon->vol.taunt_turns != 0u ||
+                mon->vol.encore_info != 0u ||
+                mon->vol.disable_info != 0u) {
+                if (mon_use_item(s, mon, ITEM_MENTALHERB)) {
+                    mon->volatile_flags &=
+                        ~(VOL_TAUNT | VOL_ENCORE | VOL_DISABLE);
+                    mon->vol.taunt_turns = 0u;
+                    mon->vol.encore_info = 0u;
+                    mon->vol.disable_info = 0u;
+                }
+            }
+            break;
         default:
             break;
         }
@@ -2147,6 +2164,8 @@ typedef struct {
 static int mon_ability_blocked_by_mold(const StaticDB* db, const MonState* attacker,
                                        const MonState* target) {
     if (mon_ability_ignored(attacker)) return 0;
+    /* suppressingAbility：target.hasItem('Ability Shield') → 不抑制（C2 N2） */
+    if (target->current_item_id == ITEM_ABILITYSHIELD) return 0;
     const uint16_t aab = attacker->current_ability_id;
     if (aab != ABILITY_MOLDBREAKER && aab != ABILITY_TERAVOLT &&
         aab != ABILITY_TURBOBLAZE) return 0;
@@ -2201,6 +2220,102 @@ static int32_t move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonStat
     if (mod > 6) mod = 6;
     if (mod < -6) mod = -6;
     return mod;
+}
+
+/* ------------------------------------------------------------------------- */
+/* C2：Encore / Disable / Taunt 輔助                                           */
+/* ------------------------------------------------------------------------- */
+
+static int mon_move_slot_of(const MonState* mon, uint16_t move_id) {
+    for (int k = 0; k < MOVE_SLOTS; k++) {
+        if (mon_move_id(mon, k) == move_id) return k;
+    }
+    return -1;
+}
+
+/* battle-queue.ts willMove(pokemon)：佇列中仍有該個體之 move action。 */
+static int will_move_remaining(const TurnQueue* q, int side, int team) {
+    if (q == NULL) return 0;
+    for (int qi = 0; qi < q->count; qi++) {
+        if (q->list[qi].kind == TA_MOVE &&
+            q->list[qi].side == side &&
+            q->list[qi].team_idx == team) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* battle.getRandomTarget（resolveAction 内嵌）：依 move.target class 抽目標並
+ * 消耗對應 PRNG sample；輸出 target_side/target_slot（0xFF = self/all 無 loc）。 */
+static void random_target_for_move(BattleState* s, int side, int slot,
+                                   const MoveEntry* mv,
+                                   uint8_t* out_side, uint8_t* out_slot) {
+    *out_side = 0xFFu;
+    *out_slot = 0xFFu;
+    const uint8_t et = mv->target;
+    if (et == TARGET_SELF || et == TARGET_ALL || et == TARGET_ALLY_SIDE ||
+        et == TARGET_ALLY_TEAM || et == TARGET_ADJACENT_ALLY_OR_SELF) {
+        return;
+    }
+    if (et == TARGET_ADJACENT_ALLY) {
+        const int other = 1 - slot;
+        const int8_t ati = s->active_slots[side][other];
+        const int n_ally = (ati >= 0 && s->mons[side][ati].hp > 0u &&
+                            (s->mons[side][ati].volatile_flags &
+                             MON_PERM_FAINTED) == 0u) ? 1 : 0;
+        if (n_ally > 0) {
+            (void)gen5_random(&s->rng.gen5, (uint32_t)n_ally);
+            *out_side = (uint8_t)side;
+            *out_slot = (uint8_t)other;
+        }
+        return;
+    }
+    int fslots[2]; int nf = 0;
+    for (int fs = 0; fs < 2; fs++) {
+        const int8_t fti = s->active_slots[1 - side][fs];
+        if (fti >= 0 && s->mons[1 - side][fti].hp > 0u &&
+            (s->mons[1 - side][fti].volatile_flags & MON_PERM_FAINTED) == 0u) {
+            fslots[nf++] = fs;
+        }
+    }
+    if (et == TARGET_NORMAL || et == TARGET_ADJACENT_FOE ||
+        et == TARGET_RANDOM_NORMAL) {
+        if (nf > 0) {
+            uint32_t pick = gen5_random(&s->rng.gen5, (uint32_t)nf);
+            *out_side = (uint8_t)(1 - side);
+            *out_slot = (uint8_t)fslots[pick];
+        } else {
+            *out_side = (uint8_t)(1 - side);
+            *out_slot = (uint8_t)(1 - slot);
+        }
+        return;
+    }
+    /* 其餘（any/spread/foeSide 等）：randomFoe() sample（無 → active[0]） */
+    if (nf > 0) {
+        uint32_t pick = gen5_random(&s->rng.gen5, (uint32_t)nf);
+        *out_side = (uint8_t)(1 - side);
+        *out_slot = (uint8_t)fslots[pick];
+    } else {
+        *out_side = (uint8_t)(1 - side);
+        *out_slot = 0u;
+    }
+}
+
+/* abilities.ts aromaveil onAllyTryAddVolatile：disable/encore/taunt 阻擋
+ * （同側任一有效 Aroma Veil；Mold Breaker 可破 breakable）。 */
+static int aroma_veil_blocks(const BattleState* s, const StaticDB* db,
+                             const MonState* attacker, int t_side) {
+    for (int slot = 0; slot < 2; slot++) {
+        const int8_t ti = s->active_slots[t_side][slot];
+        if (ti < 0) continue;
+        const MonState* am = &s->mons[t_side][ti];
+        if (am->hp == 0u) continue;
+        if (!mon_ability_active(am, ABILITY_AROMAVEIL)) continue;
+        if (mon_ability_blocked_by_mold(db, attacker, am)) continue;
+        return 1;
+    }
+    return 0;
 }
 
 /* 單項能力階級變化（battle.boost 的簡化完整版：ChangeBoost Simple/Contrary →
@@ -3599,6 +3714,147 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 } else {
                     target->volatile_flags |= (VOL_INGRAIN | VOL_TRAPPED);
                 }
+            } else if (mv->move_id == MOVE_TAUNT) {
+                /* Taunt (moves.ts:18981): duration 3; +1 if target.activeTurns
+                 * && !willMove(target). Blocks status moves (BeforeMove prio 5
+                 * + request disable). */
+                if ((target->volatile_flags & VOL_TAUNT) != 0u ||
+                    target->vol.taunt_turns != 0u ||
+                    aroma_veil_blocks(s, db, attacker, t_side)) {
+                    eff_ok = 0;
+                } else {
+                    uint8_t turns = 3u;
+                    if (target->vol.active_turns != 0u &&
+                        !will_move_remaining(q, t_side, tgts[i].team)) {
+                        turns = 4u;
+                    }
+                    target->volatile_flags |= VOL_TAUNT;
+                    target->vol.taunt_turns = turns;
+                }
+            } else if (mv->move_id == MOVE_DISABLE) {
+                /* Disable (moves.ts:3651): needs lastMove (not struggle);
+                 * duration 5, -1 if willMove(target) or target is current
+                 * active attacker (non-external move). */
+                const uint16_t lm_id = target->vol.last_move_id;
+                const MoveEntry* lm = (lm_id != 0u && lm_id != MOVE_STRUGGLE)
+                                          ? staticdb_get_move(db, lm_id) : NULL;
+                const int lm_slot = (lm != NULL)
+                                        ? mon_move_slot_of(target, lm_id) : -1;
+                if ((target->volatile_flags & VOL_DISABLE) != 0u ||
+                    lm == NULL || lm_slot < 0 ||
+                    target->pp[lm_slot] == 0u ||
+                    aroma_veil_blocks(s, db, attacker, t_side)) {
+                    eff_ok = 0;
+                } else {
+                    uint8_t turns = 5u;
+                    if (will_move_remaining(q, t_side, tgts[i].team) ||
+                        target == attacker) {
+                        turns--;
+                    }
+                    target->volatile_flags |= VOL_DISABLE;
+                    target->vol.disable_info =
+                        (uint8_t)(turns | (uint8_t)((uint8_t)lm_slot << 4));
+                }
+            } else if (mv->move_id == MOVE_ENCORE) {
+                /* Encore (champions moves.ts:289): lastMove must exist, no
+                 * failencore flag, PP>0; duration 3, +1 if !willMove(target).
+                 * Champions replaces base onOverrideAction: onStart 若 target
+                 * 佇列已有 move action 且 moveid != encore move 且非 Mental
+                 * Herb → queue.changeAction（取消舊 action、重算 priority/
+                 * fractional、立即 getRandomTarget 抽樣、insertChoice 窗口
+                 * 插入隊列）。 */
+                const uint16_t lm_id = target->vol.last_move_id;
+                const MoveEntry* lm = (lm_id != 0u && lm_id != MOVE_STRUGGLE)
+                                          ? staticdb_get_move(db, lm_id) : NULL;
+                const int lm_slot = (lm != NULL)
+                                        ? mon_move_slot_of(target, lm_id) : -1;
+                if ((target->volatile_flags & VOL_ENCORE) != 0u ||
+                    lm == NULL || lm_slot < 0 ||
+                    (lm->effect_flags & MOVE_FLAG_FAILENCORE) != 0u ||
+                    target->pp[lm_slot] == 0u ||
+                    aroma_veil_blocks(s, db, attacker, t_side)) {
+                    eff_ok = 0;
+                } else {
+                    uint8_t turns = 3u;
+                    const int had_move =
+                        will_move_remaining(q, t_side, tgts[i].team);
+                    if (!had_move) {
+                        turns++;
+                    }
+                    target->volatile_flags |= VOL_ENCORE;
+                    target->vol.encore_info =
+                        (uint8_t)(turns | (uint8_t)((uint8_t)lm_slot << 4));
+                    if (had_move && q != NULL &&
+                        target->current_item_id != ITEM_MENTALHERB) {
+                        uint16_t qmid = 0u;
+                        for (int qi = 0; qi < q->count; qi++) {
+                            if (q->list[qi].kind == TA_MOVE &&
+                                q->list[qi].side == t_side &&
+                                q->list[qi].team_idx == tgts[i].team) {
+                                qmid = q->list[qi].move_id;
+                                break;
+                            }
+                        }
+                        if (qmid != 0u && qmid != lm->move_id) {
+                            /* cancelAction(target)：移除其 move action */
+                            int w = 0;
+                            for (int qi = 0; qi < q->count; qi++) {
+                                if (q->list[qi].kind == TA_MOVE &&
+                                    q->list[qi].side == t_side &&
+                                    q->list[qi].team_idx == tgts[i].team) {
+                                    continue;
+                                }
+                                q->list[w++] = q->list[qi];
+                            }
+                            q->count = w;
+                            /* insertChoice：updateSpeed → resolveAction
+                             * (FractionalPriority → getRandomTarget →
+                             * getActionSpeed) → comparePriority 窗口插入 */
+                            const int32_t sp =
+                                mon_calc_speed(s, target, t_side, db);
+                            if (speed_cache != NULL) {
+                                speed_cache[t_side][tgts[i].slot] = sp;
+                            }
+                            TurnAction na;
+                            memset(&na, 0, sizeof(na));
+                            na.kind = TA_MOVE;
+                            na.order = TA_ORDER_MOVE;
+                            na.side = (int8_t)t_side;
+                            na.slot = tgts[i].slot;
+                            na.team_idx = (int8_t)tgts[i].team;
+                            na.move_id = lm->move_id;
+                            na.move_slot = (uint8_t)lm_slot;
+                            na.frac_x10 = (int16_t)resolve_fractional_x10(s, target, lm);
+                            random_target_for_move(s, t_side, (int)tgts[i].slot,
+                                                   lm, &na.target_side,
+                                                   &na.target_slot);
+                            /* C2 verifier B1 殘留：getActionSpeed 內 getTarget
+                             * 對 spread/foeSide（validTargetLoc false）會再跑
+                             * 一次 getRandomTarget → randomFoe sample。 */
+                            if (lm->target == TARGET_ALL_ADJACENT ||
+                                lm->target == TARGET_ALL_ADJACENT_FOES ||
+                                lm->target == TARGET_FOE_SIDE) {
+                                int alive_foes = 0;
+                                for (int fs = 0; fs < 2; fs++) {
+                                    const int8_t fti =
+                                        s->active_slots[1 - t_side][fs];
+                                    if (fti >= 0 &&
+                                        s->mons[1 - t_side][fti].hp != 0u) {
+                                        alive_foes++;
+                                    }
+                                }
+                                if (alive_foes > 0) {
+                                    (void)gen5_random(&s->rng.gen5,
+                                                      (uint32_t)alive_foes);
+                                }
+                            }
+                            na.priority_x10 = (int16_t)(resolve_priority_x10(
+                                s, target, lm) + na.frac_x10);
+                            na.speed = sp;
+                            queue_insert_window(s, q, &na);
+                        }
+                    }
+                }
             } else if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
             } else if (eid == MOVE_EFFECT_BOOSTS || eid == MOVE_EFFECT_SELF_BOOSTS) {
@@ -4318,7 +4574,7 @@ static void residual_step(BattleState* s, const StaticDB* db,
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
-            if (n + 16 > RES_HANDLER_MAX) continue;   /* 邊界保護（B1/B2；單 slot 最多 16 handler） */
+            if (n + 24 > RES_HANDLER_MAX) continue;   /* 邊界保護（C2：每 slot 最多 19 handler） */
             const MonState* mon = &s->mons[side][ti];
             /* status handler（onResidual callback；order/subOrder 依 conditions.ts；
              * effectType 'Status' 無 effectTypeOrder 預設 → subOrder 0（N4）） */
@@ -4366,6 +4622,32 @@ static void residual_step(BattleState* s, const StaticDB* db,
                     h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
                     h[n].vbit = VD_BITS[vb]; n++;
                 }
+            }
+            /* C2：Taunt(15) / Encore(16) / Disable(17) volatile duration
+             * handlers（Condition subOrder 2、speed = mon speed）。 */
+            if ((mon->volatile_flags & VOL_TAUNT) != 0u &&
+                mon->vol.taunt_turns > 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 15u; h[n].sub_order = 2u; h[n].kind = 10u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = VOL_TAUNT; n++;
+            }
+            if ((mon->volatile_flags & VOL_ENCORE) != 0u &&
+                (mon->vol.encore_info & 0x07u) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 16u; h[n].sub_order = 2u; h[n].kind = 11u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = VOL_ENCORE; n++;
+            }
+            if ((mon->volatile_flags & VOL_DISABLE) != 0u &&
+                (mon->vol.disable_info & 0x07u) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 17u; h[n].sub_order = 2u; h[n].kind = 12u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = VOL_DISABLE; n++;
             }
             /* Roost volatile duration 1（vendor Roost onResidualOrder 25 /
              * Condition subOrder 2；不得與 order0 volatile 併組，否則同速
@@ -4542,6 +4824,45 @@ static void residual_step(BattleState* s, const StaticDB* db,
             } else {
                 am->volatile_flags &= ~VOL_ALLY_SWITCH;
                 am->vol.thrash_charge_info &= (uint8_t)0x1Fu;
+            }
+            continue;
+        }
+        if (rh->kind == 10u || rh->kind == 11u || rh->kind == 12u) {
+            /* C2 volatile durations：先 duration--（0 → onEnd 清除、callback
+             * 不跑），Encore 於非 0 時跑 onResidual PP early-termination。 */
+            MonState* tm = &s->mons[rh->side][rh->slot];
+            if ((tm->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+            if (rh->kind == 10u) {
+                if (tm->vol.taunt_turns > 0u) tm->vol.taunt_turns--;
+                if (tm->vol.taunt_turns == 0u) tm->volatile_flags &= ~VOL_TAUNT;
+            } else if (rh->kind == 11u) {
+                uint8_t info = tm->vol.encore_info;
+                uint8_t turns = (uint8_t)(info & 0x07u);
+                if (turns > 0u) turns--;
+                if (turns == 0u) {
+                    tm->volatile_flags &= ~VOL_ENCORE;
+                    tm->vol.encore_info = 0u;
+                } else {
+                    tm->vol.encore_info =
+                        (uint8_t)(turns | (uint8_t)(info & 0x30u));
+                    const int eslot = (int)((info >> 4) & 0x03u);
+                    const uint16_t emid = mon_move_id(tm, eslot);
+                    if (emid == 0u || tm->pp[eslot] == 0u) {
+                        tm->volatile_flags &= ~VOL_ENCORE;
+                        tm->vol.encore_info = 0u;
+                    }
+                }
+            } else {
+                uint8_t info = tm->vol.disable_info;
+                uint8_t turns = (uint8_t)(info & 0x07u);
+                if (turns > 0u) turns--;
+                if (turns == 0u) {
+                    tm->volatile_flags &= ~VOL_DISABLE;
+                    tm->vol.disable_info = 0u;
+                } else {
+                    tm->vol.disable_info =
+                        (uint8_t)(turns | (uint8_t)(info & 0x30u));
+                }
             }
             continue;
         }
@@ -4816,14 +5137,30 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                 mon->pp[ja->move_slot] == 0u) {
                 return -3;   /* choice 無效：回合不執行（狀態完全不動） */
             }
+            const uint16_t jmid = mon_move_id(mon, ja->move_slot);
+            const MoveEntry* jmv = staticdb_get_move(db, jmid);
             /* Gravity onDisableMove：gravity flag 招式在 request 端 disabled
              * → 硬送非法 choice 同 no-op。 */
             if (s->field.gravity_turns > 0u) {
-                const MoveEntry* gmv =
-                    staticdb_get_move(db, mon_move_id(mon, ja->move_slot));
-                if (gmv && (gmv->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                if (jmv && (jmv->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
                     return -3;
                 }
+            }
+            /* C2 request-level move disabling（Encore/Disable/Taunt onDisableMove）。 */
+            if ((mon->volatile_flags & VOL_ENCORE) != 0u) {
+                const int es = (int)((mon->vol.encore_info >> 4) & 0x03u);
+                const uint16_t eid = mon_move_id(mon, es);
+                if (eid != 0u && jmid != eid) return -3;
+            }
+            if ((mon->volatile_flags & VOL_DISABLE) != 0u) {
+                const int ds = (int)((mon->vol.disable_info >> 4) & 0x03u);
+                const uint16_t did = mon_move_id(mon, ds);
+                if (did != 0u && jmid == did) return -3;
+            }
+            if (((mon->volatile_flags & VOL_TAUNT) != 0u ||
+                 mon->vol.taunt_turns != 0u) && jmv &&
+                jmv->category == CATEGORY_STATUS && jmid != MOVE_MEFIRST) {
+                return -3;
             }
         }
     }
@@ -5127,11 +5464,27 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                         (void)mon_change_boost(s, mon, act.side, NULL, act.side, 4, 1);
                     }
                 }
+                /* C2：Disable onBeforeMove priority 7（move.id == disabled id）。 */
+                if (!before_move_abort && (mon->volatile_flags & VOL_DISABLE) != 0u) {
+                    const int dslot = (int)((mon->vol.disable_info >> 4) & 0x03u);
+                    const uint16_t did = mon_move_id(mon, dslot);
+                    if (did != 0u && did == act.move_id) before_move_abort = 1;
+                }
                 /* Gravity condition onBeforeMove（priority 6；moves.ts:7826）：
                  * flags.gravity 招式不能使用（priority 高於 confusion 3）。 */
                 if (!before_move_abort && s->field.gravity_turns > 0u) {
                     const MoveEntry* gmv = staticdb_get_move(db, act.move_id);
                     if (gmv && (gmv->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                        before_move_abort = 1;
+                    }
+                }
+                /* C2：Taunt onBeforeMove priority 5（status move，mefirst 除外）。 */
+                if (!before_move_abort &&
+                    ((mon->volatile_flags & VOL_TAUNT) != 0u ||
+                     mon->vol.taunt_turns != 0u)) {
+                    const MoveEntry* tmv = staticdb_get_move(db, act.move_id);
+                    if (tmv && tmv->category == CATEGORY_STATUS &&
+                        tmv->move_id != MOVE_MEFIRST) {
                         before_move_abort = 1;
                     }
                 }

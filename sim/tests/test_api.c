@@ -2449,6 +2449,340 @@ int main(int argc, char** argv) {
     }
 
     /* ------------------------------------------------------------------ */
+    section("7f. C2 Encore / Disable / Taunt");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_c2[TEAM_SIZE], tb_c2[TEAM_SIZE];
+        memcpy(ta_c2, API_TEAM_A, sizeof(ta_c2));
+        memcpy(tb_c2, API_TEAM_B, sizeof(tb_c2));
+        ta_c2[0] = (MonConfig)API_MON(445u, 24u, MOVE_TAUNT, MOVE_DISABLE, 0u, 0u);
+        ta_c2[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        tb_c2[0] = (MonConfig)API_MON(143u, 47u, MOVE_SWORDSDANCE, MOVE_BODYSLAM, 0u, 0u);
+        JointChoice c2c;
+        /* Taunt: faster Garchomp taunts Protect-choosing Snorlax; Protect aborts
+         * before PP, mask disables status, expires after 2 residual ticks. */
+        BattleState tn;
+        rc = sim_reset(ta_c2, tb_c2, API_LEADS, 0x6A730u, &tn);
+        check(rc == SIM_OK, "C2 Taunt team reset OK (rc=%d)", rc);
+        const uint8_t tn_pp0 = tn.mons[1][0].pp[0];
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 0u;
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance (status, prio 0) */
+        rc = sim_step(&tn, &c2c, NULL);
+        check(rc == 0 && (tn.mons[1][0].volatile_flags & VOL_TAUNT) != 0u &&
+                  tn.mons[1][0].vol.taunt_turns == 2u &&
+                  tn.mons[1][0].pp[0] == tn_pp0 &&
+                  tn.mons[1][0].boosts[0] == 0,
+              "Taunt aborts status move before PP (rc=%d taunt=%u pp %u->%u atk=%d)",
+              rc, (unsigned)tn.mons[1][0].vol.taunt_turns, (unsigned)tn_pp0,
+              (unsigned)tn.mons[1][0].pp[0], (int)tn.mons[1][0].boosts[0]);
+        SideActionMask tnm;
+        rc = sim_legal_actions(&tn, 1, &tnm);
+        check(rc == SIM_OK && (tnm.move_mask[0] & 0x03u) == 0x02u,
+              "Taunt masks status move (mask=%x)", (unsigned)tnm.move_mask[0]);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Protect */
+        const BattleState tn_before = tn;
+        rc = sim_step(&tn, &c2c, NULL);
+        check(rc == -3 && memcmp(&tn, &tn_before, sizeof(tn)) == 0,
+              "Taunt hard-sent status rejected (-3 rc=%d)", rc);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        rc = sim_step(&tn, &c2c, NULL);
+        check(rc == 0 && tn.mons[1][0].vol.taunt_turns == 1u, "Taunt ticks 2->1");
+        rc = sim_step(&tn, &c2c, NULL);
+        rc = sim_legal_actions(&tn, 1, &tnm);
+        check(rc == SIM_OK && (tn.mons[1][0].volatile_flags & VOL_TAUNT) == 0u &&
+                  (tnm.move_mask[0] & 0x03u) == 0x03u,
+              "Taunt expires (flags=%llx mask=%x)",
+              (unsigned long long)tn.mons[1][0].volatile_flags,
+              (unsigned)tnm.move_mask[0]);
+
+        /* Disable: T1 Snorlax uses Body Slam; T2 Garchomp disables it while
+         * Snorlax queued Body Slam -> before-move abort (no PP, no damage). */
+        BattleState ds;
+        rc = sim_reset(ta_c2, tb_c2, API_LEADS, 0x6A731u, &ds);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        rc = sim_step(&ds, &c2c, NULL);
+        const uint16_t ghp0 = ds.mons[0][0].hp;
+        const uint8_t bspp0 = ds.mons[1][0].pp[1];
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 1u; /* Disable */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        rc = sim_step(&ds, &c2c, NULL);
+        check(rc == 0 && (ds.mons[1][0].volatile_flags & VOL_DISABLE) != 0u &&
+                  ((ds.mons[1][0].vol.disable_info >> 4) & 3u) == 1u &&
+                  (ds.mons[1][0].vol.disable_info & 7u) == 3u &&
+                  ds.mons[1][0].pp[1] == bspp0 && ds.mons[0][0].hp == ghp0,
+              "Disable aborts queued move before PP (rc=%d info=%x pp %u->%u hp %u/%u)",
+              rc, (unsigned)ds.mons[1][0].vol.disable_info, (unsigned)bspp0,
+              (unsigned)ds.mons[1][0].pp[1], (unsigned)ghp0,
+              (unsigned)ds.mons[0][0].hp);
+        SideActionMask dsm;
+        rc = sim_legal_actions(&ds, 1, &dsm);
+        check(rc == SIM_OK && (dsm.move_mask[0] & 0x03u) == 0x01u,
+              "Disable masks Body Slam slot (mask=%x)", (unsigned)dsm.move_mask[0]);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* disabled Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        const BattleState ds_before = ds;
+        rc = sim_step(&ds, &c2c, NULL);
+        check(rc == -3 && memcmp(&ds, &ds_before, sizeof(ds)) == 0,
+              "Disable hard-sent move rejected (-3 rc=%d)", rc);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        for (int k2 = 0; k2 < 3; k2++) rc = sim_step(&ds, &c2c, NULL);
+        rc = sim_legal_actions(&ds, 1, &dsm);
+        check(rc == SIM_OK && (ds.mons[1][0].volatile_flags & VOL_DISABLE) == 0u &&
+                  (dsm.move_mask[0] & 0x03u) == 0x03u,
+              "Disable expires (flags=%llx mask=%x)",
+              (unsigned long long)ds.mons[1][0].volatile_flags,
+              (unsigned)dsm.move_mask[0]);
+
+        /* Encore: T1 Snorlax Body Slam; T2 Garchomp Encores while Snorlax
+         * chose Protect -> OverrideAction executes Body Slam (PP on body slam,
+         * not Protect; last_move stays Body Slam); mask forces Body Slam. */
+        MonConfig ta_en[TEAM_SIZE];
+        memcpy(ta_en, ta_c2, sizeof(ta_en));
+        ta_en[0] = (MonConfig)API_MON(445u, 24u, MOVE_ENCORE, MOVE_DISABLE, 0u, 0u);
+        BattleState en;
+        rc = sim_reset(ta_en, tb_c2, API_LEADS, 0x6A732u, &en);
+        check(rc == SIM_OK, "C2 Encore team reset OK (rc=%d)", rc);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        rc = sim_step(&en, &c2c, NULL);
+        const uint8_t en_prot_pp = en.mons[1][0].pp[0];
+        const uint8_t en_bs_pp = en.mons[1][0].pp[1];
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 0u; /* Encore */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance (overridden) */
+        rc = sim_step(&en, &c2c, NULL);
+        check(rc == 0 && (en.mons[1][0].volatile_flags & VOL_ENCORE) != 0u &&
+                  ((en.mons[1][0].vol.encore_info >> 4) & 3u) == 1u &&
+                  (en.mons[1][0].vol.encore_info & 7u) == 2u &&
+                  en.mons[1][0].vol.last_move_id == MOVE_BODYSLAM &&
+                  en.mons[1][0].pp[0] == en_prot_pp &&
+                  en.mons[1][0].pp[1] == (uint8_t)(en_bs_pp - 1u),
+              "Encore overrides action to last move (rc=%d info=%x lm=%u pp %u/%u -> %u/%u)",
+              rc, (unsigned)en.mons[1][0].vol.encore_info,
+              (unsigned)en.mons[1][0].vol.last_move_id,
+              (unsigned)en_prot_pp, (unsigned)en_bs_pp,
+              (unsigned)en.mons[1][0].pp[0], (unsigned)en.mons[1][0].pp[1]);
+        SideActionMask enm;
+        rc = sim_legal_actions(&en, 1, &enm);
+        check(rc == SIM_OK && (enm.move_mask[0] & 0x03u) == 0x02u,
+              "Encore masks other moves (mask=%x)", (unsigned)enm.move_mask[0]);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Protect blocked by Encore request */
+        const BattleState en_before = en;
+        rc = sim_step(&en, &c2c, NULL);
+        check(rc == -3 && memcmp(&en, &en_before, sizeof(en)) == 0,
+              "Encore hard-sent other move rejected (-3 rc=%d)", rc);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        rc = sim_step(&en, &c2c, NULL);
+        rc = sim_step(&en, &c2c, NULL);
+        rc = sim_legal_actions(&en, 1, &enm);
+        check(rc == SIM_OK && (en.mons[1][0].volatile_flags & VOL_ENCORE) == 0u &&
+                  (enm.move_mask[0] & 0x03u) == 0x03u,
+              "Encore expires (flags=%llx mask=%x)",
+              (unsigned long long)en.mons[1][0].volatile_flags,
+              (unsigned)enm.move_mask[0]);
+
+        /* B2 Mental Herb: Taunt/Disable/Encore cleared & item consumed on Update. */
+        MonConfig tb_mh[TEAM_SIZE];
+        memcpy(tb_mh, tb_c2, sizeof(tb_mh));
+        tb_mh[0] = (MonConfig)API_MON(143u, 47u, MOVE_SWORDSDANCE, MOVE_BODYSLAM, 0u, 0u);
+        tb_mh[0].item_id = ITEM_MENTALHERB;
+        BattleState mh1;
+        rc = sim_reset(ta_c2, tb_mh, API_LEADS, 0x6A733u, &mh1);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 0u; /* Taunt */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance */
+        rc = sim_step(&mh1, &c2c, NULL);
+        check(rc == 0 && mh1.mons[1][0].current_item_id == ITEM_NONE &&
+                  (mh1.mons[1][0].volatile_flags & VOL_TAUNT) == 0u &&
+                  mh1.mons[1][0].vol.taunt_turns == 0u &&
+                  mh1.mons[1][0].boosts[0] == 2,
+              "Mental Herb clears Taunt and lets status move act (rc=%d item=%u atk=%d)",
+              rc, (unsigned)mh1.mons[1][0].current_item_id,
+              (int)mh1.mons[1][0].boosts[0]);
+
+        BattleState mh2;
+        rc = sim_reset(ta_c2, tb_mh, API_LEADS, 0x6A734u, &mh2);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        sim_step(&mh2, &c2c, NULL);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 1u; /* Disable */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance */
+        rc = sim_step(&mh2, &c2c, NULL);
+        check(rc == 0 && mh2.mons[1][0].current_item_id == ITEM_NONE &&
+                  (mh2.mons[1][0].volatile_flags & VOL_DISABLE) == 0u &&
+                  mh2.mons[1][0].vol.disable_info == 0u &&
+                  mh2.mons[1][0].boosts[0] == 2,
+              "Mental Herb clears Disable and lets status move act (rc=%d item=%u atk=%d)",
+              rc, (unsigned)mh2.mons[1][0].current_item_id,
+              (int)mh2.mons[1][0].boosts[0]);
+
+        MonConfig ta_eh[TEAM_SIZE];
+        memcpy(ta_eh, ta_en, sizeof(ta_eh));
+        BattleState mh3;
+        rc = sim_reset(ta_eh, tb_mh, API_LEADS, 0x6A735u, &mh3);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Body Slam */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        sim_step(&mh3, &c2c, NULL);
+        const uint8_t mh3_bs = mh3.mons[1][0].pp[1];
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 0u; /* Encore */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance */
+        rc = sim_step(&mh3, &c2c, NULL);
+        check(rc == 0 && mh3.mons[1][0].current_item_id == ITEM_NONE &&
+                  (mh3.mons[1][0].volatile_flags & VOL_ENCORE) == 0u &&
+                  mh3.mons[1][0].boosts[0] == 2 &&
+                  mh3.mons[1][0].pp[1] == mh3_bs,
+              "Mental Herb skips Encore changeAction and clears Encore (rc=%d item=%u atk=%d pp=%u)",
+              rc, (unsigned)mh3.mons[1][0].current_item_id,
+              (int)mh3.mons[1][0].boosts[0], (unsigned)mh3.mons[1][0].pp[1]);
+
+        /* B1 Champions Encore changeAction reorders queued action by new move
+         * priority: Snorlax queued Swords Dance is changed to Quick Attack (+1)
+         * so it strikes before slower-but-faster-than-Snorlax Dragonite KOs it. */
+        MonConfig ta_cq[TEAM_SIZE], tb_cq[TEAM_SIZE];
+        memcpy(ta_cq, API_TEAM_A, sizeof(ta_cq));
+        memcpy(tb_cq, API_TEAM_B, sizeof(tb_cq));
+        ta_cq[0] = (MonConfig)API_MON(445u, 24u, MOVE_ENCORE, 0u, 0u, 0u);
+        ta_cq[1] = (MonConfig)API_MON(149u, 39u, MOVE_BODYSLAM, 0u, 0u, 0u);
+        tb_cq[0] = (MonConfig)API_MON(143u, 47u, MOVE_SWORDSDANCE, MOVE_QUICKATTACK, 0u, 0u);
+        BattleState cq;
+        rc = sim_reset(ta_cq, tb_cq, API_LEADS, 0x6A736u, &cq);
+        check(rc == SIM_OK, "C2 Encore changeAction team reset OK (rc=%d)", rc);
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 1u; /* Quick Attack */
+        c2c.act[1][0].target_side = 0u;
+        c2c.act[1][0].target_slot = 0u;
+        rc = sim_step(&cq, &c2c, NULL);
+        const uint8_t cq_qa_pp = cq.mons[1][0].pp[1];
+        const uint8_t cq_sd_pp = cq.mons[1][0].pp[0];
+        cq.mons[1][0].hp = 1u;
+        memset(&c2c, 0, sizeof(c2c));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c2c.act[s2][k2].target_side = 0xFFu;
+        c2c.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][0].move_slot = 0u; /* Encore */
+        c2c.act[0][0].target_side = 1u;
+        c2c.act[0][0].target_slot = 0u;
+        c2c.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[1][0].move_slot = 0u; /* Swords Dance -> changed Quick Attack */
+        c2c.act[0][1].kind = (uint8_t)JOINT_MOVE;
+        c2c.act[0][1].move_slot = 0u; /* Dragonite Body Slam */
+        c2c.act[0][1].target_side = 1u;
+        c2c.act[0][1].target_slot = 0u;
+        rc = sim_step(&cq, &c2c, NULL);
+        check(rc == 0 &&
+                  (cq.mons[1][0].volatile_flags & MON_PERM_FAINTED) != 0u &&
+                  cq.mons[1][0].pp[1] == (uint8_t)(cq_qa_pp - 1u) &&
+                  cq.mons[1][0].pp[0] == cq_sd_pp,
+              "Encore changeAction uses encored move priority + PP (rc=%d pp %u/%u -> %u/%u faint=%d)",
+              rc, (unsigned)cq_qa_pp, (unsigned)cq_sd_pp,
+              (unsigned)cq.mons[1][0].pp[1], (unsigned)cq.mons[1][0].pp[0],
+              (cq.mons[1][0].volatile_flags & MON_PERM_FAINTED) != 0u);
+    }
+
+    /* ------------------------------------------------------------------ */
     section("8. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();

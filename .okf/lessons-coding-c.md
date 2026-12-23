@@ -274,3 +274,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **residual 的 field.isWeather gate**：sand/snow onFieldResidual 只在 `field.isWeather` 成立時才 `eachEvent('Weather')`；Cloud Nine/Air Lock 抑制時兩次 speedSort（Weather + Update）都要整個跳過，否則 PRNG 串流多 6 draws；sun/rain 無條件。
 - **天氣 effectiveWeather 分層**：field.isWeather 用 field_effective_weather（Cloud Nine/Air Lock）；pokemon.effectiveWeather 再用 Utility Umbrella 與 activePokemon Mega Sol。傷害 modifier 查 defender.effectiveWeather（Hydro Steam 另查 attacker）；speed/Weather Ball 用 attacker.pokemon effectiveWeather（速度計算無 activePokemon → 不套 Mega Sol）。
 - **Ally ability 欄位原本未填**：Flower Gift/Friend Guard 的 DamageField ally 欄位需在 build_damage_input 由 active_slots 補齊（Gastro 有效特性），否則天氣判斷不可達。
+
+
+## §17 C2 Encore/Disable/Taunt 教訓（2026-12-23，verifier B1/B2 → 修正 PASS）
+
+- **Champions 覆寫 Encore**：不是 base `onOverrideAction`；是 onStart 直接 `queue.changeAction`（取消目標舊 move action → updateSpeed → resolveAction：FractionalPriority → getRandomTarget → getActionSpeed(getTarget 對 spread/foeSide 再抽一次 randomFoe) → insertChoice comparePriority 窗口 random）。任何 rebuild action 都要照 resolveAction/getActionSpeed PRNG 順序，否則後續 RNG 全分叉（verifier SPREAD probe 少 1 draw）。
+- **Reg M-D legal Mental Herb**：onUpdate 在行動後 Update 解除 taunt/disable/encore 並 useItem；四招都受影響。Encore changeAction 條件檢查 `!target.hasItem('mentalherb')`。
+- **request 層與執行層一致**：volatile 的 onDisableMove（Encore/Disable/Taunt）要同步 `fill_action_mask` 與 `turn_step` -3 驗證；onBeforeMove 中止不扣 PP（priority：flinch 8 > Disable 7 > Gravity 6 > Taunt 5 > confusion 3 > par 1）。
+- **Aroma Veil**：onAllyTryAddVolatile 對同側（含自身）擋 disable/encore/taunt；breakable，Mold Breaker 可破，但 Ability Shield 持有者不被 Mold Breaker 無視（suppressingAbility 檢查）。
+- **verifier 使用本機 Showdown champions oracle**：API 狀態測試不夠，spread/foeSide/tie window/Quick Claw etc 都要 oracle probe；B1 殘留由 SPREAD probe 抓到。

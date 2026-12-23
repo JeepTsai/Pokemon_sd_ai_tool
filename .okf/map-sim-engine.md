@@ -156,3 +156,17 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - Roost: `move_type_mod_vs` 與 Wonder Guard 對純 Flying+Roost 補 TYPE_NORMAL。
 - 測試：§7e 18 checks（total test_api PASS=192）；trap/bindings/bench PASS；rollout 指紋 0x6A1B5E42 不變。
 - 殘留 N：Gravity/Smack Down 取消 semi-invulnerable（Fly/Bounce/Magnet Rise/Telekinesis，C 未建模）、Ingrain onCopy/drag-out、weather residual per-mon handlers（Rain Dish/Ice Body/Solar Power）、WeatherChange Forecast/Flower Gift forme、sun/sand frz 免疫與 Solar Beam/Blade onBasePower、faint_mon speedCache 快取值（N1）、Gastro 後 Cloud Nine 換下/倒下 End 仍跑 WeatherChange（N3）。
+
+
+## §12 C2 Encore / Disable / Taunt（Champions 語意）＋Mental Herb＋Aroma Veil（2026-12-23，c-sim-verifier PASS）
+
+- `turn.c` 新增 `mon_move_slot_of`、`will_move_remaining`、`random_target_for_move`、`aroma_veil_blocks`；phase C 三招 volatile 狀態：
+  - Taunt：VOL_TAUNT + taunt_turns（3；target.active_turns!=0 且 !willMove → 4）；Aroma Veil/已存在 fail。
+  - Disable：VOL_DISABLE + disable_info（turns 5；willMove(target) 或 target==attacker → -1；slot 取 lastMove 對應槽）；lastMove null/Struggle/PP0/Aroma Veil fail。
+  - Encore：VOL_ENCORE + encore_info（turns 3；!willMove → +1；failencore/PP0/無 lastMove fail）。**Champions `queue.changeAction`**：若目標佇列有 TA_MOVE 且 move_id 不同且非 Mental Herb → 移除舊 TA_MOVE、更新 speed_cache、依序 `resolve_fractional_x10`（FractionalPriority RNG）→ `random_target_for_move`（getRandomTarget PRNG）→ spread/foeSide 額外一次 `gen5_random(alive_foes)`（getActionSpeed→getTarget）→ `resolve_priority_x10` → `queue_insert_window`（含平手窗口 random）；**無 base onOverrideAction** 路徑。
+- Residual：order 15/16/17 sub2 kind 10/11/12（Taunt/Encore/Disable）duration--，Encore 非 0 時 PP/槽存在檢查提前清；換場/起身清 counter。
+- TA_MOVE BeforeMove：Disable prio7、Taunt prio5（status 除 Mefirst）abort 不扣 PP；turn_step 驗證與 `fill_action_mask` 同 request 禁用（Encore 僅 enc move id、Disable 禁 dis move id、Taunt 禁 status）；硬送 -3。
+- Mental Herb：`run_update_event` `ITEM_MENTALHERB` onUpdate 若有 taunt/disable/encore volatile 或 counter → `mon_use_item` 消耗並清 flag/counter；Encore changeAction 對 Mental Herb 目標跳過（同回合後續動作正常）。
+- `mon_ability_blocked_by_mold` 加 Ability Shield 豁免（suppressingAbility 檢查）。
+- 測試：test_api §7f 20 checks（Taunt/Disable/Encore abort/mask/-3/expire、Mental Herb 三招、Encore changeAction priority/PP；total api 212）；Showdown champions oracle probes（P1/P2/SELF/TIE/QuickClaw/SPREAD/AFOES/FOESIDE/MH1-3/AV1-3）seed/HP/PP 全一致。sanitize-trap/bindings 28 PASS/rollout 0x6A1B5E42 不變/bench 9.3k/22.8k/42.9k g/s。
+- 殘留 N：cantusetwice（Blood Moon/Gigaton Hammer）request/Disable 例外、Magic Bounce/reflectable、Transform 邊界、Instruct/Dancer 互動、Aroma Veil 僅三招、adjacentAlly 無存活隊友 target null、turn/multiturn golden 未補。

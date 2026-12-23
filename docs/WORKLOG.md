@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C2 Encore／Disable／Taunt（Champions changeAction）＋Mental Herb＋Aroma Veil
+
+- **範圍**：plan 009 Tier C2（未改 encode/bindings API、BattleState layout 不變、未改 gate；official `v49a_e2`、live 凍結）。
+- **C 變更**：
+  - `sim/src/turn.c`：新增 helpers `mon_move_slot_of`/`will_move_remaining`/`random_target_for_move`/`aroma_veil_blocks`；phase C 實作 Taunt/Disable/Encore volatile（duration/willMove 調整、Aroma Veil、fail 條件）；**Encore 採 Champions `queue.changeAction`**（移除 base onOverrideAction；cancel 舊 TA_MOVE→updateSpeed→FractionalPriority→getRandomTarget→spread/foeSide 額外 randomFoe→resolve_priority→queue_insert_window 窗口插入）；residual order15/16/17 kind10/11/12（Taunt/Encore/Disable 倒數、Encore PP 提早清）；BeforeMove Disable prio7/Taunt prio5 abort 不扣 PP；turn_step 驗證同 request 禁用；`run_update_event` ITEM_MENTALHERB（解除 taunt/disable/encore 並消耗）；`mon_ability_blocked_by_mold` Ability Shield 豁免。
+  - `sim/src/api.c`：`fill_action_mask` 加 Encore/Disable/Taunt request 層禁用。
+  - `sim/tests/test_api.c`：新增 §7f 20 checks（Taunt/Disable/Encore abort/mask/-3/expire、Mental Herb 三招、Encore changeAction priority/PP）；test_api 總計 **PASS=212 FAIL=0**。
+- **驗證（c-sim-verifier）**：初輪 FAIL（B1 Champions Encore 應 queue.changeAction 而非 override；B2 Mental Herb 未實作）→ 修正後 delta FAIL（B1 殘留：spread/foeSide changeAction 少 1 顆 getActionSpeed→getTarget randomFoe 骰）→ 補後 **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 212、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 0x6A1B5E42；bench 9,268/22,753/42,918 g/s（agg_fnv c192ac2）。Showdown champions oracle probes：P1/P2/SELF/TIE/QuickClaw/SPREAD/AFOES/FOESIDE/MH1–MH3/AV1–AV3 seed/HP/PP 全一致。
+- **刻意未做（N/後續）**：cantusetwice（Blood Moon/Gigaton Hammer）request/Disable 例外、Magic Bounce/reflectable、Transform 邊界、Instruct/Dancer 互動、Aroma Veil 僅三招、adjacentAlly 無存活隊友 target null、turn/multiturn golden 未補。
+- **變更檔案**：`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C1c weather suppression（Cloud Nine／Air Lock／Mega Sol／Utility Umbrella）＋Gravity flag＋Ingrain trapping＋onFoeTryMove＋Roost edge
 
 - **範圍**：plan 009 Tier C1c（未改 encode/bindings API、BattleState layout 不變、不改 gate；official `v49a_e2`、live 凍結）。
