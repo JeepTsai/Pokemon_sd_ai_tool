@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -328,9 +329,14 @@ class ShallowSearchTest(unittest.TestCase):
         self.assertAlmostEqual(cfg.blend_weight, 0.5)
         for bad in ({"payoff": "nope"},
                     {"rollout_count": 0},
+                    {"rollout_count": 1.5},
+                    {"rollout_count": "4"},
+                    {"rollout_count": True},
                     {"rollout_max_turns": 0},
+                    {"rollout_max_turns": 2.5},
                     {"opp_first_action": "x"},
-                    {"blend_weight": 1.5}):
+                    {"blend_weight": 1.5},
+                    {"blend_weight": True}):
             with self.assertRaises(ValueError):
                 ss.SearchConfig.from_dict(bad)
         # Default config preserves value-head behavior and zero rollouts.
@@ -409,6 +415,98 @@ class ShallowSearchTest(unittest.TestCase):
         first1 = pol.seen_rng_states[0] if pol.seen_rng_states else None
         self.assertIsNotNone(first0)
         self.assertEqual(first0, first1)
+
+    def test_rollout_blend_formula_top1_and_side1(self):
+        st = _state(self.sim)
+        pol = RolloutPolicy()
+        base = {"rollout_count": 3, "rollout_max_turns": 2,
+                "opp_first_action": "top1", "roll_branches": 2}
+        sc = ss.SearchConfig.from_dict(dict(base, payoff="rollout"))
+        own = ss.generate_candidates(pol, self.sim, st, 0, sc,
+                                     np.random.RandomState(0))
+        opp = ss.generate_candidates(pol, self.sim, st, 1, sc,
+                                     np.random.RandomState(0),
+                                     top_k=1, max_joint=1)
+        sv = ss.ShallowSearcher(pol, dict(base, payoff="value"))
+        v_val, _ = sv._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        sr = ss.ShallowSearcher(pol, dict(base, payoff="rollout"))
+        v_roll1, _ = sr._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        v_roll2, _ = sr._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        self.assertAlmostEqual(v_roll1, v_roll2, places=12)
+        sb = ss.ShallowSearcher(pol, dict(base, payoff="blend",
+                                          blend_weight=0.3))
+        v_blend, _ = sb._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        self.assertAlmostEqual(
+            v_blend, 0.3 * v_roll1 + 0.7 * v_val, places=12)
+        # top1 returns opp_acts; side=1 rollout stays bounded/deterministic.
+        self.assertIs(sr._opp_first_action(
+            self.sim, st, 0, opp[0]["actions"],
+            np.random.RandomState(0)), opp[0]["actions"])
+        opp0 = ss.generate_candidates(pol, self.sim, st, 0, sc,
+                                      np.random.RandomState(1),
+                                      top_k=1, max_joint=1)
+        own1 = ss.generate_candidates(pol, self.sim, st, 1, sc,
+                                      np.random.RandomState(1))
+        s1 = ss.ShallowSearcher(pol, dict(base, payoff="rollout"))
+        v1a, _ = s1._pair_value(
+            self.sim, st, 1, own1[0]["actions"], opp0[0]["actions"])
+        v1b, _ = s1._pair_value(
+            self.sim, st, 1, own1[0]["actions"], opp0[0]["actions"])
+        self.assertIsNotNone(v1a)
+        self.assertGreaterEqual(v1a, 0.0)
+        self.assertLessEqual(v1a, 1.0)
+        self.assertAlmostEqual(v1a, v1b, places=12)
+
+    def test_rollout_partial_timeout_and_abort(self):
+        st = _state(self.sim)
+        pol = RolloutPolicy()
+        base = {"payoff": "rollout", "rollout_max_turns": 1,
+                "opp_first_action": "top1", "roll_branches": 2}
+        sc = ss.SearchConfig.from_dict(dict(base, rollout_count=1))
+        own = ss.generate_candidates(pol, self.sim, st, 0, sc,
+                                     np.random.RandomState(0))
+        opp = ss.generate_candidates(pol, self.sim, st, 1, sc,
+                                     np.random.RandomState(0),
+                                     top_k=1, max_joint=1)
+        # 9 rollouts complete then deadline -> partial mean (>= min 8).
+        calls = [0]
+
+        def _slow_after_9():
+            calls[0] += 1
+            return 0.0 if calls[0] <= 9 else 2.0
+
+        s = ss.ShallowSearcher(pol, dict(base, rollout_count=10))
+        with mock.patch.object(ss.time, "perf_counter",
+                               side_effect=_slow_after_9):
+            val, _steps, aborted = s._rollout_payoff(
+                self.sim, st, 0, own[0]["actions"], opp[0]["actions"],
+                deadline=1.0)
+        self.assertFalse(aborted)
+        self.assertIsNotNone(val)
+        self.assertGreaterEqual(val, 0.0)
+        self.assertLessEqual(val, 1.0)
+        self.assertEqual(s.health["rollout_timeouts"], 1)
+        self.assertGreaterEqual(s.health["rollout_total"], 8)
+        # Only 2 rollouts complete -> insufficient -> abort/fallback.
+        calls2 = [0]
+
+        def _slow_after_2():
+            calls2[0] += 1
+            return 0.0 if calls2[0] <= 2 else 2.0
+
+        s2 = ss.ShallowSearcher(pol, dict(base, rollout_count=8))
+        with mock.patch.object(ss.time, "perf_counter",
+                               side_effect=_slow_after_2):
+            val2, _steps2, aborted2 = s2._rollout_payoff(
+                self.sim, st, 0, own[0]["actions"], opp[0]["actions"],
+                deadline=1.0)
+        self.assertTrue(aborted2)
+        self.assertIsNone(val2)
+        self.assertEqual(s2.health["rollout_timeouts"], 1)
 
     def test_rollout_timeout_falls_back(self):
         st = _state(self.sim)

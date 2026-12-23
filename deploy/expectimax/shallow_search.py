@@ -37,7 +37,8 @@ import numpy as np
 import os
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.abspath(os.path.join(_HERE, os.pardir, os.pardir))
-for _p in (_HERE, _REPO, os.path.join(_REPO, "deploy", "inference")):
+for _p in (_HERE, _REPO, os.path.join(_REPO, "deploy", "inference"),
+           os.path.join(_REPO, "deploy", "eval")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -99,22 +100,21 @@ class SearchConfig:
         return cfg
 
     def validate(self):
-        if self.top_k_per_slot < 1 or self.max_joint_candidates < 1:
-            raise ValueError("top_k_per_slot/max_joint_candidates must be >= 1")
-        if self.opp_top_k_per_slot < 1 or self.opp_max_joint_candidates < 1:
-            raise ValueError("opponent candidate caps must be >= 1")
-        if self.roll_branches < 1:
-            raise ValueError("roll_branches must be >= 1")
-        if self.max_targets_per_move < 1:
-            raise ValueError("max_targets_per_move must be >= 1")
+        def _pos_int(name, val):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+                raise ValueError("%s must be a positive int" % name)
+        for _name in ("top_k_per_slot", "max_joint_candidates",
+                      "opp_top_k_per_slot", "opp_max_joint_candidates",
+                      "roll_branches", "max_targets_per_move",
+                      "rollout_count", "rollout_max_turns"):
+            _pos_int(_name, getattr(self, _name))
         if self.payoff not in ("value", "rollout", "blend"):
             raise ValueError("payoff must be value/rollout/blend")
-        if int(self.rollout_count) < 1:
-            raise ValueError("rollout_count must be >= 1")
-        if int(self.rollout_max_turns) < 1:
-            raise ValueError("rollout_max_turns must be >= 1")
         if self.opp_first_action not in ("sampled", "top1"):
             raise ValueError("opp_first_action must be sampled/top1")
+        if (isinstance(self.blend_weight, bool)
+                or not isinstance(self.blend_weight, (int, float))):
+            raise ValueError("blend_weight must be a number in [0, 1]")
         if not (0.0 <= float(self.blend_weight) <= 1.0):
             raise ValueError("blend_weight must be in [0, 1]")
 
@@ -637,7 +637,8 @@ class ShallowSearcher:
             for i, oc in enumerate(own):
                 for j, pc in enumerate(opp):
                     if time.perf_counter() > deadline:
-                        if cfg.payoff != "value":
+                        if (cfg.payoff != "value"
+                                and i == 0 and j == 0):
                             self.health["rollout_timeouts"] += 1
                             self.health["fallback_timeout"] += 1
                             self.last_stats = {"fallback": "rollout_timeout"}
@@ -691,7 +692,7 @@ class ShallowSearcher:
         best_score = -1e30
         for i, oc in enumerate(own):
             if time.perf_counter() > deadline:
-                if cfg.payoff != "value":
+                if cfg.payoff != "value" and i == 0:
                     self.health["rollout_timeouts"] += 1
                     self.health["fallback_timeout"] += 1
                     self.last_stats = {"fallback": "rollout_timeout"}
@@ -729,20 +730,32 @@ class ShallowSearcher:
         })
         return own[best]["actions"]
 
+    def _policy_acts_nosearch(self, sim, st, side, rng_np):
+        if not hasattr(self.policy, "choose_actions"):
+            return None
+        if not hasattr(self, "_accepts_skip_search"):
+            try:
+                import inspect
+                _ps = inspect.signature(
+                    self.policy.choose_actions).parameters
+                self._accepts_skip_search = (
+                    "_skip_search" in _ps
+                    or any(p.kind == inspect.Parameter.VAR_KEYWORD
+                           for p in _ps.values()))
+            except (TypeError, ValueError):
+                self._accepts_skip_search = True
+        if self._accepts_skip_search:
+            return self.policy.choose_actions(
+                sim, st, side, rng_np, _skip_search=True)
+        return self.policy.choose_actions(sim, st, side, rng_np)
+
     def _opp_first_action(self, sim, st, side, opp_acts, rng_np):
         cfg = self.cfg
         if cfg.opp_first_action == "top1":
             return opp_acts
-        if hasattr(self.policy, "choose_actions"):
-            try:
-                acts = self.policy.choose_actions(
-                    sim, st, 1 - side, rng_np, _skip_search=True)
-                if acts is not None:
-                    return acts
-            except TypeError:
-                acts = self.policy.choose_actions(sim, st, 1 - side, rng_np)
-                if acts is not None:
-                    return acts
+        acts = self._policy_acts_nosearch(sim, st, 1 - side, rng_np)
+        if acts is not None:
+            return acts
         return opp_acts
 
     def _rollout_payoff(self, sim, st, side, own_acts, opp_acts, deadline):
@@ -785,6 +798,12 @@ class ShallowSearcher:
             rc = sim.step(st2, ch)
             steps += 1
             if rc != 0:
+                rc = sim.step(st2, sim.default_choice(0))
+                steps += 1
+            if rc != 0:
+                vals.append(0.5)
+                self.health["rollout_unfinished"] += 1
+                self.health["rollout_total"] += 1
                 continue
             if int(st2.game_over) == 0:
                 if _em is not None:
@@ -794,13 +813,11 @@ class ShallowSearcher:
             for _ in range(int(cfg.rollout_max_turns)):
                 if int(st2.game_over) != 0:
                     break
-                if hasattr(self.policy, "choose_actions"):
-                    acts = {
-                        side: self.policy.choose_actions(
-                            sim, st2, side, rng_np, _skip_search=True),
-                        1 - side: self.policy.choose_actions(
-                            sim, st2, 1 - side, rng_np, _skip_search=True),
-                    }
+                _a0 = self._policy_acts_nosearch(sim, st2, side, rng_np)
+                _a1 = self._policy_acts_nosearch(
+                    sim, st2, 1 - side, rng_np)
+                if _a0 is not None and _a1 is not None:
+                    acts = {side: _a0, 1 - side: _a1}
                 else:
                     acts = {side: own_acts, 1 - side: opp_first}
                 ch = JointChoice()
@@ -919,7 +936,8 @@ class ShallowSearcher:
             sim, st, side, own_acts, opp_acts, deadline)
         steps += rsteps
         if aborted or rollout_val is None:
-            self._rollout_abort = True
+            if aborted:
+                self._rollout_abort = True
             return None, steps
         if cfg.payoff == "rollout":
             return rollout_val, steps

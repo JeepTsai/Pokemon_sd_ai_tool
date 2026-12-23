@@ -1,0 +1,15 @@
+{
+  "payoff": "rollout",
+  "rollout_count": 4,
+  "rollout_max_turns": 30,
+  "opp_first_action": "sampled",
+  "blend_weight": 0.5,
+  "prior_weight": 0.15,
+  "time_limit_ms": 1500,
+  "top_k_per_slot": 2,
+  "max_joint_candidates": 2,
+  "opp_top_k_per_slot": 1,
+  "opp_max_joint_candidates": 1,
+  "max_targets_per_move": 2,
+  "roll_branches": 4
+}

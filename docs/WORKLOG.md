@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜code-reviewer B/N 修正：§7.61 補 tactic 27 情境分項（B1）＋rollout 邊界修正 N2/N4/N5/N6/N7＋N3 測試至 13 OK＋config 入 repo＋OKF 回寫；主設定結果不變
+
+- **背景**：code-reviewer 審查 plan 010 步驟 4 後判定 FAIL，唯一阻斷為 B1：`docs/DIAGNOSTICS.md` §7.61/WORKLOG 未完整落入預註冊 §5.5 必報的 tactic matrix 各情境分項（只記 20/27 總數與 search_harm 0）。程式本體未發現會放大 candidate 勝率的 bug，主結果數字與原始 A/B JSON 一致。
+- **B1 修正（文件）**：`docs/DIAGNOSTICS.md` §7.61 補上 category 分項（ally_immune 1/1、ally_sacrifice 2/2、ally_support 3/4、ally_trigger 5/7、fake_out 3/3、field_tempo 1/3、opponent_prediction 2/2、protect_switch 3/5）與失敗 7 項清單（`justified_dark`、`thermal_exchange_lava`、`repeat_protect_streak1`、`threatened_switch`、`expanding_force_terrain` any rank2 但 search fail、`tailwind_tempo`、`parting_shot_perish_ally`）；其餘 20 項 pure/search 均 pass；`search_harm=0` 說明無「搜尋傷害戰術」情境。
+- **N 級修正**：
+  - N2（timeout/部分平均）：`_search` Stage1/matrix 在 deadline 超過時，若是第一個候選（無任何分數）才計 `rollout_timeouts` 並退回純 policy；已有部分分數/最佳候選時保留並停止評估，不再一律丟棄或重複計 `rollout_timeouts`；`_pair_value` 僅在 `aborted` 時設 `_rollout_abort`。
+  - N3（測試）：`test_shallow_search.py` 新增 blend 公式驗證、`opp_first_action=top1` 回傳 `opp_acts`、side=1 rollout、部分 timeout（9/10 場完成用平均）與不足（2/8 abort）測試、嚴格整數驗證測試 → **13 OK**。
+  - N4：新增 `_policy_acts_nosearch`，用 `inspect.signature` 判斷 `choose_actions` 是否支援 `_skip_search`，移除 `except TypeError` 改不帶 `_skip_search` 重試造成可能遞迴的風險；rollout 續打與對手首回合共用。
+  - N5：`shallow_search.py` sys.path 加入 `deploy/eval`，確保非 eval 入口也能 import `eval_meta` 使用隨機補位（與預註冊方法一致）。
+  - N6：`SearchConfig.validate` 嚴格檢查所有正整數欄位（拒絕 bool/float/str）與 `blend_weight` 為數值非 bool 且 0–1。
+  - N7：`_rollout_payoff` 首回合 `sim.step` 失敗先用 `sim.default_choice(0)` 重試；仍失敗記 0.5 並計 `rollout_unfinished`/`rollout_total`，不再靜默丟棄。
+  - N1/N8/N9（文件）：§7.61 註明 greedy 下 `sampled` 是確定性選招（rng-sensitive 0/54）與 top1 差異來源；p50/p95/max 量測集為 200 個 seed 31337 診斷狀態（正式 eval 僅 total_ms/calls）；同模型確定性自對弈 1-ply 增益可能高於對人類/異質對手（64 隊中 12 隊 wr<.5、最差 .266、單隊最大超額勝場占比 5.6%；archetype CI 僅 balance/snow/sand 下界 >.5），protocol/解凍 live 前須補多對手/人類 replay 證據；預註冊 config 存入 `deploy/expectimax/search_configs/rollout4_sampled.json`（與正式評估 temp 檔內容相等 config_match True）。
+- **OKF 回寫**：`.okf/lessons-process.md` 新增 plan 010 步驟 4 reviewer B/N 教訓條目（必報分項須入 repo 文件、延遲診斷須涵蓋 tactic/長回合情境、sampled 在 greedy 下語意、量測集與 config 入 repo、同模型自對弈限制、邊界測試）。
+- **驗證**：`python deploy/expectimax/test_shallow_search.py` **13 OK**、`py_compile` OK、`tactic_matrix.py --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json` **20/27**、0 timeout、avg 811ms/call（修正後重跑，與先前一致）；其餘測試先前 2/7/8 OK。因修正皆為正式評估未觸發的邊界路徑（rollout_timeouts=0/fallback_timeout=0/rollout_total 精確），正式 4,096 場主結果與 JSON 不受影響、未重跑 4v4。
+- **待辦／風險**：等 code-reviewer 複驗 B1/N 修正是否改判 PASS；protocol 評估、`opp_first_action=top1` 消融尚未執行；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設；`.opencode/opencode.json` 不納入 commit。
+- **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/expectimax/search_configs/rollout4_sampled.json`（新增）、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜plan 010 步驟 4 正式評估（修訂 v2 `rollout_count=4`, `opp_first_action=sampled`）：合併 2,616-1,480-0、wr .6387 95% CI [.6238,.6532]，主要指標與防護全過 → 僅成為候選，維持 v49a_e2、live 凍結
 
 - **背景**：步驟 4 實作/11 tests/預註冊 v1（count=8）已提交 `c899fae`。v1 在 tactic matrix OTS 主設定得到 19/27（<20）、13/27 timeout fallback（avg 1,456ms/call），違反防護；依 plan §5.4 以固定 tactic 情境＋200 個 seed 31337 診斷狀態重測：count=4 時 tactic OTS 20/27、0 timeout、avg 832ms/call；診斷狀態 mean 262.51ms/p50 256.84ms/p95 495.38ms/max 633.93ms → 經使用者確認修訂預註冊 v2 為 `rollout_count=4`（其餘設定不變，原 v1 失敗紀錄保留於 §7.60）。

@@ -172,13 +172,15 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   Gas/Steam Engine/Commander/Encore/Disable 皆已由 C 引擎建模；hook 保留給
   未來未建模機制並計 health fallback_unsupported）；CTS 或非 greedy/非 OTS
   不啟用搜尋；逾時回傳已找到最佳候選或 fallback。
-- 測試：`python deploy/expectimax/test_shallow_search.py` 7 tests OK（RPS/
+- 測試：`python deploy/expectimax/test_shallow_search.py` **13 tests OK**（RPS/
   dominated matrix solver、determinism + state immutability、formerly
   unsupported supported + fallback hook、exact 16-roll enumeration 對照
   手動 `step_forced_rolls` 平均 + multi-roll fallback、candidate space keeps
-  all legal classes/ally targets、matrix game、time limit）；另
-  `test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、
-  `test_showdown_client.py` 28 OK；`py_compile` OK。
+  all legal classes/ally targets、matrix game、time limit、rollout payoff
+  config/bounds/determinism/state immutability、候選共用 seed、blend 公式、
+  top1/side=1、部分 timeout/abort、timeout fallback）；另
+  `test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、
+  `test_mech.py` 8 OK、`test_showdown_client.py` 28 OK；`py_compile` OK。
 - Pilot（v49a_e2 同模型 candidate=search vs baseline=純 BC，OTS only）：
   - tactic matrix：預設搜尋 OTS **20/27**（=baseline）、CTS fallback **16/27**；
     config B/D/C 亦 20/27；wp_aqua_jet prior_weight 0 fail、0.15/0.3 pass。
@@ -234,7 +236,8 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     max 1,170ms（無逾時）、count=16 mean 933ms/p95 1,518ms/max 1,562ms
     （3 次逾時 fallback）→ 預註冊主設定選 `payoff=rollout, rollout_count=8,
     opp_first_action=sampled`，消融 `top1`，4v4 同步驟 3 方案 A。
-    `test_shallow_search.py` 11 tests OK。
+    `test_shallow_search.py` 11 tests OK（reviewer 後補測試增至 13 OK，見
+    §7.61 與 `deploy/expectimax/search_configs/rollout4_sampled.json`）。
   - **Plan 010 步驟 4 正式評估（§7.60–§7.61，修訂 v2 `rollout_count=4`、`opp_first_action=sampled`）**：原 count=8 在 tactic matrix OTS 19/27、13/27 timeout fallback（>1.5s），依 §5.4 與使用者確認降為 count=4：tactic OTS **20/27**、`search_harm` 0、0 timeout、avg 832ms/call；200 個診斷狀態 mean 262.5ms/p50 256.8ms/p95 495.4ms/max 633.9ms。4v4 OTS seeds 4242/9001 各 2,048 場（`--teams 32 --opponents 2 --seeds 16 --modes ots`，v49a_e2 search vs 純 BC）：
     - seed 4242 1,360-688（wr .6641 CI .6433–.6842）、seed 9001 1,256-792（wr .6133 CI .5920–.6341）；**合併 2,616-1,480-0，wr .6387，95% CI [.6238,.6532] → 主要指標與防護全過**；rollout_total 236,816/unfinished 11/timeouts 0、fallback 全 0、switch rate 0.542% ≤15.78%、step_fail/retry 0/0。**僅成為候選**：official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設，下一步 code-reviewer 審查→protocol 評估升版；`opp_first_action=top1` 消融尚未執行。
 - **C 端 deferred 機制（C0–C6）**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`；
