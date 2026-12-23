@@ -20,7 +20,7 @@
   - 殘留 N3（Cloud Nine/Mega Sol/Utility Umbrella 天氣抑制）/N4（Gravity/Smack Down/Ingrain/Roost/Iron Ball grounding 缺口）/N5（§7c 間接斷言、未測 Fire trigger 等可選補強）已列 C1b/後續；本次 oracle 已實測 Fire/Water、四地形與接地主要路徑。
 - **變更檔案**：`sim/src/turn.c`、`sim/src/statcalc.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`deploy/expectimax/shallow_search.py`（Steam Engine 移出 unsupported fallback）、`data/README.md`（近似清單更新）、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
 - **待辦／風險**：`shallow_search.unsupported_reason` 可移除 Steam Engine（仍需保留 Illusion/Neutralizing Gas/Commander/Encore/Disable）；C1b grounded 缺口（Gravity/Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid）與 onFoeTryMove target-all 例外、C2 Encore/Disable/Taunt、C3 Illusion、C4 Commander、C5 Neutralizing Gas 尚未做。
-- **Commit**：待回填
+- **Commit**：`3734c57`
 
 ---
 
