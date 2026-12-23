@@ -1,7 +1,7 @@
 # 009 — C 模擬器 deferred 機制與精確 roll API 實作規劃
 
 > 日期：2026-12-23
-> 狀態：**C0、C1a、C1b 已實作並經 c-sim-verifier PASS（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試（test_api PASS=153→174、test_bindings 28 PASS、sanitize-trap PASS、bench 11.1k–11.4k/32–34k/55–57k g/s、rollout 指紋 0x6A1B5E42 不變）；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP；C1b Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid grounding＋accuracy（test_api PASS=174、Roost residual order25、Flying removal／STAB／WP／SmackDown、Gravity accuracy 50→83、Gastro Acid、Ingrain residual heal；三輪 verifier FAIL→PASS B1–B3 修正）。C2–C6 與 weather suppression/Gravity flag-block 等殘留未實作（見 §C1b 註記）。
+> 狀態：**C0、C1a、C1b、C1c 已實作並經 c-sim-verifier PASS（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP；C1b Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid grounding＋accuracy；C1c weather suppression（Cloud Nine/Air Lock/Mega Sol/Utility Umbrella）＋Gravity flag 禁用＋Ingrain trapping＋onFoeTryMove target-all 例外＋Roost 純飛行邊界＋ally ability/speed wiring（test_api PASS=192、三輪 verifier FAIL→PASS B1–B3 修正）。C2–C6 與 Gravity/Smack Down semi-invulnerable/Weather residual per-mon handlers 等殘留未實作（見 §C1c 註記）。
 > 其餘為規劃；對應 `.opencode/plans/008-shallow-search.md` 的前提缺口，以及 2026-12-23 淺層搜尋 fallback 清單。
 > 權威：Showdown 行為以 `data/vendor/pokemon-showdown/data/{abilities,moves,conditions}.ts`、`data/vendor/pokemon-showdown/sim/{pokemon,battle}.ts` 為準；C 契約見 `.okf/map-sim-engine.md`、實作紀律見 `.okf/lessons-coding-c.md`。
 > 每個 batch 實作後必須交 `c-sim-verifier`（編譯/校準/sanitize-trap/吞吐/指紋），並更新 `docs/WORKLOG.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`。

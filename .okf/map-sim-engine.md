@@ -143,3 +143,16 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - Gravity accuracy：`turn.c hitStepAccuracy` 與 `api.c preview_hit_pct(s,...)` 在 ability modifier 前加 `6840/4096` chain。
 - 測試：test_api §7d 13 checks（grounding previews Gravity/Smack/Roost/Iron Ball/Ingrain 0→26；Gravity move turns=4；Smack/Gastro/Ingrain volatile；Roost heal 45→136/182；Roost Ice weakness 135→68；Gravity Zap Cannon acc50→83；Smack Down skips Roost target）；total PASS=174 FAIL=0；test_bindings 28 PASS、trap PASS、rollout 指紋不變。
 - 已知殘留（N/後續）：Gravity-flag 招式禁用/onBeforeMove/onFieldStart 取消 volatiles/onFieldEnd；Ingrain trapped/onDragOut/onCopy；Smack Down fly/bounce/magnetrise 取消/onRestart；Roost/Wonder Guard raw `current_types` 少數消費端（N2，Shedinja 等非 M-D legal）；Weather suppression（Cloud Nine/Mega Sol/Utility Umbrella）另案。
+
+
+## §11 C1c weather suppression / Gravity flag / onFoeTryMove / Roost type boundaries（2026-12-23，c-sim-verifier PASS）
+
+- `DamageField` 尾端新增 4 bytes：`weather_suppressed`、`attacker_megasol`、`attacker_umbrella`、`defender_umbrella`（zero default 保持舊 test_damage 語意）。
+- `statcalc.c` 公開：`mon_weather_suppressing`（Cloud Nine 13/Air Lock 76，非 fainted/Gastro）、`field_effective_weather`、`mon_effective_weather(s,mon,mega_sol)`（Mega Sol→sunnyday；Utility Umbrella 忽略 sun/rain/harsh/heavy）。速度技能/Weather Ball/Terrain Pulse/Protosynthesis/Booster Energy 全走 effective weather。`build_damage_input` 亦填入 attacker/defender ally ability（Gastro 有效特性）與 ally speed（Flower Gift/Friend Guard wiring）。
+- `effects.c`：Mega Sol `onWeatherModifyDamagePriority 1` 為 fastExit（只套 sunnyday 一次，不再套 raw weather condition）；sunny/rain/desolateland/primordialsea 的 damage modifier 依 attacker/defender effectiveWeather；Snow Def/Sand SpD/Flower Gift Atk/SpD、Orichalcum/Solar Power/Sand Force 全部改 effective weather。
+- `turn.c`：Cloud Nine/Air Lock switch-in Start 與 switch-out/faint End 跑 `run_weather_change_event`（Gastro Acid onStart 也呼叫 `mon_ability_end_volatiles` + WeatherChange；Gastro 清 Protosynthesis/Quark/FlashFire/Unburden volatile）。Residual weather：sand/snow 在 Cloud Nine/Air Lock 抑制時跳過整個 eachEvent('Weather') speedSort＋Update；sun/rain 保持無條件。
+- Gravity：`fill_action_mask` 與 `turn_step` 驗證排除 `MOVE_FLAG_GRAVITY`（-3），TA_MOVE BeforeMove priority 6 中止且不扣 PP；Ingrain 加 `VOL_TRAPPED`，mask 排除 switch、硬送 switch -3。
+- onFoeTryMove Armor Tail/Queenly Majesty/Dazzling：target==all 除 perishsong/flowershield/rototiller 外不處理；例外且 priority>0.1 一律 blocked。
+- Roost: `move_type_mod_vs` 與 Wonder Guard 對純 Flying+Roost 補 TYPE_NORMAL。
+- 測試：§7e 18 checks（total test_api PASS=192）；trap/bindings/bench PASS；rollout 指紋 0x6A1B5E42 不變。
+- 殘留 N：Gravity/Smack Down 取消 semi-invulnerable（Fly/Bounce/Magnet Rise/Telekinesis，C 未建模）、Ingrain onCopy/drag-out、weather residual per-mon handlers（Rain Dish/Ice Body/Solar Power）、WeatherChange Forecast/Flower Gift forme、sun/sand frz 免疫與 Solar Beam/Blade onBasePower、faint_mon speedCache 快取值（N1）、Gastro 後 Cloud Nine 換下/倒下 End 仍跑 WeatherChange（N3）。

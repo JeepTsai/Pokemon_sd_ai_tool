@@ -393,7 +393,9 @@ static uint8_t effective_move_type(const BattleState* s,
                                    const MoveEntry* mv) {
     if (mv->move_id == MOVE_WEATHERBALL) {
         if (s != NULL) {
-            switch (s->field.weather) {
+            const int att_megasol = (attacker != NULL) &&
+                mon_ability_active(attacker, ABILITY_MEGASOL);
+            switch (mon_effective_weather(s, attacker, att_megasol)) {
             case WEATHER_SUNNY:
             case WEATHER_HARSH_SUNSHINE: return TYPE_FIRE;
             case WEATHER_RAIN:
@@ -963,7 +965,7 @@ static void mon_update_proto_quark(BattleState* s, MonState* mon) {
     const uint16_t ab = mon->current_ability_id;
     const int from_booster = (mon->vol.boosted_stat_info & 0x08u) != 0u;
     if (ab == ABILITY_PROTOSYNTHESIS) {
-        if (s->field.weather == WEATHER_SUNNY) {
+        if (field_effective_weather(s) == WEATHER_SUNNY) {
             if ((mon->volatile_flags & VOL_PROTOSYNTHESIS) == 0u) {
                 mon->volatile_flags |= VOL_PROTOSYNTHESIS;
                 mon->vol.boosted_stat_info = (uint8_t)(
@@ -1008,7 +1010,7 @@ static int booster_energy_try_use(BattleState* s, MonState* mon) {
     if (mon->current_item_id != ITEM_BOOSTERENERGY) return 0;
     int use = 0;
     if (mon_ability_active(mon, ABILITY_PROTOSYNTHESIS) &&
-        s->field.weather != WEATHER_SUNNY) {
+        field_effective_weather(s) != WEATHER_SUNNY) {
         use = 1;
     } else if (mon_ability_active(mon, ABILITY_QUARKDRIVE) &&
                s->field.terrain != TERRAIN_ELECTRIC) {
@@ -1186,6 +1188,13 @@ static void ability_start_event_ex(BattleState* s, const StaticDB* db, MonState*
         break;
     case ABILITY_SNOWWARNING:
         (void)set_weather_ability(s, WEATHER_SNOW, mon, speed_cache);
+        break;
+    case ABILITY_CLOUDNINE:
+    case ABILITY_AIRLOCK:
+        /* abilities.ts:90/543：onStart → eachEvent('WeatherChange', this.effect)
+         * （開始抑制場地天氣：Protosynthesis 等 onWeatherChange 重評估；
+         * speedSort 平局洗牌耗 PRNG）。 */
+        run_weather_change_event(s, speed_cache);
         break;
     case ABILITY_GRASSYSURGE:
         (void)set_terrain_ability(s, TERRAIN_GRASSY, mon, speed_cache);
@@ -1516,6 +1525,8 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
             case ABILITY_TRACE:
             case ABILITY_DOWNLOAD:
             case ABILITY_IMPOSTER:
+            case ABILITY_CLOUDNINE:
+            case ABILITY_AIRLOCK:
                 ab_entry = 1;
                 break;
             case ABILITY_PROTOSYNTHESIS:
@@ -1739,6 +1750,19 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
                 if (old_mon->status != 0u) old_mon->status = 0u;
             }
         }
+        /* C1c：abilities.ts Cloud Nine/Air Lock onEnd（切換下場）→
+         * eachEvent('WeatherChange')。battle-actions.ts:120 singleEvent('End')
+         * 在 active 仍指向舊個體時執行（新個體尚未入場）；ending 旗標使
+         * 其 no longer suppress weather。暫時將舊個體特性清 0 模擬 ending。 */
+        {
+            const uint16_t oab2 = old_mon->current_ability_id;
+            if ((oab2 == ABILITY_CLOUDNINE || oab2 == ABILITY_AIRLOCK) &&
+                !mon_ability_ignored(old_mon)) {
+                old_mon->current_ability_id = ABILITY_NONE;
+                run_weather_change_event(s, (const int32_t (*)[2])speed_cache);
+                old_mon->current_ability_id = oab2;
+            }
+        }
         /* End ability/item：M3a stub（Protosynthesis onEnd 等於 clearVolatile 涵蓋） */
         /* M3f：clearVolatile（champions scripts.js:260-307）先還原變身
          * （moveSlots=baseMoveSlots、species/ability/types/stats 回 base）。 */
@@ -1870,6 +1894,24 @@ static void faint_mon(BattleState* s, int side, int team_idx,
                       const StaticDB* db) {
     MonState* mon = &s->mons[side][team_idx];
     if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) return;
+    /* C1c：faint 前 singleEvent('End')（battle.ts:2622）：Cloud Nine/Air Lock
+     * onEnd → eachEvent('WeatherChange')；此時死者仍為 active（fainted 尚未
+     * 設定）但 ending → 不抑制天氣，排序仍含該個體（speedSort 平局洗牌）。 */
+    if ((mon->current_ability_id == ABILITY_CLOUDNINE ||
+         mon->current_ability_id == ABILITY_AIRLOCK) &&
+        !mon_ability_ignored(mon)) {
+        mon->hp = 0u;
+        int32_t sc_faint[SIDE_COUNT][2];
+        memset(sc_faint, 0, sizeof(sc_faint));
+        for (int sd = 0; sd < SIDE_COUNT; sd++) {
+            for (int sl = 0; sl < 2; sl++) {
+                const int8_t ati = s->active_slots[sd][sl];
+                if (ati < 0) continue;
+                sc_faint[sd][sl] = mon_calc_speed(s, &s->mons[sd][ati], sd, db);
+            }
+        }
+        run_weather_change_event(s, (const int32_t (*)[2])sc_faint);
+    }
     mon->hp = 0u;
     /* resolveFaints → clearVolatile(false)（battle.js:2142）還原變身 */
     mon_clear_transform(mon, db);
@@ -2139,11 +2181,20 @@ static void mon_try_add_flinch(const StaticDB* db, const MonState* attacker,
 static int32_t move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonState* def) {
     int mod = 0;
     if ((def->volatile_flags & MON_PERM_TERA) && mtype == TYPE_STELLAR) return 1;
+    int counted = 0;
     for (int i = 0; i < 2; i++) {
         uint8_t dt = def->current_types[i];
         if (dt == TYPE_NONE || dt >= 18u) continue;
         if (dt == TYPE_FLYING && (def->volatile_flags & VOL_ROOST) != 0u) continue;
+        counted++;
         uint8_t q2 = staticdb_type_multiplier_q2(db, dt, mtype);
+        if (q2 == TYPE_CHART_RESIST) mod -= 1;
+        else if (q2 == TYPE_CHART_WEAK) mod += 1;
+    }
+    /* N1：純 Flying + Roost → Normal（vendor getTypes 空→Normal） */
+    if (counted == 0 && (def->volatile_flags & VOL_ROOST) != 0u &&
+        mon_has_type(def, TYPE_FLYING)) {
+        uint8_t q2 = staticdb_type_multiplier_q2(db, TYPE_NORMAL, mtype);
         if (q2 == TYPE_CHART_RESIST) mod -= 1;
         else if (q2 == TYPE_CHART_WEAK) mod += 1;
     }
@@ -2730,33 +2781,45 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     }
 
     /* --- Armor Tail / Queenly Majesty / Dazzling 系 TryMove（abilities.js:
-     * onFoeTryMove）：對手場上有有效 Armor Tail 時，priority > 0.1 的招式
-     * 若目標在其側（含護者本人或隊友）→ cant、整招取消（PP 已扣；不進
-     * FakeOut onTry/PrepareHit/hitSteps）。move.target all/foeSide 依
-     * Showdown 例外不處理（perishsong 等未建模）。 */
-    if (resolve_priority_x10(s, attacker, mv) > 1 &&
-        mv->target != TARGET_FOE_SIDE && mv->target != TARGET_SELF &&
-        mv->target != TARGET_ALLY_SIDE &&
-        mv->target != TARGET_ALLY_TEAM && mv->target != TARGET_ALL) {
-        int blocked_by_armor = 0;
-        for (int slot = 0; slot < 2 && !blocked_by_armor; slot++) {
-            const int8_t hti = s->active_slots[1 - act->side][slot];
-            if (hti < 0) continue;
-            const MonState* holder = &s->mons[1 - act->side][hti];
-            if (holder->hp == 0u) continue;
-            if (holder->current_ability_id != ABILITY_ARMORTAIL &&
-                holder->current_ability_id != ABILITY_QUEENLYMAJESTY &&
-                holder->current_ability_id != ABILITY_DAZZLING) continue;
-            if (mon_ability_ignored(holder)) continue;
-            if (mon_ability_blocked_by_mold(db, attacker, holder)) continue;
-            for (int i = 0; i < n_tgts; i++) {
-                if (tgts[i].side == (int8_t)(1 - act->side)) {
+     * onFoeTryMove）：對手場上有有效特性時 priority > 0.1 招式若目標在其側
+     * （含護者本人或隊友）或 target==all（除 perishsong/flowershield/
+     * rototiller）→ cant、整招取消（PP 已扣）。 */
+    {
+        const int tgt_all_exc = (mv->move_id == MOVE_PERISHSONG ||
+                                 mv->move_id == MOVE_FLOWERSHIELD ||
+                                 mv->move_id == MOVE_ROTOTILLER);
+        int armor_tgt_applies = 1;
+        if (mv->target == TARGET_FOE_SIDE || mv->target == TARGET_SELF ||
+            mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM ||
+            (mv->target == TARGET_ALL && !tgt_all_exc)) {
+            armor_tgt_applies = 0;
+        }
+        if (armor_tgt_applies &&
+            resolve_priority_x10(s, attacker, mv) > 1) {
+            int blocked_by_armor = 0;
+            for (int slot = 0; slot < 2 && !blocked_by_armor; slot++) {
+                const int8_t hti = s->active_slots[1 - act->side][slot];
+                if (hti < 0) continue;
+                const MonState* holder = &s->mons[1 - act->side][hti];
+                if (holder->hp == 0u) continue;
+                if (holder->current_ability_id != ABILITY_ARMORTAIL &&
+                    holder->current_ability_id != ABILITY_QUEENLYMAJESTY &&
+                    holder->current_ability_id != ABILITY_DAZZLING) continue;
+                if (mon_ability_ignored(holder)) continue;
+                if (mon_ability_blocked_by_mold(db, attacker, holder)) continue;
+                if (mv->target == TARGET_ALL) {
                     blocked_by_armor = 1;
                     break;
                 }
+                for (int i = 0; i < n_tgts; i++) {
+                    if (tgts[i].side == (int8_t)(1 - act->side)) {
+                        blocked_by_armor = 1;
+                        break;
+                    }
+                }
             }
+            if (blocked_by_armor) return;
         }
-        if (blocked_by_armor) return;
     }
 
     /* --- singleEvent('Try')（battle-actions.js:551 && 鏈首）---
@@ -3021,12 +3084,25 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 blocked = 1;
             } else if (ab == ABILITY_WONDERGUARD && !is_status_move) {
                 /* onTryHit：runEffectiveness(move) <= 0 → 擋（typeMod 累計：
-                 * 2x +1、0.5x -1、免疫 -2；struggle 豁免未建模——案例不用） */
+                 * 2x +1、0.5x -1、免疫 -2；Roost 移除 Flying、純 Flying→Normal；
+                 * struggle 豁免未建模——案例不用） */
                 int type_mod = 0;
+                int wg_counted = 0;
                 for (int t = 0; t < 2; t++) {
-                    const uint8_t dt = target->current_types[t];
+                    uint8_t dt = target->current_types[t];
                     if (dt == TYPE_NONE) continue;
+                    if (dt == TYPE_FLYING &&
+                        (target->volatile_flags & VOL_ROOST) != 0u) continue;
+                    wg_counted++;
                     const uint8_t q2 = staticdb_type_multiplier_q2(db, dt, mt);
+                    if (q2 == 0u) type_mod -= 2;
+                    else if (q2 < 4u) type_mod -= 1;
+                    else if (q2 > 4u) type_mod += 1;
+                }
+                if (wg_counted == 0 &&
+                    (target->volatile_flags & VOL_ROOST) != 0u &&
+                    mon_has_type(target, TYPE_FLYING)) {
+                    const uint8_t q2 = staticdb_type_multiplier_q2(db, TYPE_NORMAL, mt);
                     if (q2 == 0u) type_mod -= 2;
                     else if (q2 < 4u) type_mod -= 1;
                     else if (q2 > 4u) type_mod += 1;
@@ -3504,6 +3580,16 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     eff_ok = 0;
                 } else {
                     target->volatile_flags |= VOL_GASTRO_ACID;
+                    /* moves.ts:6453 condition.onStart：singleEvent('End',
+                     * ability)（End 不受 ignoringAbility 抑制）→ C1c B2：
+                     * 執行 onEnd 副作用（Cloud Nine/Air Lock WeatherChange；
+                     * Protosynthesis/QuarkDrive/FlashFire/Unburden volatile
+                     * 清除）。 */
+                    const uint16_t oldab = target->current_ability_id;
+                    mon_ability_end_volatiles(target, oldab);
+                    if (oldab == ABILITY_CLOUDNINE || oldab == ABILITY_AIRLOCK) {
+                        run_weather_change_event(s, (const int32_t (*)[2])speed_cache);
+                    }
                 }
             } else if (mv->move_id == MOVE_INGRAIN) {
                 /* Ingrain (moves.ts:9614): self volatile; blocks switch-out
@@ -3511,7 +3597,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 if ((target->volatile_flags & VOL_INGRAIN) != 0u) {
                     eff_ok = 0;
                 } else {
-                    target->volatile_flags |= VOL_INGRAIN;
+                    target->volatile_flags |= (VOL_INGRAIN | VOL_TRAPPED);
                 }
             } else if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
@@ -4488,6 +4574,13 @@ static void residual_step(BattleState* s, const StaticDB* db,
                      * （平局洗牌耗 PRNG；複驗員 B4） */
                     s->field.weather = WEATHER_NONE;
                     run_weather_change_event(s, (const int32_t (*)[2])speed_cache);
+                } else if ((s->field.weather == WEATHER_SANDSTORM ||
+                            s->field.weather == WEATHER_SNOW) &&
+                           field_effective_weather(s) != s->field.weather) {
+                    /* C1c verifier B3：conditions.ts sandstorm/snowscape
+                     * onFieldResidual 先判 field.isWeather（effectiveWeather）
+                     * 才 eachEvent('Weather')；Cloud Nine/Air Lock 下整個
+                     * speedSort(Weather) + gen≥7 Update 皆跳過。 */
                 } else {
                     /* onFieldResidual：eachEvent('Weather')——speedSort(actives)
                      * （平局洗牌耗 PRNG，所有天氣皆然）→ 逐 active 跑 weather
@@ -4551,7 +4644,8 @@ static void residual_step(BattleState* s, const StaticDB* db,
                          * （Rock/Ground/Steel）+ 特性 onImmunity（Sand Rush/
                          * Sand Veil/Overcoat——複驗員 B6）；Magic Guard
                          * onDamage 非直接傷害免疫 */
-                        if (s->field.weather == WEATHER_SANDSTORM) {
+                        if (s->field.weather == WEATHER_SANDSTORM &&
+                            field_effective_weather(s) == WEATHER_SANDSTORM) {
                             if (mon_has_type(tm, TYPE_ROCK) || mon_has_type(tm, TYPE_GROUND) ||
                                 mon_has_type(tm, TYPE_STEEL)) {
                                 continue;
@@ -4705,6 +4799,14 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
             /* 複驗 N1（M4-a sim_step 對外直通後升級）：界檢須先於索引讀取
              * ——move_slot>=4 於此處先跳過，下方清洗迴圈隨後將其歸零為
              * JOINT_NONE；合法輸入行為完全不變（既有 12467/7217 案例）。 */
+            if (ja->kind == JOINT_SWITCH) {
+                const int8_t sti = s->active_slots[side][slot];
+                if (sti >= 0 && ja->switch_team_idx < TEAM_SIZE &&
+                    (s->mons[side][sti].volatile_flags & VOL_TRAPPED) != 0u) {
+                    return -3;   /* trapped（Ingrain 等）：request 端無合法換人 */
+                }
+                continue;
+            }
             if (ja->kind != JOINT_MOVE || ja->move_slot >= MOVE_SLOTS) continue;
             const int8_t ti = s->active_slots[side][slot];
             if (ti < 0) continue;
@@ -4713,6 +4815,15 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                  mon->vol.active_move_actions != 0u) ||
                 mon->pp[ja->move_slot] == 0u) {
                 return -3;   /* choice 無效：回合不執行（狀態完全不動） */
+            }
+            /* Gravity onDisableMove：gravity flag 招式在 request 端 disabled
+             * → 硬送非法 choice 同 no-op。 */
+            if (s->field.gravity_turns > 0u) {
+                const MoveEntry* gmv =
+                    staticdb_get_move(db, mon_move_id(mon, ja->move_slot));
+                if (gmv && (gmv->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                    return -3;
+                }
             }
         }
     }
@@ -5014,6 +5125,14 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                     before_move_abort = 1;
                     if (mon_ability_active(mon, ABILITY_STEADFAST)) {
                         (void)mon_change_boost(s, mon, act.side, NULL, act.side, 4, 1);
+                    }
+                }
+                /* Gravity condition onBeforeMove（priority 6；moves.ts:7826）：
+                 * flags.gravity 招式不能使用（priority 高於 confusion 3）。 */
+                if (!before_move_abort && s->field.gravity_turns > 0u) {
+                    const MoveEntry* gmv = staticdb_get_move(db, act.move_id);
+                    if (gmv && (gmv->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                        before_move_abort = 1;
                     }
                 }
                 if (!before_move_abort && (mon->volatile_flags & VOL_CONFUSION) != 0u) {

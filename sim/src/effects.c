@@ -87,6 +87,23 @@ static uint32_t item_evt_mask(const DamageInput* in, const DamageMon* mon) {
 static inline uint8_t move_type(const EffectCtx* ctx) { return ctx->move_type; }
 static inline uint8_t move_category(const EffectCtx* ctx) { return ctx->move_category; }
 
+/* C1c 天氣抑制：field.isWeather（field.effectiveWeather）與
+ * pokemon.effectiveWeather（Mega Sol/Utility Umbrella）之分。 */
+static inline uint8_t dmg_field_weather_eff(const DamageInput* in) {
+    return in->field.weather_suppressed ? (uint8_t)WEATHER_NONE : in->field.weather;
+}
+static inline uint8_t dmg_mon_weather_eff(const DamageInput* in, int for_attacker) {
+    if (in->field.attacker_megasol) return (uint8_t)WEATHER_SUNNY;
+    uint8_t w = dmg_field_weather_eff(in);
+    const uint8_t umb = for_attacker ? in->field.attacker_umbrella
+                                     : in->field.defender_umbrella;
+    if (umb && (w == WEATHER_SUNNY || w == WEATHER_RAIN ||
+                w == WEATHER_HARSH_SUNSHINE || w == WEATHER_HEAVY_RAIN)) {
+        return (uint8_t)WEATHER_NONE;
+    }
+    return w;
+}
+
 /* ------------------------------------------------------------------ */
 /* BasePower 事件                                                       */
 /* ------------------------------------------------------------------ */
@@ -268,7 +285,8 @@ uint32_t effects_base_power(EffectCtx* ctx, uint32_t base_power) {
     if (atk->ability_id == ABILITY_SHEERFORCE && ctx->in->move.sheer_force_boosted) {
         acc = effect_chain(acc, 5325, 4096);
     }
-    if (atk->ability_id == ABILITY_SANDFORCE && ctx->in->field.weather == WEATHER_SANDSTORM &&
+    if (atk->ability_id == ABILITY_SANDFORCE &&
+        dmg_field_weather_eff(ctx->in) == WEATHER_SANDSTORM &&
         (move_type(ctx) == TYPE_ROCK || move_type(ctx) == TYPE_GROUND || move_type(ctx) == TYPE_STEEL)) {
         acc = effect_chain(acc, 5325, 4096);
     }
@@ -486,8 +504,8 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
             acc = effect_chain(acc, 3, 2);
         }
         if (atk->ability_id == ABILITY_ORICHALCUMPULSE &&
-            (ctx->in->field.weather == WEATHER_SUNNY ||
-             ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+            (dmg_mon_weather_eff(ctx->in, 1) == WEATHER_SUNNY ||
+             dmg_mon_weather_eff(ctx->in, 1) == WEATHER_HARSH_SUNSHINE)) {
             acc = effect_chain(acc, 5461, 4096);
         }
         /* Protosynthesis / Quark Drive condition（onModifyAtk/SpAPriority 5；
@@ -502,8 +520,8 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
         }
         if (is_special) {
             if (atk->ability_id == ABILITY_SOLARPOWER &&
-                (ctx->in->field.weather == WEATHER_SUNNY ||
-                 ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+                (dmg_mon_weather_eff(ctx->in, 1) == WEATHER_SUNNY ||
+                 dmg_mon_weather_eff(ctx->in, 1) == WEATHER_HARSH_SUNSHINE)) {
                 acc = effect_chain(acc, 3, 2);
             }
             if (atk->ability_id == ABILITY_HADRONENGINE &&
@@ -515,8 +533,8 @@ int32_t effects_modify_attack(const EffectCtx* ctx, int32_t atk_in, int is_speci
     /* priority 3：Flower Gift（隊友 Cherrim 晴天 → 僅 Atk 1.5x；onAllyModifyAtkPriority 3） */
     if (!is_special &&
         ctx->in->field.attacker_ally_ability_id == ABILITY_FLOWERGIFT &&
-        (ctx->in->field.weather == WEATHER_SUNNY ||
-         ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+        (dmg_mon_weather_eff(ctx->in, 1) == WEATHER_SUNNY ||
+         dmg_mon_weather_eff(ctx->in, 1) == WEATHER_HARSH_SUNSHINE)) {
         acc = effect_chain(acc, 3, 2);
     }
 
@@ -568,12 +586,15 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
     int32_t stat = def_in;
     int32_t acc = 4096;
     uint32_t evt = ability_evt_mask(ctx->in, def) | item_evt_mask(ctx->in, def);
+    /* C1c：defender.effectiveWeather()（雪天 Def/沙暴 SpD/Flower Gift SpD；
+     * Cloud Nine/Air Lock 與 Mega Sol/Utility Umbrella 一併納入）。 */
+    const uint8_t dw = dmg_mon_weather_eff(ctx->in, 0);
 
     /* Fast-Path Skip：守方特性/道具無防守端 hook 且無天氣加成、場地級 Ruin
      * 與隊友 Flower Gift → 直接回傳 */
     if (!(evt & (EVT_ON_MODIFY_DEF | EVT_ON_MODIFY_SPD)) &&
-        ctx->in->field.weather != WEATHER_SNOW &&
-        ctx->in->field.weather != WEATHER_SANDSTORM &&
+        dw != WEATHER_SNOW &&
+        dw != WEATHER_SANDSTORM &&
         ctx->in->field.ruin_def_speed == 0 && ctx->in->field.ruin_spd_speed == 0 &&
         ctx->in->field.defender_ally_ability_id != ABILITY_FLOWERGIFT &&
         (def->battle_volatile_flags &
@@ -583,11 +604,11 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
 
     /* priority 10：天氣直改（this.modify(...) 非 chainModify）
      *   雪天（snowscape）冰系 Def 1.5x；沙暴岩系 SpD 1.5x */
-    if (ctx->in->field.weather == WEATHER_SNOW && !is_special &&
+    if (dw == WEATHER_SNOW && !is_special &&
         has_type(def->types, TYPE_ICE)) {
         stat = (int32_t)effect_modify_frac((uint32_t)stat, 3, 2);
     }
-    if (ctx->in->field.weather == WEATHER_SANDSTORM && is_special &&
+    if (dw == WEATHER_SANDSTORM && is_special &&
         has_type(def->types, TYPE_ROCK)) {
         stat = (int32_t)effect_modify_frac((uint32_t)stat, 3, 2);
     }
@@ -618,8 +639,7 @@ int32_t effects_modify_defense(const EffectCtx* ctx, int32_t def_in, int is_spec
     /* priority 4：Flower Gift（守方隊友 Cherrim 晴天 → 僅 SpD 1.5x） */
     if (is_special &&
         ctx->in->field.defender_ally_ability_id == ABILITY_FLOWERGIFT &&
-        (ctx->in->field.weather == WEATHER_SUNNY ||
-         ctx->in->field.weather == WEATHER_HARSH_SUNSHINE)) {
+        (dw == WEATHER_SUNNY || dw == WEATHER_HARSH_SUNSHINE)) {
         acc = effect_chain(acc, 3, 2);
     }
 
@@ -665,37 +685,57 @@ uint32_t effects_weather_modify_damage(const EffectCtx* ctx, uint32_t damage) {
     uint8_t type = ctx->move_type;
     int32_t acc = 4096;
 
-    /* 註：晴天/雨天 handler 屬天氣 condition（非 staticdb 條目），不可用
-     * event_mask fast-path 跳過；champions MegaSol（特性 hook，prio 1）留 M2c。 */
-
-    switch (weather) {
-    case WEATHER_SUNNY:
-        /* sunnyday handler：hydrosteam 先判斷（attacker 視角 sunny），再守方視角 */
+    /* C1c：priority 1 Mega Sol 特性 handler（abilities.ts:2558）：
+     * attacker.activePokemon 具 Mega Sol 時，呼叫 sunnyday.onWeatherModifyDamage
+     * （activePokemon=Mega Sol → attacker/defender.effectiveWeather() 皆 sunnyday）。 */
+    if (in->field.attacker_megasol) {
         if (in->move.move_id == MOVE_HYDROSTEAM) {
             acc = effect_chain(acc, 3, 2);
-            break;
-        }
-        if (type == TYPE_FIRE) {
+        } else if (type == TYPE_FIRE) {
             acc = effect_chain(acc, 3, 2);
         } else if (type == TYPE_WATER) {
             acc = effect_chain(acc, 1, 2);
         }
-        break;
-    case WEATHER_HARSH_SUNSHINE:
-        if (type == TYPE_FIRE) acc = effect_chain(acc, 3, 2);
-        break;
-    case WEATHER_RAIN:
-        if (type == TYPE_WATER) {
-            acc = effect_chain(acc, 3, 2);
-        } else if (type == TYPE_FIRE) {
-            acc = effect_chain(acc, 1, 2);
+    }
+    /* 天氣 condition handler：Cloud Nine/Air Lock 時整個 handler 被抑制；
+     * 攻方 Mega Sol 時 priorityEvent 為 fastExit（abilities.ts:2560 回傳
+     * damage → 不再執行天氣 condition handler——C1c verifier B1）。 */
+    if (!in->field.attacker_megasol && !in->field.weather_suppressed) {
+        const uint8_t aw = dmg_mon_weather_eff(in, 1);
+        const uint8_t dw = dmg_mon_weather_eff(in, 0);
+        switch (weather) {
+        case WEATHER_SUNNY:
+            /* sunnyday handler：hydrosteam 先判斷（attacker 視角 sunny），再守方視角 */
+            if (in->move.move_id == MOVE_HYDROSTEAM && aw == WEATHER_SUNNY) {
+                acc = effect_chain(acc, 3, 2);
+                break;
+            }
+            if (dw != WEATHER_SUNNY) break;
+            if (type == TYPE_FIRE) {
+                acc = effect_chain(acc, 3, 2);
+            } else if (type == TYPE_WATER) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            break;
+        case WEATHER_HARSH_SUNSHINE:
+            if (dw != WEATHER_HARSH_SUNSHINE) break;
+            if (type == TYPE_FIRE) acc = effect_chain(acc, 3, 2);
+            break;
+        case WEATHER_RAIN:
+            if (dw != WEATHER_RAIN) break;
+            if (type == TYPE_WATER) {
+                acc = effect_chain(acc, 3, 2);
+            } else if (type == TYPE_FIRE) {
+                acc = effect_chain(acc, 1, 2);
+            }
+            break;
+        case WEATHER_HEAVY_RAIN:
+            if (dw != WEATHER_HEAVY_RAIN) break;
+            if (type == TYPE_WATER) acc = effect_chain(acc, 3, 2);
+            break;
+        default:
+            break;
         }
-        break;
-    case WEATHER_HEAVY_RAIN:
-        if (type == TYPE_WATER) acc = effect_chain(acc, 3, 2);
-        break;
-    default:
-        break;
     }
     return effect_final(damage, acc);
 }

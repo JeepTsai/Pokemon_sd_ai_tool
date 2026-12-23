@@ -119,6 +119,11 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
     const AbilityEntry* ab = staticdb_get_ability(db, abid);
     const int ignored = (mon->volatile_flags & VOL_GASTRO_ACID) != 0 &&
                         !(ab && (ab->effect_flags & ABILITY_FLAG_CANTSUPPRESS));
+    /* C1c：field.isWeather 用 field_effective_weather（Cloud Nine/Air Lock）；
+     * pokemon.effectiveWeather（Chlorophyll/Swift Swim）另受 Utility Umbrella；
+     * 速度計算時 activePokemon 為 null → 不套 Mega Sol。 */
+    const uint8_t fw = field_effective_weather(s);
+    const uint8_t mw = mon_effective_weather(s, mon, 0);
 
     /* --- priority 0、holder speed > 0：ability（subOrder 7）→ item（subOrder 8）--- */
     if (!ignored && abid != ABILITY_NONE) {
@@ -145,16 +150,14 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
                 mod = fx_chain(mod, 6144u);
             }
         } else if (abid == ABILITY_CHLOROPHYLL &&
-                   (s->field.weather == WEATHER_SUNNY ||
-                    s->field.weather == WEATHER_HARSH_SUNSHINE)) {
+                   (mw == WEATHER_SUNNY || mw == WEATHER_HARSH_SUNSHINE)) {
             mod = fx_chain(mod, 8192u);            /* ×2 */
         } else if (abid == ABILITY_SWIFTSWIM &&
-                   (s->field.weather == WEATHER_RAIN ||
-                    s->field.weather == WEATHER_HEAVY_RAIN)) {
+                   (mw == WEATHER_RAIN || mw == WEATHER_HEAVY_RAIN)) {
             mod = fx_chain(mod, 8192u);
-        } else if (abid == ABILITY_SANDRUSH && s->field.weather == WEATHER_SANDSTORM) {
+        } else if (abid == ABILITY_SANDRUSH && fw == WEATHER_SANDSTORM) {
             mod = fx_chain(mod, 8192u);
-        } else if (abid == ABILITY_SLUSHRUSH && s->field.weather == WEATHER_SNOW) {
+        } else if (abid == ABILITY_SLUSHRUSH && fw == WEATHER_SNOW) {
             mod = fx_chain(mod, 8192u);
         } else if (abid == ABILITY_SURGESURFER && s->field.terrain == TERRAIN_ELECTRIC) {
             mod = fx_chain(mod, 8192u);
@@ -192,6 +195,47 @@ int32_t mon_calc_speed(const BattleState* s, const MonState* mon, int side, cons
 
 int32_t mon_effective_speed(const BattleState* s, int side, int slot, const StaticDB* db) {
     return mon_calc_speed(s, &s->mons[side][s->active_slots[side][slot]], side, db);
+}
+
+/* ------------------------------------------------------------------------- */
+/* C1c：天氣抑制（Cloud Nine/Air Lock/Mega Sol/Utility Umbrella）              */
+/* ------------------------------------------------------------------------- */
+
+/* field.suppressingWeather()：任一場上活體具 Cloud Nine(13)/Air Lock(76)，
+ * 且未被 Gastro Acid 抑制（兩者皆非 cantsuppress）。 */
+int mon_weather_suppressing(const MonState* mon) {
+    if (mon == NULL || mon->hp == 0u) return 0;
+    if ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) return 0;
+    if ((mon->volatile_flags & VOL_GASTRO_ACID) != 0u) return 0;
+    return mon->current_ability_id == ABILITY_CLOUDNINE ||
+           mon->current_ability_id == ABILITY_AIRLOCK;
+}
+
+uint8_t field_effective_weather(const BattleState* s) {
+    if (s == NULL) return WEATHER_NONE;
+    for (int side = 0; side < SIDE_COUNT; side++) {
+        for (int slot = 0; slot < 2; slot++) {
+            const int8_t ti = s->active_slots[side][slot];
+            if (ti < 0 || ti >= TEAM_SIZE) continue;
+            if (mon_weather_suppressing(&s->mons[side][ti])) return WEATHER_NONE;
+        }
+    }
+    return s->field.weather;
+}
+
+/* pokemon.effectiveWeather()：field.effectiveWeather() → Mega Sol override
+ * （activePokemon=attacker 於 Move/Weather context）→ Utility Umbrella 忽略
+ * sun/rain/desolateland/primordialsea。 */
+uint8_t mon_effective_weather(const BattleState* s, const MonState* mon,
+                              int mega_sol_active) {
+    if (mega_sol_active) return WEATHER_SUNNY;
+    const uint8_t w = field_effective_weather(s);
+    if (mon != NULL && mon->current_item_id == ITEM_UTILITYUMBRELLA &&
+        (w == WEATHER_SUNNY || w == WEATHER_RAIN ||
+         w == WEATHER_HARSH_SUNSHINE || w == WEATHER_HEAVY_RAIN)) {
+        return WEATHER_NONE;
+    }
+    return w;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -345,10 +389,19 @@ void build_damage_input(const BattleState* s,
         (mv->effect_flags & MOVE_FLAG_SOUND) != 0u) {
         out->move.type_override = TYPE_WATER;
     }
-    /* Weather Ball (moves.ts:20699): type/BP depends on effective weather;
-     * doubles basePower to 100 under any weather. No weather -> Normal 50. */
+    /* Weather Ball (moves.ts:20699): type/BP depends on effective weather
+     * (C1c: Cloud Nine/Air Lock suppress field weather, Utility Umbrella
+     * ignores sun/rain for holder, Mega Sol forces sunnyday). */
+    const int att_megasol = (out->attacker.ability_id == ABILITY_MEGASOL);
+    out->field.weather_suppressed =
+        (uint8_t)(field_effective_weather(s) != s->field.weather ? 1u : 0u);
+    out->field.attacker_megasol = (uint8_t)(att_megasol ? 1u : 0u);
+    out->field.attacker_umbrella =
+        (uint8_t)(attacker->current_item_id == ITEM_UTILITYUMBRELLA ? 1u : 0u);
+    out->field.defender_umbrella =
+        (uint8_t)(defender->current_item_id == ITEM_UTILITYUMBRELLA ? 1u : 0u);
     if (mv->move_id == MOVE_WEATHERBALL) {
-        switch (s->field.weather) {
+        switch (mon_effective_weather(s, attacker, att_megasol)) {
         case WEATHER_SUNNY:
         case WEATHER_HARSH_SUNSHINE:
             out->move.type_override = TYPE_FIRE;
@@ -401,6 +454,43 @@ void build_damage_input(const BattleState* s,
         }
         out->move.base_power_override =
             (uint16_t)(50 + 50 * total_fainted);
+    }
+    int att_slot = -1, def_slot = -1;
+    for (int sl = 0; sl < 2; sl++) {
+        const int8_t ati = s->active_slots[attacker_side][sl];
+        if (ati >= 0 && &s->mons[attacker_side][ati] == attacker) att_slot = sl;
+        const int8_t dti = s->active_slots[defender_side][sl];
+        if (dti >= 0 && &s->mons[defender_side][dti] == defender) def_slot = sl;
+    }
+    if (att_slot >= 0) {
+        const int8_t ai = s->active_slots[attacker_side][1 - att_slot];
+        if (ai >= 0 && s->mons[attacker_side][ai].hp > 0u &&
+            (s->mons[attacker_side][ai].volatile_flags & MON_PERM_FAINTED) == 0u) {
+            const MonState* ally = &s->mons[attacker_side][ai];
+            uint16_t aab = ally->current_ability_id;
+            if ((ally->volatile_flags & VOL_GASTRO_ACID) != 0u) {
+                const AbilityEntry* ae = staticdb_get_ability(db, aab);
+                if (!ae || (ae->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) aab = 0u;
+            }
+            out->field.attacker_ally_ability_id = aab;
+            out->field.attacker_ally_speed =
+                (uint16_t)mon_calc_speed(s, ally, attacker_side, db);
+        }
+    }
+    if (def_slot >= 0) {
+        const int8_t di = s->active_slots[defender_side][1 - def_slot];
+        if (di >= 0 && s->mons[defender_side][di].hp > 0u &&
+            (s->mons[defender_side][di].volatile_flags & MON_PERM_FAINTED) == 0u) {
+            const MonState* ally = &s->mons[defender_side][di];
+            uint16_t dab = ally->current_ability_id;
+            if ((ally->volatile_flags & VOL_GASTRO_ACID) != 0u) {
+                const AbilityEntry* ae = staticdb_get_ability(db, dab);
+                if (!ae || (ae->effect_flags & ABILITY_FLAG_CANTSUPPRESS) == 0u) dab = 0u;
+            }
+            out->field.defender_ally_ability_id = dab;
+            out->field.defender_ally_speed =
+                (uint16_t)mon_calc_speed(s, ally, defender_side, db);
+        }
     }
     out->move.override_offensive_stat = DMG_STAT_OVERRIDE_NONE;
     out->move.override_defensive_stat = DMG_STAT_OVERRIDE_NONE;

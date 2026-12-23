@@ -265,3 +265,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **Gravity accuracy 要同步 preview 與實戰**：`turn.c hitStepAccuracy` 與 `api.c preview_hit_pct` 都要在 ability modifier 前套 `6840/4096`；只改實戰會讓 model feature 與 rollout 分歧。OHKO 分支依 vendor 繞過 ModifyAccuracy。
 - **wrapper/公開宣告**：`mon_is_grounded_ctx` 需在 `turn.h` 宣告；`s` 可 NULL 時非 field 條件（Ingrain/Smack/Iron Ball）仍須生效（N2）；reserved bit 重用前 grep 全 repo（bit55 TYPELESS_LOST 未使用→VOL_INGRAIN）。
 - **Verifier oracle probe**：B1/B2/B3 全部由獨立 probe（PRNG draws、Ice/STAB/Weakness Policy、accuracy 實際命中率）抓到；修改後補 §7d regression（Roost Ice 135→68、Gravity acc 50→83、Smack Down skips Roost）。
+
+
+## §16 C1c 天氣抑制／fastExit／Gastro onEnd 教訓（2026-12-23，verifier B1–B3 → 修正 PASS）
+
+- **priorityEvent 的 fastExit**：Mega Sol `onWeatherModifyDamagePriority:1` 回傳 `damage` 使事件立即結束，不能同時再跑天氣 condition handler（否則晴天 Fire/Water 套兩次）；實作時先判 `attacker_megasol` 並跳過 raw weather switch。
+- **Gastro Acid 等抑制特性會觸發 ability onEnd**：`singleEvent('End')` 不受 ignoringAbility 抑制；需執行 `mon_ability_end_volatiles` 並對 Cloud Nine/Air Lock 跑 WeatherChange（否則 Protosynthesis volatile 殘留、天氣未恢復）。
+- **residual 的 field.isWeather gate**：sand/snow onFieldResidual 只在 `field.isWeather` 成立時才 `eachEvent('Weather')`；Cloud Nine/Air Lock 抑制時兩次 speedSort（Weather + Update）都要整個跳過，否則 PRNG 串流多 6 draws；sun/rain 無條件。
+- **天氣 effectiveWeather 分層**：field.isWeather 用 field_effective_weather（Cloud Nine/Air Lock）；pokemon.effectiveWeather 再用 Utility Umbrella 與 activePokemon Mega Sol。傷害 modifier 查 defender.effectiveWeather（Hydro Steam 另查 attacker）；speed/Weather Ball 用 attacker.pokemon effectiveWeather（速度計算無 activePokemon → 不套 Mega Sol）。
+- **Ally ability 欄位原本未填**：Flower Gift/Friend Guard 的 DamageField ally 欄位需在 build_damage_input 由 active_slots 補齊（Gastro 有效特性），否則天氣判斷不可達。

@@ -201,6 +201,15 @@ typedef struct {
     uint16_t ruin_spd_speed;
     uint16_t ruin_atk_speed;
     uint16_t ruin_spa_speed;
+
+    /* C1c weather suppression (all default 0 → legacy test_damage semantics):
+     * weather_suppressed = Cloud Nine/Air Lock active (field.effectiveWeather='')
+     * attacker_megasol   = attacking ability is Mega Sol (activePokemon override)
+     * attacker_umbrella / defender_umbrella = Utility Umbrella holder */
+    uint8_t  weather_suppressed;
+    uint8_t  attacker_megasol;
+    uint8_t  attacker_umbrella;
+    uint8_t  defender_umbrella;
 } DamageField;
 
 /* ------------------------------------------------------------------ */

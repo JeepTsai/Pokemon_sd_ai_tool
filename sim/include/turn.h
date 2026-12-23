@@ -155,6 +155,12 @@ int32_t mon_effective_speed(const BattleState* s, int side, int slot, const Stat
 int mon_is_grounded_ctx(const BattleState* s, const MonState* mon,
                         uint16_t ab_id);
 
+/* C1c 天氣抑制（見 statcalc.c）。 */
+int mon_weather_suppressing(const MonState* mon);
+uint8_t field_effective_weather(const BattleState* s);
+uint8_t mon_effective_weather(const BattleState* s, const MonState* mon,
+                              int mega_sol_active);
+
 /* 有效招式 ID（M3f Transform）：變身狀態讀 trans_moves，否則讀 MonConfig.cfg.moves
  * （cfg 原樣保留——Showdown moveSlots vs baseMoveSlots）。slot 界外回 MOVE_NONE。 */
 static inline uint16_t mon_move_id(const MonState* mon, int slot) {

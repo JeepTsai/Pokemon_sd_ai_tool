@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C1c weather suppression（Cloud Nine／Air Lock／Mega Sol／Utility Umbrella）＋Gravity flag＋Ingrain trapping＋onFoeTryMove＋Roost edge
+
+- **範圍**：plan 009 Tier C1c（未改 encode/bindings API、BattleState layout 不變、不改 gate；official `v49a_e2`、live 凍結）。
+- **C 變更**：
+  - `sim/include/damage.h`：DamageField 尾端新增 4 bytes（weather_suppressed/attacker_megasol/attacker_umbrella/defender_umbrella，zero default）。
+  - `sim/src/statcalc.c`：新增 `mon_weather_suppressing`／`field_effective_weather`／`mon_effective_weather`；`mon_calc_speed`（Chlorophyll/Swift Swim 用 effectiveWeather，Sand/Slush Rush 用 field effective）、`mon_build_damage_input`、`build_damage_input`（Weather Ball、flags、ally ability/speed wiring）。
+  - `sim/src/effects.c`：Mega Sol fastExit sunnyday handler；天氣 modifier 依 attacker/defender effectiveWeather；Sand Force/Orichalcum/Solar Power/Flower Gift/Snow Def/Sand SpD 全走 effective helper。
+  - `sim/src/turn.c`：Cloud Nine/Air Lock switch-in Start 與 switch-out/faint End 的 WeatherChange；Gastro Acid onStart 跑 `mon_ability_end_volatiles`＋Cloud Nine/Air Lock WeatherChange；sand/snow 在 Cloud Nine/Air Lock 抑制時跳過 Weather speedSort+Update；Gravity flag 招式 mask/-3/BeforeMove 中止（不扣 PP）；Ingrain 加 `VOL_TRAPPED`（switch mask 排除＋硬送 -3）；onFoeTryMove target-all 例外（perishsong/flowershield/rototiller）；move_type_mod_vs/Wonder Guard 純 Flying+Roost→Normal。
+  - `sim/src/api.c`：`fill_action_mask` 加入 Gravity flag 排除、trapped 排除 switch。
+  - `sim/tests/test_api.c`：新增 §7e 18 checks（Cloud Nine/Mega Sol/Utility Umbrella Weather Ball、Mega Sol+sun fastExit、Cloud Nine switch-in/Gastro onEnd cloud nine+proto、Cloud Nine sand PRNG parity、Gravity mask/-3/mid-turn abort、pure Flying Roost、Armor Tail target-all 例外）；test_api 總計 **PASS=192 FAIL=0**。
+- **驗證（c-sim-verifier）**：初輪 FAIL（B1 Mega Sol+晴天 double modifier；B2 Gastro Acid 未跑 ability onEnd（Cloud Nine WeatherChange/Proto volatile）；B3 Cloud Nine 抑制 sand/snow residual 仍跑 Weather/Update speedSort 多 PRNG）→ 修正後 delta **PASS（B=0）**：`mingw32-make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **192**、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 指紋 `0x6A1B5E42`、BattleState 1632B 不變；bench 10,887/32,000/53,619 games/s（agg_fnv c192ac2）。獨立 probes：Mega Sol 全 7 天氣 45/41/10、Gastro Cloud Nine→Proto True、Gastro Proto→volatile False、Cloud Nine+sand/snow draws=9、Flower Gift/Friend Guard ally wiring PASS。
+- **刻意未做（N/後續）**：Gravity/Smack Down 取消 semi-invulnerable（Fly/Bounce/SkyDrop/Magnet Rise/Telekinesis，C 未建模）、Ingrain onCopy/drag-out、weather residual per-mon handlers（Rain Dish/Ice Body/Solar Power 等）、WeatherChange Forecast/Flower Gift forme、sun/sand frz 免疫與 Solar Beam/Blade onBasePower、faint_mon speed cache（N1）、Gastro 後 Cloud Nine 換下/倒下 End WeatherChange（N3）、Gravity-flag 修復招式。
+- **變更檔案**：`sim/include/damage.h`、`sim/include/turn.h`、`sim/src/api.c`、`sim/src/effects.c`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`data/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C1b grounding：Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid＋c-sim-verifier 複驗 PASS
 
 - **範圍**：plan 009 Tier C1b（未改 encode/bindings API、BattleState layout 不變、不改 gate；official `v49a_e2`、live 凍結）。

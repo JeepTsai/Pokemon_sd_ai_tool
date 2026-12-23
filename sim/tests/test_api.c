@@ -2190,6 +2190,265 @@ int main(int argc, char** argv) {
     }
 
     /* ------------------------------------------------------------------ */
+    section("7e. C1c weather suppression + gravity flag + onFoeTryMove + Roost types");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_ws[TEAM_SIZE], tb_ws[TEAM_SIZE];
+        memcpy(ta_ws, API_TEAM_A, sizeof(ta_ws));
+        memcpy(tb_ws, API_TEAM_B, sizeof(tb_ws));
+        ta_ws[0] = (MonConfig)API_MON(445u, 24u, MOVE_WEATHERBALL, 0u, 0u, 0u);
+        tb_ws[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u); /* Thick Fat */
+        BattleState ws;
+        rc = sim_reset(ta_ws, tb_ws, API_LEADS, 0x6A71Au, &ws);
+        DamagePreview wsn, wss, wsc9, wsms, wsau, wsdu;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsn);
+        ws.field.weather = WEATHER_SUNNY;
+        ws.field.weather_turns = 5u;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wss);
+        ws.mons[1][0].current_ability_id = ABILITY_CLOUDNINE;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsc9);
+        check(rc == SIM_OK && wsn.dmg_mean > 0u && wss.dmg_mean > wsn.dmg_mean &&
+                  wsc9.dmg_mean == wsn.dmg_mean,
+              "Cloud Nine suppresses sun Weather Ball (none %u sun %u c9 %u)",
+              (unsigned)wsn.dmg_mean, (unsigned)wss.dmg_mean,
+              (unsigned)wsc9.dmg_mean);
+
+        ws.field.weather = WEATHER_NONE;
+        ws.mons[1][0].current_ability_id = 47u;
+        ws.mons[0][0].current_ability_id = ABILITY_MEGASOL;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsms);
+        check(rc == SIM_OK && wsms.dmg_mean > wsn.dmg_mean,
+              "Mega Sol forces sunny Weather Ball (none %u ms %u)",
+              (unsigned)wsn.dmg_mean, (unsigned)wsms.dmg_mean);
+
+        ws.field.weather = WEATHER_SUNNY;
+        ws.field.weather_turns = 5u;
+        DamagePreview wsms_sun;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsms_sun);
+        check(rc == SIM_OK && wsms_sun.dmg_mean == wsms.dmg_mean,
+              "Mega Sol fastExit ignores sunny handler (ms %u, ms+sun %u)",
+              (unsigned)wsms.dmg_mean, (unsigned)wsms_sun.dmg_mean);
+
+        ws.field.weather = WEATHER_SUNNY;
+        ws.mons[0][0].current_ability_id = 24u;
+        ws.mons[0][0].current_item_id = ITEM_UTILITYUMBRELLA;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsau);
+        check(rc == SIM_OK && wsau.dmg_mean == wsn.dmg_mean,
+              "Attacker Utility Umbrella suppresses Weather Ball (mean %u)",
+              (unsigned)wsau.dmg_mean);
+
+        ws.mons[0][0].current_item_id = ITEM_NONE;
+        ws.mons[1][0].current_item_id = ITEM_UTILITYUMBRELLA;
+        rc = sim_damage_preview(&ws, 0, 0, 0, 1, 0, &wsdu);
+        check(rc == SIM_OK && wsdu.dmg_mean < wss.dmg_mean &&
+                  wsdu.dmg_mean > 0u,
+              "Defender Utility Umbrella removes sun Fire boost (sun %u -> %u)",
+              (unsigned)wss.dmg_mean, (unsigned)wsdu.dmg_mean);
+
+        /* Cloud Nine switch-in runs WeatherChange -> Protosynthesis removed. */
+        MonConfig ta_c9[TEAM_SIZE], tb_c9[TEAM_SIZE];
+        memcpy(ta_c9, API_TEAM_A, sizeof(ta_c9));
+        memcpy(tb_c9, API_TEAM_B, sizeof(tb_c9));
+        ta_c9[0] = (MonConfig)API_MON(445u, 24u, MOVE_PROTECT, 0u, 0u, 0u);
+        tb_c9[2] = (MonConfig)API_MON(334u, ABILITY_CLOUDNINE, 0u, 0u, 0u, 0u);
+        BattleState c9s;
+        rc = sim_reset(ta_c9, tb_c9, API_LEADS, 0x6A71Bu, &c9s);
+        check(rc == SIM_OK, "Cloud Nine team reset OK (rc=%d)", rc);
+        c9s.mons[0][0].current_ability_id = ABILITY_PROTOSYNTHESIS;
+        c9s.field.weather = WEATHER_SUNNY;
+        c9s.field.weather_turns = 5u;
+        c9s.mons[0][0].volatile_flags |= VOL_PROTOSYNTHESIS;
+        JointChoice cc9;
+        memset(&cc9, 0, sizeof(cc9));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cc9.act[s2][k2].target_side = 0xFFu;
+        cc9.act[1][1].kind = (uint8_t)JOINT_SWITCH;
+        cc9.act[1][1].switch_team_idx = 2u;
+        rc = sim_step(&c9s, &cc9, NULL);
+        check(rc == 0 && (c9s.mons[0][0].volatile_flags & VOL_PROTOSYNTHESIS) == 0u &&
+                  c9s.field.weather == WEATHER_SUNNY,
+              "Cloud Nine switch-in suppresses weather (rc=%d flags=%llx weather=%u)",
+              rc, (unsigned long long)c9s.mons[0][0].volatile_flags,
+              (unsigned)c9s.field.weather);
+
+        /* Gastric Acid on Cloud Nine runs onEnd WeatherChange -> Protosynthesis
+         * becomes active in sun; Gastro on Protosynthesis removes volatile. */
+        MonConfig ta_g2[TEAM_SIZE], tb_g2[TEAM_SIZE];
+        memcpy(ta_g2, API_TEAM_A, sizeof(ta_g2));
+        memcpy(tb_g2, API_TEAM_B, sizeof(tb_g2));
+        ta_g2[0] = (MonConfig)API_MON(445u, 24u, MOVE_GASTROACID, 0u, 0u, 0u);
+        ta_g2[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        tb_g2[0] = (MonConfig)API_MON(334u, ABILITY_CLOUDNINE, 0u, 0u, 0u, 0u);
+        BattleState g2;
+        rc = sim_reset(ta_g2, tb_g2, API_LEADS, 0x6A720u, &g2);
+        check(rc == SIM_OK, "Gastro Cloud Nine team reset OK (rc=%d)", rc);
+        g2.mons[0][1].current_ability_id = ABILITY_PROTOSYNTHESIS;
+        g2.field.weather = WEATHER_SUNNY;
+        g2.field.weather_turns = 5u;
+        JointChoice cg2;
+        memset(&cg2, 0, sizeof(cg2));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cg2.act[s2][k2].target_side = 0xFFu;
+        cg2.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cg2.act[0][0].move_slot = 0u;
+        cg2.act[0][0].target_side = 1u;
+        cg2.act[0][0].target_slot = 0u;
+        rc = sim_step(&g2, &cg2, NULL);
+        check(rc == 0 && (g2.mons[1][0].volatile_flags & VOL_GASTRO_ACID) != 0u &&
+                  (g2.mons[0][1].volatile_flags & VOL_PROTOSYNTHESIS) != 0u,
+              "Gastro Acid Cloud Nine onEnd WeatherChange (rc=%d flags=%llx/%llx)",
+              rc, (unsigned long long)g2.mons[1][0].volatile_flags,
+              (unsigned long long)g2.mons[0][1].volatile_flags);
+
+        BattleState g3;
+        rc = sim_reset(ta_g2, tb_g2, API_LEADS, 0x6A721u, &g3);
+        g3.mons[1][0].current_ability_id = ABILITY_PROTOSYNTHESIS;
+        g3.mons[1][0].volatile_flags |= VOL_PROTOSYNTHESIS;
+        memset(&cg2, 0, sizeof(cg2));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cg2.act[s2][k2].target_side = 0xFFu;
+        cg2.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cg2.act[0][0].move_slot = 0u;
+        cg2.act[0][0].target_side = 1u;
+        cg2.act[0][0].target_slot = 0u;
+        rc = sim_step(&g3, &cg2, NULL);
+        check(rc == 0 && (g3.mons[1][0].volatile_flags & VOL_GASTRO_ACID) != 0u &&
+                  (g3.mons[1][0].volatile_flags & VOL_PROTOSYNTHESIS) == 0u,
+              "Gastro Acid runs Protosynthesis onEnd (flags=%llx)",
+              (unsigned long long)g3.mons[1][0].volatile_flags);
+
+        /* Cloud Nine + sandstorm residual skips Weather speedSort/Update (PRNG
+         * draw parity with no-weather pass turn). */
+        MonConfig ta_cs[TEAM_SIZE], tb_cs[TEAM_SIZE];
+        for (int t2 = 0; t2 < TEAM_SIZE; t2++) {
+            ta_cs[t2] = (MonConfig)API_MON(445u, 24u, 0u, 0u, 0u, 0u);
+            tb_cs[t2] = (MonConfig)API_MON(445u, 24u, 0u, 0u, 0u, 0u);
+        }
+        const int leads4[4] = {0, 1, 0, 1};
+        BattleState csA, csB;
+        rc = sim_reset(ta_cs, tb_cs, leads4, 0x6A722u, &csA);
+        sim_reset(ta_cs, tb_cs, leads4, 0x6A722u, &csB);
+        csA.field.weather = WEATHER_SANDSTORM;
+        csA.field.weather_turns = 5u;
+        csA.mons[1][0].current_ability_id = ABILITY_CLOUDNINE;
+        JointChoice cpass;
+        memset(&cpass, 0, sizeof(cpass));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cpass.act[s2][k2].target_side = 0xFFu;
+        rc = sim_step(&csA, &cpass, NULL);
+        sim_step(&csB, &cpass, NULL);
+        check(rc == 0 && csA.rng.gen5.x == csB.rng.gen5.x &&
+                  csA.field.weather == WEATHER_SANDSTORM &&
+                  csA.field.weather_turns == 4u,
+              "Cloud Nine sand residual skips Weather/Update speedSorts (rng=%llx/%llx)",
+              (unsigned long long)csA.rng.gen5.x,
+              (unsigned long long)csB.rng.gen5.x);
+
+        /* Gravity disables gravity-flag moves (legal mask + -3 + before-move). */
+        MonConfig ta_gr[TEAM_SIZE], tb_gr[TEAM_SIZE];
+        memcpy(ta_gr, API_TEAM_A, sizeof(ta_gr));
+        memcpy(tb_gr, API_TEAM_B, sizeof(tb_gr));
+        ta_gr[0] = (MonConfig)API_MON(445u, 24u, MOVE_HIGHJUMPKICK, MOVE_EARTHQUAKE, 0u, 0u);
+        BattleState gr;
+        rc = sim_reset(ta_gr, tb_gr, API_LEADS, 0x6A71Cu, &gr);
+        SideActionMask gmask0, gmask1;
+        rc = sim_legal_actions(&gr, 0, &gmask0);
+        gr.field.gravity_turns = 5u;
+        rc = sim_legal_actions(&gr, 0, &gmask1);
+        check(rc == SIM_OK &&
+                  (gmask0.move_mask[0] & 0x03u) == 0x03u &&
+                  (gmask1.move_mask[0] & 0x03u) == 0x02u,
+              "Gravity masks gravity-flag move (mask %x -> %x)",
+              (unsigned)gmask0.move_mask[0], (unsigned)gmask1.move_mask[0]);
+        JointChoice cgr;
+        memset(&cgr, 0, sizeof(cgr));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cgr.act[s2][k2].target_side = 0xFFu;
+        cgr.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cgr.act[0][0].move_slot = 0u;
+        cgr.act[0][0].target_side = 1u;
+        cgr.act[0][0].target_slot = 0u;
+        const BattleState gr_before = gr;
+        rc = sim_step(&gr, &cgr, NULL);
+        check(rc == -3 && memcmp(&gr, &gr_before, sizeof(gr)) == 0,
+              "Gravity flag choice rejected (-3 rc=%d)", rc);
+
+        /* Mid-turn Gravity used first aborts slower gravity-flag move before PP. */
+        MonConfig ta_gm[TEAM_SIZE], tb_gm[TEAM_SIZE];
+        memcpy(ta_gm, API_TEAM_A, sizeof(ta_gm));
+        memcpy(tb_gm, API_TEAM_B, sizeof(tb_gm));
+        ta_gm[0] = (MonConfig)API_MON(445u, 24u, MOVE_GRAVITY, 0u, 0u, 0u);
+        ta_gm[1] = (MonConfig)API_MON(149u, 39u, MOVE_HIGHJUMPKICK, 0u, 0u, 0u);
+        BattleState gm2;
+        rc = sim_reset(ta_gm, tb_gm, API_LEADS, 0x6A71Du, &gm2);
+        const uint8_t dpp0 = gm2.mons[0][1].pp[0];
+        memset(&cgr, 0, sizeof(cgr));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cgr.act[s2][k2].target_side = 0xFFu;
+        cgr.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cgr.act[0][0].move_slot = 0u;
+        cgr.act[0][1].kind = (uint8_t)JOINT_MOVE;
+        cgr.act[0][1].move_slot = 0u;
+        cgr.act[0][1].target_side = 1u;
+        cgr.act[0][1].target_slot = 0u;
+        rc = sim_step(&gm2, &cgr, NULL);
+        check(rc == 0 && gm2.field.gravity_turns == 4u &&
+                  gm2.mons[0][1].pp[0] == dpp0,
+              "Mid-turn Gravity aborts gravity-flag move before PP (rc=%d g=%u pp %u->%u)",
+              rc, (unsigned)gm2.field.gravity_turns, (unsigned)dpp0,
+              (unsigned)gm2.mons[0][1].pp[0]);
+
+        /* Pure Flying + Roost becomes Normal (Fighting 0.5x -> 2x). */
+        MonConfig ta_pf[TEAM_SIZE], tb_pf[TEAM_SIZE];
+        memcpy(ta_pf, API_TEAM_A, sizeof(ta_pf));
+        memcpy(tb_pf, API_TEAM_B, sizeof(tb_pf));
+        ta_pf[0] = (MonConfig)API_MON(445u, 24u, MOVE_CLOSECOMBAT, 0u, 0u, 0u);
+        tb_pf[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        BattleState pf;
+        rc = sim_reset(ta_pf, tb_pf, API_LEADS, 0x6A71Eu, &pf);
+        check(rc == SIM_OK, "Pure Flying Roost team reset OK (rc=%d)", rc);
+        pf.mons[1][0].current_types[0] = TYPE_FLYING;
+        pf.mons[1][0].current_types[1] = TYPE_NONE;
+        DamagePreview pfb, pfr;
+        rc = sim_damage_preview(&pf, 0, 0, 0, 1, 0, &pfb);
+        pf.mons[1][0].volatile_flags |= VOL_ROOST;
+        rc = sim_damage_preview(&pf, 0, 0, 0, 1, 0, &pfr);
+        check(rc == SIM_OK && pfb.dmg_mean > 0u && pfr.dmg_mean > 0u &&
+                  pfr.dmg_mean >= pfb.dmg_mean * 2u,
+              "Pure Flying Roost treated as Normal (Fighting %u -> %u)",
+              (unsigned)pfb.dmg_mean, (unsigned)pfr.dmg_mean);
+
+        /* onFoeTryMove: target-all non-exception move (Sunny Day) not blocked
+         * by Armor Tail even with Prankster priority +1. */
+        MonConfig ta_ar[TEAM_SIZE], tb_ar[TEAM_SIZE];
+        memcpy(ta_ar, API_TEAM_A, sizeof(ta_ar));
+        memcpy(tb_ar, API_TEAM_B, sizeof(tb_ar));
+        ta_ar[0] = (MonConfig)API_MON(445u, 24u, MOVE_SUNNYDAY, 0u, 0u, 0u);
+        tb_ar[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u);
+        BattleState ar;
+        rc = sim_reset(ta_ar, tb_ar, API_LEADS, 0x6A71Fu, &ar);
+        check(rc == SIM_OK, "Armor Tail team reset OK (rc=%d)", rc);
+        ar.mons[0][0].current_ability_id = ABILITY_PRANKSTER;
+        ar.mons[1][0].current_ability_id = ABILITY_ARMORTAIL;
+        memset(&cgr, 0, sizeof(cgr));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cgr.act[s2][k2].target_side = 0xFFu;
+        cgr.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cgr.act[0][0].move_slot = 0u;
+        rc = sim_step(&ar, &cgr, NULL);
+        check(rc == 0 && ar.field.weather == WEATHER_SUNNY,
+              "Armor Tail allows target-all non-exception Sunny Day (rc=%d weather=%u)",
+              rc, (unsigned)ar.field.weather);
+    }
+
+    /* ------------------------------------------------------------------ */
     section("8. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();

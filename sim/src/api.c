@@ -251,16 +251,26 @@ static void fill_action_mask(const BattleState* s, int side,
             if (mv_id == MOVE_FAKEOUT && mon->vol.active_move_actions != 0u) {
                 continue;
             }
-            if (staticdb_get_move(&g_db, mv_id) == NULL) continue;
+            {
+                const MoveEntry* mve = staticdb_get_move(&g_db, mv_id);
+                if (mve == NULL) continue;
+                if (s->field.gravity_turns > 0u &&
+                    (mve->effect_flags & MOVE_FLAG_GRAVITY) != 0u) {
+                    continue;
+                }
+            }
             out->move_mask[slot] |= (uint8_t)(1u << ms);
         }
-        /* 換入：已配置、hp>0、非本側現任雙槽（Showdown server 語意）。 */
-        for (int t = 0; t < TEAM_SIZE; t++) {
-            if (t == (int)s->active_slots[side][0] ||
-                t == (int)s->active_slots[side][1]) continue;
-            const MonState* m = &s->mons[side][t];
-            if (m->cfg.species_id == SPECIES_NONE || m->hp == 0u) continue;
-            out->switch_mask[slot] |= (uint8_t)(1u << t);
+        /* 換入：已配置、hp>0、非本側現任雙槽（Showdown server 語意）；
+         * Ingrain 等 VOL_TRAPPED → 不可主動換人。 */
+        if ((mon->volatile_flags & VOL_TRAPPED) == 0u) {
+            for (int t = 0; t < TEAM_SIZE; t++) {
+                if (t == (int)s->active_slots[side][0] ||
+                    t == (int)s->active_slots[side][1]) continue;
+                const MonState* m = &s->mons[side][t];
+                if (m->cfg.species_id == SPECIES_NONE || m->hp == 0u) continue;
+                out->switch_mask[slot] |= (uint8_t)(1u << t);
+            }
         }
         /* Mega：exec_mega（turn.c 約 386-408）之同柵——item 取 current（拍落
          * /戲法後 cfg 與 current 可能分歧，以執行層讀取之欄位為準）。 */
