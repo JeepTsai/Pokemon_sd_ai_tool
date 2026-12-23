@@ -21,7 +21,7 @@
 - **驗證**：`python deploy/expectimax/test_shallow_search.py` **13 OK**、`py_compile` OK、`tactic_matrix.py --shallow-search --search-config deploy/expectimax/search_configs/rollout4_sampled.json` **20/27**、0 timeout、avg 811ms/call（修正後重跑，與先前一致）；其餘測試先前 2/7/8 OK。因修正皆為正式評估未觸發的邊界路徑（rollout_timeouts=0/fallback_timeout=0/rollout_total 精確），正式 4,096 場主結果與 JSON 不受影響、未重跑 4v4。
 - **待辦／風險**：等 code-reviewer 複驗 B1/N 修正是否改判 PASS；protocol 評估、`opp_first_action=top1` 消融尚未執行；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設；`.opencode/opencode.json` 不納入 commit。
 - **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/expectimax/search_configs/rollout4_sampled.json`（新增）、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`a2c247a`
 
 ---
 
