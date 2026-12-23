@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v68a switch-margin loss 結果：ranking 改善但 clean CTS gate 仍 fail，reject；下一軸 v69 提高 margin 強度
+
+- **訓練/匯出**：首次 push 於 test 階段失敗（未訓練、未 checkpoint）：`test_switch_margin_loss` 分母少算每列 2 slot；修正 test（commit `1e4fb70`，更新 `EXPECTED_TEST_SHA=79d6f7d0…`、重傳 code dataset）reviewer 複核 PASS 後重推 v68 version2 COMPLETE（8 ep / 5,984 steps，`test_switch_margin_loss` pass，best_val 3.6658 含 margin loss 不可比）；8 ckpt→v68-ckpts ready→export COMPLETE，ONNX `v68a_e0..e7` sha e0 `0c0f75bc…`、e1 `9b534371…`、e2 `e705e509…`、e3 `70324a20…`、e4 `a828bcce…`、e5 `9f9648e5…`、e6 `fdc1de17…`、e7 `fe5ed79e…`。
+- **Clean CTS hi**：e0 .4147/.7114/.6759/.3702/.3744/swrec .1434/swpre .4318；e1 .4345/.7204/.6734/.2648/.3011/.1585/.5185；e2 .4353/.7249/.6683/.3008/.3214/.1698/.4737；e3 .4341/.7219/.6847/.3059/.3261/.1736/.4340；e4 .4317/.7256/.6727/.3368/.3573/.1774/.4196；e5 .4357/.7241/.6727/.3265/.3448/.1774/.4519；e6 .4317/.7264/.6765/.3445/.3604/.1811/.4364；e7 .4341/.7286/.6784/.3368/.3541/.1849/.4224。無 epoch 全過（switch recall 最高 e7 .1849 < .21；e2 僅 recall .1698 fail）→ reject，official 維持 v49a_e2。
+- **診斷（v68e7）**：TP49/FP67/FN216；turn1 act44/pred0/rec0；top3 switch class .430（v67 .347），ranking 有改善；threshold sweep 仍無同時 rec≥.21/prec≥.45。下一步 v69 同軸提高 `--switch-margin-weight 1.5`（pos 1.5；其他 flags/data/gate 不變，無 code 變更），需 prereg + reviewer PASS。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v68a 單軸預註冊：switch-vs-move decision-margin auxiliary loss
 
 - **依據**：v67 診斷顯示 switch 排序瓶頸（TP44/FP50/FN221、turn1 0 預測、margin threshold 無法同時達 recall≥.21/precision≥.45；v67 gate-pos-weight 幾乎無效）。
