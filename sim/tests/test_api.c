@@ -2948,6 +2948,151 @@ int main(int argc, char** argv) {
     }
 
     /* ------------------------------------------------------------------ */
+    section("7h. C4 Commander");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_cm[TEAM_SIZE], tb_cm[TEAM_SIZE];
+        memcpy(ta_cm, API_TEAM_A, sizeof(ta_cm));
+        memcpy(tb_cm, API_TEAM_B, sizeof(tb_cm));
+        ta_cm[0] = (MonConfig)API_MON(978u, ABILITY_COMMANDER, MOVE_PROTECT, 0u, 0u, 0u);
+        ta_cm[1] = (MonConfig)API_MON(977u, 109u, MOVE_BODYSLAM, MOVE_PROTECT, 0u, 0u);
+        tb_cm[0] = (MonConfig)API_MON(445u, 24u, MOVE_EARTHQUAKE, MOVE_BODYSLAM, 0u, 0u);
+        BattleState cm;
+        rc = sim_reset(ta_cm, tb_cm, API_LEADS, 0x6A750u, &cm);
+        check(rc == SIM_OK, "C4 Commander team reset OK (rc=%d)", rc);
+        const MonState* tsu = &cm.mons[0][0];
+        const MonState* ddz = &cm.mons[0][1];
+        check((tsu->volatile_flags & VOL_COMMANDER_ACTIVE) != 0u &&
+                  (tsu->volatile_flags & VOL_TRAPPED) != 0u &&
+                  (ddz->vol.cud_chew_berry_arg & 0x01u) != 0u &&
+                  (ddz->volatile_flags & VOL_TRAPPED) != 0u &&
+                  ddz->boosts[0] == 2 && ddz->boosts[2] == 2 &&
+                  ddz->boosts[4] == 2 && ddz->boosts[1] == 2 &&
+                  ddz->boosts[3] == 2,
+              "Commander pair +2 boosts/trapped at start (tsu=%llx ddz=%llx b=%d,%d,%d,%d,%d)",
+              (unsigned long long)tsu->volatile_flags,
+              (unsigned long long)ddz->volatile_flags,
+              (int)ddz->boosts[0], (int)ddz->boosts[2],
+              (int)ddz->boosts[4], (int)ddz->boosts[1], (int)ddz->boosts[3]);
+
+        SideActionMask cmm;
+        rc = sim_legal_actions(&cm, 0, &cmm);
+        check(rc == SIM_OK &&
+                  cmm.move_mask[0] == 0u && cmm.switch_mask[0] == 0u &&
+                  (cmm.tera_mask & 0x01u) == 0u &&
+                  cmm.move_mask[1] == 0x03u && cmm.switch_mask[1] == 0u,
+              "Commander request: commanding pass-only, commanded trapped (m0=%x/m1=%x s0=%x/s1=%x tera=%x)",
+              (unsigned)cmm.move_mask[0], (unsigned)cmm.move_mask[1],
+              (unsigned)cmm.switch_mask[0], (unsigned)cmm.switch_mask[1],
+              (unsigned)cmm.tera_mask);
+
+        /* Targeted Body Slam into commanding Tatsugiri retargets to Dondozo. */
+        const uint16_t tsu_hp0 = cm.mons[0][0].hp;
+        const uint16_t ddz_bs0 = cm.mons[0][1].hp;
+        JointChoice cmc;
+        memset(&cmc, 0, sizeof(cmc));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cmc.act[s2][k2].target_side = 0xFFu;
+        cmc.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        cmc.act[1][0].move_slot = 1u; /* Body Slam */
+        cmc.act[1][0].target_side = 0u;
+        cmc.act[1][0].target_slot = 0u;
+        rc = sim_step(&cm, &cmc, NULL);
+        check(rc == 0 && cm.mons[0][0].hp == tsu_hp0 &&
+                  cm.mons[0][1].hp < ddz_bs0,
+              "Body Slam targeting commanding retargets Dondozo (tsu %u->%u ddz %u->%u rc=%d)",
+              (unsigned)tsu_hp0, (unsigned)cm.mons[0][0].hp,
+              (unsigned)ddz_bs0, (unsigned)cm.mons[0][1].hp, rc);
+
+        /* Spread Earthquake hits commanded Dondozo but not commanding Tatsugiri. */
+        const uint16_t tsu_hp1 = cm.mons[0][0].hp;
+        const uint16_t ddz_hp0 = cm.mons[0][1].hp;
+        memset(&cmc, 0, sizeof(cmc));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cmc.act[s2][k2].target_side = 0xFFu;
+        cmc.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        cmc.act[1][0].move_slot = 0u; /* Earthquake */
+        rc = sim_step(&cm, &cmc, NULL);
+        check(rc == 0 && cm.mons[0][0].hp == tsu_hp1 &&
+                  cm.mons[0][1].hp < ddz_hp0,
+              "Spread EQ hits Dondozo not commanding (tsu %u/%u ddz %u->%u rc=%d)",
+              (unsigned)tsu_hp1, (unsigned)cm.mons[0][0].hp,
+              (unsigned)ddz_hp0, (unsigned)cm.mons[0][1].hp, rc);
+
+        /* Dondozo fainted -> next Update removes Tatsugiri commanding. */
+        cm.mons[0][1].hp = 1u;
+        memset(&cmc, 0, sizeof(cmc));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cmc.act[s2][k2].target_side = 0xFFu;
+        cmc.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        cmc.act[1][0].move_slot = 0u; /* Earthquake */
+        rc = sim_step(&cm, &cmc, NULL);
+        SideActionMask cmm2;
+        sim_legal_actions(&cm, 0, &cmm2);
+        check(rc == 0 &&
+                  (cm.mons[0][1].volatile_flags & MON_PERM_FAINTED) != 0u &&
+                  (cm.mons[0][0].volatile_flags & VOL_COMMANDER_ACTIVE) == 0u &&
+                  (cm.mons[0][0].volatile_flags & VOL_TRAPPED) == 0u &&
+                  (cmm2.move_mask[0] & 0x01u) != 0u,
+              "Dondozo faint ends Tatsugiri commanding (flags=%llx mask0=%x rc=%d)",
+              (unsigned long long)cm.mons[0][0].volatile_flags,
+              (unsigned)cmm2.move_mask[0], rc);
+
+        /* Mid-turn Dondozo switch-in pairs, boosts, and cancels Tatsugiri move. */
+        MonConfig ta_sw[TEAM_SIZE], tb_sw[TEAM_SIZE];
+        memcpy(ta_sw, API_TEAM_A, sizeof(ta_sw));
+        memcpy(tb_sw, API_TEAM_B, sizeof(tb_sw));
+        ta_sw[0] = (MonConfig)API_MON(978u, ABILITY_COMMANDER, MOVE_PROTECT, 0u, 0u, 0u);
+        ta_sw[1] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        ta_sw[2] = (MonConfig)API_MON(977u, 109u, MOVE_BODYSLAM, 0u, 0u, 0u);
+        BattleState sw;
+        rc = sim_reset(ta_sw, tb_sw, API_LEADS, 0x6A751u, &sw);
+        const uint8_t sw_pp = sw.mons[0][0].pp[0];
+        memset(&cmc, 0, sizeof(cmc));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cmc.act[s2][k2].target_side = 0xFFu;
+        cmc.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cmc.act[0][0].move_slot = 0u; /* Protect chosen before commanding */
+        cmc.act[0][1].kind = (uint8_t)JOINT_SWITCH;
+        cmc.act[0][1].switch_team_idx = 2u;
+        rc = sim_step(&sw, &cmc, NULL);
+        check(rc == 0 &&
+                  (sw.mons[0][0].volatile_flags & VOL_COMMANDER_ACTIVE) != 0u &&
+                  sw.mons[0][0].pp[0] == sw_pp &&
+                  (sw.mons[0][0].volatile_flags & VOL_PROTECT) == 0u &&
+                  sw.mons[0][2].boosts[0] == 2,
+              "Mid-turn Dondozo switch-in pairs and cancels Tatsugiri action (rc=%d pp %u->%u atk=%d)",
+              rc, (unsigned)sw_pp, (unsigned)sw.mons[0][0].pp[0],
+              (int)sw.mons[0][2].boosts[0]);
+
+        /* B3: Imposter Ditto copying Tatsugiri does not pair with own Dondozo. */
+        MonConfig ta_im[TEAM_SIZE], tb_im[TEAM_SIZE];
+        memcpy(ta_im, API_TEAM_A, sizeof(ta_im));
+        memcpy(tb_im, API_TEAM_B, sizeof(tb_im));
+        ta_im[0] = (MonConfig)API_MON(132u, ABILITY_IMPOSTER, 0u, 0u, 0u, 0u);
+        ta_im[1] = (MonConfig)API_MON(977u, 109u, MOVE_BODYSLAM, 0u, 0u, 0u);
+        tb_im[0] = (MonConfig)API_MON(445u, 24u, 0u, 0u, 0u, 0u);
+        tb_im[1] = (MonConfig)API_MON(978u, ABILITY_COMMANDER, 0u, 0u, 0u, 0u);
+        BattleState im;
+        rc = sim_reset(ta_im, tb_im, API_LEADS, 0x6A752u, &im);
+        check(rc == SIM_OK && im.mons[0][0].transformed == 1u &&
+                  (im.mons[0][0].volatile_flags & VOL_COMMANDER_ACTIVE) == 0u &&
+                  (im.mons[0][1].volatile_flags &
+                   (VOL_COMMANDER_ACTIVE | VOL_TRAPPED)) == 0u &&
+                  (im.mons[0][1].vol.cud_chew_berry_arg & 0x01u) == 0u &&
+                  im.mons[0][1].boosts[0] == 0,
+              "Imposter-copied Tatsugiri does not command own Dondozo (rc=%d tr=%u tsu=%llx ddz=%llx b=%d)",
+              rc, (unsigned)im.mons[0][0].transformed,
+              (unsigned long long)im.mons[0][0].volatile_flags,
+              (unsigned long long)im.mons[0][1].volatile_flags,
+              (int)im.mons[0][1].boosts[0]);
+    }
+
+    /* ------------------------------------------------------------------ */
     section("8. shutdown 後拒用與可重 init");
     /* ------------------------------------------------------------------ */
     sim_shutdown();

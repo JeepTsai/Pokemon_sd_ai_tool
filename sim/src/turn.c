@@ -246,6 +246,10 @@ static int mon_illusion_active(const BattleState* s, int side,
                                const MonState* mon);
 static void mon_illusion_on_switch_in(BattleState* s, int side, int slot,
                                       MonState* mon, int team_idx);
+static void commander_update(BattleState* s, MonState* mon, int side, int slot,
+                             TurnQueue* q);
+static void commander_cancel_action(TurnQueue* q, int side, int slot,
+                                    int team_idx);
 static int mon_change_boost(BattleState* s, MonState* target, int t_side,
                             MonState* source, int s_side, int idx, int raw_delta);
 static void ability_start_event(BattleState* s, const StaticDB* db, MonState* mon,
@@ -841,20 +845,11 @@ static int collect_sort_actives(BattleState* s,
     return n;
 }
 
-/* battle.ts eachEvent（BeforeTurn / Update / WeatherChange / TerrainChange）：
- * 先以（快取）速度排序場上個體（平局 PRNG 洗牌——即使無 handler 也消耗
- * 串流），再逐個體跑 handler。
- * speed_cache：battle.ts pokemon.speed 快取之 turn_step 局部複本。 */
-static void each_event_actives_sort(BattleState* s,
-                                    const int32_t speed_cache[SIDE_COUNT][2]) {
-    ActiveRef order[SIDE_COUNT * 2];
-    (void)collect_sort_actives(s, speed_cache, 0, order);
-}
-
 /* eachEvent('Update')：排序後逐個體跑 onUpdate handler（本批：Sitrus Berry
  * onUpdate：hp <= maxhp/2 → eatItem → heal 1/4）。 */
 static void run_update_event(BattleState* s,
-                             const int32_t (*speed_cache)[2]) {
+                             const int32_t (*speed_cache)[2],
+                             TurnQueue* q) {
     ActiveRef order[SIDE_COUNT * 2];
     const int n = collect_sort_actives(s, speed_cache, 0, order);
     for (int i = 0; i < n; i++) {
@@ -863,7 +858,18 @@ static void run_update_event(BattleState* s,
         MonState* mon = &s->mons[order[i].side][ti];
         if (mon->hp == 0u) continue;
         /* onUpdate（pokemon 自身 handlers）：ability（subOrder 7）→ item（8）。
-         * 本批：Thermal Exchange 治癒灼傷；樹果（Sitrus/Oran/狀態果/Persim/Leppa）。 */
+         * 本批：Thermal Exchange 治癒灼傷；Commander onUpdate；樹果。 */
+        /* C4 Commander onUpdate：abilities.ts commander onUpdate 先判
+         * `queue.peek()?.choice === 'runSwitch'` → return（避免在 switch
+         * action 尾 Update、runSwitch 尚未執行前先行配對/取消）。 */
+        if (mon->current_ability_id == ABILITY_COMMANDER &&
+            !mon_ability_ignored(mon)) {
+            const int peek_rs = (q != NULL && q->count > 0 &&
+                                 q->list[0].kind == TA_RUN_SWITCH);
+            if (!peek_rs) {
+                commander_update(s, mon, order[i].side, order[i].slot, q);
+            }
+        }
         if (mon->status != 0u && !mon_ability_ignored(mon)) {
             const uint16_t a = mon->current_ability_id;
             int cure = 0;
@@ -1220,6 +1226,18 @@ static void ability_start_event_ex(BattleState* s, const StaticDB* db, MonState*
          * speedSort 平局洗牌耗 PRNG）。 */
         run_weather_change_event(s, speed_cache);
         break;
+    case ABILITY_COMMANDER: {
+        int cslot = -1;
+        for (int sl = 0; sl < 2; sl++) {
+            const int8_t cti = s->active_slots[side][sl];
+            if (cti >= 0 && &s->mons[side][cti] == mon) {
+                cslot = sl;
+                break;
+            }
+        }
+        if (cslot >= 0) commander_update(s, mon, side, cslot, NULL);
+        break;
+    }
     case ABILITY_GRASSYSURGE:
         (void)set_terrain_ability(s, TERRAIN_GRASSY, mon, speed_cache);
         break;
@@ -1497,6 +1515,7 @@ static int sw_compare(const SwitchInHandler* a, const SwitchInHandler* b) {
 }
 
 static void run_switch_in_events(BattleState* s, const StaticDB* db,
+                                 TurnQueue* q,
                                  const int8_t tgt_side[4], const int8_t tgt_slot[4],
                                  const int8_t tgt_team[4], int n_tgts,
                                  const int32_t (*speed_cache)[2]) {
@@ -1540,6 +1559,22 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
                 hh->effect_order = 0;
                 hh->id = ITEM_WHITEHERB;
             }
+            /* C4 Commander onAnySwitchInPriority -2：任一 active Tatsugiri 的
+             * onAnySwitchIn 呼叫其 onUpdate（is_item=3 特殊旗標）。 */
+            if (mon->current_ability_id == ABILITY_COMMANDER && nh < 16) {
+                SwitchInHandler* hh = &h[nh++];
+                memset(hh, 0, sizeof(*hh));
+                hh->side = (int8_t)side;
+                hh->slot = (int8_t)slot;
+                hh->team = (int8_t)team;
+                hh->is_item = 3;
+                hh->priority = -2;
+                hh->order = 0;
+                hh->sub_order = 7;
+                hh->speed4 = sp4;
+                hh->effect_order = 0;
+                hh->id = ABILITY_COMMANDER;
+            }
             /* targets.includes(active)？ */
             int is_tgt = 0;
             for (int t = 0; t < n_tgts; t++) {
@@ -1566,6 +1601,7 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
             case ABILITY_IMPOSTER:
             case ABILITY_CLOUDNINE:
             case ABILITY_AIRLOCK:
+            case ABILITY_COMMANDER:
                 ab_entry = 1;
                 break;
             case ABILITY_PROTOSYNTHESIS:
@@ -1661,6 +1697,13 @@ static void run_switch_in_events(BattleState* s, const StaticDB* db,
         const int team = h[i].team;
         MonState* mon = &s->mons[side][team];
         if (mon->hp == 0u) continue;
+        if (h[i].is_item == 3) {
+            if (mon->current_ability_id == ABILITY_COMMANDER &&
+                !mon_ability_ignored(mon)) {
+                commander_update(s, mon, side, h[i].slot, q);
+            }
+            continue;
+        }
         if (!h[i].is_item) {
             if (mon->current_ability_id == h[i].id) {
                 if (h[i].id == ABILITY_IMPOSTER) {
@@ -1776,7 +1819,7 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
         /* runPursuitActivation（非 drag 路徑）：BeforeSwitchOut（M3a stub）→
          * gen>=5 eachEvent('Update')（場上個體依快取速度排序，平局洗牌耗 PRNG，
          * 並跑 onUpdate handlers；此時新個體尚未入場——排序用舊配置）。 */
-        run_update_event(s, (const int32_t (*)[2])speed_cache);
+        run_update_event(s, (const int32_t (*)[2])speed_cache, q);
         /* SwitchOut 事件（before clearVolatile）：Regenerator onSwitchOut 回復
          * baseMaxhp/3；Natural Cure onSwitchOut 清除異常（champions mod 版本）。 */
         if (!mon_ability_ignored(old_mon)) {
@@ -1866,7 +1909,7 @@ static void exec_run_switch(BattleState* s, const TurnAction* a, const StaticDB*
         }
         queue_shift(q);
     }
-    run_switch_in_events(s, db, ts, to, tt, nt, speed_cache);
+    run_switch_in_events(s, db, q, ts, to, tt, nt, speed_cache);
 }
 
 static int resolve_faints(BattleState* s, const StaticDB* db);
@@ -1908,7 +1951,7 @@ int battle_start(BattleState* s, const StaticDB* db) {
             resolve_faints(s, db);
             if (!s->game_over) {
                 /* runAction('runSwitch') 尾段：gen>=5 eachEvent('Update') */
-                run_update_event(s, (const int32_t (*)[2])speed_cache);
+                run_update_event(s, (const int32_t (*)[2])speed_cache, &q);
             }
         }
     }
@@ -2074,7 +2117,7 @@ int battle_replace_commit(BattleState* s, const StaticDB* db) {
         if (i + 1 < inst.count) continue;
         (void)resolve_faints(s, db);
         if (s->game_over) return 0;
-        run_update_event(s, (const int32_t (*)[2])speed_cache);
+        run_update_event(s, (const int32_t (*)[2])speed_cache, &q);
     }
     /* runSwitch 批次（吸收佇列頭部連續 runSwitch） */
     if (q.count > 0) {
@@ -2084,7 +2127,7 @@ int battle_replace_commit(BattleState* s, const StaticDB* db) {
             exec_run_switch(s, &ra, db, &q, speed_cache);
             (void)resolve_faints(s, db);
             if (s->game_over) return 0;
-            run_update_event(s, (const int32_t (*)[2])speed_cache);
+            run_update_event(s, (const int32_t (*)[2])speed_cache, &q);
         }
     }
     /* endTurn：turn++、場上活體 active_turns++（含剛換入者 → 1） */
@@ -2348,7 +2391,8 @@ static void random_target_for_move(BattleState* s, int side, int slot,
         const int8_t ati = s->active_slots[side][other];
         const int n_ally = (ati >= 0 && s->mons[side][ati].hp > 0u &&
                             (s->mons[side][ati].volatile_flags &
-                             MON_PERM_FAINTED) == 0u) ? 1 : 0;
+                             (MON_PERM_FAINTED | VOL_COMMANDER_ACTIVE)) == 0u)
+                            ? 1 : 0;
         if (n_ally > 0) {
             (void)gen5_random(&s->rng.gen5, (uint32_t)n_ally);
             *out_side = (uint8_t)side;
@@ -2360,7 +2404,8 @@ static void random_target_for_move(BattleState* s, int side, int slot,
     for (int fs = 0; fs < 2; fs++) {
         const int8_t fti = s->active_slots[1 - side][fs];
         if (fti >= 0 && s->mons[1 - side][fti].hp > 0u &&
-            (s->mons[1 - side][fti].volatile_flags & MON_PERM_FAINTED) == 0u) {
+            (s->mons[1 - side][fti].volatile_flags &
+             (MON_PERM_FAINTED | VOL_COMMANDER_ACTIVE)) == 0u) {
             fslots[nf++] = fs;
         }
     }
@@ -2372,7 +2417,7 @@ static void random_target_for_move(BattleState* s, int side, int slot,
             *out_slot = (uint8_t)fslots[pick];
         } else {
             *out_side = (uint8_t)(1 - side);
-            *out_slot = (uint8_t)(1 - slot);
+            *out_slot = 0u;   /* champions getRandomTarget fallback foe.active[0] */
         }
         return;
     }
@@ -2456,6 +2501,87 @@ static int mon_change_boost(BattleState* s, MonState* target, int t_side,
         }
     }
     return eff;
+}
+
+/* ------------------------------------------------------------------------- */
+/* C4：Commander（Tatsugiri 978／Dondozo 977）                                 */
+/*   - Tatsugiri: VOL_COMMANDER_ACTIVE (bit54) = commanding；VOL_TRAPPED     */
+/*   - Dondozo: vol.cud_chew_berry_arg bit0 = commanded；VOL_TRAPPED          */
+/* ------------------------------------------------------------------------- */
+
+/* C4 verifier B3：Showdown baseSpecies 身分（Transform 不改 baseSpecies；
+ * transformed 以 pre_species_id 還原基礎物種）。 */
+static uint16_t mon_base_species_id(const MonState* mon) {
+    return mon->transformed ? mon->pre_species_id : mon->current_species_id;
+}
+
+static int commander_has_commanding(const MonState* mon) {
+    return (mon->volatile_flags & VOL_COMMANDER_ACTIVE) != 0u;
+}
+static int commander_has_commanded(const MonState* mon) {
+    return (mon->vol.cud_chew_berry_arg & 0x01u) != 0u;
+}
+
+static void commander_cancel_action(TurnQueue* q, int side, int slot,
+                                    int team_idx) {
+    if (q == NULL) return;
+    int w = 0;
+    for (int i = 0; i < q->count; i++) {
+        const TurnAction* a = &q->list[i];
+        int rm = 0;
+        if (a->kind == TA_MOVE && a->side == (int8_t)side &&
+            a->team_idx == (int8_t)team_idx) {
+            rm = 1;
+        } else if (a->kind == TA_SWITCH && a->side == (int8_t)side &&
+                   a->slot == (int8_t)slot) {
+            rm = 1;
+        } else if ((a->kind == TA_MEGA || a->kind == TA_TERA) &&
+                   a->side == (int8_t)side &&
+                   a->team_idx == (int8_t)team_idx) {
+            rm = 1;
+        }
+        if (!rm) q->list[w++] = *a;
+    }
+    q->count = w;
+}
+
+static void commander_update(BattleState* s, MonState* mon, int side, int slot,
+                             TurnQueue* q) {
+    if (mon == NULL || mon->hp == 0u) return;
+    if (mon_ability_ignored(mon)) return;
+    if (mon_base_species_id(mon) != 978u) return;   /* 非 Tatsugiri base */
+    const int8_t ati = s->active_slots[side][1 - slot];
+    MonState* ally = NULL;
+    if (ati >= 0) {
+        MonState* a = &s->mons[side][ati];
+        if (a->hp > 0u && (a->volatile_flags & MON_PERM_FAINTED) == 0u) {
+            ally = a;
+        }
+    }
+    const int pair_ok = (ally != NULL && mon_base_species_id(ally) == 977u);
+    if (!pair_ok) {
+        if (commander_has_commanding(mon)) {
+            mon->volatile_flags &= ~VOL_COMMANDER_ACTIVE;
+            if ((mon->volatile_flags & VOL_INGRAIN) == 0u) {
+                mon->volatile_flags &= ~VOL_TRAPPED;
+            }
+        }
+        return;
+    }
+    if (!commander_has_commanding(mon)) {
+        if (commander_has_commanded(ally)) return;
+        const int team_idx = (int)s->active_slots[side][slot];
+        commander_cancel_action(q, side, slot, team_idx);
+        mon->volatile_flags |= (VOL_COMMANDER_ACTIVE | VOL_TRAPPED);
+        ally->vol.cud_chew_berry_arg |= 0x01u;
+        ally->volatile_flags |= VOL_TRAPPED;
+        /* commanded.onStart：boost({atk:2,spa:2,spe:2,def:2,spd:2}) */
+        static const int CMD_BOOST_ORDER[5] = {0, 2, 4, 1, 3};
+        for (int k = 0; k < 5; k++) {
+            (void)mon_change_boost(s, ally, side, NULL, side,
+                                   CMD_BOOST_ORDER[k], 2);
+        }
+    }
 }
 
 /* Damage 事件之簡化版（onDamagingHit 反傷／Rocky Helmet 等非 Move 傷害用）：
@@ -2767,11 +2893,12 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         n_tgts = 1;
     } else if (tgt == TARGET_ALL_ADJACENT_FOES) {
         /* adjacentFoes：敵方場上左→右（spreadingHit；不重導向）；
-         * allies()/foes() 過濾已瀕死者（複驗員 B9） */
+         * allies()/foes() 過濾已瀕死者（複驗員 B9）；C4 filtering commanding */
         for (int slot = 0; slot < 2; slot++) {
             const int8_t ti = s->active_slots[1 - act->side][slot];
             if (ti < 0) continue;
             if (s->mons[1 - act->side][ti].hp == 0u) continue;
+            if (commander_has_commanding(&s->mons[1 - act->side][ti])) continue;
             tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
             tgts[n_tgts].side = (int8_t)(1 - act->side);
             tgts[n_tgts].team = ti;
@@ -2782,7 +2909,8 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         /* adjacentAllies（不含自身）→ adjacentFoes（地震：雙打 3 目標）；
          * 已瀕死者過濾（複驗員 B9） */
         const int8_t ai = s->active_slots[act->side][1 - act->slot];
-        if (ai >= 0 && s->mons[act->side][ai].hp != 0u) {
+        if (ai >= 0 && s->mons[act->side][ai].hp != 0u &&
+            !commander_has_commanding(&s->mons[act->side][ai])) {
             tgts[n_tgts].mon = &s->mons[act->side][ai];
             tgts[n_tgts].side = (int8_t)act->side;
             tgts[n_tgts].team = ai;
@@ -2793,6 +2921,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             const int8_t ti = s->active_slots[1 - act->side][slot];
             if (ti < 0) continue;
             if (s->mons[1 - act->side][ti].hp == 0u) continue;
+            if (commander_has_commanding(&s->mons[1 - act->side][ti])) continue;
             tgts[n_tgts].mon = &s->mons[1 - act->side][ti];
             tgts[n_tgts].side = (int8_t)(1 - act->side);
             tgts[n_tgts].team = ti;
@@ -3118,6 +3247,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     for (int i = 0; i < n_tgts; i++) {
         alive[i] = 1;
         bypass_prot[i] = 0;   /* 複驗 B2：HitProtect bypass 時傷害 ×0.25 */
+    }
+    /* C4 hitStepInvulnerabilityEvent：commanding 目標不能被招式命中
+     * （champions getMoveTargets filter；helpinghand 亦不可指定）. */
+    for (int i = 0; i < n_tgts; i++) {
+        if (commander_has_commanding(tgts[i].mon)) {
+            alive[i] = 0;
+        }
     }
     int acc_true_all = 0;   /* Flash Fire 之 move.accuracy = true（共享 mutation；
                              * 後續目標之命中骰跳過——複驗員 B12） */
@@ -3927,7 +4063,9 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                                     const int8_t fti =
                                         s->active_slots[1 - t_side][fs];
                                     if (fti >= 0 &&
-                                        s->mons[1 - t_side][fti].hp != 0u) {
+                                        s->mons[1 - t_side][fti].hp != 0u &&
+                                        !commander_has_commanding(
+                                            &s->mons[1 - t_side][fti])) {
                                         alive_foes++;
                                     }
                                 }
@@ -4407,7 +4545,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
          * （champions 2× Update 之 gate——複驗員 B4 b4_tie 回歸根因）。 */
         if (!(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
               mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
-            run_update_event(s, (const int32_t (*)[2])speed_cache);
+            run_update_event(s, (const int32_t (*)[2])speed_cache, q);
         }
         if (!attacker->hp) break;   /* 攻擊者自斃（hit++ 語意由 hit_failed=false 涵蓋） */
     }
@@ -4443,7 +4581,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
     if (hits_executed > 0 &&
         !(mv->target == TARGET_ALL || mv->target == TARGET_FOE_SIDE ||
           mv->target == TARGET_ALLY_SIDE || mv->target == TARGET_ALLY_TEAM)) {
-        run_update_event(s, (const int32_t (*)[2])speed_cache);
+        run_update_event(s, (const int32_t (*)[2])speed_cache, q);
     }
     /* AfterMoveSecondary 事件（loop 後、AfterMoveSecondarySelf 前；
      * suppressingSecondaries = sf_suppress）。本批：Berserk onAfterMoveSecondary
@@ -5071,7 +5209,7 @@ static void residual_step(BattleState* s, const StaticDB* db,
                     }
                     /* gen≥7：eachEvent('Weather') 後再 eachEvent('Update') 一次
                      * （第二次平局洗牌耗 PRNG＋onUpdate；複驗員 B4） */
-                    run_update_event(s, (const int32_t (*)[2])speed_cache);
+                    run_update_event(s, (const int32_t (*)[2])speed_cache, NULL);
                 }
             } else if (rh->scond == 0u) {
                 if (s->field.trick_room_turns > 0u) s->field.trick_room_turns--;
@@ -5164,10 +5302,35 @@ static void tail_resort(BattleState* s, TurnQueue* q, const StaticDB* db,
             int alive_foes = 0;
             for (int fslot = 0; fslot < 2; fslot++) {
                 const int8_t fti = s->active_slots[1 - ra->side][fslot];
-                if (fti >= 0 && s->mons[1 - ra->side][fti].hp != 0u) alive_foes++;
+                if (fti >= 0 && s->mons[1 - ra->side][fti].hp != 0u &&
+                    !commander_has_commanding(&s->mons[1 - ra->side][fti])) {
+                    alive_foes++;
+                }
             }
             if (alive_foes > 0) {
                 (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+            }
+        } else if (ra->target_side != 0xFFu &&
+                   ra->target_side == (uint8_t)(1 - ra->side)) {
+            /* C4 B4：顯式敵方目標為 commanding → getActionSpeed getTarget
+             * 在動態重排時再抽一次 filtered foes sample（不改 target）。 */
+            const int ts = (int)ra->target_slot;
+            const int8_t tti = (ts >= 0 && ts < 2)
+                ? s->active_slots[1 - ra->side][ts] : -1;
+            if (tti >= 0 &&
+                commander_has_commanding(&s->mons[1 - ra->side][tti])) {
+                int nf = 0;
+                for (int fslot = 0; fslot < 2; fslot++) {
+                    const int8_t fti = s->active_slots[1 - ra->side][fslot];
+                    if (fti >= 0 && s->mons[1 - ra->side][fti].hp != 0u &&
+                        !(s->mons[1 - ra->side][fti].volatile_flags &
+                          (MON_PERM_FAINTED | VOL_COMMANDER_ACTIVE))) {
+                        nf++;
+                    }
+                }
+                if (nf > 0) {
+                    (void)gen5_random(&s->rng.gen5, (uint32_t)nf);
+                }
             }
         }
     }
@@ -5341,7 +5504,8 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                     const int8_t ati = s->active_slots[side][other];
                     const int n_adj = (ati >= 0 &&
                         s->mons[side][ati].hp > 0u &&
-                        (s->mons[side][ati].volatile_flags & MON_PERM_FAINTED) == 0u)
+                        (s->mons[side][ati].volatile_flags &
+                         (MON_PERM_FAINTED | VOL_COMMANDER_ACTIVE)) == 0u)
                         ? 1 : 0;
                     if (n_adj > 0) {
                         (void)gen5_random(&s->rng.gen5, (uint32_t)n_adj);
@@ -5358,6 +5522,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                         const int8_t fti = s->active_slots[1 - side][fslot];
                         if (fti < 0) continue;
                         if (s->mons[1 - side][fti].hp == 0u) continue;
+                        if (commander_has_commanding(&s->mons[1 - side][fti])) continue;
                         foe_slots[alive_foes++] = fslot;
                     }
                     if (alive_foes > 0) {
@@ -5368,6 +5533,33 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                             a.target_slot = (uint8_t)foe_slots[pick];
                         }
                         (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);   /* getActionSpeed 之 getTarget */
+                    } else if (a.target_side == 0xFFu) {
+                        a.target_side = (uint8_t)(1 - side);
+                        a.target_slot = 0u;
+                    }
+                } else if (a.target_side != 0xFFu &&
+                           a.target_side == (uint8_t)(1 - side)) {
+                    /* C4 B1：champions getTarget 對顯式指向 commanding 敵方目標
+                     * → getRandomTarget（filtered foes）；getActionSpeed 於
+                     * commit 時先消耗一次 sample；實際 targetLoc 不變（runMove
+                     * 會再抽一次並更新目標於 TA_MOVE）。 */
+                    const int ts = (int)a.target_slot;
+                    const int8_t tti = (ts >= 0 && ts < 2)
+                        ? s->active_slots[1 - side][ts] : -1;
+                    if (tti >= 0 &&
+                        commander_has_commanding(&s->mons[1 - side][tti])) {
+                        int nf = 0;
+                        for (int fs = 0; fs < 2; fs++) {
+                            const int8_t fti = s->active_slots[1 - side][fs];
+                            if (fti >= 0 && s->mons[1 - side][fti].hp > 0u &&
+                                !(s->mons[1 - side][fti].volatile_flags &
+                                  (MON_PERM_FAINTED | VOL_COMMANDER_ACTIVE))) {
+                                nf++;
+                            }
+                        }
+                        if (nf > 0) {
+                            (void)gen5_random(&s->rng.gen5, (uint32_t)nf);
+                        }
                     }
                 }
                 queue_push(&q, &a);
@@ -5422,8 +5614,22 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
         switch (act.kind) {
         case TA_BEFORE_TURN:
             /* eachEvent('BeforeTurn')：場上個體依（快取）速度排序（平局洗牌耗 PRNG）；
-             * handler M3a 無（M3c 補） */
-            each_event_actives_sort(s, (const int32_t (*)[2])speed_cache);
+             * C4：commanding.onBeforeTurn → queue.cancelAction(Tatsugiri)。 */
+            {
+                ActiveRef bt_order[SIDE_COUNT * 2];
+                const int btn = collect_sort_actives(s,
+                    (const int32_t (*)[2])speed_cache, 0, bt_order);
+                for (int bi = 0; bi < btn; bi++) {
+                    const int8_t bti =
+                        s->active_slots[bt_order[bi].side][bt_order[bi].slot];
+                    if (bti < 0) continue;
+                    MonState* bmon = &s->mons[bt_order[bi].side][bti];
+                    if (commander_has_commanding(bmon)) {
+                        commander_cancel_action(&q, bt_order[bi].side,
+                                                bt_order[bi].slot, bti);
+                    }
+                }
+            }
             break;
         case TA_MEGA:
             exec_mega(s, &act, db, speed_cache);
@@ -5467,20 +5673,44 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
              * 消耗（複驗員 B7）。 */
             {
                 const MoveEntry* mv0 = staticdb_get_move(db, act.move_id);
-                if (mv0 && (mv0->target == TARGET_ALL_ADJACENT ||
-                            mv0->target == TARGET_ALL_ADJACENT_FOES ||
-                            mv0->target == TARGET_FOE_SIDE)) {
-                    /* spread ＋ foeSide（M3d-2 批六三）：getTarget 對此二類
-                     * validTargetLoc 恆 false → getRandomTarget 必擲；
-                     * foeSide → randomFoe（活躍敵方 sample）；self/all/
-                     * allySide/allyTeam 類 getTarget 回自身無骰。 */
-                    int alive_foes = 0;
-                    for (int fslot = 0; fslot < 2; fslot++) {
-                        const int8_t fti = s->active_slots[1 - act.side][fslot];
-                        if (fti >= 0 && s->mons[1 - act.side][fti].hp != 0u) alive_foes++;
+                if (mv0 == NULL) mv0 = (const MoveEntry*)0;
+                /* champions getRandomTarget 過濾 commanding 敵方。 */
+                int alive_foes_c = 0;
+                int foe_slots_c[2];
+                for (int fslot = 0; fslot < 2; fslot++) {
+                    const int8_t fti = s->active_slots[1 - act.side][fslot];
+                    if (fti >= 0 && s->mons[1 - act.side][fti].hp != 0u &&
+                        !commander_has_commanding(&s->mons[1 - act.side][fti])) {
+                        foe_slots_c[alive_foes_c++] = fslot;
                     }
-                    if (alive_foes > 0) {
-                        (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes);
+                }
+                if (mv0 != NULL && (mv0->target == TARGET_ALL_ADJACENT ||
+                                    mv0->target == TARGET_ALL_ADJACENT_FOES ||
+                                    mv0->target == TARGET_FOE_SIDE)) {
+                    /* spread ＋ foeSide：validTargetLoc false → getRandomTarget
+                     * 必擲 filtered randomFoe。 */
+                    if (alive_foes_c > 0) {
+                        (void)gen5_random(&s->rng.gen5, (uint32_t)alive_foes_c);
+                    }
+                } else if (mv0 != NULL && act.target_side != 0xFFu &&
+                           act.target_side == (uint8_t)(1 - act.side)) {
+                    /* C4 B1：runMove getTarget 顯式敵方目標為 commanding →
+                     * champions retarget getRandomTarget（sample filtered foes）
+                     * 並更新目標。 */
+                    const int ts = (int)act.target_slot;
+                    const int8_t tti = (ts >= 0 && ts < 2)
+                        ? s->active_slots[1 - act.side][ts] : -1;
+                    if (tti >= 0 &&
+                        commander_has_commanding(&s->mons[1 - act.side][tti])) {
+                        if (alive_foes_c > 0) {
+                            const uint32_t pick = gen5_random(&s->rng.gen5,
+                                (uint32_t)alive_foes_c);
+                            act.target_side = (uint8_t)(1 - act.side);
+                            act.target_slot = (uint8_t)foe_slots_c[pick];
+                        } else {
+                            act.target_side = (uint8_t)(1 - act.side);
+                            act.target_slot = 0u;
+                        }
                     }
                 }
             }
@@ -5640,7 +5870,7 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
         }
         /* gen >= 5：eachEvent('Update')（場上個體速度排序；平局洗牌耗 PRNG＋
          * onUpdate handlers：Sitrus Berry 等） */
-        run_update_event(s, (const int32_t (*)[2])speed_cache);
+        run_update_event(s, (const int32_t (*)[2])speed_cache, &q);
         /* gen >= 8 且下一個 action 為 move：動態重排（含 updateSpeed 快取刷新） */
         tail_resort(s, &q, db, speed_cache);
     }

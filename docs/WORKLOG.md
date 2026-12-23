@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C4 Commander＋champions commanding target／retarget＋base species
+
+- **範圍**：plan 009 Tier C4（BattleState layout 不變、未改 gate；狀態存於既有 VOL_COMMANDER_ACTIVE/VOL_TRAPPED 與未用 vol byte；非 Commander 隊伍 rollout 指紋不變）。
+- **C 變更**：
+  - `sim/src/turn.c`：`commander_update`／`commander_cancel_action`／`mon_base_species_id`（transformed ? pre_species_id : current_species_id）；Commander onStart/onAnySwitchInPriority -2/onUpdate（`run_update_event` 新增 q 參數＋runSwitch peek guard）/TA_BEFORE_TURN cancelAction；champions target 規則：queue build getActionSpeed、TA_MOVE runMove、tail_resort dynamic resort 對顯式敵方 commanding target 抽 filtered foes sample（runMove 更新 target）；queue/TA_MOVE/Encore changeAction/tail_resort random target 全過濾 commanding；無 filtered foes fallback foe.active[0]；spread target 表先排除 commanding、spread_hit 以過濾後 n_tgts 判定；stage0 alive filter 排除所有招式 commanding 目標。
+  - `sim/src/api.c`：fill_action_mask commanding slot pass-only；sim_damage_preview spread target 計數排除 commanding。
+  - `sim/tests/test_api.c`：§7h 8 checks（配對 boosts/trapped、request mask、Body Slam retarget Dondozo、spread EQ、Dondozo faint 解除、mid-turn switch-in 配對+cancel、Imposter Ditto 不配對）；test_api 總計 **PASS=231 FAIL=0**。
+- **驗證（c-sim-verifier）**：三輪 FAIL→PASS：初輪 B1 顯式 commanding target 未 retarget、B2 spread 未排除 commanding 誤套 0.75×、B3 Transform baseSpecies 誤觸發；delta B4 tail_resort dynamic resort 少 1 次 getTarget sample＋spread 計數仍含 commanding → 修正後 **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 231、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 0x6A1B5E42 不變；bench 8.7k/22.5k/41.2k games/s。Showdown champions oracle S1/S2/S3/S9a/S9b PASS：S1 Body Slam retarget Dondozo 241→221、RNG [59286,33957,2817,54109]；S2 Taunt RNG [34942,6073,64421,41952]；S3 spread 單有效目標 241→199 full damage、RNG 一致；S9a/S9b Imposter 不配對。
+- **刻意未做（N/後續）**：§7h 精確 HP/PRNG 斷言、Unaware ModifyBoost 既存 speedSort PRNG、Helping Hand log、onDragOut/U-turn self-switch、encode 無 commanding 欄位、tera mask 與 champions 既有差異。
+- **變更檔案**：`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C3 Illusion（state/破功/Transform 互斥/encode 對手假冒）
 
 - **範圍**：plan 009 Tier C3（BattleState/MonState layout 不變、encode 維度不變、不改 gate；`sim/Makefile` test_api/san/ trap 連結 src/encode.c）。

@@ -180,3 +180,13 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - `encode.c`：非 ally（對手 OTS/CTS）active illusion 時 ids[0]/[1]/[2]/[15]/[16] 顯示假冒目標 species/forme/ability/types（CTS ability 仍依 reveal bit5）；ally 視角真實；stats/moves/item 保持真實（plan 允許部分顯示）。`Makefile` API_BIN/API_SAN/API_TRAP 連結 src/encode.c。
 - 測試：test_api §7g 11 checks（lead target=5、encode 對手假冒/ally 真、damaging hit 破功、Transform 拒绝、Gastro onEnd、switch out、bench Zoroark 真 species、Transform 複製 broken Illusion 不假冒）；total api PASS=223。Showdown champions oracle probes PASS（初始/S1/S2 目標、0 傷害破功、Protect/Taunt 不破、Gastro/Mummy/Wandering/Transform/Imposter/換場/倒下）。
 - 殘留 N：side.pokemon 換位順序近似（S3 probe 造成 target 不同，僅顯示）、Ogerpon/Terapagos Tera 例外、stats/moves/item 未遮蔽、revealed_moves/RevealTracker 事件驅動寫入未做、turn/multiturn golden 未補。
+
+
+## §14 C4 Commander（2026-12-23，c-sim-verifier PASS）
+
+- 狀態：`VOL_COMMANDER_ACTIVE`(bit54)+`VOL_TRAPPED` on Tatsugiri(978)；`vol.cud_chew_berry_arg` bit0 + `VOL_TRAPPED` on Dondozo(977)；不新增 ABI（非 Commander 隊伍 rollout 指紋不變）。
+- `turn.c`：`commander_update(s,mon,side,slot,q)`（base species 判定 `transformed ? pre_species_id : current_species_id`；配對時 cancelAction、設 flags/trapped、Dondozo 依 atk/spa/spe/def/spd +2）；`commander_cancel_action`；呼叫於 ability_start_event Commander onStart、run_switch_in_events 的 onAnySwitchInPriority -2 handler（is_item=3、subOrder7、帶 q）、run_update_event（新增 q 參數；vendor `queue.peek().choice==='runSwitch'` guard 防 switch action 尾 Update 提前配對/漏 cancel）、TA_BEFORE_TURN（collect_sort_actives + cancelAction）；`commander_update` 在 run_update_event 中帶 q。
+- champions target 規則：queue build getActionSpeed、TA_MOVE runMove、tail_resort dynamic resort 對顯式敵方 commanding target 各消耗 filtered foes sample（不改 target 於 build/resort；runMove 更新 target）；getRandomTarget 類取樣（queue build/TA_MOVE/Encore changeAction/tail_resort）全過濾 commanding；無 filter foes fallback foe.active[0]；exec_move_damage spread 目標表（allAdjacentFoes/allAdjacent）先排除 commanding，spread_hit 以過濾後 n_tgts 判定；stage0 alive 過濾所有招式 commanding 目標（helpinghand 也排除）。
+- `api.c`：fill_action_mask commanding slot 全 bit0（pass only）；sim_damage_preview spread target 計數排除 commanding。
+- 測試：test_api §7h 8 checks（配對 boosts/trapped、request mask、Body Slam retarget Dondozo、spread EQ、Dondozo faint 解除、mid-turn switch-in 配對+cancel、Imposter Ditto 不配對）；total api PASS=231。Showdown champions oracle probes S1/S2/S3/S9a/S9b PASS（精確 HP/PP/RNG：S1 Dondozo 241→221 RNG [59286,33957,2817,54109]、S2 [34942,6073,64421,41952]、S3 full dmg 241→199、RNG 一致）。
+- 殘留 N：§7h 精確 HP/RNG 斷言待補、Unaware ModifyBoost PRNG 既存差異、Helping Hand log、onDragOut/U-turn self-switch、encode 無 commanding 欄位、既有 tera mask 與 champions 差異。

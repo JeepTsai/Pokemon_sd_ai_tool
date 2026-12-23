@@ -291,3 +291,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **Transform 複製 Illusion 特性不執行 onBeforeSwitchIn**：只複製 ability id，不建立假冒；`mon_transform_into` 成功後若 t_ability==ILLUSION 清 locked=0xFF。
 - **Illusion 只改呈現，不改 mechanics**：state current_species/types/ability 保持真值；encode 僅對對手視角（非 ally）做假冒替換；破功須在 onDamagingHit（即使傷害 0）、Gastro/Mummy/Wandering ability End、faint/switch out、Transform 互斥（雙方 active illusion 皆拒絕）各環節一致。
 - **顯示與指紋**：避免對非 Illusion 寶可夢寫入新狀態 byte（locked_move_slot 維持 0），否則 rollout checksum 會漂移；只在 Illusion 能力個體寫 0xFF/target。
+
+
+## §19 C4 Commander / champions target 教訓（2026-12-23，verifier B1–B4 → 修正 PASS）
+
+- **champions getTarget/getRandomTarget/getMoveTargets 全面過濾 commanding**：不只是 hit-step 免疫；顯式敵方 commanding target 每次 getTarget（queue build getActionSpeed、TA_MOVE runMove、tail_resort dynamic resort）都會走 getRandomTarget 消耗 filtered foes sample，且前兩者之外 tail_resort 極易漏算 1 draw；無 filtered foes fallback 是 foe.active[0]（不是 across slot）。
+- **spread 目標表先過濾再算 spread_hit**：commanding 若計入 n_tgts 會讓唯一有效目標仍吃 0.75×；allAdjacent 的 ally 端與 foe 端都要排除。
+- **Commander baseSpecies**：Transform/Imposter 改 current_species_id 但 Showdown baseSpecies 不變；用 transformed ? pre_species_id : current_species_id，兩側皆需。
+- **Update 時序 guard**：Commander onUpdate 必須在 `queue.peek().choice==='runSwitch'` 時 return；switch action tail Update 若提前配對會漏掉 cancelAction(target move)。run_update_event 需要 q 指標。
+- **target retarget 與 PRNG**：idle changes 不改 target 的 draw（queue build/tail_resort）與 runMove 改 target 的 draw 分開；精確 oracle probe 用固定 seed 對照 HP/PP/RNG words 才能抓到少 1 draw。

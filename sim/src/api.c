@@ -242,6 +242,8 @@ static void fill_action_mask(const BattleState* s, int side,
         if (ti < 0) continue;                    /* 空位 → 全 bit 0 */
         const MonState* mon = &s->mons[side][ti];
         if (mon->hp == 0u) continue;             /* 未替換之死者 → 全 bit 0 */
+        /* C4：Commander commanding（Tatsugiri）在 request 端 auto-pass。 */
+        if ((mon->volatile_flags & VOL_COMMANDER_ACTIVE) != 0u) continue;
 
         /* 出招：turn_step -3 條件之鏡像（turn.c 約 2053-2066）＋存在性＋
          * C2 Encore/Disable/Taunt request 層禁用。 */
@@ -548,7 +550,11 @@ int sim_damage_preview(const BattleState* s, uint8_t attacker_side,
                     continue;
                 }
                 int ti = s->active_slots[side][slot];
-                if (ti >= 0 && s->mons[side][ti].hp > 0u) n_targets++;
+                if (ti >= 0 && s->mons[side][ti].hp > 0u &&
+                    (s->mons[side][ti].volatile_flags &
+                     VOL_COMMANDER_ACTIVE) == 0u) {
+                    n_targets++;
+                }
             }
         }
     }
