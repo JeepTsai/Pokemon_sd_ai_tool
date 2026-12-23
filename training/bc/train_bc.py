@@ -1935,10 +1935,12 @@ def compute_loss_and_stats(
     pr_w = float(getattr(tcfg, "protect_weight", 1.0))
     st_w = float(getattr(tcfg, "status_weight", 1.0))
     if sw_w != 1.0 or pr_w != 1.0 or st_w != 1.0:
-        mon_ids = batch["ids"].long().view(b_, NUM_MONS, OBS_MON_IDS)
+        mon_ids = batch["ids"].long()[:, :NUM_MONS * OBS_MON_IDS].view(
+            b_, NUM_MONS, OBS_MON_IDS)
         label_kind = torch.zeros((b_, 2), dtype=torch.long,
                                  device=per_slot.device)
-        tbl = _action_class_kind_table().to(per_slot.device)
+        tbl = _action_class_kind_table(
+            os.path.dirname(os.path.abspath(__file__))).to(per_slot.device)
         ms = move_slot.clamp(0, NUM_MOVE_SLOTS - 1)
         for m in range(TEAM_SIZE):
             tok = mon_ids[:, m, :]
