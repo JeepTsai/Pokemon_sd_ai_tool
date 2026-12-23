@@ -221,6 +221,12 @@ int battle_start(BattleState* s, const StaticDB* db);
  *       API 要求呼叫端整組重送。policy 之 action mask 不應產生 -3 輸入。 */
 int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, TurnTrace* trace);
 
+/* C0 forced damage-roll override for sim_step_forced_rolls (thread-local).
+ * Set before one turn_step / clear after; natural PRNG roll is still consumed
+ * so PRNG draws match an unforced step when control flow is unchanged. */
+void turn_forced_damage_rolls_set(uint64_t packed, uint8_t count);
+void turn_forced_damage_rolls_clear(void);
+
 #ifdef __cplusplus
 }
 #endif

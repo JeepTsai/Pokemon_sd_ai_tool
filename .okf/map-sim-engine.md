@@ -113,3 +113,12 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - `turn.c` `hitStepTryHitEvent` 階段 1（priority-4 Wide/Quick Guard 後、priority-3 Protect 家族前）新增 Psychic Terrain `onTryHit`: `field.terrain==TERRAIN_PSYCHIC && resolve_priority_x10>1 && mv->target!=TARGET_SELF && tgts[i].side!=act->side && !(volatile_flags & VOL_SEMI_INVULNERABLE) && mon_grounded(target)` → blocked（alive=0；PP 已扣、無傷/無 secondary、無 PRNG）；foeSide 由外圈 `foe_side_move` 排除。
 - `sim/tests/test_api.c` §7 新增 10 checks（grounded Fake Out 擋、Flying target 不擋、Queenly Fake Out/Prankster Spore、Dazzling override）；test_api **145 PASS**；全套 staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 145、encode 63；sanitize-trap PASS；bench 1T/4T/8T 11744/33333/57803 g/s、agg_fnv c192ac2 不變。
 - 已知未建模（沿用原註）：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove 對 perishsong/flowershield/rototiller target-all 例外未細分；Windows 無 ASAN runtime（僅 trap）。
+
+
+## §8 C0 forced damage-roll API（2026-12-23，c-sim-verifier PASS）
+
+- `sim/include/api.h`：`sim_step_forced_rolls(BattleState*, const JointChoice*, uint64_t packed_rolls, uint32_t count)`；nibble i = 第 i 個傷害 roll_idx（0..15），最多 16 個；`count=0` 等價 `sim_step`，`count>16` 回 `SIM_ERR_ARGS` 且不得動 state。
+- `sim/src/turn.c`：兩個 roll 消費點（一般傷害 step、混亂自傷）先消耗自然 `gen5_random(&s->rng.gen5, 16u)`，再取 `_Thread_local` override；setter 防禦性 clamp `count<=16`；`api.c` 呼叫前 set、返回前無條件 clear。不改 BattleState layout/尺寸（1632B）、不改未啟用時行為與 rollout 指紋 `0x6A1B5E42`。
+- 注意語意：PRNG draw parity 只在控制流不變時成立（若強制 roll 改變 KO/樹果/Sturdy 分支，後續事件抽數自然不同）。
+- 測試：`test_api` §7b（PASS=153 總計；含 preview min/max、spread nibble 順序、count=0 parity、count>16 保狀態、count=16 殘留 nibble 清除、natural vs forced RNG raw parity）；`test_bindings.py` 28 PASS（wrapper forced 0/15、invalid roll 16）；`sanitize-trap` 全 PASS；bench 1T 11.3k / 4T 33.6k / 8T 57.5k games/s（無顯著退化）。
+- 未做：無人呼叫端（`deploy/expectimax/shallow_search.py` 尚未切到精確列舉，仍為 RNG branches fallback）；C1+ 機制見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`。

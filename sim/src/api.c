@@ -205,6 +205,17 @@ int sim_step(BattleState* s, const JointChoice* choice, TurnTrace* trace) {
     return turn_step(s, choice, &g_db, trace);
 }
 
+int sim_step_forced_rolls(BattleState* s, const JointChoice* choice,
+                          uint64_t packed_rolls, uint32_t count) {
+    if (!g_inited) return SIM_ERR_NOT_INIT;
+    if (s == NULL || choice == NULL) return SIM_ERR_ARGS;
+    if (count > 16u) return SIM_ERR_ARGS;
+    turn_forced_damage_rolls_set(packed_rolls, (uint8_t)count);
+    int rc = turn_step(s, choice, &g_db, NULL);
+    turn_forced_damage_rolls_clear();
+    return rc;
+}
+
 int sim_replace_apply(BattleState* s, int side, int slot, int team_idx) {
     if (!g_inited) return SIM_ERR_NOT_INIT;
     if (s == NULL) return SIM_ERR_ARGS;

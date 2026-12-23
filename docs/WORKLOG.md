@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C0 精確 damage-roll API（`sim_step_forced_rolls`）實作＋c-sim-verifier 複驗 PASS；開始執行 plan 009
+
+- **範圍**：依 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md` Tier C0；不改 BattleState layout/編碼/既有預設行為、不改 `encode` schema、不改 gate；official `v49a_e2`、live 凍結。
+- **C 變更**：
+  - `sim/include/api.h` / `sim/src/api.c`：新增 `sim_step_forced_rolls(BattleState* s, const JointChoice* choice, uint64_t packed_rolls, uint32_t count)` 平坦 ABI；`count>16` 回 `SIM_ERR_ARGS` 不動 state；`count=0` 等價 `sim_step`；每次呼叫前 set、返回前無條件 clear。
+  - `sim/src/turn.c`：`_Thread_local` `packed_rolls/count/pos`＋set/clear/next helper；一般傷害 roll（原約 line 3231）與混亂自傷 roll（原約 line 4868）先消耗自然 `gen5_random(&s->rng.gen5,16u)` 再套 forced roll_idx；setter clamp `count<=16`（N3）；未啟用時 PRNG 串流/指紋完全不變。
+  - `sim/include/turn.h`：宣告 `turn_forced_damage_rolls_set/clear`。
+  - `sim/tests/test_api.c`：新增 §7b（7 checks：forced 0/15 == preview min/max 90/106、spread nibble 順序 0xF0→(122,116)/0x0F→(146,98)、count=0 bytewise==sim_step、count=17 回 -6 且 state 不變、count=16 殘留 nibble 清除、natural vs forced `rng.raw` parity）；test_api 總計 **PASS=153 FAIL=0**；檔頭覆蓋清單更新。
+- **Bindings**：`bindings/sim.py` 新增 `sim_step_forced_rolls` argtypes 與 `Sim.step_forced_rolls(state, choice, rolls)`（pack 4-bit nibble、檢查 0..15/len<=16、flush ctypes）；`bindings/test_bindings.py` §2b 新增 2 checks（forced 0/15 == preview、roll=16 → ValueError）→ **28 PASS**；`bindings/README.md` 增 §C0 用法/契約。
+- **驗證（c-sim-verifier 兩輪 PASS，B=0；N1–N5 已逐項修正/記錄）**：
+  - delta 複驗：`mingw32-make -B test` 0 warnings/errors；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **PASS=153**、encode 63 全 PASS；`sanitize-trap` 全 PASS（Windows 無 ASAN runtime；Linux/Clang ASAN 仍為後續 CI 覆蓋）；`test-bindings` **28 PASS**；rollout 256 場聚合指紋 **`0x6A1B5E42`**、`sizeof(BattleState)=1632` 不變。
+  - bench（20000 games×2 次）：1T **11,338/11,534/11,581**、4T **33,557/34,423/31,949**、8T **57,471/54,348/56,497** games/s，agg_fnv `c192ac2`；對照 baseline（11,744/33,333/57,803）在噪音內，高於 3,000 門檻。
+  - 獨立探針（verifier）：forced 與 natural RNG raw 相同（seed1234：`[9835324723782067168, 0]`）；Dual Wingbeat 多擊 [0,0]=22/[15,15]=26/[0,15]=24/[15,0]=24；混亂自傷 roll 0..15 damage `[22,23,23,23,24,24,24,24,25,25,25,25,26,26,26,27]`；16 Python threads ×300 次隔離 0 mismatch；clear 用 count=16 殘留 nibble 與 `-3` 路徑 probe PASS。
+  - Verifier N 級處理：N1 clear 測試已改 count=16 殘留 nibble（原測無效）；N2 新增 PRNG parity regression＋`test_api.c` 檔頭更新（多擊/混亂/thread 仍為 verifier 外探針，列後續 regression）；N3 setter clamp count<=16；N4 api.h/turn.h/turn.c/sim.py/README parity 措辭全部加 control-flow caveat；N5 OKF/plan/WORKLOG 本批同步。
+- **變更檔案**：`sim/include/api.h`、`sim/include/turn.h`、`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`bindings/sim.py`、`bindings/test_bindings.py`、`bindings/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`docs/WORKLOG.md`。
+- **待辦／風險**：`deploy/expectimax/shallow_search.py` 尚未切到 forced roll 列舉（仍 RNG branch fallback；下步 C1/整合）；C1 Steam Engine / Weather Ball・Terrain Pulse / grounded 缺口 / target-all 例外待做；C2 Encore/Disable/Taunt、C3 Illusion、C4 Commander、C5 Neutralizing Gas 尚未動 sim。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜淺層搜尋 value head 1-ply 校準診斷（高估 +.081、top1 一致 .475、Spearman .161）＋ C 模擬器 deferred 機制/roll API 實作規劃（plan 009）
 
 - **背景**：接續上一則淺層搜尋 Stage 0/1/2 pilot 無顯著增益；依 plan 008 §1.2 先做 value head 在 1-ply 候選上的校準/排序診斷，並規劃 C 端先前略過的機制與精確 roll API。

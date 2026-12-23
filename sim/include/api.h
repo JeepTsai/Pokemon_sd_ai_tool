@@ -87,6 +87,16 @@ int  sim_reset(const MonConfig team_a[TEAM_SIZE], const MonConfig team_b[TEAM_SI
  * 呼叫端傳值複製之 JointChoice，勿假設 choice 保持原樣。trace 可 NULL。 */
 int  sim_step(BattleState* s, const JointChoice* choice, TurnTrace* trace);
 
+/* C0: sim_step with forced damage-roll sequence (nibble i = roll_idx 0..15
+ * for the i-th damage roll consumed in this step; max 16 rolls). Natural
+ * PRNG calls (including random(16)) are still consumed in order; so once
+ * the damage roll is overridden, any subsequent event path that is unchanged
+ * (no extra KO/berry/Sturdy branch) sees the same PRNG stream as sim_step.
+ * count=0 / packed=0 is exactly sim_step. Thread-local override is cleared
+ * before returning (all paths). */
+int  sim_step_forced_rolls(BattleState* s, const JointChoice* choice,
+                           uint64_t packed_rolls, uint32_t count);
+
 /* 擊倒替換 façade（M3d-2 apply×N + commit×1 契約；battle_replace_* 直通）。 */
 int  sim_replace_apply(BattleState* s, int side, int slot, int team_idx);
 int  sim_replace_commit(BattleState* s);

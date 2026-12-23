@@ -91,6 +91,35 @@ def main() -> int:
               and st.mons[0][0].current_ability_id == 24,
               "species/types/ability 逐欄抽查")
 
+        print("=== 2b. C0 forced damage-roll wrapper ===")
+
+        def _forced_choice():
+            c = sim.default_choice()
+            c.act[0][0].kind = JOINT_MOVE
+            c.act[0][0].move_slot = 2
+            c.act[0][0].target_side = 1
+            c.act[0][0].target_slot = 0
+            return c
+
+        st_p = sim.reset(Teams.A, Teams.B, (0, 1, 0, 1), seed=1234)
+        dp = sim.damage_preview(st_p, 0, 0, 2, 1, 0)
+        hp0 = st_p.mons[1][0].hp
+        sc0 = sim.reset(Teams.A, Teams.B, (0, 1, 0, 1), seed=1234)
+        rc0 = sim.step_forced_rolls(sc0, _forced_choice(), [0])
+        sc15 = sim.reset(Teams.A, Teams.B, (0, 1, 0, 1), seed=1234)
+        rc15 = sim.step_forced_rolls(sc15, _forced_choice(), [15])
+        dmg0 = hp0 - sc0.mons[1][0].hp
+        dmg15 = hp0 - sc15.mons[1][0].hp
+        check(rc0 == 0 and rc15 == 0 and dp is not None
+              and dmg0 == dp.dmg_min and dmg15 == dp.dmg_max,
+              f"step_forced_rolls 0/15 == preview min/max "
+              f"({dmg0}/{dmg15} vs {dp.dmg_min}/{dp.dmg_max})")
+        try:
+            sim.step_forced_rolls(sc15, _forced_choice(), [16])
+            check(False, "roll=16 應 ValueError")
+        except ValueError:
+            check(True, "roll=16 → ValueError")
+
         print("=== 3. rollout：跨語言確定性指紋（C 釘死值） ===")
         arr = sim.rollout_batch(Teams.A, Teams.B, (0, 1, 0, 1),
                                 base_seed=0xC0FFEE42, n_games=256,

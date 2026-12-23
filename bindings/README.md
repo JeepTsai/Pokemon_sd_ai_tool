@@ -37,3 +37,21 @@ with Sim() as sim:                       # 載入 sim/sim.dll + Reg M-D ruleset
     res = sim.rollout_batch(Teams.A, Teams.B, n_games=256)
 ```
 
+## C0 forced damage-roll API（2026-12-23）
+
+```python
+rc = sim.step_forced_rolls(state, choice, [0, 15])  # rolls 0..15, max 16
+```
+
+- `sim_step_forced_rolls(st, ch, packed_rolls, count)`（api.h）：第 i 個 nibble
+  （`packed >> 4*i & 0xF`）覆寫本次 step 第 i 個傷害 roll_idx（0..15）；自然
+  `gen5_random(16)` 仍照常消耗，所以控制流未變（無額外 KO/樹果/Sturdy 分支）時
+  其餘 PRNG 串流與 `sim_step` 相同。`count=0` 等價 `sim_step`；`count>16` 回
+  `SIM_ERR_ARGS` 且不得改動 state；override 以 `_Thread_local` 儲存並於每次
+  呼叫結束清除（OpenMP 安全）；setter 內部另 clamp count<=16。
+- 測試：C `test_api` §7b（8 checks：preview min/max 90/106、spread nibble
+  順序、count=0 parity、count=17 保狀態、count=16 殘留 nibble 清除、
+  natural vs forced `rng.raw` parity；test_api 總計 PASS=153）；Python
+  `test_bindings.py` §2b（wrapper 與 invalid roll；28 PASS）。多擊/混亂自傷/
+  16-thread 隔離由 verifier 獨立探針確認（後續可補 regression）。
+

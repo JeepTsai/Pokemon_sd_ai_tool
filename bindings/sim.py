@@ -414,6 +414,10 @@ class Sim:
         L.sim_step.argtypes = [ctypes.POINTER(BattleState),
                                ctypes.POINTER(JointChoice), ctypes.c_void_p]
         L.sim_step.restype = ctypes.c_int
+        L.sim_step_forced_rolls.argtypes = [
+            ctypes.POINTER(BattleState), ctypes.POINTER(JointChoice),
+            ctypes.c_uint64, ctypes.c_uint32]
+        L.sim_step_forced_rolls.restype = ctypes.c_int
         L.sim_replace_apply.argtypes = [ctypes.POINTER(BattleState),
                                         ctypes.c_int, ctypes.c_int,
                                         ctypes.c_int]
@@ -494,6 +498,25 @@ class Sim:
         轉型防禦）——傳入的 choice 於 -3 路徑可能被改寫，重送前應重建。"""
         return self._lib.sim_step(ctypes.byref(state), ctypes.byref(choice),
                                   None)
+
+    def step_forced_rolls(self, state: BattleState, choice: JointChoice,
+                          rolls) -> int:
+        """C0: like step() but force the i-th damage roll_idx (0..15) in
+        order from `rolls` (list/tuple of 0..15, max 16); remaining rolls use
+        natural PRNG. Natural random() draws stay unchanged when control flow
+        is unchanged (no extra KO/berry/Sturdy branch from forced damage)."""
+        rolls = list(rolls)
+        if len(rolls) > 16:
+            raise ValueError("rolls length must be <= 16")
+        packed = 0
+        for i, r in enumerate(rolls):
+            r = int(r)
+            if not (0 <= r <= 15):
+                raise ValueError(f"roll[{i}] must be 0..15, got {r}")
+            packed |= (r & 0xF) << (4 * i)
+        return self._lib.sim_step_forced_rolls(
+            ctypes.byref(state), ctypes.byref(choice),
+            ctypes.c_uint64(packed), ctypes.c_uint32(len(rolls)))
 
     def replace_apply(self, state: BattleState, side: int, slot: int,
                       team_idx: int) -> int:

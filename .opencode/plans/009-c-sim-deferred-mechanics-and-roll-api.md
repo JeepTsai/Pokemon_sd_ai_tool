@@ -1,7 +1,8 @@
 # 009 — C 模擬器 deferred 機制與精確 roll API 實作規劃
 
 > 日期：2026-12-23
-> 狀態：**規劃文件（尚未動 `sim/`）**；對應 `.opencode/plans/008-shallow-search.md` 的前提缺口，以及 2026-12-23 淺層搜尋 fallback 清單。
+> 狀態：**C0 已實作並經 c-sim-verifier PASS（2026-12-23）**：`sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試（test_api PASS=153、test_bindings 28 PASS、sanitize-trap PASS、bench 11.3k/33.6k/57.5k g/s、rollout 指紋 0x6A1B5E42 不變）；C1–C6 尚未實作。
+> 其餘為規劃；對應 `.opencode/plans/008-shallow-search.md` 的前提缺口，以及 2026-12-23 淺層搜尋 fallback 清單。
 > 權威：Showdown 行為以 `data/vendor/pokemon-showdown/data/{abilities,moves,conditions}.ts`、`data/vendor/pokemon-showdown/sim/{pokemon,battle}.ts` 為準；C 契約見 `.okf/map-sim-engine.md`、實作紀律見 `.okf/lessons-coding-c.md`。
 > 每個 batch 實作後必須交 `c-sim-verifier`（編譯/校準/sanitize-trap/吞吐/指紋），並更新 `docs/WORKLOG.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`。
 

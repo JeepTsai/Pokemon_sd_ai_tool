@@ -238,3 +238,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **發生過**：`turn.c` 註解寫「Armor Tail / Queenly Majesty / Dazzling 系 TryMove」但條件只檢查 `ABILITY_ARMORTAIL`（214/219 被漏）；且 `moves.js` psychicterrain 的 `onTryHitPriority 4`（擋 effective priority >0.1 打 grounded 敵方目標）完全未移植，導致 Fake Out 在 Psychic Terrain 仍造成傷害/flinch（live replay 與 sim 不一致）。
 - **規則**：凡註解列出「系/家族」能力、道具、場地時，必須逐 ID 核對條件式，不可用單一 ID 代表；新增 terrain/ability 的 Showdown condition 時要 grep dist 的 `onTryHit`/`onTryMove` 與優先度（priority 4 在 preserve? guard 後、protect priority3 前），並確認不新增 PRNG 消耗。修法後 `test_api.c` 加 10 checks（test_api 145 PASS），全套校準/指紋不變。
 - **未建模殘留**：`mon_grounded` 未含 Gastro Acid/Mold/重力/Ingrain/Smack Down/Iron Ball/Roost；onFoeTryMove target-all 例外清單（perishsong/flowershield/rototiller）未細分。
+
+
+## §13 C0 forced damage-roll override 教訓（2026-12-23，c-sim-verifier PASS + N1–N5）
+
+- **N3 防禦性界檢要放在 setter，不要只放在 façade**：`turn_forced_damage_rolls_set(packed, count)` 若未來有第二呼叫端傳 `count>16`，`pack >> 64` 是 shift UB（UBSAN trap）；ingress setter 立即 `if (count>16) count=16`，facade `sim_step_forced_rolls` 仍回 `SIM_ERR_ARGS`。
+- **N1 清除測試不能先重新 reset 掩蓋**：`override clear` 測試若在 forced 後 reset 且 count=1（pos==count 自然失效），即使刪掉 clear 也會綠。必須用「殘留 nibble」：count=16、packed 全 0xF、forced 後 reset，再做 normal step 與 baseline bytewise 比較（缺口會以 roll15 偏離）。
+- **N4 文件精確度**：forced API 只保證每次 roll 消耗相同的自然 PRNG；若傷害改變 KO/樹果/Sturdy 等控制流，後續 PRNG 路徑自然不同——註解/README 寫「control flow unchanged when no extra KO/berry branch」。
+- **N2 驗收覆蓋**：PRNG draw parity（forced vs natural `rng.raw` 相同）、spread nibble 順序、多擊與混亂自傷 roll 都要有 regression/獨立探針；verifier 外部探針已證 multi-hit/confusion/thread 隔離 PASS，提交測試至少鎖 PRNG parity。
+- **N5 文件同步**：sim 改動後 WORKLOG、本檔、`map-sim-engine.md`、`test_api.c` 檔頭覆蓋清單必須同 commit／同批更新；`.opencode/opencode.json` 不混入。

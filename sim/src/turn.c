@@ -29,6 +29,36 @@ static uint32_t pr_random(BattleState* s, uint32_t n) {
     return gen5_random(&s->rng.gen5, n);
 }
 
+/* C0 forced damage-roll override (shallow search / 1-ply exact roll enum).
+ * Thread-local so OpenMP rollout workers never contaminate each other.
+ * Packed nibble sequence: roll i = (pack >> (4*i)) & 0xF (0..15).
+ * The natural gen5_random(16) call is still consumed before override, so
+ * PRNG draws match an unforced step whenever control flow is unchanged
+ * (no extra KO/berry/Sturdy branch caused by the forced damage). */
+static _Thread_local uint64_t g_forced_roll_pack = 0u;
+static _Thread_local uint8_t g_forced_roll_count = 0u;
+static _Thread_local uint8_t g_forced_roll_pos = 0u;
+
+void turn_forced_damage_rolls_set(uint64_t packed, uint8_t count) {
+    if (count > 16u) count = 16u;   /* defensive: packed nibbles max 16 */
+    g_forced_roll_pack = packed;
+    g_forced_roll_count = count;
+    g_forced_roll_pos = 0u;
+}
+
+void turn_forced_damage_rolls_clear(void) {
+    g_forced_roll_pack = 0u;
+    g_forced_roll_count = 0u;
+    g_forced_roll_pos = 0u;
+}
+
+static int forced_damage_roll_next(void) {
+    if (g_forced_roll_pos >= g_forced_roll_count) return -1;
+    int v = (int)((g_forced_roll_pack >> (4u * g_forced_roll_pos)) & 0xFu);
+    g_forced_roll_pos++;
+    return v;
+}
+
 static uint32_t pr_random_from(BattleState* s, uint32_t from, uint32_t to) {
     return gen5_random_from(&s->rng.gen5, from, to);
 }
@@ -3228,7 +3258,10 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                 crit = (gen5_random(&s->rng.gen5, CRIT_MULT[crit_ratio_c]) < 1u) ? 1u : 0u;
             }
             if (damaging && !no_roll) {
-                roll_idx = (uint8_t)(15 - gen5_random(&s->rng.gen5, 16u));
+                uint8_t natural_roll =
+                    (uint8_t)(15u - gen5_random(&s->rng.gen5, 16u));
+                int forced = forced_damage_roll_next();
+                roll_idx = (forced >= 0) ? (uint8_t)forced : natural_roll;
             }
             int dmg;
             if (cb_mode) {
@@ -4863,9 +4896,14 @@ int turn_step(BattleState* s, const JointChoice* choice, const StaticDB* db, Tur
                             DamageInput cdin;
                             build_damage_input(s, mon, act.side, mon, act.side,
                                                staticdb_get_move(db, act.move_id), 0, db, &cdin);
+                            uint8_t nat_roll =
+                                (uint8_t)(15u - gen5_random(&s->rng.gen5, 16u));
+                            int forced_conf = forced_damage_roll_next();
                             const uint16_t cdmg =
-                                damage_calc_confusion_roll(&cdin,
-                                                           (uint8_t)(15u - gen5_random(&s->rng.gen5, 16u)));
+                                damage_calc_confusion_roll(
+                                    &cdin,
+                                    (forced_conf >= 0)
+                                        ? (uint8_t)forced_conf : nat_roll);
                             uint32_t cd = cdmg;
                             if (cd < 1u) cd = 1u;
                             if (cd > mon->hp) cd = mon->hp;

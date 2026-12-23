@@ -14,6 +14,9 @@
  *      tera side 旗標/mega 石）、遮罩⇔-3 逐一等價窮舉、隨機策略重構
  *      不變性（256 場聚合指紋釘死）、錯誤碼。
  *   6. shutdown 後 API 拒用（SIM_ERR_NOT_INIT）與再 init 可用。
+ *   7b. C0 sim_step_forced_rolls：forced roll 0/15 對 preview min/max、
+ *       spread nibble 順序、count=0 parity、count>16 保狀態、override 清除、
+ *       forced 與 natural 的 PRNG 消耗 parity。
  *
  * 用法：test_api [static_dir]（預設 ../data/static——載入 staticdb.bin 與
  * ruleset_reg_md.bin）。
@@ -1741,6 +1744,119 @@ int main(int argc, char** argv) {
                   (unsigned)dz_atk_hp0, (unsigned)dzs.mons[1][1].hp);
         }
 
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("7b. C0 forced damage-roll override");
+    /* ------------------------------------------------------------------ */
+    {
+        BattleState f0, f15, fsp, fsp2, fpa, fpb, ferr, fnat;
+        JointChoice c0, c15, csp, csp2, cpa, cpb, cerr, cnat;
+        memset(&c0, 0, sizeof(c0));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c0.act[s2][k2].target_side = 0xFFu;
+        c0.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c0.act[0][0].move_slot = 2u;   /* Garchomp Crunch -> Gholdengo */
+        c0.act[0][0].target_side = 1u;
+        c0.act[0][0].target_slot = 0u;
+        c15 = c0;
+
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &f0);
+        check(rc == SIM_OK, "forced-roll reset == 0, got %d", rc);
+        DamagePreview fdp;
+        rc = sim_damage_preview(&f0, 0, 0, 2, 1, 0, &fdp);
+        check(rc == SIM_OK && fdp.dmg_min > 0 &&
+                  fdp.dmg_max > fdp.dmg_min,
+              "forced-roll preview min/max valid (%u/%u), got rc %d",
+              (unsigned)fdp.dmg_min, (unsigned)fdp.dmg_max, rc);
+        const uint16_t f_init_hp = f0.mons[1][0].hp;
+        rc = sim_step_forced_rolls(&f0, &c0, 0u, 1u);
+        const uint16_t f_dmg0 = (uint16_t)(f_init_hp - f0.mons[1][0].hp);
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &f15);
+        int rc15 = sim_step_forced_rolls(&f15, &c15, 15u, 1u);
+        const uint16_t f_dmg15 = (uint16_t)(f_init_hp - f15.mons[1][0].hp);
+        check(rc == 0 && rc15 == 0 && f_dmg0 == fdp.dmg_min &&
+                  f_dmg15 == fdp.dmg_max,
+              "forced roll 0/15 == preview min/max (%u/%u vs %u/%u)",
+              (unsigned)f_dmg0, (unsigned)f_dmg15,
+              (unsigned)fdp.dmg_min, (unsigned)fdp.dmg_max);
+
+        /* Forced roll must consume the same natural PRNG draw per roll. */
+        cnat = c0;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fnat);
+        int rc_nat = sim_step(&fnat, &cnat, NULL);
+        check(rc_nat == 0 &&
+                  fnat.rng.raw[0] == f0.rng.raw[0] &&
+                  fnat.rng.raw[1] == f0.rng.raw[1],
+              "forced vs natural PRNG draw parity (raw0 %llu vs %llu)",
+              (unsigned long long)fnat.rng.raw[0],
+              (unsigned long long)f0.rng.raw[0]);
+
+        /* Spread Earthquake consumes nibbles in target order. */
+        memset(&csp, 0, sizeof(csp));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                csp.act[s2][k2].target_side = 0xFFu;
+        csp.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        csp.act[0][0].move_slot = 0u;   /* Earthquake */
+        csp.act[0][0].target_side = 1u;
+        csp.act[0][0].target_slot = 0u;
+        csp2 = csp;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fsp);
+        DamagePreview sp0, sp1;
+        sim_damage_preview(&fsp, 0, 0, 0, 1, 0, &sp0);
+        sim_damage_preview(&fsp, 0, 0, 0, 1, 1, &sp1);
+        const uint16_t sp_f0 = fsp.mons[1][0].hp, sp_f1 = fsp.mons[1][1].hp;
+        rc = sim_step_forced_rolls(&fsp, &csp, 0xF0u, 2u);  /* rolls 0,15 */
+        const uint16_t sp_d0 = (uint16_t)(sp_f0 - fsp.mons[1][0].hp);
+        const uint16_t sp_d1 = (uint16_t)(sp_f1 - fsp.mons[1][1].hp);
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fsp2);
+        int rc_sp2 = sim_step_forced_rolls(&fsp2, &csp2, 0x0Fu, 2u); /* 15,0 */
+        const uint16_t sp2_d0 = (uint16_t)(sp_f0 - fsp2.mons[1][0].hp);
+        const uint16_t sp2_d1 = (uint16_t)(sp_f1 - fsp2.mons[1][1].hp);
+        check(rc == 0 && rc_sp2 == 0 &&
+                  sp_d0 == sp0.dmg_min && sp_d1 == sp1.dmg_max &&
+                  sp2_d0 == sp0.dmg_max && sp2_d1 == sp1.dmg_min,
+              "spread roll sequence order (%u/%u, %u/%u; preview %u-%u, %u-%u)",
+              (unsigned)sp_d0, (unsigned)sp_d1,
+              (unsigned)sp2_d0, (unsigned)sp2_d1,
+              (unsigned)sp0.dmg_min, (unsigned)sp0.dmg_max,
+              (unsigned)sp1.dmg_min, (unsigned)sp1.dmg_max);
+
+        /* count=0 must be byte-identical to sim_step. */
+        cpa = c0; cpb = c0;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fpa);
+        int rcb = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fpb);
+        int rca = sim_step(&fpa, &cpa, NULL);
+        rcb = sim_step_forced_rolls(&fpb, &cpb, 0u, 0u);
+        check(rca == 0 && rcb == 0 &&
+                  memcmp(&fpa, &fpb, sizeof(fpa)) == 0,
+              "forced count=0 == sim_step bytewise (rc %d/%d)", rca, rcb);
+
+        /* count > 16 rejects without touching state. */
+        cerr = c0;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &ferr);
+        BattleState ferr_before = ferr;
+        int rce = sim_step_forced_rolls(&ferr, &cerr, 0u, 17u);
+        check(rce == SIM_ERR_ARGS &&
+                  memcmp(&ferr, &ferr_before, sizeof(ferr)) == 0,
+              "forced count=17 -> SIM_ERR_ARGS and state unchanged (%d)", rce);
+
+        /* override is cleared after a forced call (normal next step parity).
+         * Use count=16 with leftover nibbles so a missing clear() would force
+         * roll 15 on the following normal step and fail this bytewise check. */
+        cpa = c0; cpb = c0;
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fpa);
+        sim_step_forced_rolls(&fpa, &cpa, 0xFFFFFFFFFFFFFFFFULL, 16u);
+        rc = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fpa);
+        rcb = sim_reset(API_TEAM_A, API_TEAM_B, API_LEADS, 1234u, &fpb);
+        cpa = c0; cpb = c0;
+        rca = sim_step(&fpa, &cpa, NULL);
+        rcb = sim_step(&fpb, &cpb, NULL);
+        check(rca == 0 && rcb == 0 &&
+                  memcmp(&fpa, &fpb, sizeof(fpa)) == 0,
+              "forced override cleared after call (rc %d/%d)", rca, rcb);
     }
 
     /* ------------------------------------------------------------------ */
