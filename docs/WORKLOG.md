@@ -18,7 +18,7 @@
 - **變更檔案**（本條決策文件）：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`deploy/expectimax/search_configs/README.md`（新增）、`deploy/README.md`、`deploy/showdown/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 - **驗證**：文件與 plan 狀態更新；未改程式碼，無需重跑測試（前次 commit `be64832` 驗證：`test_shallow_search.py` 14 OK、`test_showdown_client.py` 30 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、`py_compile` OK）。
 - **待辦／風險**：① code-reviewer 推廣審查額度恢復後補跑；② 未來若解凍 live，建議先以 `--shallow-search-config deploy/expectimax/search_configs/rollout4_sampled.json` 做非 ranked/小樣本 parity 驗證，並監看 `search_health` fallback/timeout=0 與 p95 延遲；③ G3 人類樣本 31 場屬小樣本；④ `opp_first_action=top1` 消融尚未執行。
-- **Commit**：待回填
+- **Commit**：`98881e9`
 
 ---
 
