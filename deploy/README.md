@@ -146,4 +146,42 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     25 matchups 初測 CTS 59%／OTS 66%。→ 推薦作為 OTS/CTS 統一目標重排策略
     （不需要 C state / 無洩漏；正式推論端可直接移植）。
 
+## 淺層精確搜尋（`deploy/expectimax/shallow_search.py`，2026-12-23 Stage 0/1/2 infra）
+
+- 設計文件：`.opencode/plans/008-shallow-search.md`。推論期 opt-in，預設關閉
+  （`OnnxPolicy(shallow_search=False)` 保持舊行為；不影響 official `v49a_e2`）。
+- 用法：
+  - `OnnxPolicy(..., shallow_search=True, shallow_search_config={...})`
+  - `eval_cross_team.py` 新增 `--shallow-search`、`--search-config <json或檔案>`；
+    JSON 增 `params.cand_shallow_search`/`cand_search_config` 與 `search_health`。
+  - `tactic_matrix.py` 同步新增 `--shallow-search`、`--search-config`。
+- 流程：`generate_candidates` 以 deployed policy 分數（logits + heuristics +
+  tactical/obs_blend；沿用 `choose_actions` 相同評分與 target picker）取每槽
+  top-k class 與所有合法 target（含 ally-target，最多 `max_targets_per_move`），
+  joint 依 policy 分數排序後取上限；對我方×對手候選 pair clone `BattleState` →
+  `sim.step`（KO 後補替換）→ 模型 value head（sigmoid）評估。`roll_branches`
+  為 deterministic Gen5-RNG 分支平均（預設 4；C API 尚無單次 roll 強制接口）。
+  `use_matrix_game=True` 以 regret matching 解小型零和矩陣並輸出 mixed
+  strategy（`sample_mixed=True` 抽樣，否則取對 col mixed 的 best response）。
+  Rerank 以 `prior_weight × action agreement(plain policy)` 正則化（預設 0.15），
+  避免未校準 value head 覆寫 tactic 目標（wp_aqua_jet 實測 prior 0 會選 foe0）。
+- Fallback：`unsupported_reason` 偵測 active Illusion/Neutralizing Gas/Steam
+  Engine/Commander 或 Encore/Disable 招式 → 直接回傳 plain policy（health
+  計數）；CTS 或非 greedy/非 OTS 不啟用搜尋；逾時回傳已找到最佳候選或 fallback。
+- 測試：`python deploy/expectimax/test_shallow_search.py` 6 tests OK（RPS/
+  dominated matrix solver、determinism + state immutability、unsupported
+  fallback、candidate space keeps all legal classes/ally targets、matrix game、
+  time limit）；另 `test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、
+  `test_showdown_client.py` 28 OK；`py_compile` OK。
+- Pilot（v49a_e2 同模型 candidate=search vs baseline=純 BC，OTS only）：
+  - tactic matrix：預設搜尋 OTS **20/27**（=baseline）、CTS fallback **16/27**；
+    config B/D/C 亦 20/27；wp_aqua_jet prior_weight 0 fail、0.15/0.3 pass。
+  - 4v4 bring4/heur preview：seed 4242 teams16×opp2×seeds4 n=256 →
+    **125-131-0 (.488, CI .428-.549)**（無顯著增益；search calls 1,836／
+    fallback_unsupported 144／avg latency ~21 ms/decision）；64 場 configs
+    A .516、B(matrix) .500、D .531（皆噪聲內）。
+  - 結論：Stage 0/1/2 infra 完成但 pilot **無顯著增益**，維持
+    `shallow_search=False` 預設、official `v49a_e2` 不變；下一步需 value head
+    校準、payoff 改進或 Stage 3 CTS belief（或精確 per-roll C API）再評估。
+
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。

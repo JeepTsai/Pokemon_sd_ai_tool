@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""shallow_search.py -- 1-ply shallow search for OnnxPolicy (Stage 0/1/2).
+
+Design: .opencode/plans/008-shallow-search.md
+
+Inference-only.  Uses only legal actions from `sim.legal_actions` and the
+visible observation (OTS mode); no species/team whitelist, no hard bans.
+Every legal action class and every legal target (including ally targets) is
+kept in the candidate space and ranked by policy log-prob before the joint
+cap.  For each joint candidate pair the C simulator steps a cloned state over
+deterministic RNG branches (damage/roll chance expectation; default 16) and
+the ONNX value head evaluates the resulting state.  Optional small zero-sum
+matrix game over our x opponent candidates returns a mixed strategy.
+
+Unsupported mechanics are detected from static ability/move tables and cause
+a clean fallback to the plain policy (never silently trust a wrong sim step).
+"""
+from __future__ import annotations
+
+import csv
+import sys
+import time
+from dataclasses import dataclass, fields
+
+import numpy as np
+
+# Keep imports compatible whether this module is imported via deploy/expectimax
+# path or through policy.py's lazy hook.
+import os
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.abspath(os.path.join(_HERE, os.pardir, os.pardir))
+for _p in (_HERE, _REPO, os.path.join(_REPO, "deploy", "inference")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from policy import (  # noqa: E402
+    EXPLICIT_TARGET_CLASSES,
+    _slot_tactical_scores,
+    action_scores_with_heuristics,
+    load_static_tables,
+    legal_classes,
+    mon_move_id,
+    target_logits_for_move,
+)
+from bindings.sim import (  # noqa: E402
+    BattleState,
+    JOINT_MOVE,
+    JOINT_NONE,
+    JOINT_SWITCH,
+    JointChoice,
+)
+
+MASK64 = 0xFFFFFFFFFFFFFFFF
+_UNSUPPORTED_ABILITY_NAMES = frozenset({
+    "illusion", "neutralizing gas", "steam engine", "commander",
+})
+_UNSUPPORTED_MOVE_NAMES = frozenset({"encore", "disable"})
+
+
+@dataclass
+class SearchConfig:
+    # Safe defaults (Stage 1 rerank, ~20 ms/decision on CPU in pilot):
+    top_k_per_slot: int = 2
+    max_joint_candidates: int = 2
+    opp_top_k_per_slot: int = 1
+    opp_max_joint_candidates: int = 1
+    max_targets_per_move: int = 2
+    roll_branches: int = 4
+    use_matrix_game: bool = False
+    sample_mixed: bool = False
+    prior_weight: float = 0.15
+    time_limit_ms: float = 1500.0
+
+    @classmethod
+    def from_dict(cls, d):
+        if isinstance(d, cls):
+            return d
+        d = dict(d or {})
+        names = {f.name for f in fields(cls)}
+        unknown = sorted(set(d) - names)
+        if unknown:
+            raise ValueError("unknown search config keys: %s" % unknown)
+        cfg = cls(**d)
+        cfg.validate()
+        return cfg
+
+    def validate(self):
+        if self.top_k_per_slot < 1 or self.max_joint_candidates < 1:
+            raise ValueError("top_k_per_slot/max_joint_candidates must be >= 1")
+        if self.opp_top_k_per_slot < 1 or self.opp_max_joint_candidates < 1:
+            raise ValueError("opponent candidate caps must be >= 1")
+        if self.roll_branches < 1:
+            raise ValueError("roll_branches must be >= 1")
+        if self.max_targets_per_move < 1:
+            raise ValueError("max_targets_per_move must be >= 1")
+
+
+def _empty_action():
+    return {"kind": JOINT_NONE, "move_slot": 0,
+            "target_side": 0xFF, "target_slot": 0xFF,
+            "mega": 0, "tera": 0, "switch_team_idx": 0}
+
+
+def _valid_targets(policy, st, side, move_id):
+    """Return [(rel, target_side, target_slot), ...] for explicit moves."""
+    cls = policy.move_targets.get(int(move_id), "")
+    if cls not in EXPLICIT_TARGET_CLASSES:
+        return [(0, 0xFF, 0xFF)]
+    cands = [(side, 0), (side, 1), (1 - side, 0), (1 - side, 1)]
+    rels = (0, 1, 2, 3)
+    ally_only = cls in ("adjacentally", "adjacentallyorself")
+    foe_only = cls in ("adjacentfoe",)
+    out = []
+    for rel, (ts, tslot) in zip(rels, cands):
+        if ally_only and ts != side:
+            continue
+        if foe_only and ts == side:
+            continue
+        ti = int(st.active_slots[ts][tslot])
+        if ti < 0 or int(st.mons[ts][ti].hp) <= 0:
+            continue
+        out.append((rel, ts, tslot))
+    return out
+
+
+def _log_softmax_legal(act_logits, legal):
+    vals = np.array([float(act_logits[c]) for c in legal], dtype=np.float64)
+    vals = vals - vals.max()
+    lse = float(np.log(np.exp(vals).sum()))
+    return {int(c): float(v - lse) for c, v in zip(legal, vals)}
+
+
+def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
+                        top_k=None, max_joint=None):
+    """Generate ranked joint-action candidates for `side`.
+
+    Returns list of dicts {actions: [slot0, slot1], logp: float,
+    class_score: float, score: float}.  All legal classes/targets are
+    enumerated for the top-k classes ranked by the deployed policy score
+    (model logits + generic heuristics/tactical scoring, same as
+    OnnxPolicy.choose_actions); the joint cap only trims the ranked list.
+    """
+    top_k = cfg.top_k_per_slot if top_k is None else int(top_k)
+    max_joint = (cfg.max_joint_candidates if max_joint is None
+                 else int(max_joint))
+    side = int(side)
+    out = policy._forward(sim, st, side)
+    act_logits, tgt_logits = out[0], out[1]
+    ids = out[3] if len(out) > 3 else None
+    floats = out[4] if len(out) > 4 else None
+    mega_logits = out[5] if len(out) > 5 else None
+    ma_logits = out[7] if len(out) > 7 else None
+    mask = sim.legal_actions(st, side)
+    tactical = (bool(getattr(policy, "tactical_scoring", False))
+                and bool(getattr(policy, "greedy", True))
+                and getattr(policy, "target_mode", "obs_blend") == "obs_blend")
+    mech = None
+    tac_cache = {}
+    if tactical and ids is not None and floats is not None:
+        try:
+            import mech  # noqa: F401
+        except ImportError:
+            _inf = os.path.join(_REPO, "deploy", "inference")
+            if _inf not in sys.path:
+                sys.path.insert(0, _inf)
+            import mech  # noqa: F401
+    per_slot = []
+    for slot in range(2):
+        ti = int(st.active_slots[side][slot])
+        lc = legal_classes(mask, slot)
+        if ti < 0 or not lc:
+            per_slot.append([{
+                "action": _empty_action(), "logp": 0.0,
+                "class_score": 0.0, "score": 0.0,
+                "cls": None, "tuple": (None, None, None),
+            }])
+            continue
+        logp = _log_softmax_legal(act_logits[slot], lc)
+        if ids is not None and floats is not None:
+            h = action_scores_with_heuristics(
+                policy, sim, st, side, slot, lc, act_logits[slot],
+                ids, floats)
+            if tactical and mech is not None:
+                h = _slot_tactical_scores(
+                    policy, sim, st, side, slot, lc, h, ids, floats, mech,
+                    getattr(policy, "tactical_weights", {}), tac_cache)
+        else:
+            h = {int(c): float(act_logits[slot, c]) for c in lc}
+        ranked_cls = sorted(
+            lc, key=lambda c: (-float(h.get(c, float(act_logits[slot, c]))),
+                               c))
+        # At least 2 classes per slot so a joint switch to the same bench
+        # (illegal) always has a legal alternative before the joint cap.
+        ranked_cls = ranked_cls[:max(2, top_k)]
+        slot_cands = []
+        for c in ranked_cls:
+            c = int(c)
+            cs = float(h.get(c, float(act_logits[slot, c])))
+            if c < 4:
+                move_id = mon_move_id(st.mons[side][ti], c)
+                tvec = target_logits_for_move(tgt_logits, slot, c)
+                targets = _valid_targets(policy, st, side, move_id)
+                if not targets:
+                    continue
+                default_ts, default_tsl = 0xFF, 0xFF
+                if hasattr(policy, "_action_for_class"):
+                    try:
+                        da = policy._action_for_class(
+                            sim, st, side, slot, c, tgt_logits, rng,
+                            ids, floats)
+                        default_ts = int(da.get("target_side", 0xFF))
+                        default_tsl = int(da.get("target_slot", 0xFF))
+                    except Exception:
+                        default_ts, default_tsl = 0xFF, 0xFF
+                if (tactical and mech is not None
+                        and default_ts in (0, 1)
+                        and default_tsl in (0, 1)):
+                    try:
+                        ts, tsl = mech.pick_target_tactical(
+                            policy, sim, st, side, slot, c, int(move_id),
+                            tvec, rng, ids, floats,
+                            getattr(policy, "tactical_weights", {}))
+                        default_ts, default_tsl = int(ts), int(tsl)
+                    except Exception:
+                        pass
+                # default target first, then remaining legal targets by logit
+                ordered = []
+                if default_ts in (0, 1) and default_tsl in (0, 1):
+                    for rt in targets:
+                        if int(rt[1]) == default_ts and int(rt[2]) == default_tsl:
+                            ordered.append(rt)
+                            break
+                for rt in sorted(targets, key=lambda rt: (
+                        -float(tvec[int(rt[0])]), int(rt[1]), int(rt[2]))):
+                    if rt not in ordered:
+                        ordered.append(rt)
+                ordered = ordered[:cfg.max_targets_per_move]
+                mega = 0
+                if hasattr(policy, "_mega_for_slot"):
+                    try:
+                        mega = int(policy._mega_for_slot(
+                            st, side, slot, c, mask, mega_logits, ma_logits))
+                    except Exception:
+                        mega = 0
+                for rel, ts, tslot in ordered:
+                    act = _empty_action()
+                    act["kind"] = JOINT_MOVE
+                    act["move_slot"] = c
+                    act["target_side"] = int(ts)
+                    act["target_slot"] = int(tslot)
+                    act["mega"] = mega
+                    t_score = (float(tvec[int(rel)])
+                               if ts != 0xFF else 0.0)
+                    slot_cands.append({
+                        "action": act, "logp": float(logp.get(c, -30.0)),
+                        "class_score": cs,
+                        "score": cs + 0.01 * t_score,
+                        "cls": c, "tuple": (c, int(ts), int(tslot)),
+                    })
+            else:
+                act = _empty_action()
+                act["kind"] = JOINT_SWITCH
+                act["switch_team_idx"] = c - 4
+                slot_cands.append({
+                    "action": act, "logp": float(logp.get(c, -30.0)),
+                    "class_score": cs, "score": cs,
+                    "cls": c, "tuple": (c, -1, -1),
+                })
+        if not slot_cands:
+            slot_cands = [{
+                "action": _empty_action(), "logp": 0.0,
+                "class_score": 0.0, "score": 0.0,
+                "cls": None, "tuple": (None, None, None),
+            }]
+        slot_cands.sort(key=lambda d: (-d["score"], str(d["tuple"])))
+        per_slot.append(slot_cands)
+    joint = []
+    for c0 in per_slot[0]:
+        for c1 in per_slot[1]:
+            if (c0["action"]["kind"] == JOINT_SWITCH
+                    and c1["action"]["kind"] == JOINT_SWITCH
+                    and c0["action"]["switch_team_idx"]
+                    == c1["action"]["switch_team_idx"]):
+                continue
+            joint.append({
+                "actions": [dict(c0["action"]), dict(c1["action"])],
+                "logp": float(c0["logp"] + c1["logp"]),
+                "class_score": float(c0["class_score"] + c1["class_score"]),
+                "score": float(c0["score"] + c1["score"]),
+                "key": (c0["tuple"], c1["tuple"]),
+            })
+    joint.sort(key=lambda d: (-d["class_score"], -d["score"], str(d["key"])))
+    return joint[:max(1, int(max_joint))]
+
+
+def unsupported_reason(policy, st):
+    """Detect mechanisms not faithfully modeled by C sim (fallback signal)."""
+    global _UNSUPPORTED_IDS
+    if _UNSUPPORTED_IDS is None:
+        tables = load_static_tables()
+        abil_names = tables.get("abilities", {})
+        unsup_ab = {int(k) for k, v in abil_names.items()
+                    if str(v).strip().lower() in _UNSUPPORTED_ABILITY_NAMES}
+        unsup_moves = set()
+        csv_path = os.path.join(_REPO, "data", "static", "moves.csv")
+        with open(csv_path, encoding="utf-8", newline="") as fp:
+            for row in csv.DictReader(fp):
+                name = (row.get("name") or "").strip().lower()
+                if name in _UNSUPPORTED_MOVE_NAMES:
+                    try:
+                        unsup_moves.add(int(row["move_id"]))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+        _UNSUPPORTED_IDS = (unsup_ab, unsup_moves)
+    unsup_ab, unsup_moves = _UNSUPPORTED_IDS
+    for side in (0, 1):
+        for slot in (0, 1):
+            ti = int(st.active_slots[side][slot])
+            if ti < 0:
+                continue
+            mon = st.mons[side][ti]
+            if int(mon.cfg.species_id) == 0:
+                continue
+            if int(mon.current_ability_id) in unsup_ab:
+                return "unsupported_ability"
+            for k in range(4):
+                try:
+                    mid = int(mon_move_id(mon, k))
+                except Exception:
+                    continue
+                if mid and mid in unsup_moves:
+                    return "unsupported_move"
+    return None
+
+
+_UNSUPPORTED_IDS = None
+
+
+def solve_zero_sum_matrix(A, iterations=4000):
+    """Approximate zero-sum matrix game via regret matching.
+
+    A[i, j] is row-player payoff for own action i vs opponent action j.
+    Returns (row_strategy, col_strategy, value).
+    """
+    A = np.asarray(A, dtype=np.float64)
+    if A.ndim != 2 or A.shape[0] < 1 or A.shape[1] < 1:
+        raise ValueError("matrix must be non-empty 2-D")
+    if not np.all(np.isfinite(A)):
+        raise ValueError("matrix contains non-finite values")
+    m, n = A.shape
+    if m == 1 and n == 1:
+        return np.array([1.0]), np.array([1.0]), float(A[0, 0])
+    p = np.full(m, 1.0 / m)
+    q = np.full(n, 1.0 / n)
+    rp = np.zeros(m)
+    rq = np.zeros(n)
+    p_avg = np.zeros(m)
+    q_avg = np.zeros(n)
+    for _ in range(int(iterations)):
+        u = A @ q
+        r = u - float(p @ u)
+        rp = np.maximum(0.0, rp + r)
+        sp = rp.sum()
+        p = (rp / sp) if sp > 1e-15 else np.full(m, 1.0 / m)
+        v = p @ A
+        rc = float(q @ v) - v
+        rq = np.maximum(0.0, rq + rc)
+        sq = rq.sum()
+        q = (rq / sq) if sq > 1e-15 else np.full(n, 1.0 / n)
+        p_avg += p
+        q_avg += q
+    p_avg /= max(1, int(iterations))
+    q_avg /= max(1, int(iterations))
+    val = float(p_avg @ A @ q_avg)
+    return p_avg, q_avg, val
+
+
+def _action_agreement(cand_acts, base_acts):
+    """Fraction of slots whose action matches the plain policy action."""
+    if not base_acts or len(base_acts) != 2 or len(cand_acts) != 2:
+        return 0.0
+    match = 0
+    for s in (0, 1):
+        a, b = cand_acts[s], base_acts[s]
+        if int(a.get("kind", -1)) != int(b.get("kind", -2)):
+            continue
+        kind = int(a.get("kind", -1))
+        if kind == JOINT_MOVE:
+            if (int(a.get("move_slot", -1)) == int(b.get("move_slot", -2))
+                    and int(a.get("target_side", -1))
+                    == int(b.get("target_side", -2))
+                    and int(a.get("target_slot", -1))
+                    == int(b.get("target_slot", -2))):
+                match += 1
+        elif kind == JOINT_SWITCH:
+            if (int(a.get("switch_team_idx", -1))
+                    == int(b.get("switch_team_idx", -2))):
+                match += 1
+        else:
+            match += 1
+    return match / 2.0
+
+
+def _value_prob(policy, sim, st, side):
+    out = policy._forward(sim, st, side)
+    logit = float(out[2])
+    logit = max(-30.0, min(30.0, logit))
+    return 1.0 / (1.0 + np.exp(-logit))
+
+
+class ShallowSearcher:
+    """Run shallow search for an OnnxPolicy-compatible policy object."""
+
+    def __init__(self, policy, config=None):
+        self.policy = policy
+        self.cfg = SearchConfig.from_dict(config)
+        self.cfg.validate()
+        self.health = {
+            "calls": 0, "searched": 0, "fallback_unsupported": 0,
+            "fallback_error": 0, "fallback_timeout": 0,
+            "matrix_games": 0, "total_candidates": 0,
+            "total_steps": 0, "total_ms": 0.0,
+        }
+        self.last_stats = {}
+
+    def choose_actions(self, sim, st, side, rng):
+        t0 = time.perf_counter()
+        self.health["calls"] += 1
+        self.last_stats = {}
+        if not bool(getattr(self.policy, "is_ots", False)):
+            return None
+        try:
+            reason = unsupported_reason(self.policy, st)
+        except Exception:
+            reason = "unsupported_scan_error"
+        if reason is not None:
+            self.health["fallback_unsupported"] += 1
+            self.last_stats = {"fallback": reason}
+            return None
+        try:
+            return self._search(sim, st, side, rng, t0)
+        except Exception as exc:  # noqa: BLE001 -- always safe fallback
+            self.health["fallback_error"] += 1
+            self.last_stats = {"fallback": "error:%r" % (exc,)}
+            return None
+        finally:
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self.health["total_ms"] += elapsed_ms
+            self.last_stats["elapsed_ms"] = round(elapsed_ms, 2)
+
+    def _search(self, sim, st, side, rng, t0):
+        cfg = self.cfg
+        side = int(side)
+        own = generate_candidates(self.policy, sim, st, side, cfg, rng)
+        opp = generate_candidates(
+            self.policy, sim, st, 1 - side, cfg, rng,
+            top_k=cfg.opp_top_k_per_slot,
+            max_joint=cfg.opp_max_joint_candidates)
+        if not own or not opp:
+            self.health["fallback_error"] += 1
+            self.last_stats = {"fallback": "no_candidates"}
+            return None
+        base_acts = None
+        if hasattr(self.policy, "choose_actions"):
+            try:
+                base_acts = self.policy.choose_actions(
+                    sim, st, side, rng, _skip_search=True)
+            except Exception:
+                base_acts = None
+        deadline = t0 + cfg.time_limit_ms / 1000.0
+        total_steps = 0
+        timed_out = False
+        if cfg.use_matrix_game and len(own) > 1 and len(opp) > 1:
+            A = np.full((len(own), len(opp)), np.nan, dtype=np.float64)
+            for i, oc in enumerate(own):
+                for j, pc in enumerate(opp):
+                    if time.perf_counter() > deadline:
+                        timed_out = True
+                        break
+                    worst = self._pair_value(sim, st, side, oc["actions"],
+                                             pc["actions"])
+                    total_steps += worst[1]
+                    A[i, j] = worst[0] if worst[0] is not None else 0.5
+                if timed_out:
+                    break
+            # fill any partial rows with row means / 0.5 and solve
+            finite_rows = [i for i in range(A.shape[0])
+                           if np.all(np.isfinite(A[i]))]
+            if not finite_rows:
+                self.health["fallback_timeout"] += 1
+                self.last_stats = {"fallback": "timeout"}
+                return None
+            if timed_out:
+                self.health["fallback_timeout"] += 1
+            sub = A[finite_rows]
+            p, q, val = solve_zero_sum_matrix(sub)
+            self.health["matrix_games"] += 1
+            if cfg.sample_mixed:
+                idx_sub = int(rng.choice(len(finite_rows), p=p))
+                chosen_i = finite_rows[idx_sub]
+            else:
+                # deterministic best response against col mixed q
+                row_exp = sub @ q
+                idx_sub = int(np.argmax(row_exp + 1e-12 * p))
+                chosen_i = finite_rows[idx_sub]
+            self.health["searched"] += 1
+            self.health["total_candidates"] += len(own) * len(opp)
+            self.health["total_steps"] += total_steps
+            self.last_stats.update({
+                "mode": "matrix_game", "own_n": len(own), "opp_n": len(opp),
+                "value": round(float(val), 5),
+                "own_probs": [round(float(x), 4) for x in p],
+                "chosen": int(chosen_i),
+                "steps": int(total_steps), "timed_out": bool(timed_out),
+            })
+            return own[chosen_i]["actions"]
+        # Stage 1: pure 1-ply value rerank against opponent top candidate
+        opp_top = opp[0]["actions"]
+        best = None
+        best_score = -1e30
+        for i, oc in enumerate(own):
+            if time.perf_counter() > deadline:
+                timed_out = True
+                break
+            v, steps = self._pair_value(sim, st, side, oc["actions"], opp_top)
+            total_steps += steps
+            if v is None:
+                continue
+            score = (v + cfg.prior_weight
+                     * _action_agreement(oc["actions"], base_acts))
+            if score > best_score + 1e-12:
+                best_score = score
+                best = i
+        if best is None:
+            self.health["fallback_error"] += 1
+            self.last_stats = {"fallback": "no_valid_steps"}
+            return None
+        if timed_out:
+            self.health["fallback_timeout"] += 1
+        self.health["searched"] += 1
+        self.health["total_candidates"] += len(own)
+        self.health["total_steps"] += total_steps
+        self.last_stats.update({
+            "mode": "rerank", "own_n": len(own), "opp_n": len(opp),
+            "value": round(float(best_score), 5),
+            "chosen": int(best), "steps": int(total_steps),
+            "timed_out": bool(timed_out),
+        })
+        return own[best]["actions"]
+
+    def _pair_value(self, sim, st, side, own_acts, opp_acts):
+        cfg = self.cfg
+        vals = []
+        steps = 0
+        for r in range(cfg.roll_branches):
+            st2 = BattleState.from_buffer_copy(bytes(st))
+            if r > 0:
+                # deterministic Gen5-RNG branch (first 8 raw bytes = gen5.x)
+                base = int(st2.rng.raw[0]) & MASK64
+                delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
+                mixed = (base ^ delta)
+                if mixed == 0:
+                    mixed = 0x9E3779B97F4A7C15
+                st2.rng.raw[0] = mixed
+            ch = JointChoice()
+            self.policy._choice_actions_into(
+                ch, {side: own_acts, 1 - side: opp_acts})
+            rc = sim.step(st2, ch)
+            steps += 1
+            if rc != 0:
+                continue
+            if int(st2.game_over) != 0:
+                vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
+                continue
+            self.policy._resolve_faints(sim, st2)
+            vals.append(_value_prob(self.policy, sim, st2, side))
+        if not vals:
+            return None, steps
+        return float(np.mean(vals)), steps

@@ -824,15 +824,28 @@ def main(argv=None):
     ap.add_argument("--ally-damage-penalty", type=float, default=3.0)
     ap.add_argument("--no-tactical", action="store_true",
                     help="disable generic mechanism/tactical scoring")
+    ap.add_argument("--shallow-search", action="store_true",
+                    help="enable 1-ply shallow search (OTS only)")
+    ap.add_argument("--search-config", default=None,
+                    help="JSON dict overriding shallow search config")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 
     from policy import OnnxPolicy
+    search_cfg = None
+    if args.search_config:
+        if os.path.isfile(args.search_config):
+            with open(args.search_config, encoding="utf-8") as _fp:
+                search_cfg = json.load(_fp)
+        else:
+            search_cfg = json.loads(args.search_config)
     policies = []
     for path in args.onnx:
         pol = OnnxPolicy(path, is_ots=not args.cts,
                          ally_damage_penalty=args.ally_damage_penalty,
-                         tactical_scoring=not args.no_tactical)
+                         tactical_scoring=not args.no_tactical,
+                         shallow_search=args.shallow_search,
+                         shallow_search_config=search_cfg)
         policies.append((os.path.basename(path), pol))
 
     sim = Sim()
@@ -891,6 +904,12 @@ def main(argv=None):
         for c in sorted(cats):
             p, t = cats[c]
             print("      %-22s %d/%d" % (c, p, t))
+    for label, pol in policies:
+        if hasattr(pol, "get_search_health"):
+            h = pol.get_search_health()
+            if h:
+                print("  %-22s search_health %s" % (
+                    label, json.dumps(h, sort_keys=True)))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, ensure_ascii=False)

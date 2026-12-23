@@ -984,7 +984,8 @@ class OnnxPolicy:
                  joint_prior_weight=0.0, mega_mode="off",
                  mega_threshold=-2.0, mega_prob_threshold=0.5,
                  ally_damage_penalty=5.0, tactical_scoring=True,
-                 tactical_action_weight=3.0, tactical_weights=None):
+                 tactical_action_weight=3.0, tactical_weights=None,
+                 shallow_search=False, shallow_search_config=None):
         import onnxruntime as ort
         if isinstance(onnx_paths, str):
             onnx_paths = [onnx_paths]
@@ -1024,7 +1025,15 @@ class OnnxPolicy:
         }
         if tactical_weights:
             self.tactical_weights.update(tactical_weights)
+        self.shallow_search = bool(shallow_search)
+        self.shallow_search_config = dict(shallow_search_config or {})
+        self._shallow_searcher = None
         self.move_targets = load_move_targets()
+
+    def get_search_health(self):
+        if self._shallow_searcher is None:
+            return {}
+        return dict(self._shallow_searcher.health)
 
     def _pick_target(self, sim, st, side, slot, move_slot, move_id,
                      target_logits, rng, ids, floats):
@@ -1338,7 +1347,21 @@ class OnnxPolicy:
         except Exception:
             return 0.5
 
-    def choose_actions(self, sim, st, side, rng, allowed_team_indices=None):
+    def choose_actions(self, sim, st, side, rng, allowed_team_indices=None,
+                       _skip_search=False):
+        if (self.shallow_search and not _skip_search and self.is_ots
+                and self.greedy and allowed_team_indices is None):
+            if self._shallow_searcher is None:
+                import sys as _sys
+                _ex = os.path.join(REPO, "deploy", "expectimax")
+                if _ex not in _sys.path:
+                    _sys.path.insert(0, _ex)
+                from shallow_search import ShallowSearcher
+                self._shallow_searcher = ShallowSearcher(
+                    self, self.shallow_search_config)
+            acts = self._shallow_searcher.choose_actions(sim, st, side, rng)
+            if acts is not None:
+                return acts
         (act_logits, tgt_logits, _, ids, floats,
          mega_logits, _tera_logits, mega_action_logits) = self._forward(
             sim, st, side)

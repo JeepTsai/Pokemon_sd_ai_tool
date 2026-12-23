@@ -188,6 +188,10 @@ def main(argv=None):
                     help="JSON tactical weight overrides for candidate")
     ap.add_argument("--base-tactical-weights", default=None,
                     help="JSON tactical weight overrides for baseline")
+    ap.add_argument("--shallow-search", action="store_true",
+                    help="enable 1-ply shallow search for candidate (OTS)")
+    ap.add_argument("--search-config", default=None,
+                    help="JSON dict overriding shallow search config")
     ap.add_argument("--bring4", action="store_true",
                     help="VGC live-aligned 4-brought/2-leads preview mode "
                          "(default: legacy 6-mon all-usable mode)")
@@ -236,9 +240,18 @@ def main(argv=None):
             if args.cand_tactical_weights else None)
     tw_b = (json.loads(args.base_tactical_weights)
             if args.base_tactical_weights else None)
+    search_cfg = None
+    if args.search_config:
+        if os.path.isfile(args.search_config):
+            with open(args.search_config, encoding="utf-8") as _fp:
+                search_cfg = json.load(_fp)
+        else:
+            search_cfg = json.loads(args.search_config)
     pol_c = OnnxPolicy(args.onnx, is_ots=True,
                        tactical_scoring=not args.no_tactical,
-                       tactical_weights=tw_c)
+                       tactical_weights=tw_c,
+                       shallow_search=args.shallow_search,
+                       shallow_search_config=search_cfg)
     pol_b = OnnxPolicy(args.baseline, is_ots=True,
                        tactical_scoring=not args.no_tactical,
                        tactical_weights=tw_b)
@@ -377,6 +390,11 @@ def main(argv=None):
                 mode, (r[0] + 0.5 * r[1]) / max(1, r[2]), r[0], r[2]))
         print("  %-12s %s" % (a, " | ".join(parts)))
     print("[cross-team] audit:", json.dumps(audit, sort_keys=True))
+    search_health = (pol_c.get_search_health()
+                     if hasattr(pol_c, "get_search_health") else {})
+    if search_health:
+        print("[cross-team] search_health:", json.dumps(
+            search_health, sort_keys=True))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump({
@@ -392,6 +410,8 @@ def main(argv=None):
                     "bring4": bool(args.bring4),
                     "cand_preview": args.cand_preview,
                     "base_preview": args.base_preview,
+                    "cand_shallow_search": bool(args.shallow_search),
+                    "cand_search_config": search_cfg or {},
                 },
                 "manifest": [{
                     "i": i, "label": _team_label(picked[i]),
@@ -399,6 +419,7 @@ def main(argv=None):
                 } for i in range(n)],
                 "per_team": per_team, "per_archetype": per_arch,
                 "audit": audit,
+                "search_health": search_health,
                 "games": game_records,
             }, f, indent=2, ensure_ascii=False)
     sim.shutdown()

@@ -5,6 +5,25 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜淺層搜尋 Stage 0/1/2 實作（`deploy/expectimax/shallow_search.py`）＋pilot 評估：無顯著增益，維持 opt-in 預設關閉
+
+- **背景**：依 `.opencode/plans/008-shallow-search.md`（v70b reject 後轉向 inference-only 淺層搜尋）；不動 `sim/`、不訓練、official 維持 `v49a_e2`、live 凍結。
+- **新增／修改**：
+  - `deploy/expectimax/shallow_search.py`：`SearchConfig`、`generate_candidates`、`ShallowSearcher`、`solve_zero_sum_matrix`、`unsupported_reason`。候選以 deployed policy 分數（logits + heuristics + tactical/obs_blend 相同評分與 target picker）取 top-k class 與全部合法 target（含 ally-target，`max_targets_per_move` cap），joint 以 class_score 排序 cap；每 pair clone `BattleState` → `sim.step`（KO 補替換）→ value head sigmoid；`roll_branches` 為 deterministic Gen5-RNG 分支平均（預設 4）；`use_matrix_game` 用 regret matching 解 zero-sum 矩陣（`sample_mixed` 可抽樣，否則 row best response）；rerank 以 `prior_weight × action agreement(plain policy)` 正則化（預設 0.15，避免未校準 value 覆寫 tactic target）；unsupported（active Illusion/Neutralizing Gas/Steam Engine/Commander 或 Encore/Disable 招式）／CTS／逾時 fallback plain policy，health counters。
+  - `deploy/inference/policy.py`：`OnnxPolicy` 新增 `shallow_search=False`、`shallow_search_config=None`、`get_search_health()`、`choose_actions(..., _skip_search=False)`；預設 false 保持舊行為。
+  - `deploy/eval/eval_cross_team.py`、`data/scripts/tactic_matrix.py`：新增 `--shallow-search`、`--search-config`（JSON 字串或檔案路徑）；cross-team JSON 記 `params.cand_shallow_search`/`cand_search_config`/`search_health`。
+  - `deploy/expectimax/test_shallow_search.py`（6 tests）：zero-sum solver（RPS/dominated/1x1）、determinism + state immutability、unsupported ability/move fallback、候選空間保留全部合法 class 與 ally-target、matrix game deterministic、time limit fallback。
+  - 文件：`deploy/README.md`（淺層搜尋段）、`.okf/map-docs-authority.md` §5 deploy 狀態更新（原「僅 README 藍圖」過期）、`.opencode/plans/008-shallow-search.md` 狀態行。
+- **驗證（本機 CPU；v49a_e2 ONNX，candidate=search vs baseline=純 BC 同模型）**：
+  - `python -m py_compile ...` OK；`deploy/expectimax/test_shallow_search.py` **6 tests OK**；`deploy/eval/test_eval_cross_team.py` **7 OK**；`deploy/inference/test_mech.py` **8 OK**；`deploy/showdown/test_showdown_client.py` **28 OK**。
+  - Tactic matrix OTS（預設搜尋 config）：**20/27 = 74.1%**（=baseline 20/27；CTS fallback 16/27）；config A/B/C/D 皆 20/27；wp_aqua_jet prior_weight 0 → fail（Aqua Jet→foe0）、0.15/0.3 → pass（→ally0）。search fallback_unsupported 2/27（scenarios with Encore/Disable etc）。
+  - 4v4 bring4/heur preview OTS ablation（seed 4242，teams16×opp2×seeds4，n=256）：**125-131-0 = .488（CI .428-.549）**；search calls 1,836／searched 1,692／fallback_unsupported 144（7.8%）／fallback_error 0／timeout 0／total_steps 13,536／total_ms 38,546（avg ~21 ms/decision）。64 場 pilot：config A .516（33-31）、matrix B .500（32-32）、config D .531（34-30），皆在噪聲內。
+  - 結論：Stage 0/1/2 infra 完成，但 value head 未經搜尋分佈校準、payoff 對 tactic target 有偏誤；pilot 無顯著增益 → **不升為預設**（`shallow_search=False`）、official 維持 `v49a_e2`、不 live。
+- **待辦／風險**：Stage 3 CTS belief 未做（搜尋目前僅 OTS，CTS fallback）；C API 尚無單次 damage roll 強制接口，目前以 deterministic RNG 分支平均近似（非精確 16 roll 列舉）；下一步可先做 value head 校準/rank 診斷或 payoff 特徵（HP/KO/boost 直接特徵）再預註冊 ablation；不改 gate、不未登記調參。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜v70b 評估：合成權重 0.68（有效佔比 14.69%）→ tactic matrix OTS 16–18/27 全 epoch 未過、holdout_v2 switch precision 全 < .5375；reject（official 維持 v49a_e2；BC 資料/loss 軸結案，轉淺層搜尋）
 
 - **執行**：依 `.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md` 步驟 2–5。code-reviewer preflight **PASS**（無 B；N1 zip endpoint 404 但單檔 sha 正確，N2 hash 已回填、N3 權重估算註記、N4 先建 ready ckpts dataset 再推 export、N5 N1/N2 統計無法從 npz 重算）。

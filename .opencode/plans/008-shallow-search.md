@@ -1,7 +1,7 @@
 # 008 — 淺層精確搜尋（shallow search）設計文件
 
 > 日期：2026-12-23
-> 狀態：**設計文件（本計畫不實作）**；待 v70b 結果與後續使用者同意後另案實作。
+> 狀態：**設計文件＋Stage 0/1/2 infra 已實作（2026-12-23）**：`deploy/expectimax/shallow_search.py`（opt-in、預設關閉）＋6 tests；tactic matrix OTS 20/27（=baseline）／CTS fallback 16/27，4v4 OTS pilot n=256 為 125-131（.488，CI .428-.549，無顯著增益）、avg ~21 ms/decision、fallback_unsupported ~7.8%；Stage 3 CTS belief 與精確 per-roll C API 未做。結果見 `docs/WORKLOG.md` 2026-12-23 條目；official 維持 `v49a_e2`、live 凍結。
 > 依據：`.opencode/plans/003-post-bc-roadmap.md` 第 4 節（Phase 3）、`.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md` 第 5 節。
 > 權威：規則行為以 `sim/` + `.okf/oracle-notes.md` 為準；進度與結果記入 `docs/WORKLOG.md`、`docs/DIAGNOSTICS.md`。
 
