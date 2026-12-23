@@ -17,7 +17,7 @@
 - **驗證（c-sim-verifier）**：初輪 FAIL（B1–B6：Commander cancel、Trace raw、pending-faint onEnd、pending-faint NG、Trace onUpdate、speedSort 快取）→ 修正後 **PASS（B=0）**：`make -B test` 0 warning/err（staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 242、encode 63）；sanitize-trap PASS；test-bindings 28 PASS；bench 8T ~21.3k games/s、agg_fnv c192ac2；Showdown oracle G0–G5、B1–B6（含 B6 PRNG +25 抽）全 PASS。
 - **刻意未做（N/後續）**：Slow Start volatile/強天氣 onEnd、cantsuppress 硬列 ID/notransform 未全由 StaticDB flag 驅動、encode 未反映被抑制 ability、faintQueue FIFO 未精確。
 - **變更檔案**：`sim/include/turn.h`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/src/api.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`
-- **Commit**：待回填
+- **Commit**：`22a572c`
 
 ---
 
