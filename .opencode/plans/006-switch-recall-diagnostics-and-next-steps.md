@@ -2,6 +2,7 @@
 
 > 日期：2026-12-23　執行者：build agent（雲端前須 code-reviewer PASS；動 `sim/` 須 c-sim-verifier）
 > 狀態：official 維持 `v49a_e2`，live 凍結。v69（commit `e98e8f4`）已預註冊、scripts 已備、**尚未推送**。
+> **狀態更新（2026-12-23）**：Stage 1–3 已完成，結果見 `docs/DIAGNOSTICS.md` §7.50–§7.53。Stage 3-A 的 v69 已評估並 reject；Stage 3-B 的 v70（合成權重 0.35）沒有推送訓練，已由 `.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md` 的 v70b 取代。後續工作一律以 007 為準。
 
 ## 0. 背景（給執行者的最小上下文）
 

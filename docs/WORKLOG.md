@@ -5,6 +5,31 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜交接：protocol v3 採納與 v70b（合成權重 0.68）待執行；後續依計畫 007
+
+- **做到哪**：
+  - 診斷 D1–D3 完成（§7.50；commit `6f981e7`）：CTS 遮蔽不是 switch recall 的主因（v68 在 OTS 視角的 recall .1094／.1585 低於 CTS 視角的 .1698／.1849）；現任 `v49a_e2` 本身過不了 switch 門檻（clean CTS hi .1774／.3561，門檻 .21／.45）；`v68a_e2` 診斷性 4v4 為 1072-976（.5234，CI .5018–.5450），但 tactic matrix 只有 OTS 16/27、CTS 15/27。
+  - v69a 已評估並 reject（§7.52；commit `97d3739`）：clean CTS hi 沒有 epoch 全過（最佳 e6 recall .1849／precision .4623），loss 權重軸結案。
+  - v70（合成權重 0.35）資料已建（126,222 rows、sha `09064a3a…`）並上傳 Kaggle `jeeptsai/pokemon-sd-bc-v70-data`（ready），reviewer PASS，但**沒有推送訓練**。另已凍結診斷用 real-CTS holdout（`bc_v2_real_cts_holdout_v70_hi.npz`；manifest `docs/holdout_manifests/real_cts_hi_v70.json`）。
+  - 方向盤點：自 v49 以來，每次增加真實資料，tactic matrix 都掉到門檻以下（v55、v61、v68）；合成資料有效佔比由約 15.1% 降到 8.3%（v70）。`v68a_e2` 退步的項目是 ally-trigger、Follow Me、Helping Hand、Trick Room 節奏。「合成資料被稀釋」是推論，尚未單獨驗證。
+- **使用者決定**：
+  1. 採納 protocol v3：switch 專項改為相對現任 official 不退步，換人率上限為人類的 1.5 倍，clean CTS hi 與 holdout_v2 同步適用，只適用新候選。
+  2. v70 改為 v70b：使用同一份真實資料，合成權重改為 0.68（有效佔比約 15%）後再跑。
+  3. v70b 結束後，不論結果都轉向淺層搜尋（`.opencode/plans/003-post-bc-roadmap.md` 第 4 節）。
+- **下一步**：依 `.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md`（檔頭含交接狀態）依序執行：
+  1. 寫入 §7.54，正式採納 v3。
+  2. 重建 v70b 資料，預期權重總和約 117,728。
+  3. 補上 §7.53 的兩處更正（reviewer N1、N2）。N1：以相同定義計算，prior-fill 品質 v65 為 3.893／10.3%、v70 為 3.898／9.9%；先前「品質變差」的說法是分母不一致造成的。N2：補上 16 場 skip 的原因。
+  4. 寫 v70b 預註冊，並請 reviewer 複核。
+  5. 推送、匯出、評估：先看 tactic matrix（OTS≥20、CTS≥16），再依 v3 判定 switch 專項。
+  6. 在 OKF 新增「擴增真實資料時，須維持合成資料有效佔比」的通則，並撰寫淺層搜尋設計文件。
+- **未提交變更**：只有 `.opencode/opencode.json`（使用者的變更，不要加入 commit）。暫存資產在 `%LOCALAPPDATA%\Temp\opencode\`：`bc_v2_real_v70_priorcts.npz`、`synth_v47.npz`、`kaggle_v70\`、`kaggle_export_v70\`、`switch_diag\`。
+- **Kaggle 現況**：`pokemon-vgc-v69-bc` 與 `pokemon-vgc-v69-export` 已 COMPLETE，ONNX 已取回；`pokemon-sd-bc-v70-data` 為 ready，但未用於訓練；v70b 相關的 kernel 與 dataset 都尚未建立。
+- **注意**：Kaggle 腳本必須是純 ASCII；推送 kernel 前，先用 `kaggle datasets files` 確認檔案已列出；不得用 v3 追溯重判 v66–v69；official 維持 `v49a_e2`，live 凍結。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v70a 預註冊＋資料建置（Stage 3-B）：凍結 real-CTS 診斷 holdout、新增 prior-filled 資料 126,222 rows（待 reviewer PASS 與使用者同意後推訓練）
 
 - **依計畫**：`.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 3-B（D1 gap < 3pp → 訓練端下一軸 (c)）；base recipe 採 v69a（§7.52）；protocol v3 草案已寫入 §7.51（未實施）。
@@ -13,7 +38,7 @@
 - **唯一軸（相對 v69a）**：只改 `--data`；flags/recipe/init/ref/seed52 全同；Kaggle data dataset `jeeptsai/pokemon-sd-bc-v70-data` 已建立 ready；scripts 備於 `%TEMP%\opencode\kaggle_v70` 與 `kaggle_export_v70`；**尚未 push 訓練 kernel（待 reviewer PASS＋使用者同意）**。
 - **Gate（沿用 §7.47 不改）**：clean CTS hi 全指標（含 switch recall≥.21 & precision≥.45）＋既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit＋4v4 primary 2×1,024 vs v49a_e2；8 epoch 全跑 guardrails、全過才 primary；fail reject、不 live。另必報 `diag_switch_frontier.py` 與新 real-CTS holdout 診斷（不擋）。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.53）、`docs/holdout_manifests/real_cts_hi_v70.json`、`data/scripts/extract_replays_by_ids.py`、`data/scripts/test_extract_replays_by_ids.py`、`docs/WORKLOG.md`（npz 於 gitignored `data/datasets/`）。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`97d3739`
 
 ---
 
@@ -24,7 +49,7 @@
 - **frontier 診斷**（`diag_switch_frontier.py`，bootstrap 2000）：同 epoch v68→v69 recall e2 .1698→.1660、e6 .1811→.1849、e7 .1849→.1887；recall@P≥.45 e2 .1698→.1660、e6 .1698→.1849、e7 .1698→.1623；AUC e2 .749→.756、e6 .756→.765、e7 .756→.765。v69e6 掃描 b=−.1 .1623/.4778、b=0 .1849/.4623、b=+.1 .1925/.4215、b=+.2 .2189/.4056 → 無 recall≥.21 & precision≥.45 點。**loss 權重軸結案**。
 - **同批**：新增 `data/scripts/extract_replays_by_ids.py`＋測試（3 tests OK，給 v70 資料建置用）；Protocol v3 提案寫入 §7.51（僅草案，未實施）。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.51 草案、§7.52 v69 結果）、`.okf/map-data-pipeline.md`、`data/scripts/extract_replays_by_ids.py`、`data/scripts/test_extract_replays_by_ids.py`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`97d3739`
 
 ---
 
@@ -36,7 +61,7 @@
 - **D3（事前以 worklog_prepend 預告的診斷性 4v4，不具升版效力）**：v68a_e2 vs v49a_e2，protocol v2 固定 manifests（seeds 4242/9001，各 1,024 場，bring4/heur preview/tactical 兩側）：534-490（.5215，CI .4909–.5519）、538-486（.5254，CI .4948–.5558）→ 合併 **1072-976-0 = .5234，Wilson CI .5018–.5450（正面）**；OTS 525-499（.5127，CI .4821–.5431）、CTS 547-477（.5342，CI .5036–.5645）；per-archetype trick_room .433/.370、sun .313/.500 仍弱；audit step_fail 0／step_retry 0、friendly_fire_dmg 8、switch 決策 210。tactic matrix OTS 16/27、CTS 15/27（未過 ≥20/≥16）。
 - **判定／下一步（Stage 2 待使用者確認）**：D1 gap < 3pp → 訓練端建議 Stage 3-B (c) 擴增 prior-filled 真實 CTS 資料；D3 正面 → 優先做 Stage 3-D protocol v3 草案（switch 專項改非退步＋由 primary 裁決、往前適用、不追溯）；v69 維持待推。official 維持 v49a_e2、live 凍結。
 - **變更檔案**：`data/scripts/diag_switch_frontier.py`、`data/scripts/test_diag_switch_frontier.py`、`.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md`、`docs/DIAGNOSTICS.md`（§7.50）、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`6f981e7`
 
 ---
 
@@ -44,7 +69,7 @@
 
 - **目的**：依 `.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 1.5，量測 clean-CTS 路線候選（`v68a_e2`，clean CTS hi 上除 switch recall 外全過）是否真的比 official `v49a_e2` 更能贏，作為 D2/D3 gate 審計證據。
 - **事前聲明**：單一候選 `v68a_e2`；protocol v2 固定 manifests（seeds 4242/9001、每 seed 1,024 場、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`）對 official `v49a_e2`，附 tactic matrix OTS/CTS。**結果無論好壞均不升版、不 live、不改 gate、official 維持 v49a_e2**；純診斷紀錄。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`6f981e7`
 
 ---
 
@@ -52,7 +77,7 @@
 
 - **依據**：v68 margin loss 讓 top3 switch class .347→.430、recall .166→.1849，方向正向但不足以過 clean CTS gate；e2 其他全過、recall .1698。
 - **唯一軸**：同 v65 data sha `bffb0a8e…`、同 v66/v67/v68 所有 flags/recipe（protect 1.5/status 1.25/switch 1.2、gate-pos 2.0、margin-pos 1.5）、同 code sha `1cd5d8a9…`/test `79d6f7d0…`；只改 `--switch-margin-weight 1.5`（原 0.5）。Kaggle `pokemon-vgc-v69-bc`、export `v69a_e0..7.onnx` scripts 已備；gate 不變，待 reviewer PASS 後 push。official 維持 v49a_e2。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`e98e8f4`
 
 ---
 
@@ -61,7 +86,7 @@
 - **訓練/匯出**：首次 push 於 test 階段失敗（未訓練、未 checkpoint）：`test_switch_margin_loss` 分母少算每列 2 slot；修正 test（commit `1e4fb70`，更新 `EXPECTED_TEST_SHA=79d6f7d0…`、重傳 code dataset）reviewer 複核 PASS 後重推 v68 version2 COMPLETE（8 ep / 5,984 steps，`test_switch_margin_loss` pass，best_val 3.6658 含 margin loss 不可比）；8 ckpt→v68-ckpts ready→export COMPLETE，ONNX `v68a_e0..e7` sha e0 `0c0f75bc…`、e1 `9b534371…`、e2 `e705e509…`、e3 `70324a20…`、e4 `a828bcce…`、e5 `9f9648e5…`、e6 `fdc1de17…`、e7 `fe5ed79e…`。
 - **Clean CTS hi**：e0 .4147/.7114/.6759/.3702/.3744/swrec .1434/swpre .4318；e1 .4345/.7204/.6734/.2648/.3011/.1585/.5185；e2 .4353/.7249/.6683/.3008/.3214/.1698/.4737；e3 .4341/.7219/.6847/.3059/.3261/.1736/.4340；e4 .4317/.7256/.6727/.3368/.3573/.1774/.4196；e5 .4357/.7241/.6727/.3265/.3448/.1774/.4519；e6 .4317/.7264/.6765/.3445/.3604/.1811/.4364；e7 .4341/.7286/.6784/.3368/.3541/.1849/.4224。無 epoch 全過（switch recall 最高 e7 .1849 < .21；e2 僅 recall .1698 fail）→ reject，official 維持 v49a_e2。
 - **診斷（v68e7）**：TP49/FP67/FN216；turn1 act44/pred0/rec0；top3 switch class .430（v67 .347），ranking 有改善；threshold sweep 仍無同時 rec≥.21/prec≥.45。下一步 v69 同軸提高 `--switch-margin-weight 1.5`（pos 1.5；其他 flags/data/gate 不變，無 code 變更），需 prereg + reviewer PASS。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`60d7b1c`（前置測試修正 `1e4fb70`）
 
 ---
 
@@ -70,7 +95,7 @@
 - **依據**：v67 診斷顯示 switch 排序瓶頸（TP44/FP50/FN221、turn1 0 預測、margin threshold 無法同時達 recall≥.21/precision≥.45；v67 gate-pos-weight 幾乎無效）。
 - **程式**：`training/bc/train_bc.py` 新增 opt-in `switch_margin_weight`（default 0.0）與 `switch_margin_pos_weight`（default 1.0，>0）：對最終合法 action logits 計算 `gap = max legal switch − max legal move`，switch 列 `softplus(-gap)`、非 switch 列 `softplus(gap)`（正例乘 pos weight），只對 move/switch 兩族皆有合法選項的 slot_valid 槽加權平均；不改合法遮罩/輸出/其他 loss；meta 儲存。`test_train_bc_weighting.py` 新增 `test_switch_margin_loss`（手算 BCE、loss 差、其他項不變、無合法 switch 槽排除/無 NaN）。
 - **v68 唯一軸（相對 v67a）**：同 v65 資料 `bffb0a8e…`、v65/v66 recipe 與參數、v66 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`、v67 `--gate-pos-weight 2.0`；只新增 `--switch-margin-weight 0.5 --switch-margin-pos-weight 1.5`。Kaggle `pokemon-vgc-v68-bc`（data v65-data、code v60-code 新版）＋ export `v68a_e0..7.onnx` scripts 已備；gate 沿用 §7.36/§7.41 不改門檻。official 維持 v49a_e2；待 reviewer PASS 後 push。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`56cacf6`
 
 ---
 
@@ -80,7 +105,7 @@
 - **Clean CTS hi**：e0 .4179/.7121/.6759/.3625/.3697/swrec .1396/swpre .4405；e1 .4345/.7211/.6740/.2622/.2980/.1509/.4762；e2 .4337/.7271/.6677/.2982/.3245/.1660/.4681；e3 .4306/.7219/.6840/.2931/.3214/.1736/.4035；e4 .4298/.7256/.6721/.3239/.3495/.1774/.4017；e5 .4317/.7256/.6734/.3213/.3463/.1736/.4107；e6 .4306/.7241/.6778/.3419/.3588/.1774/.3983；e7 .4310/.7279/.6784/.3316/.3495/.1774/.3852。無 epoch 全過（switch recall 全 < .21；e2 其餘全過）→ reject，official 維持 v49a_e2。
 - **診斷（v67a_e2 clean CTS hi）**：TP44/FP50/FN221（pred94/actual265）；turn1 act44 pred0 recall0；turn2-3 rec .139、turn4-6 .238、turn7+ .346；swprob 校準系統性低估；實際 switch margin 中位數 -1.321 vs non-switch -2.138；class rank0 44/rank1 23/rank2 25/rank3 72/rank4 101；margin threshold 掃描無任何點可同時 recall≥.21 & precision≥.45（th0 .166/.468，th-0.5 .245/.301）。
 - **下一步（v68 待實作預註冊）**：在最終合法 10-way action logits 上加 opt-in switch-vs-move decision-margin auxiliary loss（max legal switch − max legal move 的 class-balanced softplus margin BCE，default off；不改合法遮罩/輸出/其他 loss），沿用 v65 資料＋v66 action class weights 同 gate。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ce71d68`
 
 ---
 
@@ -89,7 +114,7 @@
 - **依據**：v66a e1/e2 clean CTS 僅 switch recall 未過（e2 .1623<.21，value/target/action/protect/status/precision 全過）；根因 v66 switch_weight 只作用 10-way action CE，factorized gate BCE 仍 unweighted（正例 ~10%），模型低估 switch（e1 預測 82 vs actual 265）。
 - **程式**：`training/bc/train_bc.py` 新增 opt-in `gate_pos_weight`（default 1.0；CLI `--gate-pos-weight`，>0）；僅在 gate BCE 對 `is_switch` 正例乘權重，其他 loss/遮罩/輸出/aux 不變；meta 儲存。`test_train_bc_weighting.py` 新增 `test_action_class_weights`（ids ally 0..5 + Protect/Tailwind/Rock Slide/switch 手算加權 CE + 非 action 項不變）與 `test_gate_pos_weight`（手算 gate BCE 正例加權、loss 差 = gate_weight×Δ）。
 - **v67 唯一軸（相對 v66a）**：同 v65 資料 sha `bffb0a8e…`、8ep/lr4e-5/warmup150/KL.10/init v41/ref/seed52/架構、同 v66 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`；只加 `--gate-pos-weight 2.0`。Kaggle `pokemon-vgc-v67-bc`（data v65-data、code v60-code 新版）＋export `v67a_e0..7.onnx` scripts 已備；gate 不變（§7.36/§7.41，clean CTS hi＋既有 guardrails＋4v4 primary；fail reject、不 live）。official 維持 v49a_e2。待 reviewer PASS 後 push。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`c25bcff`
 
 ---
 
@@ -99,7 +124,7 @@
 - **Clean CTS hi（v49 .4115/.5555/.6665/.1774/.3561/.2571/.2699）**：e0 .4163/.7106/.6759/.3625/.3713/swrec .1472/.4756；e1 .4357/.7189/.6759/.2622/.2980/.1509/.4878；e2 .4341/.7271/.6696/.2931/.3214/.1623/.4674；e3 .4321/.7211/.6803/.2982/.3261/.1698/.4054；e4 .4310/.7249/.6740/.3239/.3510/.1774/.4087；e5 .4302/.7256/.6740/.3188/.3432/.1736/.4000；e6 .4306/.7241/.6765/.3445/.3588/.1774/.4052；e7 .4321/.7279/.6790/.3265/.3463/.1774/.3950。
 - **判定**：protect/status 監督成功（多數 epoch 過）、action/value 全 epoch 過、target e2-e7 過；但 **switch recall 全部 .1472-.1774 < .21**（precision 僅 e0-e2 過）→ 無 epoch 全過 clean CTS gate，依 §7.43 reject，未跑 primary，official 維持 v49a_e2、live 維持凍結。
 - **根因**：`--switch-weight 1.2` 只加權 10-way action CE；factorized head 的 switch gate BCE 仍 unweighted（gate_weight 0.5、正例僅 ~10%），模型仍低估 switch（e1 預測 82 vs actual 265）。下一軸 v67：對 gate BCE 加 opt-in `--gate-pos-weight`（class-balanced positive weighting），其餘沿用 v66。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`010278d`
 
 ---
 
@@ -108,7 +133,7 @@
 - **依據**：v65 prior-filled clean CTS（value 全過、target 6/8 pass、action 全 pass）仍有 switch recall .121-.170、protect .154-.247 不足；v64 Protect 預測 8.85% vs actual 14.15%。
 - **程式修改**：`training/bc/train_bc.py` 新增 `_action_class_kind_table`（moves.csv/ids move ID 動態判定 protect/status/switch）與 TrainConfig/CLI `--protect-weight`/`--status-weight`；action CE 對 protect/status/switch 標籤乘權重（opt-in，不改合法遮罩/模型輸出/target/aux/gate，default 1.0）。py_compile OK；待 code-reviewer PASS。
 - **實驗**：v66 唯一軸 = 同 v65 data/recipe/8ep/lr4e-5/warmup150/KL.10 + `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`；Kaggle `pokemon-vgc-v66-bc`（v65-data、v60-code）、export `v66a_e0..7.onnx` scripts 已備；gate 完全沿用 §7.36/§7.41（clean CTS hi + 既有 guardrails + 4v4 primary；fail reject、不 live）。official 維持 v49a_e2。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`93733af`（前置修正 `8d78d81`）
 
 ---
 
@@ -118,7 +143,7 @@
 - **Clean CTS hi（v49 baseline .4115/.5555/.6665/.1774/.3561/.2571/.2699）**：action .4286-.4357 全 pass；target e2/e3/e4/e5/e6/e7 .7211-.7279 pass（e0 .7144/e1 .7181 fail）；value .6740-.6796 **全 pass**；switch recall .1208-.1698 **全 < .21 fail**（precision e0 .457/e1 .500/e2 .458 pass、e3+ fail）；protect .1542-.2468 **全 < .2571 fail**（e0 最佳 .2468）；status e0 .2886/e6 .273 pass。無 epoch 全過 clean CTS gate → 依 §7.41 reject，未跑 primary，official 維持 v49a_e2。
 - **解讀**：prior-fill 修復有效（value 全過、target 6/8 pass、action 全 pass、protect/status 較 v64 回升），但 switch recall 與 protect recall 仍不足；下一步做 auxiliary/class-balanced protect/switch supervision（general、不改合法動作、不硬禁）作為新結構軸，再沿用同 gate；live 凍結。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.42`、`.okf/map-data-pipeline.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`ef1c782`
 
 ---
 
@@ -128,7 +153,7 @@
 - **資料**：3,619 real train replays union raw 全數找到；`--obs-mode both --cts-prior-fill --infer-stat-points --hp-tolerance 100` accepted 3,616 / skipped 3；real 64,754 rows（OTS 14,950 / clean CTS 49,804，CTS mean moves 3.893 /<4 10.3% vs leaky 2.53/75.4%）；merge synth_v47 0.35 → `bc_v2_synth_v65_priorcts.npz` **90,698 rows / 10,566 replays / weight 73,642.9 / mode ots27,922 cts62,776 / sha `bffb0a8e…`**；Kaggle `pokemon-sd-bc-v65-data` 已上傳。
 - **實驗**：v65 唯一改資料（同 v64a recipe/8ep/lr4e-5/warmup150/KL.10/v41 init/ref/seed52）；kernel `pokemon-vgc-v65-bc`、export `v65a_e0..7.onnx` scripts 已備；gate 沿用 §7.36/§7.38（primary 4v4 + clean CTS hi 全指標 + 既有 guardrails）。待 code-reviewer preflight PASS 後 push；成功前 official v49a_e2、live 凍結。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.41`、`.okf/map-data-pipeline.md`、與前版 §7.40。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`a47038b`
 
 ---
 
@@ -138,7 +163,7 @@
 - **結構修正方向**：(1) 對 3,126 個 no-showteam replays，用 meta team pool/cts_move_prior 依已揭露招式補全己方與對手未揭露 fully set，建立完整 team cfg 後用 RevealTracker 時序遮罩對手，保留真實 CTS 隱藏資訊下 human labels（新增 pipeline flag+測試；不再以 paired OTS relabel 當 CTS 主體，並平衡 mode 權重）；(2) 若仍低估 Protect/switch，再另軸加 auxiliary/class-balanced protect/status/switch supervision（不硬 ban、不改合法空間）；(3) 驗證 clean CTS holdout + holdout_v2/OTS/template/tactic/rare/audit + primary，要求 Protect 預測率回到人類 prior ~14%、switch recall≥.21/precision≥.45。
 - **狀態**：v63/v64 均 reject，official 維持 v49a_e2，live 凍結；等結構修改方案實作/預註冊/reviewer PASS 再上雲。
 - **紀錄**：`docs/DIAGNOSTICS.md §7.40`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
-- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+- **Commit**：`f4f9045`
 
 ---
 
