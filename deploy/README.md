@@ -235,6 +235,8 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     （3 次逾時 fallback）→ 預註冊主設定選 `payoff=rollout, rollout_count=8,
     opp_first_action=sampled`，消融 `top1`，4v4 同步驟 3 方案 A。
     `test_shallow_search.py` 11 tests OK。
+  - **Plan 010 步驟 4 正式評估（§7.60–§7.61，修訂 v2 `rollout_count=4`、`opp_first_action=sampled`）**：原 count=8 在 tactic matrix OTS 19/27、13/27 timeout fallback（>1.5s），依 §5.4 與使用者確認降為 count=4：tactic OTS **20/27**、`search_harm` 0、0 timeout、avg 832ms/call；200 個診斷狀態 mean 262.5ms/p50 256.8ms/p95 495.4ms/max 633.9ms。4v4 OTS seeds 4242/9001 各 2,048 場（`--teams 32 --opponents 2 --seeds 16 --modes ots`，v49a_e2 search vs 純 BC）：
+    - seed 4242 1,360-688（wr .6641 CI .6433–.6842）、seed 9001 1,256-792（wr .6133 CI .5920–.6341）；**合併 2,616-1,480-0，wr .6387，95% CI [.6238,.6532] → 主要指標與防護全過**；rollout_total 236,816/unfinished 11/timeouts 0、fallback 全 0、switch rate 0.542% ≤15.78%、step_fail/retry 0/0。**僅成為候選**：official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設，下一步 code-reviewer 審查→protocol 評估升版；`opp_first_action=top1` 消融尚未執行。
 - **C 端 deferred 機制（C0–C6）**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`；
   C0 精確 damage-roll API、C1a Steam Engine/Weather Ball/Terrain Pulse、
   C1b/C1c grounding/weather、C2 Encore/Disable/Taunt、C3 Illusion、

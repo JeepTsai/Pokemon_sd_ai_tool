@@ -5,6 +5,28 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜plan 010 步驟 4 正式評估（修訂 v2 `rollout_count=4`, `opp_first_action=sampled`）：合併 2,616-1,480-0、wr .6387 95% CI [.6238,.6532]，主要指標與防護全過 → 僅成為候選，維持 v49a_e2、live 凍結
+
+- **背景**：步驟 4 實作/11 tests/預註冊 v1（count=8）已提交 `c899fae`。v1 在 tactic matrix OTS 主設定得到 19/27（<20）、13/27 timeout fallback（avg 1,456ms/call），違反防護；依 plan §5.4 以固定 tactic 情境＋200 個 seed 31337 診斷狀態重測：count=4 時 tactic OTS 20/27、0 timeout、avg 832ms/call；診斷狀態 mean 262.51ms/p50 256.84ms/p95 495.38ms/max 633.93ms → 經使用者確認修訂預註冊 v2 為 `rollout_count=4`（其餘設定不變，原 v1 失敗紀錄保留於 §7.60）。
+- **執行設定**：`payoff=rollout, rollout_count=4, rollout_max_turns=30, opp_first_action=sampled, blend_weight=0.5, prior_weight=0.15, time_limit_ms=1500`＋SearchConfig 其餘預設；同一 `v49a_e2.onnx`（candidate=search vs baseline=純 BC）、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 16 --modes ots --shallow-search --search-config rollout4_sampled.json`；seeds 4242/9001 各 2,048 場、合計 4,096 場 OTS（方案 A）。
+- **主要結果**：
+  - seed 4242：**1,360-688-0**，wr **.6641**，Wilson 95% CI **[.6433, .6842]**；calls 16,082/searched 16,082、fallback_unsupported/error/timeout 0/0/0、rollout_total 128,656、rollout_unfinished 11、rollout_timeouts 0、avg 276.2ms/call。
+  - seed 9001：**1,256-792-0**，wr **.6133**，CI **[.5920, .6341]**；calls 13,520/searched 13,520、fallback 0/0/0、rollout_total 108,160、rollout_unfinished 0、rollout_timeouts 0、avg 249.5ms/call。
+  - **合併：2,616-1,480-0，wr .6387，95% CI [.6238, .6532]（n=4,096）→ 主要指標「wr >.50 且 Wilson CI 下界 >.50」通過**（較步驟 3 value-head 搜尋 .5037 提升 +13.5pp；兩 seed 各自 CI 下界亦 >.5）。
+- **防護（全過）**：
+  - tactic matrix OTS（主設定）：**20/27 = 74.1%**（≥20）；`diag_candidate_recall.py --search-config rollout4_sampled.json`：pure 20/27、any candidate 21/27、search chosen 20/27、**search_harm 0**；search_health calls 27/searched 27、fallback 0/0/0、rollout_total 216/unfinished 8/timeouts 0、total_ms 22,460.6（avg 832ms/call）。
+  - 延遲：200 診斷狀態（seed 31337，主設定）mean **262.51ms**、p50 **256.84ms**、p95 **495.38ms**、max **633.93ms**；正式評估 avg 276.2/249.5ms/call，遠低於 1–2 秒。
+  - 換人率：pooled move 53,347／switch 321／none 5,536（slot decisions 59,204）→ **0.542%**（seed A 0.696%、seed B 0.359%）≤ 上限 15.78%；step_fail/step_retry **0/0**；ally_target 1,984、friendly_fire_dmg 462。
+  - search health 總計：rollout_total **236,816**、rollout_unfinished **11（0.0046%）**、rollout_timeouts **0**、fallback_unsupported/error/timeout **0/0/0**。
+  - 分 archetype（pooled OTS）：balance 1,688-744（.6941，n=2,432）、snow 175-81（.6836，n=256）、sand 164-92（.6406，n=256）、rain 100-92（.5208，n=192）、trick_room 426-406（.5120，n=832）、sun 63-65（.4922，n=128）→ 多數 archetype >.5，sun 接近 .5、rain/trick_room 溫和正向；分隊明細在評估 JSON。
+- **判定與下一步**：主要指標與所有防護通過 → **僅成為候選**，不自動升版；official 維持 `v49a_e2`、live 維持凍結、`shallow_search` 預設維持關閉。依 plan 010 §5.6：先交 code-reviewer 審查 rollout payoff 實作與評估完整性，再依 protocol 評估是否升版；同份預註冊的 `opp_first_action=top1` 消融尚未執行（建議後續補做檢驗 H2），不影響主設定通過判定；§8 分歧點不觸發。
+- **驗證**：`eval_cross_team.py` 兩個 seed 皆 exit 0（A/B JSON）；`summarize_cross_team.py` exit 0；`diag_candidate_recall.py` exit 0（rollout4 config）；tactic_matrix rollout4 exit 0；先前 `test_shallow_search.py` 11 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK。本 commit 僅文件更新（程式碼在 `c899fae`）。
+- **待辦／風險**：code-reviewer 審查、protocol 評估與 `opp_first_action=top1` 消融尚未執行；在通過 protocol 前不得升版或解凍 live；`shallow_search` 預設仍 False、official `v49a_e2`；`.opencode/opencode.json` 為使用者變更不納入 commit。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.60 修訂 v2、§7.61 結果）、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`deploy/README.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜plan 010 步驟 4 實作：rollout payoff（payoff/count/opp_first/blend＋health）＋11 tests＋延遲診斷（count=8 mean 501ms、無逾時）＋預註冊 §7.60；正式評估待確認
 
 - **範圍**：依 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md` 步驟 4 實作與診斷；只改 `deploy/expectimax/shallow_search.py` 與其測試及文件，不動 `sim/`、未訓練、未改 gate/official `v49a_e2`/live 凍結。
