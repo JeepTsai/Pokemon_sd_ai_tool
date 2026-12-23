@@ -131,3 +131,15 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - C1a N1/N2 修正：`statcalc.c mon_is_grounded_ab` 加 `ABILITY_EELEVATE`；`turn.c mon_grounded` 對 Gastro Acid 抑制 Levitate/Eelevate 做 grounded consistent；Ground TryHit Levitate 免疫含 Eelevate。
 - 未建模（列 C1b）：`effectiveWeather` 天氣抑制（Cloud Nine/13、Mega Sol/314、Utility Umbrella/410）；Gravity/Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid 全量 grounding 缺口（`field.gravity_turns`/`VOL_SMACK_DOWN`/`VOL_ROOST` 已有欄位未消費）；onFoeTryMove target-all 例外。
 - 測試：`test_api` §7c 8 checks（Weather Ball 四天氣 type map + BP×2 + rain Weather Ball→Steam Engine、Ice Beam 不觸發、Terrain Pulse grounded/flying/none、Gastro Acid Levitate grounded、Eelevate not grounded）；total PASS=161；`test_bindings` 28 PASS、trap PASS、bench ~11.1k/34.2k/56.3k g/s（無顯著退化）、rollout 指紋不變。
+
+
+## §10 C1b grounding：Gravity / Smack Down / Ingrain / Roost / Iron Ball / Gastro Acid（2026-12-23，c-sim-verifier 複驗）
+
+- `sim/include/ids.h`：bit55 原未使用 `VOL_TYPELESS_LOST` 改為 `VOL_INGRAIN`（section B 換場清除，無其他引用）。
+- `sim/src/statcalc.c mon_is_grounded_ctx(s, mon, ab_id)`（原型在 `turn.h`）：`s->field.gravity_turns>0`、`VOL_INGRAIN`、`VOL_SMACK_DOWN`、`ITEM_IRONBALL` 強制接地；Flying type（無 `VOL_ROOST`）、有效 `ABILITY_LEVITATE/EELEVATE`、`ITEM_AIRBALLOON` 不接地；`s` 可 NULL（wrapper 仍判非 field 條件）。`build_damage_input` Terrain Pulse/grounded 欄位使用 ctx。
+- `mon_build_damage_input` Roost：移除 Flying 型別（types/base_types compact filter；純 Flying→Normal）；覆蓋一般/STAB/Weakness Policy（turn.c `move_type_mod_vs` 同步跳 Roost Flying）；Smack Down `flying_like` 排除 `VOL_ROOST`（B1）。
+- `turn.c` 移動效果（specials in phase C）：`MOVE_GRAVITY`（gravity_turns=5，Persistent=7，重施 fail；residual field kind5 scond3 order27/sub2 倒數）、`MOVE_GASTROACID`（cantsuppress/Ability Shield/已存在 fail，否則 VOL_GASTRO_ACID）、`MOVE_INGRAIN`（已存在 fail，否則 VOL_INGRAIN；residual kind6 heal order7/sub2）、`MOVE_SMACKDOWN`（命中 Flying/active Levitate/Eelevate 且非 Iron Ball/Ingrain/Gravity → VOL_SMACK_DOWN）、`MOVE_ROOST`（heal 成功且非 MON_PERM_TERA → VOL_ROOST）。
+- Residual：Roost 專屬 kind3 handler `order=25/sub_order=2`（不可與 order0 volatile 併組——verifier B1 PRNG 多 1 draw）；Ingrain `order7/sub2`。
+- Gravity accuracy：`turn.c hitStepAccuracy` 與 `api.c preview_hit_pct(s,...)` 在 ability modifier 前加 `6840/4096` chain。
+- 測試：test_api §7d 13 checks（grounding previews Gravity/Smack/Roost/Iron Ball/Ingrain 0→26；Gravity move turns=4；Smack/Gastro/Ingrain volatile；Roost heal 45→136/182；Roost Ice weakness 135→68；Gravity Zap Cannon acc50→83；Smack Down skips Roost target）；total PASS=174 FAIL=0；test_bindings 28 PASS、trap PASS、rollout 指紋不變。
+- 已知殘留（N/後續）：Gravity-flag 招式禁用/onBeforeMove/onFieldStart 取消 volatiles/onFieldEnd；Ingrain trapped/onDragOut/onCopy；Smack Down fly/bounce/magnetrise 取消/onRestart；Roost/Wonder Guard raw `current_types` 少數消費端（N2，Shedinja 等非 M-D legal）；Weather suppression（Cloud Nine/Mega Sol/Utility Umbrella）另案。

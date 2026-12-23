@@ -256,3 +256,12 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **同一 grounded 判定要只有一個有效特性來源**：`statcalc` 用 `out->attacker.ability_id`（已 Gastro Acid/Mold），`turn.c` 曾用 raw `current_ability_id`；Turn Pulse/Absorb 兩端分歧。修正以 `mon_ability_ignored(mon)` 對 Levitate/Eelevate 委派，並在 `statcalc.c mon_is_grounded_ab` 加 `ABILITY_EELEVATE`（vendor pokemon.ts:2179 `['levitate','eelevate']`）。
 - **Weather Ball/Terrain Pulse 繼承全域 weather 抑制缺口**：Cloud Nine/Mega Sol/Utility Umbrella 未建模（N3）與 Gravity/Smack/Roost/Ingrain/Iron Ball（N4）列 C1b；未修前不要在文件宣稱完整 Weather Ball 天氣語意。
 - **N5 覆蓋**：新增 type map/BP/Steam Engine/terrain/preview 測試後，同步 `test_api.c` 檔頭、`docs/WORKLOG.md`（worklog_prepend）、OKF 與 plan 009 狀態；commit 前跑 c-sim-verifier + trap + bench。
+
+
+## §15 C1b grounding 實作教訓（2026-12-23，c-sim-verifier FAIL B1–B3 → 修正 PASS）
+
+- **殘留 handler 的 order/subOrder 不是裝飾**：Roost 是 `onResidualOrder:25/SubOrder:2`，不能塞進 order0 通用 volatile 組；同速 Roost+Protect 會多 1 次 tie-shuffle PRNG（B1）。新增狀態 volatile 必須查 vendor `onResidualOrder`/SubOrder 並加入正確組。
+- **改 type 的招式要掃全部 damage/type 消費者**：Roost 只改 `isGrounded` 不夠，必須同時更新 `DamageInput.types/base_types`（type chart/STAB）、Weakness Policy `move_type_mod_vs`、Smack Down `flying_like` 判定；純 Flying 移除後是 Normal（vendor `getTypes` 空→Normal）。raw `current_types` 消費者（Wonder Guard 等）仍為邊界，需逐一清點。
+- **Gravity accuracy 要同步 preview 與實戰**：`turn.c hitStepAccuracy` 與 `api.c preview_hit_pct` 都要在 ability modifier 前套 `6840/4096`；只改實戰會讓 model feature 與 rollout 分歧。OHKO 分支依 vendor 繞過 ModifyAccuracy。
+- **wrapper/公開宣告**：`mon_is_grounded_ctx` 需在 `turn.h` 宣告；`s` 可 NULL 時非 field 條件（Ingrain/Smack/Iron Ball）仍須生效（N2）；reserved bit 重用前 grep 全 repo（bit55 TYPELESS_LOST 未使用→VOL_INGRAIN）。
+- **Verifier oracle probe**：B1/B2/B3 全部由獨立 probe（PRNG draws、Ice/STAB/Weakness Policy、accuracy 實際命中率）抓到；修改後補 §7d regression（Roost Ice 135→68、Gravity acc 50→83、Smack Down skips Roost）。

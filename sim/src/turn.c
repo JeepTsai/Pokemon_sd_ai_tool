@@ -165,7 +165,7 @@ static void queue_insert_window(BattleState* s, TurnQueue* q, const TurnAction* 
 /* priority / fractional 事件（M3a 子集）                                      */
 /* ------------------------------------------------------------------------- */
 
-static int mon_grounded(const MonState* mon);
+static int mon_grounded(const BattleState* s, const MonState* mon);
 
 /* ModifyPriority（runEvent 層）：回傳 x10 整數。 */
 static int32_t resolve_priority_x10(const BattleState* s, const MonState* mon,
@@ -189,7 +189,7 @@ static int32_t resolve_priority_x10(const BattleState* s, const MonState* mon,
      * vendored dist/data/moves.js onModifyPriority）。Quick Guard 以
      * effective priority 判定，故需與排序值一致（複驗 N1）。 */
     if (mv->move_id == MOVE_GRASSYGLIDE &&
-        s->field.terrain == TERRAIN_GRASSY && mon_grounded(mon)) {
+        s->field.terrain == TERRAIN_GRASSY && mon_grounded(s, mon)) {
         prio += 10;
     }
     return prio;
@@ -262,18 +262,12 @@ static int set_terrain_ability(BattleState* s, uint8_t t, MonState* source,
     }
 }
 
-/* isGrounded()（turn 層；C1a 補 Eelevate/Gastro Acid）：委派 statcalc
- * mon_is_grounded_ab；Gastro Acid 抑制可抑制特性（Levitate/Eelevate）。 */
-static int mon_grounded(const MonState* mon) {
-    if (mon_ability_ignored(mon) &&
-        (mon->current_ability_id == ABILITY_LEVITATE ||
-         mon->current_ability_id == ABILITY_EELEVATE)) {
-        if (mon->current_types[0] == TYPE_FLYING ||
-            mon->current_types[1] == TYPE_FLYING) return 0;
-        if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
-        return 1;
-    }
-    return mon_is_grounded(mon);
+/* isGrounded()（turn.c 層）：C1b 全量判定（Gravity/Smack Down/Ingrain/
+ * Roost/Iron Ball/Gastro Acid）；ab_id 已考慮 Gastro Acid 抑制。 */
+static int mon_grounded(const BattleState* s, const MonState* mon) {
+    uint16_t ab = mon_ability_ignored(mon)
+                      ? (uint16_t)0u : mon->current_ability_id;
+    return mon_is_grounded_ctx(s, mon, ab);
 }
 
 /* pokemon.trySetStatus（champions 語意）：回傳 1=施加成功、0=失敗（無 PRNG 消耗，
@@ -311,7 +305,7 @@ static int try_set_status(BattleState* s, int t_side, MonState* target,
     }
     /* 場地守護（terrain condition 之 onSetStatus；受方 grounded）：
      * misty terrain → 一律阻斷；electric terrain → slp 阻斷。無骰。 */
-    if (mon_grounded(target)) {
+    if (mon_grounded(s, target)) {
         if (s->field.terrain == TERRAIN_MISTY) return 0;
         if (s->field.terrain == TERRAIN_ELECTRIC && code == 5u) return 0;
     }
@@ -413,7 +407,7 @@ static uint8_t effective_move_type(const BattleState* s,
     }
     if (mv->move_id == MOVE_TERRAINPULSE) {
         if (s != NULL && attacker != NULL &&
-            s->field.terrain != TERRAIN_NONE && mon_grounded(attacker)) {
+            s->field.terrain != TERRAIN_NONE && mon_grounded(s, attacker)) {
             switch (s->field.terrain) {
             case TERRAIN_ELECTRIC: return TYPE_ELECTRIC;
             case TERRAIN_GRASSY: return TYPE_GRASS;
@@ -2142,12 +2136,13 @@ static void mon_try_add_flinch(const StaticDB* db, const MonState* attacker,
 }
 
 /* 招式屬性相剋位移（damage.c calc_type_mod 之輕量複本；Weakness Policy 條件用） */
-static int move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonState* def) {
+static int32_t move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonState* def) {
     int mod = 0;
     if ((def->volatile_flags & MON_PERM_TERA) && mtype == TYPE_STELLAR) return 1;
     for (int i = 0; i < 2; i++) {
         uint8_t dt = def->current_types[i];
         if (dt == TYPE_NONE || dt >= 18u) continue;
+        if (dt == TYPE_FLYING && (def->volatile_flags & VOL_ROOST) != 0u) continue;
         uint8_t q2 = staticdb_type_multiplier_q2(db, dt, mtype);
         if (q2 == TYPE_CHART_RESIST) mod -= 1;
         else if (q2 == TYPE_CHART_WEAK) mod += 1;
@@ -2908,7 +2903,7 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
             mv->target != TARGET_SELF &&
             tgts[i].side != (int8_t)act->side &&
             (target->volatile_flags & VOL_SEMI_INVULNERABLE) == 0u &&
-            mon_grounded(target)) {
+            mon_grounded(s, target)) {
             alive[i] = 0;
             continue;
         }
@@ -3107,6 +3102,11 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                  * effect_final 一次套用）：Compound Eyes(-1) → Wide Lens /
                  * Bright Powder / Zoom Lens(-2)。 */
                 int32_t accmod = 4096;
+                /* Gravity 場地（moves.ts:7813）：onModifyAccuracy chain
+                 * 6840/4096（priority 高於 ability/item modifier）。 */
+                if (s->field.gravity_turns > 0u) {
+                    accmod = effect_chain(accmod, 6840, 4096);
+                }
                 /* priority -1：source ability（Compound Eyes / Hustle 物理招） */
                 if (mon_ability_active(attacker, ABILITY_COMPOUNDEYES)) {
                     accmod = effect_chain(accmod, 5325, 4096);
@@ -3398,7 +3398,29 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
         for (int i = 0; i < n_tgts; i++) {
             if (!alive[i]) continue;
             eff_alive++;
-            if (damaging) continue;
+            if (damaging) {
+                /* Smack Down (moves.ts:16958): on hit, if target is Flying or
+                 * has active Levitate/Eelevate and not already Iron Ball/
+                 * Ingrain/Gravity, add VOL_SMACK_DOWN (grounded until switch). */
+                if (mv->move_id == MOVE_SMACKDOWN && tgts[i].mon->hp != 0u) {
+                    MonState* sm = tgts[i].mon;
+                    const int flying_like =
+                        mon_has_type(sm, TYPE_FLYING) &&
+                        (sm->volatile_flags & VOL_ROOST) == 0u;
+                    const int lev_like =
+                        !mon_ability_ignored(sm) &&
+                        (sm->current_ability_id == ABILITY_LEVITATE ||
+                         sm->current_ability_id == ABILITY_EELEVATE);
+                    const int already_ground =
+                        sm->current_item_id == ITEM_IRONBALL ||
+                        (sm->volatile_flags & VOL_INGRAIN) != 0u ||
+                        s->field.gravity_turns > 0u;
+                    if ((flying_like || lev_like) && !already_ground) {
+                        sm->volatile_flags |= VOL_SMACK_DOWN;
+                    }
+                }
+                continue;
+            }
             MonState* target = tgts[i].mon;
             const int t_side = tgts[i].side;
             const uint8_t eid = mv->effect_id;
@@ -3454,6 +3476,42 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                             else if (qa->team_idx == t1) qa->slot = 0;
                         }
                     }
+                }
+            } else if (mv->move_id == MOVE_GRAVITY) {
+                /* Gravity (moves.ts:7760; pseudoWeather duration 5, Persistent
+                 * ability -> 7). Field handler order 27/sub 2 in residual. */
+                if (s->field.gravity_turns > 0u) {
+                    eff_ok = 0;
+                } else {
+                    uint8_t dur = 5u;
+                    if (attacker != NULL && !mon_ability_ignored(attacker) &&
+                        attacker->current_ability_id == ABILITY_PERSISTENT) {
+                        dur = 7u;
+                    }
+                    s->field.gravity_turns = dur;
+                }
+            } else if (mv->move_id == MOVE_GASTROACID) {
+                /* Gastro Acid (moves.ts:6432): volatileStatus gastroacid;
+                 * fails on cantsuppress abilities / Ability Shield / already
+                 * active. Suppression is consumed by mon_ability_ignored and
+                 * statcalc mon_build_damage_input. */
+                const AbilityEntry* tab =
+                    staticdb_get_ability(db, target->current_ability_id);
+                if (target->current_item_id == ITEM_ABILITYSHIELD ||
+                    (tab != NULL &&
+                     (tab->effect_flags & ABILITY_FLAG_CANTSUPPRESS)) ||
+                    (target->volatile_flags & VOL_GASTRO_ACID) != 0u) {
+                    eff_ok = 0;
+                } else {
+                    target->volatile_flags |= VOL_GASTRO_ACID;
+                }
+            } else if (mv->move_id == MOVE_INGRAIN) {
+                /* Ingrain (moves.ts:9614): self volatile; blocks switch-out
+                 * (not wired yet), grounded, residual heal 1/16. */
+                if ((target->volatile_flags & VOL_INGRAIN) != 0u) {
+                    eff_ok = 0;
+                } else {
+                    target->volatile_flags |= VOL_INGRAIN;
                 }
             } else if (eid == MOVE_EFFECT_STATUS) {
                 eff_ok = try_set_status(s, t_side, target, mv->secondary_arg & 0x07u, act->side);
@@ -3622,6 +3680,13 @@ static void exec_move_damage(BattleState* s, const TurnAction* act, const Static
                     int healed = (int)target->max_hp - (int)target->hp;
                     if (healed > amount) healed = amount;
                     target->hp = (uint16_t)(target->hp + (uint16_t)healed);
+                    if (mv->move_id == MOVE_ROOST &&
+                        (target->volatile_flags & MON_PERM_TERA) == 0u) {
+                        /* Roost (moves.ts:15432): self volatile duration 1;
+                         * terastallized targets do not get the roost volatile
+                         * (heal itself still succeeds). */
+                        target->volatile_flags |= VOL_ROOST;
+                    }
                 }
             } else if (eid == MOVE_EFFECT_INSTRUCT) {
                 /* instruct.onHit（dist data/moves.js instruct；M3d-2 批六二）：
@@ -4121,6 +4186,10 @@ static void residual_step(BattleState* s, const StaticDB* db,
         memset(&h[n], 0, sizeof(h[n]));
         h[n].order = 27u; h[n].sub_order = 7u; h[n].kind = 5u; h[n].scond = 2u; n++;
     }
+    if (s->field.gravity_turns > 0u) {
+        memset(&h[n], 0, sizeof(h[n]));
+        h[n].order = 27u; h[n].sub_order = 2u; h[n].kind = 5u; h[n].scond = 3u; n++;
+    }
     for (int side = 0; side < SIDE_COUNT; side++) {
         /* side conditions（onSideResidualOrder 26 / subOrder per condition） */
         static const uint8_t SIDE_SUB[6] = {5u, 1u, 2u, 10u, 3u, 4u};
@@ -4212,6 +4281,16 @@ static void residual_step(BattleState* s, const StaticDB* db,
                     h[n].vbit = VD_BITS[vb]; n++;
                 }
             }
+            /* Roost volatile duration 1（vendor Roost onResidualOrder 25 /
+             * Condition subOrder 2；不得與 order0 volatile 併組，否則同速
+             * PRNG tie-shuffle 串流與 Showdown 分叉——C1b verifier B1）。 */
+            if ((mon->volatile_flags & VOL_ROOST) != 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 25u; h[n].sub_order = 2u; h[n].kind = 3u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti;
+                h[n].vbit = VOL_ROOST; n++;
+            }
             /* Helping Hand volatile（duration 1；無 onResidualOrder → 排序最後
              * order 0xFFFFFFFF；Condition subOrder 2；同保護家族槽位） */
             if ((mon->volatile_flags & (VOL_HELPING_HAND | VOL_HELPING_HAND_2)) != 0u) {
@@ -4257,9 +4336,16 @@ static void residual_step(BattleState* s, const StaticDB* db,
                 h[n].speed = speed_cache[side][slot];
                 h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
             }
+            if ((mon->volatile_flags & VOL_INGRAIN) != 0u &&
+                (mon->volatile_flags & MON_PERM_FAINTED) == 0u) {
+                memset(&h[n], 0, sizeof(h[n]));
+                h[n].order = 7u; h[n].sub_order = 2u; h[n].kind = 6u;
+                h[n].speed = speed_cache[side][slot];
+                h[n].side = (int8_t)side; h[n].slot = (int8_t)ti; n++;
+            }
             /* terrain 之 per-mon onResidual（bubble handler，end=null → 不倒數）：
              * grassy terrain → grounded 受方 heal(baseMaxhp/16)（order 5 / sub 2） */
-            if (s->field.terrain == TERRAIN_GRASSY && mon_grounded(&s->mons[side][ti])) {
+            if (s->field.terrain == TERRAIN_GRASSY && mon_grounded(s, &s->mons[side][ti])) {
                 memset(&h[n], 0, sizeof(h[n]));
                 h[n].order = 5u; h[n].sub_order = 2u; h[n].kind = 6u;
                 h[n].speed = speed_cache[side][slot];
@@ -4495,6 +4581,8 @@ static void residual_step(BattleState* s, const StaticDB* db,
                     s->field.terrain = TERRAIN_NONE;
                     run_terrain_change_event(s, (const int32_t (*)[2])speed_cache);
                 }
+            } else if (rh->scond == 3u) {
+                if (s->field.gravity_turns > 0u) s->field.gravity_turns--;
             }
             continue;
         }

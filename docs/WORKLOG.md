@@ -5,6 +5,29 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C1b grounding：Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid＋c-sim-verifier 複驗 PASS
+
+- **範圍**：plan 009 Tier C1b（未改 encode/bindings API、BattleState layout 不變、不改 gate；official `v49a_e2`、live 凍結）。
+- **C 變更**：
+  - `sim/include/ids.h`：bit55 原未使用 `VOL_TYPELESS_LOST` 改為 `VOL_INGRAIN`（section B 換場清除；全 repo 無其他引用）。
+  - `sim/src/statcalc.c`：新增 `mon_is_grounded_ctx(const BattleState*, const MonState*, uint16_t ab_id)`；條件：gravity_turns>0、VOL_INGRAIN、VOL_SMACK_DOWN、ITEM_IRONBALL 強制接地；Flying（非 VOL_ROOST）／Levitate・Eelevate（有效 ab_id）／Air Balloon 不接地；`build_damage_input` Terrain Pulse 與 `field.attacker_grounded/defender_grounded` 改用 ctx（含 s）；`mon_is_grounded` wrapper 保留。
+  - `sim/src/turn.c`：`mon_grounded(s, mon)` 統一用有效特性(ctx)；5 呼叫點傳 s。階段 C 新增：
+    - `MOVE_GRAVITY`：field.gravity_turns=5（Persistent ability=7；已存在 fail），存入 residual kind5 scond3 order27/sub2（回合末倒數，同回合 5→4）。
+    - `MOVE_GASTROACID`：cantsuppress（如 Good as Gold）／Ability Shield／已存在 fail，否則加 `VOL_GASTRO_ACID`。
+    - `MOVE_INGRAIN`：已存在 fail，否則加 `VOL_INGRAIN`；residual kind6 heal 1/16（order7/sub3）。
+    - `MOVE_SMACKDOWN`：命中且 target 為 Flying 或 active Levitate/Eelevate，且非 Iron Ball/Ingrain/Gravity → 加 `VOL_SMACK_DOWN`（換場清）。
+    - `MOVE_ROOST`：heal 成功加 `VOL_ROOST`；VOL_ROOST 加入回合末清除（VD_BITS 5）。
+  - `sim/tests/test_api.c`：新增 §7d 13 checks（Terrain Pulse preview 對 Flying：base 0；Gravity/Smack Down/Roost/Iron Ball/Ingrain 皆 26；Gravity move field turns=4；Smack Down/Gastro Acid/Ingrain volatile；Roost heal hp45→136/max182；Roost Ice weakness 135→68；Gravity Zap Cannon acc 50→83；Smack Down skips Roost'ed Flying target）；test_api 總計 **PASS=174 FAIL=0**。
+- **驗證（c-sim-verifier）**：
+  - 初輪 FAIL（B1 Roost residual order0 與 Protect 同組多 1 PRNG draw；B2 Roost 未移除 Flying type/STAB/WP/SmackDown 判斷；B3 Gravity accuracy 6840/4096 未套 preview/turn）。修正：Roost 專屬 kind3 handler `order=25/sub_order=2`；`mon_build_damage_input` compact 濾除 Flying（純 Flying→Normal，types/base_types），`move_type_mod_vs` 跳 Roost Flying，Smack Down `flying_like` 排除 VOL_ROOST；`hitStepAccuracy`/`preview_hit_pct(s,...)` 加 Gravity accuracy chain；Tera Roost 不加 volatile；Ingrain sub_order=2；ctx 宣告入 turn.h 且 wrapper 仍判非 field 條件。
+  - delta 複驗兩次後 **PASS（B=0）**：`mingw32-make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **174**、encode 63；`sanitize-trap` 全 PASS；`test-bindings` 28 PASS、rollout 指紋 `0x6A1B5E42`、BattleState 1632B 不變；bench 11,364/32,520/55,556 games/s（agg_fnv c192ac2）。
+  - 獨立 probes：Roost+Protect 等速 10 draws（=對照）無多餘 shuffle；Ice 169→84、Aerial Ace STAB 28→19、Weakness Policy with/without Roost、純 Flying Roost→Normal（Ice 52→0、Close Combat 47→189、Body Slam 69→103）、Smack Down+Roost 不加 volatile、Roost+Grassy heal 112、Gravity accuracy 實際命中率 141/300→256/300、Flying+Roost+Levitate 可被 Smack Down、Gravity/Persistent/重施、Gastro cantsuppress/Ability Shield、Ingrain residual 100→112→124 全 PASS。
+- **刻意未做（N/後續，已收斂於 plan/OKF）**：Gravity-flag 招式禁用/onBeforeMove/onFieldStart 取消 semi-invulnerable/magnetrise/telekinesis/onFieldEnd；Ingrain trapped/drag out/onCopy；Smack Down fly/bounce/magnetrise 取消/onRestart；Wonder Guard/`move_type_mod_vs` 純 Flying Roost 邊界（非 M-D legal）；Weather suppression Cloud Nine/Mega Sol/Utility Umbrella（N3）另列後續 batch；`shallow_search` unsupported_reason 目前還有 Commander/Illusion/Neutralizing Gas/Encore/Disable（未動）。
+- **變更檔案**：`sim/include/ids.h`、`sim/include/turn.h`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/src/api.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`data/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C1a：Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP 實作＋c-sim-verifier PASS
 
 - **範圍**：plan 009 Tier C1a；不動 encode/bindings ABI layout、不改 gate/live；official `v49a_e2`、live 凍結。

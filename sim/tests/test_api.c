@@ -20,6 +20,9 @@
  *   7c. C1a Steam Engine（Water/Fire +6 Spe）、Weather Ball（四天氣動態
  *       type/BP×2）、Terrain Pulse（接地者地形 type/BP×2、飛行者不變）、
  *       Gastro Acid 抑制 Levitate 接地、Eelevate 不接地（共 8 checks）。
+ *   7d. C1b grounding：Gravity/Smack Down/Roost/Iron Ball/Ingrain 接地預覽、
+ *       Gravity move field、Smack Down/Gastro Acid/Ingrain volatile、Roost heal、
+ *       Roost Ice weakness、Gravity accuracy、Smack Down skips Roost target（13 checks）。
  *
  * 用法：test_api [static_dir]（預設 ../data/static——載入 staticdb.bin 與
  * ruleset_reg_md.bin）。
@@ -1984,6 +1987,206 @@ int main(int argc, char** argv) {
         rc = sim_damage_preview(&tpg, 0, 0, 0, 1, 0, &tp_gastro);
         check(rc == SIM_OK && tp_gastro.dmg_mean == 0u,
               "Eelevate not grounded (mean=%u)", (unsigned)tp_gastro.dmg_mean);
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("7d. C1b grounding: Gravity/Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_g[TEAM_SIZE], tb_g[TEAM_SIZE];
+        memcpy(ta_g, API_TEAM_A, sizeof(ta_g));
+        memcpy(tb_g, API_TEAM_B, sizeof(tb_g));
+        ta_g[1] = (MonConfig)API_MON(149u, 39u, MOVE_TERRAINPULSE, 0u, 0u, 0u);
+        BattleState gp;
+        rc = sim_reset(ta_g, tb_g, API_LEADS, 0x6A710u, &gp);
+        gp.field.terrain = TERRAIN_PSYCHIC;
+        gp.field.terrain_turns = 5u;
+        DamagePreview gbase, ggrav, gother;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &gbase);
+        gp.field.gravity_turns = 5u;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &ggrav);
+        check(rc == SIM_OK && gbase.dmg_mean == 0u && ggrav.dmg_mean > 0u,
+              "Gravity grounds Flying (base %u -> gravity %u)",
+              (unsigned)gbase.dmg_mean, (unsigned)ggrav.dmg_mean);
+        gp.field.gravity_turns = 0u;
+        gp.mons[0][1].volatile_flags |= VOL_SMACK_DOWN;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &gother);
+        check(rc == SIM_OK && gother.dmg_mean > 0u,
+              "Smack Down grounds Flying (mean=%u)", (unsigned)gother.dmg_mean);
+        gp.mons[0][1].volatile_flags &= ~VOL_SMACK_DOWN;
+        gp.mons[0][1].volatile_flags |= VOL_ROOST;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &gother);
+        check(rc == SIM_OK && gother.dmg_mean > 0u,
+              "Roost grounds Flying this turn (mean=%u)", (unsigned)gother.dmg_mean);
+        gp.mons[0][1].volatile_flags &= ~VOL_ROOST;
+        gp.mons[0][1].current_item_id = ITEM_IRONBALL;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &gother);
+        check(rc == SIM_OK && gother.dmg_mean > 0u,
+              "Iron Ball grounds Flying (mean=%u)", (unsigned)gother.dmg_mean);
+        gp.mons[0][1].current_item_id = ITEM_AIRBALLOON;
+        gp.mons[0][1].volatile_flags |= VOL_INGRAIN;
+        rc = sim_damage_preview(&gp, 0, 1, 0, 1, 0, &gother);
+        check(rc == SIM_OK && gother.dmg_mean > 0u,
+              "Ingrain grounds Flying (mean=%u)", (unsigned)gother.dmg_mean);
+
+        /* Gravity move sets field pseudo-weather (duration 5, residual->4). */
+        MonConfig ta_gm[TEAM_SIZE], tb_gm[TEAM_SIZE];
+        memcpy(ta_gm, API_TEAM_A, sizeof(ta_gm));
+        memcpy(tb_gm, API_TEAM_B, sizeof(tb_gm));
+        ta_gm[0] = (MonConfig)API_MON(445u, 24u, MOVE_GRAVITY, 0u, 0u, 0u);
+        BattleState gm;
+        rc = sim_reset(ta_gm, tb_gm, API_LEADS, 0x6A711u, &gm);
+        JointChoice c1;
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        rc = sim_step(&gm, &c1, NULL);
+        check(rc == 0 && gm.field.gravity_turns == 4u,
+              "Gravity move sets field (rc=%d turns=%u)", rc,
+              (unsigned)gm.field.gravity_turns);
+
+        /* Smack Down move applies VOL_SMACK_DOWN to Flying target. */
+        MonConfig ta_sd[TEAM_SIZE], tb_sd[TEAM_SIZE];
+        memcpy(ta_sd, API_TEAM_A, sizeof(ta_sd));
+        memcpy(tb_sd, API_TEAM_B, sizeof(tb_sd));
+        ta_sd[0] = (MonConfig)API_MON(445u, 24u, MOVE_SMACKDOWN, 0u, 0u, 0u);
+        tb_sd[0] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        BattleState sd;
+        rc = sim_reset(ta_sd, tb_sd, API_LEADS, 0x6A712u, &sd);
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        c1.act[0][0].target_side = 1u;
+        c1.act[0][0].target_slot = 0u;
+        rc = sim_step(&sd, &c1, NULL);
+        check(rc == 0 &&
+                  (sd.mons[1][0].volatile_flags & VOL_SMACK_DOWN) != 0u,
+              "Smack Down move sets volatile (rc=%d)", rc);
+
+        /* Gastro Acid move sets VOL_GASTRO_ACID on target. */
+        MonConfig ta_ga[TEAM_SIZE], tb_ga[TEAM_SIZE];
+        memcpy(ta_ga, API_TEAM_A, sizeof(ta_ga));
+        memcpy(tb_ga, API_TEAM_B, sizeof(tb_ga));
+        ta_ga[0] = (MonConfig)API_MON(445u, 24u, MOVE_GASTROACID, 0u, 0u, 0u);
+        tb_ga[0] = (MonConfig)API_MON(143u, 47u, 0u, 0u, 0u, 0u); /* Thick Fat */
+        BattleState ga;
+        rc = sim_reset(ta_ga, tb_ga, API_LEADS, 0x6A713u, &ga);
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        c1.act[0][0].target_side = 1u;
+        c1.act[0][0].target_slot = 0u;
+        rc = sim_step(&ga, &c1, NULL);
+        check(rc == 0 &&
+                  (ga.mons[1][0].volatile_flags & VOL_GASTRO_ACID) != 0u,
+              "Gastro Acid move sets volatile (rc=%d)", rc);
+
+        /* Ingrain move sets VOL_INGRAIN; Roost heals 50% max HP. */
+        MonConfig ta_in[TEAM_SIZE], tb_in[TEAM_SIZE];
+        memcpy(ta_in, API_TEAM_A, sizeof(ta_in));
+        memcpy(tb_in, API_TEAM_B, sizeof(tb_in));
+        ta_in[0] = (MonConfig)API_MON(445u, 24u, MOVE_INGRAIN, 0u, 0u, 0u);
+        BattleState in;
+        rc = sim_reset(ta_in, tb_in, API_LEADS, 0x6A714u, &in);
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        rc = sim_step(&in, &c1, NULL);
+        check(rc == 0 && (in.mons[0][0].volatile_flags & VOL_INGRAIN) != 0u,
+              "Ingrain move sets volatile (rc=%d)", rc);
+
+        MonConfig ta_ro[TEAM_SIZE], tb_ro[TEAM_SIZE];
+        memcpy(ta_ro, API_TEAM_A, sizeof(ta_ro));
+        memcpy(tb_ro, API_TEAM_B, sizeof(tb_ro));
+        ta_ro[0] = (MonConfig)API_MON(149u, 39u, MOVE_ROOST, 0u, 0u, 0u);
+        BattleState ro;
+        rc = sim_reset(ta_ro, tb_ro, API_LEADS, 0x6A715u, &ro);
+        const uint16_t ro_max = ro.mons[0][0].max_hp;
+        ro.mons[0][0].hp = (uint16_t)(ro_max / 4u);
+        const uint16_t ro_hp0 = ro.mons[0][0].hp;
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        rc = sim_step(&ro, &c1, NULL);
+        check(rc == 0 && ro.mons[0][0].hp > ro_hp0 &&
+                  ro.mons[0][0].hp == (uint16_t)(ro_hp0 + (ro_max / 2u)
+                                                  > ro_max ? ro_max
+                                                  : ro_hp0 + (ro_max / 2u)),
+              "Roost heals 50%% max HP (hp %u -> %u, max %u, rc=%d)",
+              (unsigned)ro_hp0, (unsigned)ro.mons[0][0].hp,
+              (unsigned)ro_max, rc);
+
+        /* C1b B2: Roost removes Flying from damage calc (Ice 4x -> 2x). */
+        MonConfig ta_rt[TEAM_SIZE], tb_rt[TEAM_SIZE];
+        memcpy(ta_rt, API_TEAM_A, sizeof(ta_rt));
+        memcpy(tb_rt, API_TEAM_B, sizeof(tb_rt));
+        tb_rt[0] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        BattleState rt;
+        rc = sim_reset(ta_rt, tb_rt, API_LEADS, 0x6A716u, &rt);
+        DamagePreview rt_base, rt_roost;
+        rc = sim_damage_preview(&rt, 0, 1, 1, 1, 0, &rt_base); /* Dragonite Ice Beam */
+        rt.mons[1][0].volatile_flags |= VOL_ROOST;
+        rc = sim_damage_preview(&rt, 0, 1, 1, 1, 0, &rt_roost);
+        check(rc == SIM_OK && rt_base.dmg_mean > 0u &&
+                  rt_roost.dmg_mean > 0u &&
+                  rt_roost.dmg_mean < rt_base.dmg_mean,
+              "Roost removes Flying weakness (Ice mean %u -> %u)",
+              (unsigned)rt_base.dmg_mean, (unsigned)rt_roost.dmg_mean);
+
+        /* C1b B3: Gravity accuracy modifier on preview (Zap Cannon acc 50). */
+        MonConfig ta_za[TEAM_SIZE], tb_za[TEAM_SIZE];
+        memcpy(ta_za, API_TEAM_A, sizeof(ta_za));
+        memcpy(tb_za, API_TEAM_B, sizeof(tb_za));
+        ta_za[0] = (MonConfig)API_MON(445u, 24u, MOVE_ZAPCANNON, 0u, 0u, 0u);
+        BattleState za;
+        rc = sim_reset(ta_za, tb_za, API_LEADS, 0x6A717u, &za);
+        DamagePreview za0, za1;
+        rc = sim_damage_preview(&za, 0, 0, 0, 1, 0, &za0);
+        za.field.gravity_turns = 5u;
+        rc = sim_damage_preview(&za, 0, 0, 0, 1, 0, &za1);
+        check(rc == SIM_OK && za0.hit_pct < za1.hit_pct &&
+                  za1.hit_pct <= 100u,
+              "Gravity boosts accuracy preview (%u -> %u)",
+              (unsigned)za0.hit_pct, (unsigned)za1.hit_pct);
+
+        /* C1b B1 regression: Smack Down must not add volatile to a Roost'ed
+         * Flying target (Roost removed Flying this turn). */
+        MonConfig ta_sr[TEAM_SIZE], tb_sr[TEAM_SIZE];
+        memcpy(ta_sr, API_TEAM_A, sizeof(ta_sr));
+        memcpy(tb_sr, API_TEAM_B, sizeof(tb_sr));
+        ta_sr[0] = (MonConfig)API_MON(445u, 24u, MOVE_SMACKDOWN, 0u, 0u, 0u);
+        tb_sr[0] = (MonConfig)API_MON(149u, 39u, 0u, 0u, 0u, 0u);
+        BattleState sr;
+        rc = sim_reset(ta_sr, tb_sr, API_LEADS, 0x6A718u, &sr);
+        sr.mons[1][0].volatile_flags |= VOL_ROOST;
+        memset(&c1, 0, sizeof(c1));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                c1.act[s2][k2].target_side = 0xFFu;
+        c1.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        c1.act[0][0].move_slot = 0u;
+        c1.act[0][0].target_side = 1u;
+        c1.act[0][0].target_slot = 0u;
+        rc = sim_step(&sr, &c1, NULL);
+        check(rc == 0 &&
+                  (sr.mons[1][0].volatile_flags & VOL_SMACK_DOWN) == 0u,
+              "Smack Down skips Roost'ed Flying target (rc=%d flags=%llx)",
+              rc, (unsigned long long)sr.mons[1][0].volatile_flags);
     }
 
     /* ------------------------------------------------------------------ */

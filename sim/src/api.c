@@ -430,8 +430,8 @@ static uint16_t preview_clamp_u16(uint32_t v) {
     return v > 65535u ? 65535u : (uint16_t)v;
 }
 
-static uint8_t preview_hit_pct(const MonState* att, const MonState* def,
-                               const MoveEntry* mv) {
+static uint8_t preview_hit_pct(const BattleState* s, const MonState* att,
+                               const MonState* def, const MoveEntry* mv) {
     if (mv->accuracy == 0u || mv->target == TARGET_SELF) return 100u;
     if (preview_ability_on(att, ABILITY_NOGUARD) ||
         preview_ability_on(def, ABILITY_NOGUARD)) return 100u;
@@ -443,6 +443,9 @@ static uint8_t preview_hit_pct(const MonState* att, const MonState* def,
         if (accuracy > 100) accuracy = 100;
     } else {
         int32_t accmod = 4096;
+        if (s->field.gravity_turns > 0u) {
+            accmod = effect_chain(accmod, 6840, 4096);
+        }
         if (preview_ability_on(att, ABILITY_COMPOUNDEYES)) {
             accmod = effect_chain(accmod, 5325, 4096);
         }
@@ -501,7 +504,7 @@ int sim_damage_preview(const BattleState* s, uint8_t attacker_side,
     if (mv == NULL) return SIM_ERR_ARGS;
 
     out->category = mv->category;
-    out->hit_pct = preview_hit_pct(att, def, mv);
+    out->hit_pct = preview_hit_pct(s, att, def, mv);
 
     /* spread 判定：allAdjacent 計算場上其他存活者；allAdjacentFoes 計算敵方 */
     int n_targets = 0;

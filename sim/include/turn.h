@@ -151,6 +151,10 @@ int mon_is_grounded(const MonState* mon);
 /* 便捷包裝：取 (side, slot) 之現場個體。 */
 int32_t mon_effective_speed(const BattleState* s, int side, int slot, const StaticDB* db);
 
+/* isGrounded()（C1b）：見 statcalc.c mon_is_grounded_ctx。 */
+int mon_is_grounded_ctx(const BattleState* s, const MonState* mon,
+                        uint16_t ab_id);
+
 /* 有效招式 ID（M3f Transform）：變身狀態讀 trans_moves，否則讀 MonConfig.cfg.moves
  * （cfg 原樣保留——Showdown moveSlots vs baseMoveSlots）。slot 界外回 MOVE_NONE。 */
 static inline uint16_t mon_move_id(const MonState* mon, int slot) {

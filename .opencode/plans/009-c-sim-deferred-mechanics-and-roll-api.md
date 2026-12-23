@@ -1,7 +1,7 @@
 # 009 — C 模擬器 deferred 機制與精確 roll API 實作規劃
 
 > 日期：2026-12-23
-> 狀態：**C0 與 C1a 已實作並經 c-sim-verifier PASS（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試（test_api PASS=159、test_bindings 28 PASS、sanitize-trap PASS、bench 11.1k/34.2k/56.3k g/s、rollout 指紋 0x6A1B5E42 不變）；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP（test_api PASS=161；另修 N1 Gastro Acid grounded 一致性、N2 Eelevate；N3 Cloud Nine/Mega Sol/Utility Umbrella 天氣抑制與 N4 Gravity/Smack Down/Roost/Ingrain/Iron Ball grounding 缺口列 C1b/後續）。C1b–C6 尚未實作。
+> 狀態：**C0、C1a、C1b 已實作並經 c-sim-verifier PASS（2026-12-23）**：C0 `sim_step_forced_rolls` flat ABI＋thread-local override＋bindings wrapper＋C/Python 測試（test_api PASS=153→174、test_bindings 28 PASS、sanitize-trap PASS、bench 11.1k–11.4k/32–34k/55–57k g/s、rollout 指紋 0x6A1B5E42 不變）；C1a Steam Engine＋Weather Ball／Terrain Pulse 動態 type/BP；C1b Gravity／Smack Down／Ingrain／Roost／Iron Ball／Gastro Acid grounding＋accuracy（test_api PASS=174、Roost residual order25、Flying removal／STAB／WP／SmackDown、Gravity accuracy 50→83、Gastro Acid、Ingrain residual heal；三輪 verifier FAIL→PASS B1–B3 修正）。C2–C6 與 weather suppression/Gravity flag-block 等殘留未實作（見 §C1b 註記）。
 > 其餘為規劃；對應 `.opencode/plans/008-shallow-search.md` 的前提缺口，以及 2026-12-23 淺層搜尋 fallback 清單。
 > 權威：Showdown 行為以 `data/vendor/pokemon-showdown/data/{abilities,moves,conditions}.ts`、`data/vendor/pokemon-showdown/sim/{pokemon,battle}.ts` 為準；C 契約見 `.okf/map-sim-engine.md`、實作紀律見 `.okf/lessons-coding-c.md`。
 > 每個 batch 實作後必須交 `c-sim-verifier`（編譯/校準/sanitize-trap/吞吐/指紋），並更新 `docs/WORKLOG.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`。

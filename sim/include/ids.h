@@ -380,7 +380,7 @@ enum {
 #define VOL_SEMI_INVULNERABLE    (1ULL << 52)
 #define VOL_TANTRUM_BOOST        (1ULL << 53)
 #define VOL_COMMANDER_ACTIVE     (1ULL << 54)
-#define VOL_TYPELESS_LOST        (1ULL << 55)
+#define VOL_INGRAIN              (1ULL << 55)   /* C1b: Ingrain (was unused TYPELESS_LOST slot; section B clear on switch) */
 
 /* --- 區段 C：整場對局個體永久旗標（bits 56..63，換下場不清除） --- */
 #define MON_PERM_TERA              (1ULL << 56)

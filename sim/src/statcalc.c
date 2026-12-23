@@ -213,6 +213,34 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
         out->base_types[0] = mon->current_types[0];
         out->base_types[1] = mon->current_types[1];
     }
+    /* Roost (moves.ts:15432): removes Flying type for the rest of the turn
+     * (type effectiveness + STAB). Tera targets never get VOL_ROOST.
+     * Pure Flying becomes Normal (pokemon.ts:2166 getTypes empty → Normal). */
+    if ((mon->volatile_flags & VOL_ROOST) != 0u) {
+        uint8_t keep[2] = {TYPE_NONE, TYPE_NONE};
+        int nk = 0;
+        for (int ti2 = 0; ti2 < 2; ti2++) {
+            uint8_t tt = out->types[ti2];
+            if (tt == TYPE_NONE || tt == TYPE_FLYING) continue;
+            if (nk < 2) keep[nk++] = tt;
+        }
+        if (nk == 0) keep[0] = TYPE_NORMAL;
+        out->types[0] = keep[0];
+        out->types[1] = keep[1];
+        nk = 0;
+        keep[0] = keep[1] = TYPE_NONE;
+        for (int ti2 = 0; ti2 < 2; ti2++) {
+            uint8_t tt = out->base_types[ti2];
+            if (tt == TYPE_NONE || tt == TYPE_FLYING) continue;
+            if (nk < 2) keep[nk++] = tt;
+        }
+        if (nk == 0 && (mon->current_types[0] == TYPE_FLYING ||
+                        mon->current_types[1] == TYPE_FLYING)) {
+            keep[0] = TYPE_NORMAL;
+        }
+        out->base_types[0] = keep[0];
+        out->base_types[1] = keep[1];
+    }
     if (mon->volatile_flags & MON_PERM_TERA) {
         out->tera_state = (mon->cfg.tera_type == TYPE_STELLAR) ? TERA_STATE_STELLAR : TERA_STATE_ACTIVE;
     } else {
@@ -253,17 +281,27 @@ void mon_build_damage_input(const BattleState* s, const MonState* mon, int side,
     }
 }
 
-/* isGrounded()（M3c-5 全量）：非飛行系、非 Levitate、非 Air Balloon。
- * ab_id 為「已考慮 Gastro Acid / Mold Breaker 抑制」後之有效特性。 */
-static int mon_is_grounded_ab(const MonState* mon, uint16_t ab_id) {
-    if (mon->current_types[0] == TYPE_FLYING || mon->current_types[1] == TYPE_FLYING) return 0;
+/* isGrounded()（C1b 全量）：Gravity/Ingrain/Smack Down/Iron Ball 強制接地；
+ * Flying type（Roost 當回合移除飛行判定）與 Levitate/Eelevate/Air Balloon
+ * 不接地；ab_id 為已考慮 Gastro Acid/Mold 抑制後的有效特性。
+ * s 可為 NULL（公開 wrapper 僅跳過 gravity 欄位，仍判 Ingrain/Smack/Iron）。 */
+int mon_is_grounded_ctx(const BattleState* s, const MonState* mon,
+                        uint16_t ab_id) {
+    if (s != NULL && s->field.gravity_turns > 0u) return 1;
+    if ((mon->volatile_flags & VOL_INGRAIN) != 0u) return 1;
+    if ((mon->volatile_flags & VOL_SMACK_DOWN) != 0u) return 1;
+    if (mon->current_item_id == ITEM_IRONBALL) return 1;
+    if (mon->current_types[0] == TYPE_FLYING ||
+        mon->current_types[1] == TYPE_FLYING) {
+        if ((mon->volatile_flags & VOL_ROOST) == 0u) return 0;
+    }
     if (ab_id == ABILITY_LEVITATE || ab_id == ABILITY_EELEVATE) return 0;
     if (mon->current_item_id == ITEM_AIRBALLOON) return 0;
     return 1;
 }
 
 int mon_is_grounded(const MonState* mon) {
-    return mon_is_grounded_ab(mon, mon->current_ability_id);
+    return mon_is_grounded_ctx(NULL, mon, mon->current_ability_id);
 }
 
 void build_damage_input(const BattleState* s,
@@ -338,7 +376,7 @@ void build_damage_input(const BattleState* s,
      * stays Normal 50. */
     if (mv->move_id == MOVE_TERRAINPULSE &&
         s->field.terrain != TERRAIN_NONE &&
-        mon_is_grounded_ab(attacker, out->attacker.ability_id)) {
+        mon_is_grounded_ctx(s, attacker, out->attacker.ability_id)) {
         switch (s->field.terrain) {
         case TERRAIN_ELECTRIC: out->move.type_override = TYPE_ELECTRIC; break;
         case TERRAIN_GRASSY: out->move.type_override = TYPE_GRASS; break;
@@ -375,9 +413,9 @@ void build_damage_input(const BattleState* s,
     if (def_side->light_screen_turns > 0u) out->field.defender_screens |= SCREEN_LIGHT_SCREEN;
     if (def_side->aurora_veil_turns > 0u) out->field.defender_screens |= SCREEN_AURORA_VEIL;
     out->field.attacker_grounded =
-        (uint8_t)mon_is_grounded_ab(attacker, out->attacker.ability_id);
+        (uint8_t)mon_is_grounded_ctx(s, attacker, out->attacker.ability_id);
     out->field.defender_grounded =
-        (uint8_t)mon_is_grounded_ab(defender, out->defender.ability_id);
+        (uint8_t)mon_is_grounded_ctx(s, defender, out->defender.ability_id);
     /* 戰鬥易變旗標子集（DMON_VOL_FLAG_*；M3c-3） */
     if ((attacker->volatile_flags & VOL_FLASH_FIRE) != 0u) {
         out->attacker.battle_volatile_flags |= DMON_VOL_FLAG_FLASHFIRE;
