@@ -5,6 +5,17 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜plan 010 步驟 4 code-reviewer 複驗 PASS（B=0）；剩餘 N 級建議已記 OKF/WORKLOG；候選維持 v49a_e2、live 凍結
+
+- **複驗結果**：code-reviewer 複驗 commit `a2c247a` 的最終判定 **PASS（B 級 0）**；原 B1（tactic matrix 27 情境分項）已完整落入 `docs/DIAGNOSTICS.md` §7.61 與 WORKLOG；N2/N4/N5/N6/N7 修正經逐項確認無新 B、不改變正式評估語意（正式評估 `rollout_timeouts=0`/`fallback_timeout=0`/`rollout_total=236,816` 精確不變）；`deploy/expectimax/search_configs/rollout4_sampled.json` 與正式 temp config `config_match=True`；`.okf/lessons-process.md` 已回寫教訓。
+- **剩餘 N 級（非阻斷，已收斂入 OKF）**：(1) 候選 i>0 若 `_rollout_abort`（完成場數不足）仍回 None 會丟棄先前最佳候選，matrix 部分列亦整體退回且該 timeout 不計 `rollout_timeouts`（Stage 2 前補語意）；(2) 部分 timeout 仍回最佳候選時同時計 `searched` 與 `fallback_timeout`，讀表需注意或拆 `partial_timeout`；(3) `_search` 保留最佳候選不重複計 timeout 與首回合 `default_choice` 重試尚未直接單測；(4) 既有待辦：`opp_first_action=top1` 消融未跑、正式 4v4 只有 total_ms/calls（p50/p95/max 來自 seed 31337 200 狀態）、同模型確定性自對弈 1-ply 增益可能高於對人類/異質對手，protocol/解凍 live 前須補多對手／人類 replay 證據。
+- **驗證（reviewer 執行）**：`python deploy/expectimax/test_shallow_search.py` **13 OK**、`test_diag_candidate_recall.py` **2 OK**、`py_compile` OK；唯讀探針在真實 v49a_e2 ONNX tactic 情境跑 rollout4_sampled：searched=1、fallback 0、rollout_total=8、state bytes 不變、`_accepts_skip_search=True`；未重跑 4v4。
+- **狀態**：plan 010 步驟 1–4 完成且步驟 4 主設定通過預註冊主要指標與防護、reviewer 複驗 PASS；**僅候選**，official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設；protocol 評估是否升版與 top1 消融尚未執行。
+- **變更檔案**：`.okf/lessons-process.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜code-reviewer B/N 修正：§7.61 補 tactic 27 情境分項（B1）＋rollout 邊界修正 N2/N4/N5/N6/N7＋N3 測試至 13 OK＋config 入 repo＋OKF 回寫；主設定結果不變
 
 - **背景**：code-reviewer 審查 plan 010 步驟 4 後判定 FAIL，唯一阻斷為 B1：`docs/DIAGNOSTICS.md` §7.61/WORKLOG 未完整落入預註冊 §5.5 必報的 tactic matrix 各情境分項（只記 20/27 總數與 search_harm 0）。程式本體未發現會放大 candidate 勝率的 bug，主結果數字與原始 A/B JSON 一致。
