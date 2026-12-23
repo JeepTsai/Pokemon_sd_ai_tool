@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v70b 評估：合成權重 0.68（有效佔比 14.69%）→ tactic matrix OTS 16–18/27 全 epoch 未過、holdout_v2 switch precision 全 < .5375；reject（official 維持 v49a_e2；BC 資料/loss 軸結案，轉淺層搜尋）
+
+- **執行**：依 `.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md` 步驟 2–5。code-reviewer preflight **PASS**（無 B；N1 zip endpoint 404 但單檔 sha 正確，N2 hash 已回填、N3 權重估算註記、N4 先建 ready ckpts dataset 再推 export、N5 N1/N2 統計無法從 npz 重算）。
+- **訓練／匯出**：`jeeptsai/pokemon-vgc-v70b-bc` v1 COMPLETE（data sha `d93249c8…`、train_bc `1cd5d8a9…`、test `79d6f7d0…`、18 tests OK、samples 126,222 → train 127,702／val 12,162、8 epochs 7,984 steps）；val action .426、val sw_rec .111／sw_pre .404、best_val 3.9362（e7）。8 epoch-end ckpt（12,474,969 B）→ `pokemon-sd-bc-v70b-ckpts` ready → export kernel v1 COMPLETE → ONNX `v70b_e0..e7`（各 4,556,912 B）sha 前 8 碼 e0 `15da8743`、e1 `62e2d85a`、e2 `2a8cce73`、e3 `1174e9a2`、e4 `694c3d1d`、e5 `a2f14ff1`、e6 `0f803867`、e7 `c39f4074`。
+- **Tactic matrix**：OTS e0 18、e1 16、e2–e7 17（全 <20 FAIL）；CTS e0 15、e1 15、e2 17、e3 18、e4 16、e5 15、e6 14、e7 15（僅 e2/e3/e4 ≥16）。判定順序第 1 項即全 epoch fail。
+- **Clean CTS hi（v49 baseline .4115/.5555/.6665/.2571/.2699/.1774/.3561）**：action .4258–.4341、value .6759–.6822、protect .2674–.3419、status .2964–.3541 全 pass；target e2–e7 .7249–.7279 pass，e0 .7054 fail、e1 .720390 邊緣 < .7204；v3 switch e4/e6/e7 pass（recall .1887、precision .4717–.4808、rate 4.1–4.2% ≤15.8%），e0/e1/e2/e3/e5 recall .0679–.1660 <.1774 fail；precision 全 ≥.4300、換人率全遠低於上限；舊門檻 recall .21 無人達。
+- **Holdout_v2（v49 baseline .5940/.5734/.3704/.184/.5375）**：action .5956–.5983、target .7553–.7601、OTS action .3704–.4198 全 pass；**v3 switch 全 epoch fail**（e0/e1 recall .1565/.1711 < .184；e2–e7 recall .2029–.2225 pass 但 precision .4771–.5171 < .5375；pred rate 2.1–4.3% ≤13.8% 全 pass → 保守且 precision 不足）。
+- **其他防護（全 epoch 過）**：CTS v4 action .6056–.6107／target .7429–.7499；OTS v4 action .4095–.4237／protect .2956–.3585／status .3096–.3635；OTS v5 action .4397–.4598；template action .5080–.5909／target .4441–.4971；rare_action .4872–.5128 ≥ .4872（rare_target 0–.0513、dmg 0–.0556、mech_action .6、mech_target 0）。Audit/primary 依規則不跑（guardrail fail）、不 live、未改 sim/。
+- **必報 switch 診斷**：clean CTS hi AUC .748–.771（v49 .699）、recall@P≥.45 .136–.196（v49 n/a）、turn1 recall 全 0（44 switch）；real-CTS v70 holdout AUC .749–.772（v49 .675）、precision .243–.380、recall .016–.087（v49 .115）、turn1 0–.03；holdout_v2 all-rows（11,814 rows／18,352 slots／1,721 switch）frontier 見 §7.56（plan 命令 `--min-rating 0`）（v49 recall .187／precision .535／AUC .800／recall@P≥.45 .222；v70b recall .156–.221／precision .478–.671／AUC .796–.810／recall@P≥.45 .210–.246／turn1 .218–.249（v49 .223））。
+- **判定**：tactic matrix OTS 全 epoch fail 且 switch v3 無 epoch 全過 → **reject v70b**、official 維持 `v49a_e2`、live 凍結；步驟 4 v70（0.35）對照因進入條件不成立不執行。
+- **步驟 5**：OKF 新增「擴增真實資料時須維持合成有效佔比約 15%」通則與 v70b 教訓；已撰寫 `.opencode/plans/008-shallow-search.md`（淺層搜尋設計；含 C 模擬器尚未支援機制清單、value head clean CTS hi ~.67 前提、top-k 候選／C 精算 16 段亂數列舉／value 評估／小型矩陣賽局混合策略、4v4/tactic/換人率/延遲評估）。
+- **變更檔案**：`docs/DIAGNOSTICS.md`（§7.56）、`docs/WORKLOG.md`、`.okf/map-data-pipeline.md`、`.opencode/plans/008-shallow-search.md`、`.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md`（狀態更新）。
+- **驗證**：Kaggle train/export COMPLETE；8 ONNX 評估報表（tactic/template/rare/diag/frontier）存 `%LOCALAPPDATA%\Temp\opencode\v70b_eval\`；check_worklog 通過。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜v70b 資料建置＋單軸預註冊（合成權重 0.68、合成有效佔比 14.69%；補 §7.53 N1/N2 更正；待 reviewer 複核後推送）
 
 - **步驟 1 完成**：protocol v3 正式採納寫入 `docs/DIAGNOSTICS.md §7.54`、OKF 通則與 WORKLOG（commit `66ac0ed`）。
@@ -14,7 +31,7 @@
 - **預註冊**：`docs/DIAGNOSTICS.md §7.55`（v70b 單軸：只改 `--data`；v3 gate 首次適用；必報 OTS 指標與 real-CTS 診斷 holdout）。訓練 kernel 與 export kernel 尚未推送，待 code-reviewer 複核 PASS。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.53 更正、§7.55）、`docs/WORKLOG.md`（npz 於 gitignored `data/datasets/`）。
 - **驗證**：merge 成功；npz 統計與交集以驗證腳本核對（rows/replays/modes/weight sum/share/sha/intersections）；Kaggle dataset ready。
-- **Commit**：本批 commit（hash 下一 commit 回填）
+- **Commit**：`b1d8f0f`
 
 ---
 
@@ -30,7 +47,7 @@
   6. 其餘一切不變：tactic matrix OTS≥20／CTS≥16、holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等防護項目與 primary 4v4（2×1,024 對現任 official，勝率>.5 且 Wilson CI 下界>.5）維持原門檻。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.54）、`.okf/map-data-pipeline.md`（新增一條通則）、`docs/WORKLOG.md`。
 - **驗證**：文件新增，未動 `sim/`、holdout、gate 以外項目；official 維持 `v49a_e2`、live 凍結。
-- **Commit**：本批 commit（hash 下一 commit 回填）
+- **Commit**：`66ac0ed`
 
 ---
 
