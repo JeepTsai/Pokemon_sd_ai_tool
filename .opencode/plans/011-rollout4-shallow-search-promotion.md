@@ -1,7 +1,7 @@
 # 011 — rollout4 淺層搜尋推廣預註冊（inference-layer promotion）
 
 > 日期：2026-12-24
-> 狀態：**草案，待使用者確認三個決策後生效**（fresh seeds、人類 OTS 資料來源、live 解凍時機）。本文件只定義推廣 gate 與執行順序；在 gate 通過前 official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
+> 狀態：**三項決策已確認（2026-12-24），待執行**：confirmatory seeds `246810`/`135791`；人類 OTS 泛化門檻為 **rating ≥1300**（1500 為 CTS 門檻，OTS 不適用）；離線 gate 通過後包含 live parity 實作（G7），但不送 ranked games，live 解凍另由使用者決定。本文件只定義推廣 gate 與執行順序；在 gate 通過前 official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
 > 前一份計畫：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（步驟 1–4 已完成；步驟 4 主設定通過預註冊 gate，code-reviewer 複驗 PASS）。
 > 權威：行為以 `sim/`、`deploy/expectimax/shallow_search.py` 與 `.okf/oracle-notes.md` 為準；結果記入 `docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 
@@ -21,15 +21,13 @@
 - 程式碼：`deploy/expectimax/shallow_search.py`＋`test_shallow_search.py` 13 tests OK；code-reviewer 複驗 PASS（B=0）。
 - 行為：只在 OTS 啟用；CTS、非 greedy、`allowed_team_indices` 衝突或逾時時回退純 policy並記 health。
 
-**非目標**：不重新訓練、不改 `sim/`、不改 gate 門檻、不凍結新的 holdout、不在本計畫內直接解凍 live（live 另需第 6 節的離線 gate 通過與使用者同意）。
+**非目標**：不重新訓練、不改 `sim/`、不改 gate 門檻、不凍結新的 holdout、不在本計畫內直接解凍 live 或送 ranked games（G7 只做 live parity/health 準備；解凍另由使用者決定）。
 
-## 2. 待使用者確認的三個決策（生效前必須回填）
+## 2. 已確認的三個決策（2026-12-24）
 
-1. **Confirmatory seeds**：建議使用從未用於本候選的 `246810`、`135791`（各 2,048 場 OTS；合計 4,096 場）。若要沿用 7777/8888，需註明它們曾用於 v53/v56 的其他候選，但未用於本搜尋候選。
-2. **人類 OTS 泛化資料**：建議新抓未見過的 OTS 公開 replay（rating ≥1500，目標 ≥50 場／≥500 個 model-decision states），凍結 manifest 後才跑 search-vs-pure 人類一致率；若使用者接受，可先用現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）作 diagnostic，但不得宣稱滿足 AGENTS 的 ≥1500 fresh human replay 指標。
-3. **Live 時機**：建議本計畫只做到「離線 promotion gate 通過＋live parity/health 準備完成」，是否解凍 live 做 Top-500 分數線驗證另由使用者決定；未經同意不改 `play.py` 預設、不送 ranked games。
-
-（可選第四個決策：人類一致率 non-inferiority margin，草案 2.0pp；見 §4 G3。）
+1. **Confirmatory seeds**：使用從未用於本候選的 `246810`、`135791`（各 2,048 場 OTS；合計 4,096 場）。
+2. **人類 OTS 泛化資料**：OTS 門檻為 **rating ≥1300**（1500 是 CTS 門檻，OTS 不適用）。以現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）為起點；若 model-decision states 不足（建議 ≥50 場／≥500 states），再補抓未見 OTS ≥1300 並凍結 manifest。所有 replay_ids 必須與訓練/其他 holdout npz 交集為 0。
+3. **Live 範圍**：離線 gate 通過後，在本計畫內完成 live parity/health 實作（G7），但仍不送 ranked games；是否解凍 live 做 Top-500 分數線驗證由使用者另行決定。
 
 ## 3. 推廣 gate（事前固定；任一未過即不升版）
 
@@ -54,9 +52,9 @@
   - pure BC：`policy.choose_actions(..., _skip_search=True)`；
   - search：`ShallowSearcher(policy, rollout4_sampled).choose_actions(...)`；
   - 比較兩者與人類實際 choice 的 action class、target、switch/protect 類別。
-- 資料：未見過 OTS replay（rating ≥1500 優先；若不足，依 §2 決策使用 v5_fresh 並標註 diagnostic）。replay_ids 必須與所有訓練/holdout npz 交集為 0，manifest 版本控制。
+- 資料：未見過 OTS replay（**rating ≥1300**；1500 是 CTS 門檻）。優先使用現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）；若決策 states 不足，補抓未見 OTS ≥1300 至建議 ≥50 場／≥500 states。replay_ids 必須與所有訓練/holdout npz 交集為 0，manifest 版本控制。
 - 通過條件（草案，待確認 margin）：search 的 action top1 與 target 決策一致率相對 pure BC **不低于 -2.0pp**（non-inferiority），且 switch/protect/ally-target 各類別無崩塌（任一類別相對下降 >5pp 需列出並解釋）；同時回報 overall/OTS/rating bucket 與 `fresh_human_replay_acc`。
-- 若人類樣本不足 ≥1500，不得以本項宣稱通過；只能作 diagnostic，並在升版決議中明列限制。
+- 若人類樣本不足 ≥1300，不得以本項宣稱通過；只能作 diagnostic，並在升版決議中明列限制。
 
 ### G4. Rare tactic / 戰術類別
 - 以 `diag_candidate_recall.py` 的 `search_chosen_pass` 與 tactic matrix 27 情境作為 state-based rare/tactic 指標；`rare_tactic_eval.py` 的 raw BC 指標因 ONNX 未變可直接沿用並註明「非 search 決策」。
@@ -88,7 +86,7 @@
    python deploy/eval/summarize_cross_team.py <tmp>/A_246810.json <tmp>/B_135791.json
    ```
 3. **G2/G4**：tactic matrix、diag_candidate_recall；把 27 情境分項寫入 DIAGNOSTICS。
-4. **G3**：建立/凍結人類 OTS holdout（若需要新抓資料，先跑 `crawl_replays.py`/`extract_replays_by_ids.py`/`build_bc_dataset.py`，manifest 與 replay_id 交集稽核），再跑 search-vs-pure 人類一致率。
+4. **G3**：使用現有 v5_fresh（1300+）或補抓未見 OTS ≥1300，凍結 manifest 並做 replay_id 交集稽核後，跑 search-vs-pure 人類一致率。
 5. **G5/G6**：整理 confirmatory audit、延遲分布、health；若 G1–G6 全過，撰寫升版候選報告並交 code-reviewer（推廣審查）。
 6. **G7**：live parity 實作與測試；是否解凍 live 由使用者決定。
 

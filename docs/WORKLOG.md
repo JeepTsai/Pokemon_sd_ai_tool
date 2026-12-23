@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 決策確認：seeds 246810/135791、OTS 人類門檻 1300、離線 gate 後做 live parity
+
+- **決策**：使用者確認 Plan 011 三項設定：confirmatory seeds 使用 `246810`/`135791`（各 2,048 場 OTS）；人類 OTS 泛化門檻為 **rating ≥1300**（1500 為 CTS 門檻，OTS 不適用），以現有 `bc_v2_ots_holdout_v5_fresh_aux_sp.npz`（19 場／260 rows、1300+）為起點，不足再補抓未見 OTS ≥1300；離線 gate 通過後包含 live parity/health 實作（G7），但不送 ranked games，live 解凍另由使用者決定。
+- **文件**：`.opencode/plans/011-rollout4-shallow-search-promotion.md` 已更新為「三項決策已確認，待執行」；G3 資料門檻與執行步驟同步修正。
+- **狀態**：尚未執行 G0–G7；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
+- **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜新增 plan 011 草案：rollout4 淺層搜尋推廣預註冊（inference-layer promotion；待三項決策）
 
 - **背景**：plan 010 步驟 4 主設定（`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`）已通過預註冊 4v4 gate（合併 wr .6387、CI [.6238,.6532]）且 code-reviewer 複驗 PASS；但這是推論層候選（CTS 搜尋關閉），不能直接套 protocol v3 的 OTS+CTS 模型 gate，且現有證據為同模型確定性自對弈。故新增 `.opencode/plans/011-rollout4-shallow-search-promotion.md`，事前固定推廣 gate 與補證據順序。
