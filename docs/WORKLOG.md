@@ -5,6 +5,24 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜plan 010 步驟 4 實作：rollout payoff（payoff/count/opp_first/blend＋health）＋11 tests＋延遲診斷（count=8 mean 501ms、無逾時）＋預註冊 §7.60；正式評估待確認
+
+- **範圍**：依 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md` 步驟 4 實作與診斷；只改 `deploy/expectimax/shallow_search.py` 與其測試及文件，不動 `sim/`、未訓練、未改 gate/official `v49a_e2`/live 凍結。
+- **實作**：
+  - `SearchConfig` 新增 `payoff`（`value`/`rollout`/`blend`，預設 `value`）、`rollout_count`（16）、`rollout_max_turns`（30）、`opp_first_action`（`sampled`/`top1`，預設 `sampled`）、`blend_weight`（0.5），皆驗證；預設值保持舊 value-head 行為不變。
+  - `ShallowSearcher._rollout_payoff`：每場 clone 狀態；C 模擬器 RNG 以 `raw[0]^delta(r)` fork（r=0 不動，對齊 `diag_search_value._fork_rng`）；numpy 種子由狀態 `raw[0]` 低位與 rollout index 決定（各候選相同、不用呼叫端 rng）；`sampled` 以 `policy.choose_actions(..., _skip_search=True)` 抽對手首回合動作、`top1` 用對手 top1；首回合後雙方純 policy 續打至遊戲結束或 `rollout_max_turns`（`eval_meta.handle_replacements` 補位）；未分勝負記 0.5 並計 `rollout_unfinished`；每場前檢查 deadline，超時時已完成 >= min(8, rollout_count) 用平均、否則退回純 policy，兩者計 `rollout_timeouts`。`blend` = `blend_weight×rollout + (1-blend_weight)×value`。health 新增 `rollout_total`/`rollout_unfinished`/`rollout_timeouts`；`_search` 遇 rollout abort 計 `fallback_timeout` 並回 None（純 policy fallback）。
+  - `deploy/expectimax/test_shallow_search.py` 新增 4 tests（預設 config/health、payoff bounds/determinism/state immutability、候選共用狀態 seed、timeout fallback）。
+- **驗證**：`test_shallow_search.py` **11 OK**、`test_diag_candidate_recall.py` **2 OK**、`test_eval_cross_team.py` **7 OK**、`test_mech.py` **8 OK**、`py_compile` OK。
+- **延遲診斷（步驟 1 的 200 個 seed 31337 狀態；正式 SearchConfig top_k=2/max_joint=2/max_targets=2/time_limit=1500ms、payoff=rollout、rollout_max_turns=30、opp_first_action=sampled）**：
+  - count=8：200 calls 全 searched、fallback 0；mean **500.85ms**、p50 502.05ms、p95 **919.15ms**、max **1,170.06ms**；rollout_total 3,200、unfinished 0、timeouts 0。
+  - count=16：mean **933.41ms**、p50 916.45ms、p95 **1,518.21ms**、max **1,561.76ms**；searched 197／fallback_timeout 3、rollout_total 6,298、timeouts 21、unfinished 0 → 依 plan §5.4 選 **rollout_count=8**。
+- **預註冊（`docs/DIAGNOSTICS.md` §7.60，待執行）**：主設定 `payoff=rollout, rollout_count=8, rollout_max_turns=30, opp_first_action=sampled, blend_weight=0.5, prior_weight=0.15, time_limit_ms=1500`＋SearchConfig 其餘預設；消融 `opp_first_action=top1`；4v4 設計同步驟 3 方案 A（OTS only、seeds 4242/9001 各 2,048 場合計 4,096 場，v49a_e2 search vs 純 BC、bring4+heur preview）；主要指標合併 wr >.50 且 Wilson CI 下界 >.50；防護 tactic matrix OTS ≥20/27 且 search_harm 0、switch rate ≤15.78%、延遲 p50/p95/max 在 1–2 秒、health 記錄 rollout_unfinished/timeouts/fallback；未過維持 `shallow_search=False`、official `v49a_e2`、live 凍結並進 plan 010 §8 分歧點（需使用者決定方向）。估計每 seed ~2 小時（兩 seed 平行約 2 小時；top1 消融另計）。
+- **待辦／風險**：步驟 4 正式 4v4 評估（主設定兩 seed＋top1 消融）尚未執行，執行前需確認是否投入 ~2–4 小時背景運算；`.opencode/opencode.json` 為使用者變更不納入 commit。
+- **變更檔案**：`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/README.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜plan 010 步驟 3 正式評估（方案 A，OTS 4,096 場）：wr .5037 CI [.4884,.5190] 未通過；tactic 20/27、延遲 p95 107.8ms、switch .52%、fallback 全 0 → 維持 v49a_e2，進步驟 4
 
 - **範圍**：依 `docs/DIAGNOSTICS.md` §7.58 預註冊與使用者確認的方案 A 執行步驟 3；只跑本機推論評估，未改程式碼邏輯、未訓練、未改 gate/official `v49a_e2`/live 凍結。

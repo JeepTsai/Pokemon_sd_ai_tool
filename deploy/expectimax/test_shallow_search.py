@@ -73,6 +73,38 @@ class FakePolicy:
         return None
 
 
+class RolloutPolicy(FakePolicy):
+    """FakePolicy + deterministic legal choose_actions for rollout tests."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen_rng_states = []
+
+    def choose_actions(self, sim, st, side, rng, allowed_team_indices=None,
+                       _skip_search=False):
+        try:
+            self.seen_rng_states.append(int(rng.get_state()[1][0]))
+        except Exception:
+            pass
+        mask = sim.legal_actions(st, side)
+        acts = []
+        for slot in range(2):
+            a = ss._empty_action()
+            lc = ss.legal_classes(mask, slot)
+            if lc:
+                c = int(lc[0])
+                if c < 4:
+                    a["kind"] = JOINT_MOVE
+                    a["move_slot"] = c
+                    a["target_side"] = 1 - side
+                    a["target_slot"] = 0
+                else:
+                    a["kind"] = JOINT_SWITCH
+                    a["switch_team_idx"] = c - 4
+            acts.append(a)
+        return acts
+
+
 class HpPolicy(FakePolicy):
     """Value logit depends on total active HP ratio (proves roll aggregation)."""
 
@@ -286,6 +318,110 @@ class ShallowSearchTest(unittest.TestCase):
         self.assertIsNone(res)
         self.assertEqual(s.health["fallback_error"]
                          + s.health["fallback_timeout"], 1)
+
+    def test_rollout_payoff_defaults_and_config(self):
+        cfg = ss.SearchConfig()
+        self.assertEqual(cfg.payoff, "value")
+        self.assertEqual(cfg.rollout_count, 16)
+        self.assertEqual(cfg.rollout_max_turns, 30)
+        self.assertEqual(cfg.opp_first_action, "sampled")
+        self.assertAlmostEqual(cfg.blend_weight, 0.5)
+        for bad in ({"payoff": "nope"},
+                    {"rollout_count": 0},
+                    {"rollout_max_turns": 0},
+                    {"opp_first_action": "x"},
+                    {"blend_weight": 1.5}):
+            with self.assertRaises(ValueError):
+                ss.SearchConfig.from_dict(bad)
+        # Default config preserves value-head behavior and zero rollouts.
+        st = _state(self.sim)
+        before = bytes(st)
+        s = ss.ShallowSearcher(FakePolicy(), {"roll_branches": 2})
+        res = s.choose_actions(self.sim, st, 0, np.random.RandomState(0))
+        self.assertIsNotNone(res)
+        self.assertEqual(before, bytes(st))
+        self.assertEqual(s.health["rollout_total"], 0)
+        self.assertEqual(s.health["rollout_unfinished"], 0)
+        self.assertEqual(s.health["rollout_timeouts"], 0)
+        self.assertGreater(s.health["exact_roll_pairs"]
+                           + s.health["fallback_roll_pairs"], 0)
+
+    def test_rollout_payoff_bounds_determinism_and_immutability(self):
+        st = _state(self.sim)
+        before = bytes(st)
+        pol = RolloutPolicy()
+        cfg = {"payoff": "rollout", "rollout_count": 4,
+               "rollout_max_turns": 3, "opp_first_action": "sampled",
+               "roll_branches": 2}
+        sc = ss.SearchConfig.from_dict(cfg)
+        own = ss.generate_candidates(pol, self.sim, st, 0, sc,
+                                     np.random.RandomState(0))
+        opp = ss.generate_candidates(pol, self.sim, st, 1, sc,
+                                     np.random.RandomState(0),
+                                     top_k=1, max_joint=1)
+        self.assertTrue(own and opp)
+        s1 = ss.ShallowSearcher(pol, cfg)
+        v1, steps1 = s1._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        v2, steps2 = s1._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        self.assertIsNotNone(v1)
+        self.assertGreaterEqual(v1, 0.0)
+        self.assertLessEqual(v1, 1.0)
+        self.assertAlmostEqual(v1, v2, places=12)
+        self.assertEqual(steps1, steps2)
+        self.assertEqual(before, bytes(st))
+        self.assertGreater(s1.health["rollout_total"], 0)
+        # blend payoff also stays in [0, 1] and is deterministic.
+        sb = ss.ShallowSearcher(pol, dict(cfg, payoff="blend",
+                                          blend_weight=0.5))
+        vb1, _ = sb._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        vb2, _ = sb._pair_value(
+            self.sim, st, 0, own[0]["actions"], opp[0]["actions"])
+        self.assertIsNotNone(vb1)
+        self.assertGreaterEqual(vb1, 0.0)
+        self.assertLessEqual(vb1, 1.0)
+        self.assertAlmostEqual(vb1, vb2, places=12)
+        self.assertEqual(before, bytes(st))
+
+    def test_rollout_candidates_share_state_seed(self):
+        st = _state(self.sim)
+        pol = RolloutPolicy()
+        cfg = {"payoff": "rollout", "rollout_count": 3,
+               "rollout_max_turns": 2, "opp_first_action": "sampled",
+               "roll_branches": 2}
+        sc = ss.SearchConfig.from_dict(cfg)
+        own = ss.generate_candidates(pol, self.sim, st, 0, sc,
+                                     np.random.RandomState(0))
+        opp = ss.generate_candidates(pol, self.sim, st, 1, sc,
+                                     np.random.RandomState(0),
+                                     top_k=1, max_joint=1)
+        self.assertGreaterEqual(len(own), 2)
+        s = ss.ShallowSearcher(pol, cfg)
+        pol.seen_rng_states.clear()
+        s._pair_value(self.sim, st, 0, own[0]["actions"],
+                      opp[0]["actions"])
+        first0 = pol.seen_rng_states[0] if pol.seen_rng_states else None
+        pol.seen_rng_states.clear()
+        s._pair_value(self.sim, st, 0, own[1]["actions"],
+                      opp[0]["actions"])
+        first1 = pol.seen_rng_states[0] if pol.seen_rng_states else None
+        self.assertIsNotNone(first0)
+        self.assertEqual(first0, first1)
+
+    def test_rollout_timeout_falls_back(self):
+        st = _state(self.sim)
+        before = bytes(st)
+        pol = RolloutPolicy()
+        s = ss.ShallowSearcher(pol, {
+            "payoff": "rollout", "rollout_count": 8,
+            "rollout_max_turns": 2, "time_limit_ms": 0.0})
+        res = s.choose_actions(self.sim, st, 0, np.random.RandomState(0))
+        self.assertIsNone(res)
+        self.assertGreaterEqual(s.health["rollout_timeouts"], 1)
+        self.assertGreaterEqual(s.health["fallback_timeout"], 1)
+        self.assertEqual(before, bytes(st))
 
 
 if __name__ == "__main__":

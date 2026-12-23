@@ -77,6 +77,13 @@ class SearchConfig:
     sample_mixed: bool = False
     prior_weight: float = 0.15
     time_limit_ms: float = 1500.0
+    # Rollout payoff options (plan 010 step 4).  Defaults preserve the
+    # existing value-head behavior exactly.
+    payoff: str = "value"                  # "value" | "rollout" | "blend"
+    rollout_count: int = 16
+    rollout_max_turns: int = 30
+    opp_first_action: str = "sampled"      # "sampled" | "top1"
+    blend_weight: float = 0.5
 
     @classmethod
     def from_dict(cls, d):
@@ -100,6 +107,16 @@ class SearchConfig:
             raise ValueError("roll_branches must be >= 1")
         if self.max_targets_per_move < 1:
             raise ValueError("max_targets_per_move must be >= 1")
+        if self.payoff not in ("value", "rollout", "blend"):
+            raise ValueError("payoff must be value/rollout/blend")
+        if int(self.rollout_count) < 1:
+            raise ValueError("rollout_count must be >= 1")
+        if int(self.rollout_max_turns) < 1:
+            raise ValueError("rollout_max_turns must be >= 1")
+        if self.opp_first_action not in ("sampled", "top1"):
+            raise ValueError("opp_first_action must be sampled/top1")
+        if not (0.0 <= float(self.blend_weight) <= 1.0):
+            raise ValueError("blend_weight must be in [0, 1]")
 
 
 def _empty_action():
@@ -561,8 +578,11 @@ class ShallowSearcher:
             "total_steps": 0, "total_ms": 0.0,
             "exact_roll_pairs": 0, "exact_roll_steps": 0,
             "fallback_roll_pairs": 0, "fallback_roll_steps": 0,
+            "rollout_total": 0, "rollout_unfinished": 0,
+            "rollout_timeouts": 0,
         }
         self.last_stats = {}
+        self._rollout_abort = False
 
     def choose_actions(self, sim, st, side, rng):
         t0 = time.perf_counter()
@@ -592,6 +612,7 @@ class ShallowSearcher:
     def _search(self, sim, st, side, rng, t0):
         cfg = self.cfg
         side = int(side)
+        self._rollout_abort = False
         own = generate_candidates(self.policy, sim, st, side, cfg, rng)
         opp = generate_candidates(
             self.policy, sim, st, 1 - side, cfg, rng,
@@ -616,11 +637,20 @@ class ShallowSearcher:
             for i, oc in enumerate(own):
                 for j, pc in enumerate(opp):
                     if time.perf_counter() > deadline:
+                        if cfg.payoff != "value":
+                            self.health["rollout_timeouts"] += 1
+                            self.health["fallback_timeout"] += 1
+                            self.last_stats = {"fallback": "rollout_timeout"}
+                            return None
                         timed_out = True
                         break
                     worst = self._pair_value(sim, st, side, oc["actions"],
-                                             pc["actions"])
+                                             pc["actions"], deadline=deadline)
                     total_steps += worst[1]
+                    if self._rollout_abort:
+                        self.health["fallback_timeout"] += 1
+                        self.last_stats = {"fallback": "rollout_timeout"}
+                        return None
                     A[i, j] = worst[0] if worst[0] is not None else 0.5
                 if timed_out:
                     break
@@ -661,10 +691,20 @@ class ShallowSearcher:
         best_score = -1e30
         for i, oc in enumerate(own):
             if time.perf_counter() > deadline:
+                if cfg.payoff != "value":
+                    self.health["rollout_timeouts"] += 1
+                    self.health["fallback_timeout"] += 1
+                    self.last_stats = {"fallback": "rollout_timeout"}
+                    return None
                 timed_out = True
                 break
-            v, steps = self._pair_value(sim, st, side, oc["actions"], opp_top)
+            v, steps = self._pair_value(sim, st, side, oc["actions"],
+                                        opp_top, deadline=deadline)
             total_steps += steps
+            if self._rollout_abort:
+                self.health["fallback_timeout"] += 1
+                self.last_stats = {"fallback": "rollout_timeout"}
+                return None
             if v is None:
                 continue
             score = (v + cfg.prior_weight
@@ -689,70 +729,199 @@ class ShallowSearcher:
         })
         return own[best]["actions"]
 
-    def _pair_value(self, sim, st, side, own_acts, opp_acts):
+    def _opp_first_action(self, sim, st, side, opp_acts, rng_np):
         cfg = self.cfg
-        acts_by_side = {side: own_acts, 1 - side: opp_acts}
-        roll_plan = _estimate_roll_plan(st, acts_by_side, self.policy)
+        if cfg.opp_first_action == "top1":
+            return opp_acts
+        if hasattr(self.policy, "choose_actions"):
+            try:
+                acts = self.policy.choose_actions(
+                    sim, st, 1 - side, rng_np, _skip_search=True)
+                if acts is not None:
+                    return acts
+            except TypeError:
+                acts = self.policy.choose_actions(sim, st, 1 - side, rng_np)
+                if acts is not None:
+                    return acts
+        return opp_acts
+
+    def _rollout_payoff(self, sim, st, side, own_acts, opp_acts, deadline):
+        """Policy-continuation rollouts averaged into a payoff (plan 010 §5)."""
+        cfg = self.cfg
+        side = int(side)
         vals = []
         steps = 0
-        if roll_plan == 0:
-            # No damage roll possible this turn: one exact step.
-            forced_plans = [[]]
-            mode = "exact0"
-        elif roll_plan == 1:
-            # Single damaging roll: exact uniform enumeration of roll_idx 0..15.
-            forced_plans = [[r] for r in range(16)]
-            mode = "exact16"
-        else:
-            # Multi-target / multi-hit / unknown: legacy deterministic RNG
-            # branch average as explicit fallback (roll_branches).
-            forced_plans = None
-            mode = "fallback"
-        if forced_plans is not None:
-            for forced in forced_plans:
-                st2 = BattleState.from_buffer_copy(bytes(st))
-                ch = JointChoice()
-                self.policy._choice_actions_into(ch, acts_by_side)
-                rc = sim.step_forced_rolls(st2, ch, forced)
-                steps += 1
-                if rc != 0:
-                    continue
+        timed_out = False
+        min_completed = min(8, int(cfg.rollout_count))
+        try:
+            import eval_meta as _em
+        except Exception:
+            _em = None
+        for r in range(int(cfg.rollout_count)):
+            if time.perf_counter() > deadline:
+                timed_out = True
+                break
+            st2 = BattleState.from_buffer_copy(bytes(st))
+            if r > 0:
+                base = int(st2.rng.raw[0]) & MASK64
+                delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
+                mixed = base ^ delta
+                if mixed == 0:
+                    mixed = 0x9E3779B97F4A7C15
+                st2.rng.raw[0] = mixed
+            # State-derived numpy seed, identical across candidates.
+            np_seed = ((int(st.rng.raw[0]) & 0x7FFFFFFF)
+                       ^ (((r + 1) * 0x9E3779B1) & 0x7FFFFFFF))
+            if np_seed == 0:
+                np_seed = 1
+            rng_np = np.random.RandomState(np_seed)
+            opp_first = self._opp_first_action(
+                sim, st, side, opp_acts, rng_np)
+            if opp_first is None:
+                opp_first = opp_acts
+            ch = JointChoice()
+            self.policy._choice_actions_into(
+                ch, {side: own_acts, 1 - side: opp_first})
+            rc = sim.step(st2, ch)
+            steps += 1
+            if rc != 0:
+                continue
+            if int(st2.game_over) == 0:
+                if _em is not None:
+                    _em.handle_replacements(sim, st2, rng_np)
+                else:
+                    self.policy._resolve_faints(sim, st2)
+            for _ in range(int(cfg.rollout_max_turns)):
                 if int(st2.game_over) != 0:
-                    vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
-                    continue
-                self.policy._resolve_faints(sim, st2)
-                vals.append(_value_prob(self.policy, sim, st2, side))
-            self.health["exact_roll_pairs"] = (
-                self.health.get("exact_roll_pairs", 0) + 1)
-            self.health["exact_roll_steps"] = (
-                self.health.get("exact_roll_steps", 0) + steps)
-        else:
-            for r in range(cfg.roll_branches):
-                st2 = BattleState.from_buffer_copy(bytes(st))
-                if r > 0:
-                    # deterministic Gen5-RNG branch (first 8 raw bytes = gen5.x)
-                    base = int(st2.rng.raw[0]) & MASK64
-                    delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
-                    mixed = (base ^ delta)
-                    if mixed == 0:
-                        mixed = 0x9E3779B97F4A7C15
-                    st2.rng.raw[0] = mixed
+                    break
+                if hasattr(self.policy, "choose_actions"):
+                    acts = {
+                        side: self.policy.choose_actions(
+                            sim, st2, side, rng_np, _skip_search=True),
+                        1 - side: self.policy.choose_actions(
+                            sim, st2, 1 - side, rng_np, _skip_search=True),
+                    }
+                else:
+                    acts = {side: own_acts, 1 - side: opp_first}
                 ch = JointChoice()
-                self.policy._choice_actions_into(ch, acts_by_side)
+                if _em is not None:
+                    _em.fill_choice(ch, acts)
+                else:
+                    self.policy._choice_actions_into(ch, acts)
                 rc = sim.step(st2, ch)
                 steps += 1
                 if rc != 0:
-                    continue
-                if int(st2.game_over) != 0:
-                    vals.append(1.0 if int(st2.winner) == int(side) else 0.0)
-                    continue
-                self.policy._resolve_faints(sim, st2)
-                vals.append(_value_prob(self.policy, sim, st2, side))
-            self.health["fallback_roll_pairs"] = (
-                self.health.get("fallback_roll_pairs", 0) + 1)
-            self.health["fallback_roll_steps"] = (
-                self.health.get("fallback_roll_steps", 0) + steps)
-        self.last_stats["roll_mode"] = mode
+                    rc = sim.step(st2, sim.default_choice(0))
+                    steps += 1
+                    if rc != 0:
+                        break
+                if int(st2.game_over) == 0:
+                    if _em is not None:
+                        _em.handle_replacements(sim, st2, rng_np)
+                    else:
+                        self.policy._resolve_faints(sim, st2)
+            if int(st2.game_over) != 0:
+                w = int(st2.winner)
+                if w == side:
+                    vals.append(1.0)
+                elif w == 1 - side:
+                    vals.append(0.0)
+                else:
+                    vals.append(0.5)
+            else:
+                vals.append(0.5)
+                self.health["rollout_unfinished"] += 1
+            self.health["rollout_total"] += 1
+        if timed_out:
+            self.health["rollout_timeouts"] += 1
+            if len(vals) < min_completed:
+                return None, steps, True
         if not vals:
+            return None, steps, False
+        return float(np.mean(vals)), steps, False
+
+    def _pair_value(self, sim, st, side, own_acts, opp_acts, deadline=None):
+        cfg = self.cfg
+        if deadline is None:
+            deadline = time.perf_counter() + cfg.time_limit_ms / 1000.0
+        steps = 0
+        value_part = None
+        if cfg.payoff in ("value", "blend"):
+            acts_by_side = {side: own_acts, 1 - side: opp_acts}
+            roll_plan = _estimate_roll_plan(st, acts_by_side, self.policy)
+            vals = []
+            if roll_plan == 0:
+                # No damage roll possible this turn: one exact step.
+                forced_plans = [[]]
+                mode = "exact0"
+            elif roll_plan == 1:
+                # Single damaging roll: exact uniform enumeration of roll 0..15.
+                forced_plans = [[r] for r in range(16)]
+                mode = "exact16"
+            else:
+                # Multi-target / multi-hit / unknown: legacy deterministic RNG
+                # branch average as explicit fallback (roll_branches).
+                forced_plans = None
+                mode = "fallback"
+            if forced_plans is not None:
+                for forced in forced_plans:
+                    st2 = BattleState.from_buffer_copy(bytes(st))
+                    ch = JointChoice()
+                    self.policy._choice_actions_into(ch, acts_by_side)
+                    rc = sim.step_forced_rolls(st2, ch, forced)
+                    steps += 1
+                    if rc != 0:
+                        continue
+                    if int(st2.game_over) != 0:
+                        vals.append(
+                            1.0 if int(st2.winner) == int(side) else 0.0)
+                        continue
+                    self.policy._resolve_faints(sim, st2)
+                    vals.append(_value_prob(self.policy, sim, st2, side))
+                self.health["exact_roll_pairs"] = (
+                    self.health.get("exact_roll_pairs", 0) + 1)
+                self.health["exact_roll_steps"] = (
+                    self.health.get("exact_roll_steps", 0) + steps)
+            else:
+                for r in range(cfg.roll_branches):
+                    st2 = BattleState.from_buffer_copy(bytes(st))
+                    if r > 0:
+                        # deterministic Gen5-RNG branch (first 8 raw bytes)
+                        base = int(st2.rng.raw[0]) & MASK64
+                        delta = ((0x9E3779B97F4A7C15 * (r + 1)) & MASK64)
+                        mixed = (base ^ delta)
+                        if mixed == 0:
+                            mixed = 0x9E3779B97F4A7C15
+                        st2.rng.raw[0] = mixed
+                    ch = JointChoice()
+                    self.policy._choice_actions_into(ch, acts_by_side)
+                    rc = sim.step(st2, ch)
+                    steps += 1
+                    if rc != 0:
+                        continue
+                    if int(st2.game_over) != 0:
+                        vals.append(
+                            1.0 if int(st2.winner) == int(side) else 0.0)
+                        continue
+                    self.policy._resolve_faints(sim, st2)
+                    vals.append(_value_prob(self.policy, sim, st2, side))
+                self.health["fallback_roll_pairs"] = (
+                    self.health.get("fallback_roll_pairs", 0) + 1)
+                self.health["fallback_roll_steps"] = (
+                    self.health.get("fallback_roll_steps", 0) + steps)
+            self.last_stats["roll_mode"] = mode
+            if not vals:
+                return None, steps
+            value_part = float(np.mean(vals))
+        if cfg.payoff == "value":
+            return value_part, steps
+        rollout_val, rsteps, aborted = self._rollout_payoff(
+            sim, st, side, own_acts, opp_acts, deadline)
+        steps += rsteps
+        if aborted or rollout_val is None:
+            self._rollout_abort = True
             return None, steps
-        return float(np.mean(vals)), steps
+        if cfg.payoff == "rollout":
+            return rollout_val, steps
+        return (float(cfg.blend_weight) * rollout_val
+                + (1.0 - float(cfg.blend_weight)) * value_part), steps

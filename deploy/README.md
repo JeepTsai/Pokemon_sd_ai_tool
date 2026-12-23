@@ -223,6 +223,18 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
     0.52%、search fallback_unsupported/error/timeout 全 0。維持
     `shallow_search=False` 預設、official `v49a_e2`、live 凍結，下一步
     plan 010 步驟 4（rollout payoff）。
+  - **Plan 010 步驟 4 實作（`docs/DIAGNOSTICS.md` §7.60）**：`SearchConfig`
+    新增 `payoff=value|rollout|blend`（預設 value）、`rollout_count=16`、
+    `rollout_max_turns=30`、`opp_first_action=sampled|top1`、
+    `blend_weight=0.5`；rollout 使用狀態決定、候選共用的 numpy 種子與
+    fork 的模擬器 RNG，首回合後純 policy 續打，未分勝負記 0.5，逾時
+    依已完成場數（下限 min(8,count)）部分平均或退回純 policy；health
+    新增 `rollout_total`/`rollout_unfinished`/`rollout_timeouts`。
+    200 個診斷狀態延遲（seed 31337）：count=8 mean 501ms/p95 919ms/
+    max 1,170ms（無逾時）、count=16 mean 933ms/p95 1,518ms/max 1,562ms
+    （3 次逾時 fallback）→ 預註冊主設定選 `payoff=rollout, rollout_count=8,
+    opp_first_action=sampled`，消融 `top1`，4v4 同步驟 3 方案 A。
+    `test_shallow_search.py` 11 tests OK。
 - **C 端 deferred 機制（C0–C6）**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`；
   C0 精確 damage-roll API、C1a Steam Engine/Weather Ball/Terrain Pulse、
   C1b/C1c grounding/weather、C2 Encore/Disable/Taunt、C3 Illusion、
