@@ -15,7 +15,7 @@
 - **驗證（c-sim-verifier）**：初輪 FAIL（B1 Champions Encore 應 queue.changeAction 而非 override；B2 Mental Herb 未實作）→ 修正後 delta FAIL（B1 殘留：spread/foeSide changeAction 少 1 顆 getActionSpeed→getTarget randomFoe 骰）→ 補後 **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 212、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 0x6A1B5E42；bench 9,268/22,753/42,918 g/s（agg_fnv c192ac2）。Showdown champions oracle probes：P1/P2/SELF/TIE/QuickClaw/SPREAD/AFOES/FOESIDE/MH1–MH3/AV1–AV3 seed/HP/PP 全一致。
 - **刻意未做（N/後續）**：cantusetwice（Blood Moon/Gigaton Hammer）request/Disable 例外、Magic Bounce/reflectable、Transform 邊界、Instruct/Dancer 互動、Aroma Veil 僅三招、adjacentAlly 無存活隊友 target null、turn/multiturn golden 未補。
 - **變更檔案**：`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`add8fa8`
 
 ---
 
