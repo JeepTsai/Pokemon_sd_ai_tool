@@ -5,6 +5,28 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜淺層搜尋 value head 1-ply 校準診斷（高估 +.081、top1 一致 .475、Spearman .161）＋ C 模擬器 deferred 機制/roll API 實作規劃（plan 009）
+
+- **背景**：接續上一則淺層搜尋 Stage 0/1/2 pilot 無顯著增益；依 plan 008 §1.2 先做 value head 在 1-ply 候選上的校準/排序診斷，並規劃 C 端先前略過的機制與精確 roll API。
+- **新增工具 `deploy/expectimax/diag_search_value.py`**：推論期 OTS self-play 收集 meta 池狀態（bring4/heur preview），以 `shallow_search` 產 top-k 候選×對手 top1，比較 value head payoff 與 policy-continuation C-sim rollouts（預設 4 次）；輸出 pred/rollout mean、bias、MSE/Brier、5-bin ECE、Pearson、top1 一致率、Spearman、search changed rate、base/search/value-top/best rollout、regret。無訓練、不改 sim/gate。
+- **診斷結果（v49a_e2 ONNX，teams16、40 states、120 candidate pairs、rollouts=4、roll_branches=4、top_k=3/max_joint=3，seed 4242）**：
+  - pred mean `.5685` vs rollout mean `.4875`（bias `+.0810`，系統性高估）；MSE `.15996`；ECE `.1652`；Pearson `.466`。
+  - value top1 與 rollout top1 一致率 `.475`（接近隨機）；mean Spearman `.161`；search changed rate `.175`。
+  - rollout：base `.550`、search chosen `.5625`（+1.25pp，噪聲內）、value-top `.506`、best candidate `.69375`（選擇偏誤上界）；mean regret value-top `.1875` vs base `.14375`。
+  - 16-state 小樣本（teams8、48 pairs）同向：pred `.5127` vs rollout `.4583`、ECE `.1576`、top1 `.5625`、Spearman `.207`。
+  - 判讀：value head 對 post-step 分佈高估、候選排序接近隨機，是搜尋 pilot 無增益主因；下一步應做 value 校準（ECE/溫度/Platt 僅用 validation，不可用 holdout）或直接 payoff 特徵（HP/KO/boosts/存活數）／短 rollout blend，再預註冊 ablation；stage 3 CTS belief 暫緩。
+- **C 模擬器規劃（未動 `sim/`）**：新增 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`：
+  - Tier C0：`sim_step_forced_rolls(st, ch, packed_rolls, count)` 平坦 ABI＋`_Thread_local` override；`turn.c:3223-3253` 先耗 `gen5_random(16)` 再覆寫 roll_idx（保持 PRNG 串流），不改 BattleState layout、不改未啟用時指紋；bindings + 測試計畫（forced 0/15 對 `sim_damage_preview` min/max、count=0 parity、多目標/多擊順序、OpenMP 隔離）。
+  - Tier C1：Steam Engine（`abilities.ts:4568`、abil 243）、Weather Ball/Terrain Pulse（`moves.ts:20699/19272`、moves 311/805）、grounded 缺口（Gravity `field.gravity_turns` 既有未用、Smack Down/Ingrain/Roost/Iron Ball/Gastro Acid、`statcalc.c:258-267`），以及 onFoeTryMove target-all 例外。
+  - Tier C2：Encore/Disable/Taunt（`moves.ts:3651/4730`；`state.h:49-50` counters、`ids.h:353-355` bits 已預留，但 `turn.c` 無消費；需補 `legal_actions` 與資料管線 pass 近似移除）。
+  - Tier C3 Illusion（abil 149，`abilities.ts:2056-2094`，`MON_PERM_ILLUSION_BROKEN` 既有；encode/顯示與 MonState 尾端欄位/ABI/指紋同步）；Tier C4 Commander（abil 279，`abilities.ts:604/conditions.ts:813-847`）；Tier C5 Neutralizing Gas（abil 256，`abilities.ts:2905`/`pokemon.ts:879-898`，全域 ability 抑制與 onEnd speedSort PRNG，最大風險）；Tier C6 資料管線與 `shallow_search.unsupported_reason` 清理。每批需 c-sim-verifier、ABI/指紋/測試與 OKF 回寫。
+- **變更檔案**：`deploy/expectimax/diag_search_value.py`（新增）、`docs/DIAGNOSTICS.md`（§7.57）、`deploy/README.md`、`.opencode/plans/008-shallow-search.md`（狀態）、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`（新增）、`docs/WORKLOG.md`。
+- **驗證**：`py_compile` OK；`diag_search_value.py` 實際跑 16-state（elapsed 9.7s）與 40-state（elapsed 27.5s）並輸出 JSON；plan 009 為文件（未改 sim/）；official 維持 `v49a_e2`、live 凍結。
+- **待辦／風險**：value 校準需另案（validation-only）；plan 009 C0 實作需 c-sim-verifier 與 bindings ABI 同步；C1–C5 每批獨立 commit；不得在未預註冊下重訓/改 gate。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜淺層搜尋 Stage 0/1/2 實作（`deploy/expectimax/shallow_search.py`）＋pilot 評估：無顯著增益，維持 opt-in 預設關閉
 
 - **背景**：依 `.opencode/plans/008-shallow-search.md`（v70b reject 後轉向 inference-only 淺層搜尋）；不動 `sim/`、不訓練、official 維持 `v49a_e2`、live 凍結。

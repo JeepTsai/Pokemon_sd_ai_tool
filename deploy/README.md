@@ -183,5 +183,19 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   - 結論：Stage 0/1/2 infra 完成但 pilot **無顯著增益**，維持
     `shallow_search=False` 預設、official `v49a_e2` 不變；下一步需 value head
     校準、payoff 改進或 Stage 3 CTS belief（或精確 per-roll C API）再評估。
+- **Value head 1-ply 診斷（`deploy/expectimax/diag_search_value.py`）**：
+  OTS self-play meta 池（teams16、40 states/120 candidate pairs、rollouts=4、
+  roll_branches=4，v49a_e2）：pred mean **.5685** vs rollout mean **.4875**
+  （高估 +.081）、Brier/MSE .160、ECE .165、Pearson .466、value top1 與
+  rollout top1 一致率 **.475**、mean Spearman .161；search changed 17.5%、
+  rollout base .550 vs search chosen .5625（+1.25pp 噪聲）、best candidate
+  .694、value-top .506、mean regret value-top .1875 vs base .1438。
+  16-state 小樣本同向（pred .513 vs rollout .458、top1 .563、ECE .158）。
+  → value head 對 post-step 狀態高估且候選排序接近隨機，是搜索無增益主因；
+  先做校準/直接 payoff 特徵或短 rollout blend 再重新 ablation。
+- **C 端 deferred 規劃**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`
+  （精確 damage-roll API、Steam Engine、Weather Ball/Terrain Pulse、
+  grounded 缺口、Encore/Disable/Taunt、Illusion、Commander、Neutralizing Gas
+  的分批順序/ABI/測試/回滾；尚未動 `sim/`）。
 
 本機效能目標：45 秒回合限制內，1.5 秒完成 100–200 種猜拳與信念分支平行模擬。
