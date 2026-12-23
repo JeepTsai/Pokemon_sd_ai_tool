@@ -1,7 +1,7 @@
 # 010 — 淺層搜尋增益驗證：C6 後重新量測、候選召回、rollout payoff
 
 > 日期：2026-12-23
-> 狀態：**步驟 1–2 已完成（2026-12-23，見 `docs/DIAGNOSTICS.md` §7.58）**：C6 後重新量測（200 states/600 pairs、每候選 32 場、paired seeds、seed 31337）value top1 一致率 .500 CI [.430,.570]、mean Spearman .279 CI [.143,.409]、bias +.050、two-sided sum 1.323、fallback_unsupported 0；依事前判讀規則 value 排序有訊號，進入步驟 3。候選召回（正式預設）pure 20/27、any candidate 21/27、search chosen 20/27、search_harm 0；擴大候選 any 25/27。**步驟 3 預註冊已寫入 §7.58，評估設計待使用者確認**；步驟 4 尚未開始；步驟 5–6 為條件式。official 維持 `v49a_e2`、live 凍結、`shallow_search` 預設關閉。
+> 狀態：**步驟 1–3 已完成（2026-12-23，見 `docs/DIAGNOSTICS.md` §7.58–§7.59）**：C6 後重新量測（200 states/600 pairs、每候選 32 場、paired seeds、seed 31337）value top1 一致率 .500 CI [.430,.570]、mean Spearman .279 CI [.143,.409]、bias +.050、two-sided sum 1.323、fallback_unsupported 0；候選召回（正式預設）pure 20/27、any candidate 21/27、search chosen 20/27、search_harm 0（擴大候選 any 25/27）。步驟 3 經使用者確認方案 A（OTS only，seeds 4242/9001 各 2,048 場）執行結果：合併 2,063-2,033-0 **wr .5037，95% CI [.4884,.5190] → 主要指標未通過**；tactic matrix 20/27、延遲 p95 107.8ms/max 204.4ms、switch rate 0.52%、fallback 全 0（防護通過）。依回滾條件維持 `shallow_search=False` 預設、official `v49a_e2`、live 凍結，**下一步進入步驟 4（rollout payoff）**；步驟 5–6 為條件式。
 > 前一份計畫：`.opencode/plans/008-shallow-search.md`（設計）、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`（C 端，C0–C6 已完成）。
 > 權威：行為以 `sim/` 與 `.okf/oracle-notes.md` 為準；進度與結果記入 `docs/WORKLOG.md`、`docs/DIAGNOSTICS.md`。本文件與實作衝突時以實作為準，並回頭更新本狀態行。
 
@@ -20,7 +20,7 @@
 
 1. 步驟 1：在 C6 之後的程式碼上重新量測價值診斷。**（2026-12-23 已完成，§7.58）**
 2. 步驟 2：檢查 tactic matrix 的候選召回。**（2026-12-23 已完成，§7.58；`diag_candidate_recall.py`）**
-3. 步驟 3、4：依步驟 1、2 的結果預註冊並評估。**（步驟 3 預註冊已寫入 §7.58；評估設計方案 A/B 待使用者確認後才能執行）**
+3. 步驟 3、4：依步驟 1、2 的結果預註冊並評估。**（步驟 3 已完成：使用者確認方案 A，評估未通過，§7.59 → 接步驟 4，尚未開始）**
 
 ### 接手注意
 

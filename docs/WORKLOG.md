@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜plan 010 步驟 3 正式評估（方案 A，OTS 4,096 場）：wr .5037 CI [.4884,.5190] 未通過；tactic 20/27、延遲 p95 107.8ms、switch .52%、fallback 全 0 → 維持 v49a_e2，進步驟 4
+
+- **範圍**：依 `docs/DIAGNOSTICS.md` §7.58 預註冊與使用者確認的方案 A 執行步驟 3；只跑本機推論評估，未改程式碼邏輯、未訓練、未改 gate/official `v49a_e2`/live 凍結。
+- **評估設定**：同一 `v49a_e2.onnx`（candidate=search vs baseline=純 BC）、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 16 --modes ots --shallow-search`；seed 4242 與 seed 9001 各 2,048 場（合計 4,096 場 OTS）；SearchConfig 預設（top_k=2/max_joint=2/max_targets=2/roll_branches=4/prior_weight=0.15/time_limit=1500ms/matrix off）。
+- **結果**：
+  - seed 4242：1,023-1,025-0，wr **.4995**，Wilson CI **[.4779, .5211]**；calls 15,684/searched 15,684、fallback 0/0/0、exact_roll_pairs 2,452（36,502 steps）／fallback 28,916（115,664 steps）、total_ms 865,112.6（avg 55.2ms/call）。
+  - seed 9001：1,040-1,008-0，wr **.5078**，CI **[.4862, .5294]**；calls 13,531/searched 13,531、fallback 0/0/0、exact_roll_pairs 1,612（23,647 steps）／fallback 25,450（101,800 steps）、avg 58.7ms/call。
+  - **合併：2,063-2,033-0，wr .5037，95% CI [.4884, .5190]（n=4,096）→ 主要指標未通過**（勝率 >.5 但 Wilson CI 下界 .4884 <.5）。C6 後在足夠樣本上現行 value-head 淺層搜尋對 v49a_e2 無可偵測增益（+0.37pp，CI 涵蓋 .5）。
+  - tactic matrix OTS（`--shallow-search --json`，v49a_e2）：**20/27 = 74.1%**（同純 policy，無 search_harm）；health calls 27/searched 27、fallback 0/0/0、exact_roll_pairs 0／fallback 54、total_ms 1231.8（avg 45.6ms/call）；分項 ally_trigger 5/7、ally_immune 1/1、ally_sacrifice 2/2、ally_support 3/4、fake_out 3/3、field_tempo 1/3、opponent_prediction 2/2、protect_switch 3/5。
+  - 延遲（步驟 1 的 200 個診斷狀態、正式 SearchConfig）：mean **50.70ms**、p50 **42.44ms**、p95 **107.84ms**、max **204.35ms**（200 calls 全 searched、fallback 0、exact_roll_pairs 13／fallback 387）→ 遠低於 1–2 秒上限，防護通過。
+  - 換人率（candidate audit pooled）：move 52,451／switch 306／none 5,673（slot decisions 58,430）→ **0.524%**（seed A 0.768%、seed B 0.240%）≤ 上限 15.78%，防護通過；step_fail/step_retry 0/0；ally_target 1,920、friendly_fire_dmg 386（tactic 點火/輔助等候選行為的 audit 計數）。
+  - 分 archetype（pooled OTS）：balance 1,318-1,114（.5419，n=2,432）、snow 146-110（.5703，n=256）、sand 125-131（.4883，n=256）、rain 81-111（.4219，n=192）、trick_room 350-482（.4207，n=832）、sun 43-85（.3359，n=128）→ 平均值掩蓋異質性，後續須分 archetype 回報。
+- **判定與下一步**：主要指標未通過、防護均通過 → 依預註冊回滾條件維持 `shallow_search=False` 預設、official `v49a_e2`、live 凍結，不調整 gate；**進入 plan 010 步驟 4（rollout payoff）**：需在 `shallow_search.py` 實作 payoff 欄位與 rollout 評估、補測試、量延遲、預註冊（設定僅用診斷 seed 挑選），再跑同步驟 3 的 4v4 設計。
+- **驗證**：`eval_cross_team.py` 兩個 seed 皆 exit 0（A.json/B.json）；`summarize_cross_team.py A.json B.json` exit 0；`tactic_matrix.py --shallow-search` exit 0；延遲量測（暫存目錄腳本，未留 repo）完成；未改 `sim/`、未動 `.opencode/opencode.json`。
+- **待辦／風險**：步驟 4 尚未實作；rollout payoff 估計每決策約 1.3–2 秒（16 rollouts×2–3 候選）接近/超過上限，須先量延遲決定 rollout_count；sun/trick_room 等 archetype 退步與 switch rate 遠低於人類列後續診斷；`.opencode/opencode.json` 為使用者變更不納入 commit。
+- **變更檔案**：`docs/DIAGNOSTICS.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`deploy/README.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜plan 010 步驟 1/2 完成：C6 後 value 診斷（top1 一致 .500 CI .43-.57、Spearman .279 CI .143-.409）＋候選召回（any 21/27、search_harm 0）；步驟 3 預註冊待確認
 
 - **範圍**：完成 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md` 步驟 1、2；只改 `deploy/expectimax/` Python 與文件，不動 `sim/`、未訓練、未改 gate/official `v49a_e2`/live 凍結。
