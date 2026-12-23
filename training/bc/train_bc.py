@@ -698,6 +698,7 @@ class TrainConfig:
     move_aux_weight: float = 0.5
     switch_aux_weight: float = 0.5
     gate_weight: float = 0.5
+    gate_pos_weight: float = 1.0
     aux_move_weight: float = 0.2
     aux_neg_weight: float = 0.05
     mega_action_weight: float = 0.5
@@ -2105,6 +2106,11 @@ def compute_loss_and_stats(
         g_w = slot_valid.float() * sw_slot
         g_bce = F.binary_cross_entropy_with_logits(
             gate, is_switch.float(), reduction="none")
+        gp_w = float(getattr(tcfg, "gate_pos_weight", 1.0))
+        if gp_w != 1.0:
+            g_bce = g_bce * torch.where(
+                is_switch, torch.full_like(g_bce, gp_w),
+                torch.ones_like(g_bce))
         gate_num = (g_bce * g_w).sum()
         gate_den = g_w.sum().clamp(min=1e-8)
         gate_loss = gate_num / gate_den
@@ -2791,6 +2797,7 @@ def train(args: argparse.Namespace) -> int:
                   "tera_weight", "value_weight", "switch_weight",
                   "protect_weight", "status_weight",
                   "move_aux_weight", "switch_aux_weight", "gate_weight",
+                  "gate_pos_weight",
                   "aux_move_weight", "aux_neg_weight", "mega_action_weight",
                   "kl_coef"):
         if getattr(args, _name) < 0:
@@ -2801,6 +2808,8 @@ def train(args: argparse.Namespace) -> int:
         raise ValueError("--protect-weight 必須 > 0")
     if args.status_weight <= 0:
         raise ValueError("--status-weight 必須 > 0")
+    if args.gate_pos_weight <= 0:
+        raise ValueError("--gate-pos-weight 必須 > 0")
     if args.target_ally_weight <= 0:
         raise ValueError("--target-ally-weight 必須 > 0")
     if args.target_mech_weight <= 0:
@@ -2931,6 +2940,7 @@ def train(args: argparse.Namespace) -> int:
         move_aux_weight=args.move_aux_weight,
         switch_aux_weight=args.switch_aux_weight,
         gate_weight=args.gate_weight,
+        gate_pos_weight=args.gate_pos_weight,
         aux_move_weight=args.aux_move_weight,
         aux_neg_weight=args.aux_neg_weight,
         mega_action_weight=args.mega_action_weight,
@@ -3090,6 +3100,7 @@ def train(args: argparse.Namespace) -> int:
         "factorized_head": bool(args.factorized_head),
         "switch_features": bool(args.switch_features),
         "gate_weight": float(args.gate_weight),
+        "gate_pos_weight": float(args.gate_pos_weight),
         "move_aux_weight": float(args.move_aux_weight),
         "switch_aux_weight": float(args.switch_aux_weight),
         "init_from": args.init_from,
@@ -3468,6 +3479,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--value-weight", type=float, default=0.5)
     ap.add_argument("--gate-weight", type=float, default=0.5,
                     help="factorized head 的 switch gate BCE 權重")
+    ap.add_argument("--gate-pos-weight", type=float, default=1.0,
+                    help="factorized switch gate BCE 正例（switch）權重，"
+                         "class-balanced 監督；預設 1.0")
     ap.add_argument("--move-aux-weight", type=float, default=0.5,
                     help="factorized head 的 move 族內 CE 權重")
     ap.add_argument("--switch-aux-weight", type=float, default=0.5,

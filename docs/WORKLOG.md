@@ -5,6 +5,15 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v67a 單軸預註冊：class-balanced factorized switch gate BCE（--gate-pos-weight 2.0）
+
+- **依據**：v66a e1/e2 clean CTS 僅 switch recall 未過（e2 .1623<.21，value/target/action/protect/status/precision 全過）；根因 v66 switch_weight 只作用 10-way action CE，factorized gate BCE 仍 unweighted（正例 ~10%），模型低估 switch（e1 預測 82 vs actual 265）。
+- **程式**：`training/bc/train_bc.py` 新增 opt-in `gate_pos_weight`（default 1.0；CLI `--gate-pos-weight`，>0）；僅在 gate BCE 對 `is_switch` 正例乘權重，其他 loss/遮罩/輸出/aux 不變；meta 儲存。`test_train_bc_weighting.py` 新增 `test_action_class_weights`（ids ally 0..5 + Protect/Tailwind/Rock Slide/switch 手算加權 CE + 非 action 項不變）與 `test_gate_pos_weight`（手算 gate BCE 正例加權、loss 差 = gate_weight×Δ）。
+- **v67 唯一軸（相對 v66a）**：同 v65 資料 sha `bffb0a8e…`、8ep/lr4e-5/warmup150/KL.10/init v41/ref/seed52/架構、同 v66 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`；只加 `--gate-pos-weight 2.0`。Kaggle `pokemon-vgc-v67-bc`（data v65-data、code v60-code 新版）＋export `v67a_e0..7.onnx` scripts 已備；gate 不變（§7.36/§7.41，clean CTS hi＋既有 guardrails＋4v4 primary；fail reject、不 live）。official 維持 v49a_e2。待 reviewer PASS 後 push。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v66a class-balanced protect/status/switch action loss 結果：clean CTS gate 仍 switch recall 不足，reject（維持 v49a_e2）
 
 - **審查/訓練/匯出**：reviewer 初審 FAIL（B1 `ids` view 需先切前 204 欄、B2 `_action_class_kind_table` 需傳 script dir、B3 code dataset sha 過期），修復 commit `8d78d81`（push；code dataset `pokemon-sd-bc-v60-code` 新版 ready）後複審 PASS。Kaggle `pokemon-vgc-v66-bc` COMPLETE（8 ep / 5,984 steps，best_val 3.4028）；8 個 epoch ckpt → `pokemon-sd-bc-v66-ckpts` → export kernel COMPLETE → 8 ONNX `v66a_e0..e7` 下載。

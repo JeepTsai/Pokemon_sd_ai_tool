@@ -289,6 +289,107 @@ else:
             _, s5 = train_bc.compute_loss_and_stats(model, batch, t1)
             self.assertEqual(int(s5["target_mech_n"]), 0)
 
+        def test_action_class_weights(self):
+            batch = self._batch()
+            ids = torch.zeros(2, train_bc.OBS_ID_DIM, dtype=torch.long)
+            for b in range(2):
+                for m, slot in ((0, 0), (1, 1)):
+                    ids[b, m * 17 + 12] = slot
+                    ids[b, m * 17 + 0] = 25
+            # row0 slot0 move_slot0=Protect(182), slot1 move_slot1=Tailwind(382)
+            # row1 slot0 move_slot2=Rock Slide(157), slot1 is switch
+            ids[:, 0 * 17 + 5 + 0] = 182
+            ids[:, 0 * 17 + 5 + 2] = 157
+            ids[:, 1 * 17 + 5 + 1] = 382
+            batch["ids"] = ids
+            model = _DummyModel(1.0)
+            eps = 0.02
+            sw = batch["sample_weight"]
+            slot_w = [[1.5, 1.25], [1.0, 1.2]]
+            num = 0.0
+            den = 0.0
+            for b in range(2):
+                for ss in range(2):
+                    kind = int(batch["action_kind"][b, ss])
+                    if kind == 1:
+                        lab = int(batch["action_move_slot"][b, ss])
+                    else:
+                        lab = train_bc.NUM_MOVE_SLOTS + int(
+                            batch["action_switch_idx"][b, ss])
+                    logp = torch.log_softmax(
+                        model.out["action"][b, ss].float(), dim=-1)
+                    per = ((1.0 - eps) * float(-logp[lab])
+                           + eps * float(-logp.sum() / 10.0))
+                    w = float(sw[b]) * slot_w[b][ss]
+                    num += per * w
+                    den += w
+            exp = num / den
+            t0 = train_bc.TrainConfig()
+            _, s0 = train_bc.compute_loss_and_stats(model, batch, t0)
+            base_num = 0.0
+            base_den = 0.0
+            for b in range(2):
+                for ss in range(2):
+                    kind = int(batch["action_kind"][b, ss])
+                    lab = (int(batch["action_move_slot"][b, ss])
+                           if kind == 1 else
+                           train_bc.NUM_MOVE_SLOTS + int(
+                               batch["action_switch_idx"][b, ss]))
+                    logp = torch.log_softmax(
+                        model.out["action"][b, ss].float(), dim=-1)
+                    per = ((1.0 - eps) * float(-logp[lab])
+                           + eps * float(-logp.sum() / 10.0))
+                    w = float(sw[b])
+                    base_num += per * w
+                    base_den += w
+            self.assertAlmostEqual(
+                s0["action_loss_sum"] / float(s0["action_n"]),
+                base_num / base_den, places=5)
+            t1 = train_bc.TrainConfig(
+                protect_weight=1.5, status_weight=1.25, switch_weight=1.2)
+            loss1, s1 = train_bc.compute_loss_and_stats(model, batch, t1)
+            self.assertTrue(torch.isfinite(loss1))
+            self.assertEqual(int(s1["action_n"]), 4)
+            self.assertAlmostEqual(
+                s1["action_loss_sum"] / float(s1["action_n"]),
+                exp, places=5)
+            self.assertNotAlmostEqual(exp, base_num / base_den, places=4)
+            for key in ("gate_loss_sum", "move_aux_loss_sum",
+                        "switch_aux_loss_sum", "target_loss_sum",
+                        "mega_sum", "tera_sum", "value_sum"):
+                self.assertAlmostEqual(
+                    float(s0[key]), float(s1[key]), places=5)
+
+        def test_gate_pos_weight(self):
+            batch = self._batch()
+            model = _DummyModel(1.0)
+            t0 = train_bc.TrainConfig(gate_pos_weight=1.0)
+            t1 = train_bc.TrainConfig(gate_pos_weight=2.5)
+            loss0, s0 = train_bc.compute_loss_and_stats(model, batch, t0)
+            loss1, s1 = train_bc.compute_loss_and_stats(model, batch, t1)
+            gate = model.out["gate"]
+            y = torch.tensor([[0.0, 0.0], [0.0, 1.0]])
+            bce = F.binary_cross_entropy_with_logits(
+                gate, y, reduction="none")
+            sw = batch["sample_weight"].view(2, 1)
+            g_w = torch.ones_like(bce) * sw
+            exp0 = float((bce * g_w).sum() / g_w.sum())
+            bce1 = bce * torch.tensor([[1.0, 1.0], [1.0, 2.5]])
+            exp1 = float((bce1 * g_w).sum() / g_w.sum())
+            self.assertAlmostEqual(
+                s0["gate_loss_sum"] / s0["gate_loss_n"], exp0, places=5)
+            self.assertAlmostEqual(
+                s1["gate_loss_sum"] / s1["gate_loss_n"], exp1, places=5)
+            self.assertGreater(exp1, exp0)
+            self.assertAlmostEqual(
+                float(loss1) - float(loss0),
+                float(t0.gate_weight) * (exp1 - exp0), places=4)
+            for key in ("action_loss_sum", "target_loss_sum",
+                        "move_aux_loss_sum", "switch_aux_loss_sum",
+                        "value_sum"):
+                self.assertAlmostEqual(
+                    float(s0[key]), float(s1[key]), places=5)
+
         def test_target_candidate_mega_features(self):
             mcfg = train_bc.ModelConfig(
                 d_model=32, n_layers=1, n_heads=2, ff_dim=64, dropout=0.0,
