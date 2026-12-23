@@ -35,6 +35,16 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   在同狀態／同 seed 下 action 完全一致（OTS/CTS 皆驗證 parity）。
 - 推薦設定：v27 ONNX + `is_ots` 依對局模式 + `target_mode="obs_blend"`、
   `damage_weight=1.0`（meta 池對純 target head：OTS 65%／CTS 61%）。
+- **Official OTS 推論設定（2026-12-24）**：`v49a_e2.onnx` +
+  `deploy/expectimax/search_configs/rollout4_sampled.json`（sha256
+  `d8074d8e...`；payoff=rollout、rollout_count=4、opp_first_action=sampled）。
+  Plan 011 推廣 gate G1–G7 全過：confirmatory OTS 4,096 場 wr .6018
+  CI [.5867,.6167]、tactic matrix 20/27、search_harm 0、人類 OTS ≥1300
+  non-inferiority、live parity tests OK。**程式庫 `OnnxPolicy` 預設仍為
+  `shallow_search=False`**（保留舊 baseline 再現性）；正式部署/eval 必須
+  明確傳入 `--shallow-search-config`（live：`play.py`；離線：
+  `eval_cross_team.py --shallow-search --search-config`）。live ranked games
+  仍凍結，未經同意不送出。
 - **通用機制戰術評分（`deploy/inference/mech.py`，預設開啟）**：
   `OnnxPolicy(tactical_scoring=True, tactical_action_weight=3.0)` 只使用
   `sim.encode` 可見觀測＋靜態招式/特性/道具表（OTS/CTS 同一套、不洩漏 CTS

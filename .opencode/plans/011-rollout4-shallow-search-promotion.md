@@ -1,7 +1,7 @@
 # 011 — rollout4 淺層搜尋推廣預註冊（inference-layer promotion）
 
 > 日期：2026-12-24
-> 狀態：**G1–G7 已執行完成（2026-12-24）**：G1 confirmatory fresh seeds 246810/135791 合併 2,465-1,631-0、wr **.6018**、95% CI **[.5867,.6167]**（兩 seed CI 下界皆 >.5）；G2 tactic matrix OTS 20/27、search_harm 0；G3 OTS ≥1300 人類 replay 31 場／683 slots，search 相對 pure action −0.15pp、target 0.00pp（non-inferiority 2pp 內）；G4 recall pure 20/any 21/search 20、search_harm 0；G5 audit step_fail/retry 0、switch rate 0.72%；G6 診斷 p95 495.4ms、tactic p95 1,140.8ms/max 1,279.9ms、0 timeout；G7 live parity 已實作（`allowed_by_slot`/`base_acts`、`--shallow-search-config`、search_health）且 `test_shallow_search.py` 14 OK、`test_showdown_client.py` 30 OK。**Gate 全過，僅成為候選；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設，待使用者決定是否將 rollout4 指定為正式推論設定／解凍 live。**
+> 狀態：**G1–G7 已執行完成、使用者決議採用（2026-12-24）**：G1 confirmatory fresh seeds 246810/135791 合併 2,465-1,631-0、wr **.6018**、95% CI **[.5867,.6167]**（兩 seed CI 下界皆 >.5）；G2 tactic matrix OTS 20/27、search_harm 0；G3 OTS ≥1300 人類 replay 31 場／683 slots，search 相對 pure action −0.15pp、target 0.00pp（non-inferiority 2pp 內）；G4 recall pure 20/any 21/search 20、search_harm 0；G5 audit step_fail/retry 0、switch rate 0.72%；G6 診斷 p95 495.4ms、tactic p95 1,140.8ms/max 1,279.9ms、0 timeout；G7 live parity 已實作（`allowed_by_slot`/`base_acts`、`--shallow-search-config`、search_health）且 `test_shallow_search.py` 14 OK、`test_showdown_client.py` 30 OK。**使用者決議：採用 `deploy/expectimax/search_configs/rollout4_sampled.json` 為 official OTS 部署設定（2026-12-24）；official ONNX 維持 `v49a_e2`、程式庫預設 `shallow_search=False` 保留、live ranked 仍凍結待另行同意。** code-reviewer 推廣審查 subagent 因 OpenCode Go 5h 額度上限無法啟動（未取得獨立審查 PASS；待額度恢復補審）。
 > 前一份計畫：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（步驟 1–4 已完成；步驟 4 主設定通過預註冊 gate，code-reviewer 複驗 PASS）。
 > 權威：行為以 `sim/`、`deploy/expectimax/shallow_search.py` 與 `.okf/oracle-notes.md` 為準；結果記入 `docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 
@@ -114,6 +114,8 @@
 - code-reviewer 推廣審查 PASS；official/live 的最終變更由使用者決定，不自動升版。
 - 若未通過，失敗原因與下一步選項寫入 WORKLOG，plan 010/011 狀態行更新。
 
+- **補記（2026-12-24）**：使用者決議採用 `rollout4_sampled.json` 為 official OTS 部署設定（見 plan 011 狀態、`deploy/expectimax/search_configs/README.md`、`docs/DIAGNOSTICS.md` §7.62）；程式庫預設 `shallow_search=False` 保留，live ranked 仍凍結。
+
 ## 8. 執行結果（2026-12-24）
 
 - **G1**：seeds 246810/135791 各 2,048 場 OTS，候選 `v49a_e2 + rollout4_sampled` vs 純 BC：
@@ -125,4 +127,4 @@
 - **G5**：G1 audit pooled move 51,155／switch 405／none 5,060（slot 56,620）→ switch rate **0.72%** ≤15.78%；ally_target 1,905、friendly_fire_dmg 529（候選行為計數）；step_fail/step_retry **0/0**。Decision audit 以 G3 的 search_changed/action/target 分項與 tactic `search_harm=0` 覆蓋。
 - **G6**：200 個 seed 31337 診斷狀態 mean 262.51ms/p50 256.84ms/p95 495.38ms/max 633.93ms；27 個 tactic 情境 mean 811.7ms/p50 736.98ms/p95 1,140.75ms/max 1,279.90ms（0 timeout）；G1 eval avg 259.3–267.1ms → 全部在 1–2 秒內，health timeout/fallback 0。
 - **G7**：`ShallowSearcher.generate_candidates/choose_actions` 新增 `allowed_by_slot`、`allowed_team_indices`、`base_acts`；`OnnxPolicy.choose_actions` 允許 `allowed_team_indices` 進入搜尋；`LiveAgent` 可由 `shallow_search_config` 建立 searcher；`play.py --shallow-search-config`；`choose_move_choice` 以 plain actions 為 base、request 合法 class 過濾、重設 Mega/tera 後沿用既有 mega 選擇；client 記錄 `search_stats`/`search_error` 與 record `search_health`。測試：`test_shallow_search.py` **14 OK**、`test_showdown_client.py` **30 OK**（含 live search request legality、CTS 不啟用、LiveAgent searcher 建立）。
-- **判定**：G1–G7 全過（G3 小樣本限制已註明）→ rollout4 成為 official 推論堆疊候選；**尚未自動升版**，official/live/預設值維持原狀，待使用者決定。
+- **判定（2026-12-24）**：G1–G7 全過（G3 小樣本限制已註明）；使用者決議**採用 rollout4 為 official OTS 部署設定**：`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`（config sha256 `d8074d8e4e7d3242418756a98fe54b4ec7756291aa01cf11f4ea86172cfda9a1`），見 `deploy/expectimax/search_configs/README.md`、`deploy/README.md`、`deploy/showdown/README.md`。部署/eval 必須明確傳入 config；程式庫 `OnnxPolicy` 預設 `shallow_search=False` 保留以維持舊 baseline 再現性；official ONNX 仍為 `v49a_e2`；**live ranked 仍凍結，未經另行同意不送場**。code-reviewer 推廣審查 subagent 因 OpenCode Go 5h 額度上限無法啟動，待額度恢復補審（本次以 G0–G7 tests/evidence self-review 完成，不宣稱獨立 code-reviewer PASS）。

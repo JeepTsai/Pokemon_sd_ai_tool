@@ -55,11 +55,16 @@ $env:PS_USERNAME = "YourShowdownName"
 $env:PS_PASSWORD = "..."
 python deploy/showdown/play.py `
   --onnx "C:\Users\jepk0\AppData\Local\Temp\opencode\kaggle_export\output_v49\v49a_e2.onnx" `
+  --shallow-search-config deploy/expectimax/search_configs/rollout4_sampled.json `
   --format gen9championsvgc2026regmd `
   --pool data/static/meta_teams_ots.json --team-index 0 `
   --games 1 --mega-mode prior `
   --out data/raw/showdown_live/live_run1.jsonl --verbose
 ```
+
+`--shallow-search-config` 是 2026-12-24 起的 official OTS 推論設定
+（`v49a_e2` + rollout4；Plan 011 G1–G7 通過）。未傳時 `play.py` 使用純 BC；
+CTS 一律回退純 BC。live ranked games 仍維持凍結，未經同意不要送出。
 
 常用選項：`--team-order 5423`、`--team-json`、`--target-mode obs_blend`
 （預設）、`--damage-weight 1.0`、`--search-timeout 300`、`--ws-url`（本地

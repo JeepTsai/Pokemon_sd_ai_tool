@@ -5,6 +5,23 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 決議：使用者採用 rollout4_sampled 為 official OTS 部署設定；live ranked 仍凍結、程式庫預設 shallow_search=False
+
+- **範圍**：使用者於 Plan 011 G1–G7 全過後選擇「採用為部署設定（Recommended）」。本條只記錄部署設定文件與決策，不送 live/ranked games、不改 `sim/`、不改 official ONNX `v49a_e2`、不重訓。
+- **決議**：
+  - Official OTS 推論設定：`v49a_e2.onnx`（sha256 `6e64b191d1b17d237a084c85e877f13fb1ceebcbb761bdf3ec57bcd2908a3a71`）＋ `deploy/expectimax/search_configs/rollout4_sampled.json`（config sha256 `d8074d8e4e7d3242418756a98fe54b4ec7756291aa01cf11f4ea86172cfda9a1`）。
+  - `OnnxPolicy` 程式庫預設維持 `shallow_search=False`（保留舊 baseline 再現性）；正式部署/eval 必須明確傳入 config：live `play.py --shallow-search-config <file>`、離線 `eval_cross_team.py --shallow-search --search-config <file>`。
+  - OTS only；CTS／非 greedy／request 不合法課退回純 BC，health 記錄 fallback/timeout。
+  - Official ONNX 仍 `v49a_e2`；**live ranked games 仍凍結**，解凍需另行同意；本設定不宣稱已達 Top-500 天梯強度。
+- **證據**：Plan 011 G1–G7 全過（§7.62）：confirmatory OTS 4,096 場 2,465-1,631-0、wr .6018、CI [.5867,.6167]；tactic OTS 20/27、search_harm 0；人類 OTS ≥1300 31 場/683 slots 在 2pp non-inferiority 內（小樣本限制已註明）；live parity tests 14 OK／30 OK。
+- **審查狀態**：嘗試啟動 code-reviewer subagent 做 G7/推廣審查，因 OpenCode Go 5 小時額度上限無法執行（未取得獨立 code-reviewer PASS）；已以 G0–G7 tests/evidence self-review，待額度恢復補審。
+- **變更檔案**（本條決策文件）：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`deploy/expectimax/search_configs/README.md`（新增）、`deploy/README.md`、`deploy/showdown/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **驗證**：文件與 plan 狀態更新；未改程式碼，無需重跑測試（前次 commit `be64832` 驗證：`test_shallow_search.py` 14 OK、`test_showdown_client.py` 30 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、`py_compile` OK）。
+- **待辦／風險**：① code-reviewer 推廣審查額度恢復後補跑；② 未來若解凍 live，建議先以 `--shallow-search-config deploy/expectimax/search_configs/rollout4_sampled.json` 做非 ranked/小樣本 parity 驗證，並監看 `search_health` fallback/timeout=0 與 p95 延遲；③ G3 人類樣本 31 場屬小樣本；④ `opp_first_action=top1` 消融尚未執行。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 推廣 gate G1–G7 全過：confirmatory 4,096 場 wr .6018、tactic 20/27、人類 OTS non-inferiority、live parity 完成；rollout4 仍為候選
 
 - **範圍**：依 `.opencode/plans/011-rollout4-shallow-search-promotion.md` 執行 G1–G7；本機推論/評估與 live parity 程式碼，未訓練、未改 `sim/`、未改 official `v49a_e2`/live 凍結/`shallow_search=False` 預設。
