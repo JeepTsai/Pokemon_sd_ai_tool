@@ -504,3 +504,17 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **依據**：§7.42 v65 prior-filled clean CTS 讓 value 全 epoch 過、target 6/8 epoch 過、action 全過，但 switch recall .121–.170（<.21）與 protect .154–.247（<.2571）仍不足；v64 預測 Protect 8.85% vs actual 14.15%。故直接做結構性監督修正。
 - **唯一軸（相對 v65a）**：資料 `bc_v2_synth_v65_priorcts.npz`（sha `bffb0a8e…`）、recipe/8ep/lr4e-5/warmup150/KL.10/init/ref/seed52 全不變；`train_bc.py::compute_loss_and_stats` 新增 opt-in class-balanced action CE flags `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`：由 active mon move IDs（ids）+ moves.csv 動態判定 Protect 家族/status/switch 標籤並乘以權重（不改合法遮罩/模型輸出/目標/aux/gate）。`--protect-weight`/`--status-weight` 已加入 TrainConfig/CLI/meta；需 reviewer PASS 後 push。
 - **Gate（沿用 §7.36/§7.41，不改門檻）**：clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45；既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit；4v4 primary 2×1,024 vs v49a_e2；8 epoch guardrails 全過才 primary；fail reject、不 live。
+
+### 7.44 v66a class-balanced protect/status/switch action loss 結果：protect/status 通過、switch recall 仍不足 → reject（維持 v49a_e2）
+- **訓練/匯出**：reviewer 初次 FAIL（B1 ids `[B,234]` 直接 view crash、B2 `_action_class_kind_table()` 未傳 script dir 導致 Kaggle `moves.csv` 找不到、B3 v66 script EXPECTED_TRAIN_SHA 舊版）→ 修復 `8d78d81`（ids 先切 `[:, :NUM_MONS*OBS_MON_IDS]`、`_action_class_kind_table(dirname(__file__))`、更新 code dataset/EXPECTED_TRAIN_SHA＋parser freshness flags）→ reviewer PASS。Kaggle `pokemon-vgc-v66-bc` COMPLETE（8 epoch/5,984 steps、best_val 3.4028）；8 epoch ONNX `v66a_e0..e7`（e0 sha 見 export log；export COMPLETE）。
+- **Clean CTS hi（v49 baseline .4115/.5555/.6665/.1774/.3561/.2571/.2699；門檻 action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45）**：
+  - e0 action .4163 pass / target .7106 fail / value .6759 pass / protect .3625 pass / status .3713 pass / switch recall .1472 FAIL / precision .4756 pass
+  - e1 action .4357 pass / target .7189 fail / value .6759 pass / protect .2622 pass / status .2980 pass / switch recall .1509 FAIL / precision .4878 pass
+  - e2 action .4341 pass / target .7271 pass / value .6696 pass / protect .2931 pass / status .3214 pass / switch recall .1623 FAIL / precision .4674 pass
+  - e3 action .4321 pass / target .7211 pass / value .6803 pass / protect .2982 pass / status .3261 pass / switch recall .1698 FAIL / precision .4054 fail
+  - e4 action .4310 / .7249 / .6740 / .3239 / .3510 / recall .1774 FAIL / precision .4087 fail
+  - e5 action .4302 / .7256 / .6740 / .3188 / .3432 / recall .1736 FAIL / precision .4000 fail
+  - e6 action .4306 / .7241 / .6765 / .3445 / .3588 / recall .1774 FAIL / precision .4052 fail
+  - e7 action .4321 / .7279 / .6790 / .3265 / .3463 / recall .1774 FAIL / precision .3950 fail
+- **結果**：protect/status 監督成功拉回（e0-e2 甚至超過門檻、e2 全項除 switch recall 外皆過）；value 全 epoch 過、target e2-e7 過、action 全過。但 **switch recall 全部 .1472–.1774 < .21 FAIL**（precision 僅 e0-e2 pass），無 epoch 全過 clean CTS gate → 依 §7.43 事前規則 reject，未跑 primary/完整 guardrails，official 維持 v49a_e2、live 維持凍結。
+- **根因（結構）**：v66 的 `switch_weight 1.2` 只加權 10-way action CE；factorized head 的 switch 決策另受 **unweighted gate BCE（gate_weight 0.5，正例僅 ~10%）** 控制，且 `switch_aux` CE 只在真 switch 槽；gate 正負類別不平衡未被修正，模型仍系統性低估換人（e1 預測 switch 82/2520 vs actual 265，precision .488/recall .151）。下一軸（v67）應對 switch gate BCE 做 opt-in class-balanced positive weighting（general，不改合法動作/架構輸出），維持 v66 的 protect/status/switch action weights。

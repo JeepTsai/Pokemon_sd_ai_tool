@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v66a class-balanced protect/status/switch action loss 結果：clean CTS gate 仍 switch recall 不足，reject（維持 v49a_e2）
+
+- **審查/訓練/匯出**：reviewer 初審 FAIL（B1 `ids` view 需先切前 204 欄、B2 `_action_class_kind_table` 需傳 script dir、B3 code dataset sha 過期），修復 commit `8d78d81`（push；code dataset `pokemon-sd-bc-v60-code` 新版 ready）後複審 PASS。Kaggle `pokemon-vgc-v66-bc` COMPLETE（8 ep / 5,984 steps，best_val 3.4028）；8 個 epoch ckpt → `pokemon-sd-bc-v66-ckpts` → export kernel COMPLETE → 8 ONNX `v66a_e0..e7` 下載。
+- **Clean CTS hi（v49 .4115/.5555/.6665/.1774/.3561/.2571/.2699）**：e0 .4163/.7106/.6759/.3625/.3713/swrec .1472/.4756；e1 .4357/.7189/.6759/.2622/.2980/.1509/.4878；e2 .4341/.7271/.6696/.2931/.3214/.1623/.4674；e3 .4321/.7211/.6803/.2982/.3261/.1698/.4054；e4 .4310/.7249/.6740/.3239/.3510/.1774/.4087；e5 .4302/.7256/.6740/.3188/.3432/.1736/.4000；e6 .4306/.7241/.6765/.3445/.3588/.1774/.4052；e7 .4321/.7279/.6790/.3265/.3463/.1774/.3950。
+- **判定**：protect/status 監督成功（多數 epoch 過）、action/value 全 epoch 過、target e2-e7 過；但 **switch recall 全部 .1472-.1774 < .21**（precision 僅 e0-e2 過）→ 無 epoch 全過 clean CTS gate，依 §7.43 reject，未跑 primary，official 維持 v49a_e2、live 維持凍結。
+- **根因**：`--switch-weight 1.2` 只加權 10-way action CE；factorized head 的 switch gate BCE 仍 unweighted（gate_weight 0.5、正例僅 ~10%），模型仍低估 switch（e1 預測 82 vs actual 265）。下一軸 v67：對 gate BCE 加 opt-in `--gate-pos-weight`（class-balanced positive weighting），其餘沿用 v66。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v66a 單軸預註冊：class-balanced protect/status/switch action loss
 
 - **依據**：v65 prior-filled clean CTS（value 全過、target 6/8 pass、action 全 pass）仍有 switch recall .121-.170、protect .154-.247 不足；v64 Protect 預測 8.85% vs actual 14.15%。
