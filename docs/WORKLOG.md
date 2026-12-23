@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v67a gate-pos-weight 結果：switch recall 仍不足 reject；診斷後下一軸 v68 switch-vs-move margin loss
+
+- **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v67-bc` COMPLETE（5,984 steps，best_val 3.4849；val action .408、val_sw_rec .092→.127）；新測試 `test_action_class_weights`/`test_gate_pos_weight` 先行 OK；8 ckpt上傳→export COMPLETE，ONNX `v67a_e0..e7` sha e0 `13fc641b…`、e1 `b52bd500…`、e2 `df437b2e…`、e3 `602198c6…`、e4 `a5e50a5d…`、e5 `5a0b249a…`、e6 `c0b85caa…`、e7 `908420ba…`。
+- **Clean CTS hi**：e0 .4179/.7121/.6759/.3625/.3697/swrec .1396/swpre .4405；e1 .4345/.7211/.6740/.2622/.2980/.1509/.4762；e2 .4337/.7271/.6677/.2982/.3245/.1660/.4681；e3 .4306/.7219/.6840/.2931/.3214/.1736/.4035；e4 .4298/.7256/.6721/.3239/.3495/.1774/.4017；e5 .4317/.7256/.6734/.3213/.3463/.1736/.4107；e6 .4306/.7241/.6778/.3419/.3588/.1774/.3983；e7 .4310/.7279/.6784/.3316/.3495/.1774/.3852。無 epoch 全過（switch recall 全 < .21；e2 其餘全過）→ reject，official 維持 v49a_e2。
+- **診斷（v67a_e2 clean CTS hi）**：TP44/FP50/FN221（pred94/actual265）；turn1 act44 pred0 recall0；turn2-3 rec .139、turn4-6 .238、turn7+ .346；swprob 校準系統性低估；實際 switch margin 中位數 -1.321 vs non-switch -2.138；class rank0 44/rank1 23/rank2 25/rank3 72/rank4 101；margin threshold 掃描無任何點可同時 recall≥.21 & precision≥.45（th0 .166/.468，th-0.5 .245/.301）。
+- **下一步（v68 待實作預註冊）**：在最終合法 10-way action logits 上加 opt-in switch-vs-move decision-margin auxiliary loss（max legal switch − max legal move 的 class-balanced softplus margin BCE，default off；不改合法遮罩/輸出/其他 loss），沿用 v65 資料＋v66 action class weights 同 gate。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v67a 單軸預註冊：class-balanced factorized switch gate BCE（--gate-pos-weight 2.0）
 
 - **依據**：v66a e1/e2 clean CTS 僅 switch recall 未過（e2 .1623<.21，value/target/action/protect/status/precision 全過）；根因 v66 switch_weight 只作用 10-way action CE，factorized gate BCE 仍 unweighted（正例 ~10%），模型低估 switch（e1 預測 82 vs actual 265）。

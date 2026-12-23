@@ -523,3 +523,23 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **依據**：§7.44 v66a clean CTS hi 中 e1/e2 已除 switch recall 外全項過（e2: action .4341/target .7271/value .6696/protect .2931/status .3214/switch precision .4674，但 switch recall .1623 <.21；e1 recall .1509/precision .4878）。根因：v66 `--switch-weight 1.2` 只加權 10-way action CE，factorized head 的 switch gate BCE 仍 unweighted（`gate_weight 0.5`、正例僅 ~10%），模型低估 switch（e1 預測 82 vs actual 265）。
 - **唯一軸（相對 v66a）**：資料 `bc_v2_synth_v65_priorcts.npz`（sha `bffb0a8e…`）、recipe/8ep/lr4e-5/warmup150/KL.10/init v41/ref/seed52/架構/所有 v66 flags（含 `--protect-weight 1.5 --status-weight 1.25 --switch-weight 1.2`）完全不變；`training/bc/train_bc.py` 新增 opt-in `--gate-pos-weight`（default 1.0，>0）：當 !=1.0 時只在 factorized `gate` BCE 對正例（`is_switch`）乘上此權重，負例/樣本權重/合法遮罩/模型輸出/其他 loss 項不變；加入 TrainConfig/CLI/meta 並補單元測試（`test_action_class_weights`、`test_gate_pos_weight`，待 reviewer 驗證）。v67 設定 `--gate-pos-weight 2.0`（正例 effective 1.0 vs 負例 0.5，gate_weight 保持 0.5）。`--gate-pos-weight` 已加入 TrainConfig/CLI/meta；需 reviewer PASS 後 push。
 - **Gate（沿用 §7.36/§7.41/§7.43，不改門檻）**：clean CTS hi action≥.4115/target≥.7204/value≥.6665/protect≥.2571/status≥.2699/switch recall≥.21 & precision≥.45；既有 holdout_v2/CTS v4/OTS v4/v5/tactic/template/rare/audit；4v4 primary 2×1,024 vs v49a_e2；8 epoch guardrails 全過才 primary；fail reject、不 live。監控重點：switch recall/precision 平衡（避免以大量 FP 換 recall）、protect/status 維持、action/value 不崩。
+
+### 7.46 v67a gate-pos-weight 結果＋switch 診斷：無實質改善，reject（維持 v49a_e2）
+- **訓練/匯出**：reviewer preflight PASS（新增 `--gate-pos-weight` 與兩項新測試邏輯核對無阻斷；僅建議 export typo 已修）；Kaggle `pokemon-vgc-v67-bc` COMPLETE（5,984 steps，best_val 3.4849；train/val action .422/.408、val_sw_rec .092→.127、val_sw_pre .392→.369）；新測試 `test_action_class_weights`、`test_gate_pos_weight` 在 Kaggle 先行執行 OK；8 epoch ckpt 上傳 `pokemon-sd-bc-v67-ckpts`、export COMPLETE，ONNX `v67a_e0..e7` sha (`13fc641b…`/`b52bd500…`/`df437b2e…`/`602198c6…`/`a5e50a5d…`/`5a0b249a…`/`c0b85caa…`/`908420ba…`)。
+- **Clean CTS hi（v49 baseline .4115/.5555/.6665/.1774/.3561/.2571/.2699；門檻同 §7.36/§7.41/§7.43）**：
+  - e0 action .4179 / target .7121 / value .6759 / protect .3625 / status .3697 / swrec .1396 / swpre .4405 (pred 84)
+  - e1 .4345 / .7211 / .6740 / .2622 / .2980 / .1509 / .4762 (84)
+  - e2 .4337 / .7271 / .6677 / .2982 / .3245 / .1660 / .4681 (94)
+  - e3 .4306 / .7219 / .6840 / .2931 / .3214 / .1736 / .4035 (114)
+  - e4 .4298 / .7256 / .6721 / .3239 / .3495 / .1774 / .4017 (117)
+  - e5 .4317 / .7256 / .6734 / .3213 / .3463 / .1736 / .4107 (112)
+  - e6 .4306 / .7241 / .6778 / .3419 / .3588 / .1774 / .3983 (118)
+  - e7 .4310 / .7279 / .6784 / .3316 / .3495 / .1774 / .3852 (122)
+- **判定**：與 v66a 幾乎相同（pred switch 只多 2–3 個；門檻全 epoch switch recall .1396–.1774 < .21，best e2 其餘全過但 recall .1660 FAIL；precision e3+ 亦 < .45）→ 無 epoch 全過，依事前規則 reject，未跑 primary；official 維持 v49a_e2。
+- **switch 診斷（v67a_e2 on clean CTS hi，診斷性 ONNX 分析，非調參）**：
+  - 2520 合法槽 / actual switch 265（10.5%）；TP 44 / FP 50 / FN 221，pred 94。
+  - 分回合：turn1（404 slots）actual 44 / pred 0 / recall 0；turn2-3 762 slots act115 pred29 rec .139 prec .552；turn4-6 920 act80 pred45 rec .238 prec .422；turn7+ 434 act26 pred20 rec .346 prec .450 → **turn1 零預測**是最大缺口；3 招合法槽（332）switch rate .190、4 招槽（2188）rate .092。
+  - switch family 機率校準大致單調但系統性低估：swprob<.05 n727 actual .021；.05-.1 n587 .073；.1-.15 n398 .113；.15-.2 n259 .162；.2-.3 n309 .136；.3-.5 n199 .286；≥.5 n41 .512。
+  - 實際 switch 槽的 action margin（max legal switch − max legal move logit）中位數 −1.321（quartiles −2.036/−.532，mean switch prob .233）；非 switch 中位數 −2.138；switch class 在實際 switch 列的 argmax rank：rank0 44 / rank1 23 / rank2 25 / rank3 72 / rank4 101（top1 recall 僅 .166，top3 有 switch class 92/265=.347）。
+  - **推論開關/校準無法救**：對所有 switch class 加 margin threshold（等價 switch bias）掃描 th=0 pred94 rec .166 prec .468；th=−0.5 pred216 rec .245 prec .301；無任何門檻同時達 recall≥.21 & precision≥.45 → 必須改善 switch-vs-move 排名，不是調 bias/閾值。
+- **根因/下一軸（v68）**：v67 只在 factorized gate BCE 對正例乘 2（effective pos .5→1.0，總 gate 權重仍 .5），梯度訊號太小；v66 action CE 則是 10-way 逐類 CE，對 switch 列只推特定板凳目標、未直接最大化『最佳合法 switch logit > 最佳合法 move logit』的決策 margin。下一軸擬加 opt-in **switch-vs-move decision-margin auxiliary loss**（在最終合法 action logits 上，以 max legal switch logit − max legal move logit 做 softplus/class-balanced 二元 margin BCE；不改合法遮罩/模型輸出/其他 loss；default off），搭配 v66 現有 action class weights，再跑同一 clean CTS hi gate。
