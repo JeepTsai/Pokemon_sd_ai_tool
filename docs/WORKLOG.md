@@ -5,6 +5,29 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜交接：淺層搜尋下一步改依 plan 010（C6 後重新量測價值診斷、候選召回、預註冊後評估 rollout payoff）；本次只寫文件
+
+- **背景**：plan 009 的 C0–C6 已全部完成（最新 `897fd6b`），但淺層搜尋的 pilot（.488，CI .428–.549）與價值診斷（偏差 +.081、一致率 .475、Spearman .161）都是在 C0–C6 之前量的。§7.57 把 value 校準列為下一步；本次以文件推論複核後，改為先重新量測。本次沒有執行新實驗，也沒有改程式碼。
+- **複核結論**：
+  1. 診斷每個候選只用 4 場 rollout 的平均當參照，標準差上限約 .25。40 個狀態的平均 Spearman .161 約當 1.4 個標準差，「value 排序接近隨機」尚未證實。
+  2. 溫度與 Platt 屬於單調校準，不改變同一狀態下候選的排序，只影響偏差、矩陣賽局，以及和 policy 先驗的混合比重。
+  3. Stage 1 只對對手的第一名動作評分。v48 時期的同類原型曾因此高估守住與換人（`.okf/lessons-process.md` 2026-12-22 v48 條），列為待檢驗假設。
+  4. pilot 與診斷都使用 seed 4242，隊伍池與正式 manifest 重疊，所以 pilot 上的設定比較不能當成正式證據。
+- **新增 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`**：
+  - 步驟 1：在 C6 之後重跑價值診斷。狀態 200 個以上、每個候選 32 場 rollout 以上、各候選共用亂數種子，加入信賴區間與兩側對稱檢查，診斷 seed 改為 31337。
+  - 步驟 2：檢查 tactic matrix 未通過情境的達標動作是否出現在搜尋候選裡。
+  - 步驟 3、4：必須先預註冊，分別評估現行版與 rollout payoff。評估設計建議只跑 OTS 並補足 2,048 場，需先取得使用者同意。
+  - 步驟 5、6：條件式，分別是把 rollout 蒸餾進 value head，以及 Stage 2 與 Stage 3。
+  - 另列出暫緩項目，以及「搜尋在足夠場次下仍無增益」時的三個方向。
+- **其他文件變更**：`.opencode/plans/008-shallow-search.md` 狀態行補記（C0–C6 已完成，後續依 plan 010）；`.okf/lessons-process.md` 新增一條診斷方法教訓（rollout 參照值的雜訊、單調校準不改變排序、診斷不得使用正式評估的 seed）。
+- **下一步**：由 build agent 依 plan 010 執行步驟 1、2。這兩步是本機 Python 推論，不動 `sim/`，不需要 c-sim-verifier。之後依結果進入步驟 3、4。
+- **待辦／風險**：重新量測尚未執行。上述複核結論屬統計推論，須由步驟 1 的實測確認或推翻。official 維持 `v49a_e2`、live 凍結、`shallow_search` 預設關閉。`.opencode/opencode.json` 仍是使用者未提交的變更，未納入 commit。
+- **變更檔案**：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（新增）、`.opencode/plans/008-shallow-search.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
+- **驗證**：`python data/scripts/repo_guard.py` 全 repo 掃描 PASS；本條目經 `worklog_prepend.py` 插入，插入後 `check_worklog.py` PASS。
+- **Commit**：本批 commit hash 於下一 commit 回填
+
+---
+
 ## 2026-12-23｜C6 資料管線與淺層搜尋清理（精確 roll 列舉／移除 C2–C5 unsupported／無目標近似）
 
 - **範圍**：plan 009 Tier C6（Python／文件 only，未改 `sim/`、未改 gate/official `v49a_e2`/live 凍結、未重訓、未自動重建資料）。

@@ -1,7 +1,7 @@
 # 008 — 淺層精確搜尋（shallow search）設計文件
 
 > 日期：2026-12-23
-> 狀態：**設計文件＋Stage 0/1/2 infra 已實作（2026-12-23）**：`deploy/expectimax/shallow_search.py`（opt-in、預設關閉）＋6 tests／`diag_search_value.py`；tactic matrix OTS 20/27（=baseline）／CTS fallback 16/27，4v4 OTS pilot n=256 為 125-131（.488，CI .428-.549，無顯著增益）、avg ~21 ms/decision、fallback_unsupported ~7.8%；value head 1-ply 診斷（40 states/120 pairs）pred mean .5685 vs rollout .4875（bias +.081、ECE .165、top1 一致 .475、Spearman .161）→ value head 高估且排序接近隨機，先校準/改 payoff 再 ablation。Stage 3 CTS belief 未做；C 端 deferred 規劃見 `009-c-sim-deferred-mechanics-and-roll-api.md`（含精確 damage-roll API）。official 維持 `v49a_e2`、live 凍結。
+> 狀態：**設計文件＋Stage 0/1/2 infra 已實作（2026-12-23）**：`deploy/expectimax/shallow_search.py`（opt-in、預設關閉）＋6 tests／`diag_search_value.py`；tactic matrix OTS 20/27（=baseline）／CTS fallback 16/27，4v4 OTS pilot n=256 為 125-131（.488，CI .428-.549，無顯著增益）、avg ~21 ms/decision、fallback_unsupported ~7.8%；value head 1-ply 診斷（40 states/120 pairs）pred mean .5685 vs rollout .4875（bias +.081、ECE .165、top1 一致 .475、Spearman .161）→ value head 高估且排序接近隨機，先校準/改 payoff 再 ablation。Stage 3 CTS belief 未做；C 端 deferred 規劃見 `009-c-sim-deferred-mechanics-and-roll-api.md`（含精確 damage-roll API）。official 維持 `v49a_e2`、live 凍結。**2026-12-23 補記**：plan 009 的 C0–C6 已全部完成，§1.1 的 C 端缺口已補齊。§1.2 與上述 pilot、診斷數字都是在 C0–C6 之前量的，而且診斷的參照值雜訊偏大；重新量測與後續步驟改依 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`。
 > 依據：`.opencode/plans/003-post-bc-roadmap.md` 第 4 節（Phase 3）、`.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md` 第 5 節。
 > 權威：規則行為以 `sim/` + `.okf/oracle-notes.md` 為準；進度與結果記入 `docs/WORKLOG.md`、`docs/DIAGNOSTICS.md`。
 
