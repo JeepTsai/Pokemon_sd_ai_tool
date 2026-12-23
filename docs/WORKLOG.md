@@ -24,7 +24,7 @@
   - 獨立 probes：Roost+Protect 等速 10 draws（=對照）無多餘 shuffle；Ice 169→84、Aerial Ace STAB 28→19、Weakness Policy with/without Roost、純 Flying Roost→Normal（Ice 52→0、Close Combat 47→189、Body Slam 69→103）、Smack Down+Roost 不加 volatile、Roost+Grassy heal 112、Gravity accuracy 實際命中率 141/300→256/300、Flying+Roost+Levitate 可被 Smack Down、Gravity/Persistent/重施、Gastro cantsuppress/Ability Shield、Ingrain residual 100→112→124 全 PASS。
 - **刻意未做（N/後續，已收斂於 plan/OKF）**：Gravity-flag 招式禁用/onBeforeMove/onFieldStart 取消 semi-invulnerable/magnetrise/telekinesis/onFieldEnd；Ingrain trapped/drag out/onCopy；Smack Down fly/bounce/magnetrise 取消/onRestart；Wonder Guard/`move_type_mod_vs` 純 Flying Roost 邊界（非 M-D legal）；Weather suppression Cloud Nine/Mega Sol/Utility Umbrella（N3）另列後續 batch；`shallow_search` unsupported_reason 目前還有 Commander/Illusion/Neutralizing Gas/Encore/Disable（未動）。
 - **變更檔案**：`sim/include/ids.h`、`sim/include/turn.h`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/src/api.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`data/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`5b8d211`
 
 ---
 
