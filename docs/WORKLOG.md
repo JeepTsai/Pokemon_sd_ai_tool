@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v64 結構診斷：Protect/switch 系統性低估；clean paired-CTS 失去真實 CTS 多樣性
+
+- **診斷數據**：holdout_v2 actual Protect/status/switch =14.15%/7.12%/9.17%；v49 預測 14.39%/6.18%/3.14%；v64e3 預測 **8.85%**/5.95%/3.10%；攻擊類別 accuracy 反升（phys .703→.721、spec .669→.709），係系統性低估支援/防守/換人。v63/v64 real clean 資料僅 1,071 OTS replays→29,900 paired rows（real valid slots 47,286 vs 舊 v47 79,855，unique decisions 大減）；paired CTS 只是 OTS 全資訊標籤在對手隱藏視角的複製，非真實 CTS 玩家行為；`ots_repeat2` 更使 real OTS 有效權重≈2× real CTS。
+- **結構修正方向**：(1) 對 3,126 個 no-showteam replays，用 meta team pool/cts_move_prior 依已揭露招式補全己方與對手未揭露 fully set，建立完整 team cfg 後用 RevealTracker 時序遮罩對手，保留真實 CTS 隱藏資訊下 human labels（新增 pipeline flag+測試；不再以 paired OTS relabel 當 CTS 主體，並平衡 mode 權重）；(2) 若仍低估 Protect/switch，再另軸加 auxiliary/class-balanced protect/status/switch supervision（不硬 ban、不改合法空間）；(3) 驗證 clean CTS holdout + holdout_v2/OTS/template/tactic/rare/audit + primary，要求 Protect 預測率回到人類 prior ~14%、switch recall≥.21/precision≥.45。
+- **狀態**：v63/v64 均 reject，official 維持 v49a_e2，live 凍結；等結構修改方案實作/預註冊/reviewer PASS 再上雲。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.40`、`.okf/map-data-pipeline.md`、`.okf/lessons-process.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v64a clean CTS＋長 schedule 結果：clean gate 全 epoch fail，reject（維持 v49a_e2）
 
 - **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v64-bc` COMPLETE（total_steps 4,008，warmup150 未 cap；train action .426→.430、val .403→.411、val_cts .394→.406、val sw_rec .087→.146/sw_pre .357、best_val 3.3055）；8 epoch ONNX `v64a_e0..e7` sha e0 `f8e19372…`、e1 `179bd3d9…`、e2 `df52b7d8…`、e3 `59003010…`、e4 `7b9438a2…`、e5 `6376aafa…`、e6 `2ffb1294…`、e7 `c0b04789…`。
