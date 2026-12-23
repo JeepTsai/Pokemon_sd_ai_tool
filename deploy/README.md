@@ -199,6 +199,22 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
   16-state 小樣本同向（pred .513 vs rollout .458、top1 .563、ECE .158）。
   → value head 對 post-step 狀態高估且候選排序接近隨機，是搜索無增益主因；
   先做校準/直接 payoff 特徵或短 rollout blend 再重新 ablation。
+- **Plan 010 步驟 1/2（C6 後重新量測，`docs/DIAGNOSTICS.md` §7.58）**：
+  - `diag_search_value.py` 新增 `--paired-seeds`（預設開啟，所有候選與 base
+    共用 rollout seed；`--no-paired-seeds` 保留舊行為）、每狀態
+    `value_side0`/`value_side1`/`two_sided_sum`、狀態級 2,000 次 bootstrap
+    95% CI、`fallback_unsupported`/`exact_roll_pairs`/`fallback_roll_pairs`
+    統計；`_collect_states` 改為有序配對直到 `max_states`（原每隊一對手最多
+    48 狀態）。seed 31337、teams16、200 states/600 pairs、每候選 32 場：
+    top1 一致率 .500 CI [.430,.570]、mean Spearman .279 CI [.143,.409]、
+    bias +.050、two-sided sum 1.323、search chosen .606 vs base .588、
+    fallback_unsupported 0、exact_roll_pairs 18/fallback 582 → value 排序
+    有訊號，進入 plan 010 步驟 3 預註冊（待使用者確認評估設計）。
+  - `diag_candidate_recall.py`：逐 tactic_matrix 情境檢查 pure policy /
+    candidate list / first pass rank / search chosen，輸出 JSON 表格。
+    預設正式設定 pure 20/27、any candidate 21/27、search 20/27、
+    search_harm 0；擴大候選（top_k=5/max_joint=8/max_targets=4）any 25/27；
+    `test_diag_candidate_recall.py` 2 tests OK。
 - **C 端 deferred 機制（C0–C6）**：見 `.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`；
   C0 精確 damage-roll API、C1a Steam Engine/Weather Ball/Terrain Pulse、
   C1b/C1c grounding/weather、C2 Encore/Disable/Taunt、C3 Illusion、

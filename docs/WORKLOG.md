@@ -5,6 +5,44 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜plan 010 步驟 1/2 完成：C6 後 value 診斷（top1 一致 .500 CI .43-.57、Spearman .279 CI .143-.409）＋候選召回（any 21/27、search_harm 0）；步驟 3 預註冊待確認
+
+- **範圍**：完成 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md` 步驟 1、2；只改 `deploy/expectimax/` Python 與文件，不動 `sim/`、未訓練、未改 gate/official `v49a_e2`/live 凍結。
+- **步驟 1（價值診斷重新量測）**：
+  - `deploy/expectimax/diag_search_value.py`：`--paired-seeds`（預設開，候選與 base 共用 `seed_base`；`--no-paired-seeds` 重現舊行為）、每狀態 `value_side0`/`value_side1`/`two_sided_sum`、狀態級 2,000 次 bootstrap 95% CI、health 統計（`fallback_unsupported`/`exact_roll_pairs`/`fallback_roll_pairs`）。`_collect_states` 原本每隊只排循環一名對手（16 隊最多 48 狀態）；第一次全量只收到 47 states，改為有序配對直到 `max_states` 後重跑得 200 states。
+  - 指令：`python deploy/expectimax/diag_search_value.py --onnx <v49a_e2.onnx> --teams 16 --max-states 200 --rollouts 32 --seed 31337 --paired-seeds --out diag_c6.json`；實測 **200 states／600 pairs（k=3）**、每候選 32 場 rollout、elapsed **716.62s**。
+  - 結果：pred mean **.61865** vs rollout **.56896**、bias **+.04969**、Brier/MSE **.16038**、ECE **.16879**、Pearson **.45141**；value top1 一致率 **.500**、95% CI **[.430,.570]**（隨機 1/3，CI 下界高於隨機）；mean Spearman **.27949**、95% CI **[.14312,.40877]**（n=132）；two-sided sum mean **1.32279**（side0 .68335、side1 .63945 → 對被評估方系統性樂觀的固定偏移）；search_changed **.14**、base .58828 vs search chosen **.60594**（+1.76pp，噪聲內）、value top .61188、best .65875、regret value-top .04688 vs base .07047。
+  - Health：`fallback_unsupported` **0**、fallback_error/timeout 0；`exact_roll_pairs` **18**（273 steps）／`fallback_roll_pairs` **582**（2,328 steps，多 roll 回合仍走 fallback 分支）。
+  - 依 §7.58 事前登錄規則：**value 排序有訊號**，H1 不成立或影響有限 → 進入步驟 3（不直接跳步驟 4）。
+- **步驟 2（候選召回）**：
+  - 新增 `deploy/expectimax/diag_candidate_recall.py`（逐 tactic_matrix 情境輸出 pure pass / any candidate pass / first pass rank / candidate_count / search chosen pass / search_harm / search_health / 逐候選細節，JSON 可寫檔）與 `deploy/expectimax/test_diag_candidate_recall.py`（2 tests：單一情境 JSON 輸出、無候選通過時 recall False）；`python deploy/expectimax/test_diag_candidate_recall.py` **2 OK**、`test_shallow_search.py` **7 OK**、`py_compile` OK。
+  - 預設正式設定（top_k=2/max_joint=2/max_targets=2）：pure policy **20/27**、any candidate **21/27（77.8%）**、search chosen **20/27**、`search_harm` **0**；pure fail but candidate pass 1 項（`expanding_force_terrain` rank 2）；pure fail no candidate 6 項。
+  - 擴大診斷（top_k=5/max_joint=8/max_targets=4）：any **25/27（92.6%）**；5 項 pure fail but candidate pass（ranks 2/3/5/5/7），2 項 no candidate（`threatened_switch`、`parting_shot_perish_ally`）。再以 top_k=10/max_targets=4 只產生候選（不跑模擬）確認全部 7 項都有達標候選（ranks 2/3/5/5/7/9/81）→ H3 是正式候選上限內 policy 排名不足，不是合法目標不可達；前述 5 項可由評分改善，另 2 項需要更大候選空間或訓練資料。
+- **步驟 3 預註冊（已寫入 `docs/DIAGNOSTICS.md` §7.58，待使用者確認評估設計）**：固定 SearchConfig 預設（top_k=2/max_joint=2/max_targets=2/roll_branches=4/prior_weight=0.15/time_limit_ms=1500/matrix off）、OTS only、v49a_e2 search vs pure BC、bring4+heur preview；方案 A（建議）seeds 4242/9001 各 `--teams 32 --opponents 2 --seeds 16 --modes ots` = 每 seed 2,048 場合計 4,096 場；方案 B 為 plan 008 原設計（seeds4、ots+cts 每 seed 1,024 場）。主要指標合併 OTS paired 勝率 >.50 且 Wilson 95% CI 下界 >.50；防護：tactic matrix OTS ≥20/27 且 search_harm 0、換人率 ≤1.5× 人類（≤15.78%）、延遲 p50/p95/max 在 1–2 秒內、health fallback_unsupported/error/timeout 記錄；未過則維持 `shallow_search=False` 並進步驟 4。
+- **驗證**：`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK、`python deploy/expectimax/test_shallow_search.py` 7 OK、`py_compile` OK；`diag_search_value.py` smoke（teams4/max-states6/rollouts4/seed31337）PASS + 完整 200-state 執行 PASS；`diag_candidate_recall.py` 預設/擴大/全候選空間檢查完成。
+- **待辦／風險**：步驟 3 評估設計方案 A/B 待使用者確認後執行（不可先用正式 seed 調參）；完整評估前 official 維持 v49a_e2、shallow_search 預設關閉；`.opencode/opencode.json` 為使用者變更不納入 commit。
+- **變更檔案**：`deploy/expectimax/diag_search_value.py`、`deploy/expectimax/diag_candidate_recall.py`（新增）、`deploy/expectimax/test_diag_candidate_recall.py`（新增）、`deploy/README.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
+## 2026-12-23｜plan 010 步驟 1/2 實作：diag_search_value 配對種子＋兩側對稱＋bootstrap CI；候選召回工具
+
+- **範圍**：依 `.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md` 步驟 1、2；只改 `deploy/expectimax/` Python，不動 `sim/`、不改 gate/official `v49a_e2`/live 凍結、未訓練。
+- **變更**：
+  - `deploy/expectimax/diag_search_value.py`：新增 `bootstrap_ci`（以狀態為單位、2000 次重抽樣、95% CI）；`analyze_state` 新增 `paired_seeds`（預設 True，所有候選與 base 共用同一 rollout `seed_base`，關閉時保留 `seed+ci*101`/`seed+9999` 舊行為）、每狀態記錄 `value_side0`/`value_side1`/`two_sided_sum`（`shallow_search._value_prob`）、`search_health`；`_collect_states` 統計被 unsupported 略過狀態；summary 新增 `two_sided_sum_mean`、`value_top1_agreement_rate_ci95`、`mean_spearman_ci95`、`fallback_unsupported`、`exact_roll_pairs`、`fallback_roll_pairs`、`exact_roll_steps`、`fallback_roll_steps`、`fallback_error`、`fallback_timeout`、`paired_seeds`；CLI 新增 `--paired-seeds` / `--no-paired-seeds`（預設開啟）。
+  - `deploy/expectimax/diag_candidate_recall.py`（新增）：對 `tactic_matrix.SCENARIOS` 逐情境建立狀態，以 `shallow_search.generate_candidates` 產生 side 0 候選（預設 SearchConfig 與 `tactic_matrix.py --shallow-search` 正式設定相同，可用 `--search-config` 覆寫），以 `tactic_matrix._decode` + 情境 `check` 檢查每個候選；輸出 JSON 與表格，欄位含 `pure_policy_pass`、`any_candidate_pass`、`first_pass_rank`（1-based）、`candidate_count`、`search_chosen_pass`、`search_harm`、`search_health`、逐候選 pass/detail/actions；支援 `--only`、`--seed`、`--json`、`--no-tactical`。
+  - `deploy/expectimax/test_diag_candidate_recall.py`（新增，2 tests）：單一情境 CLI 輸出 JSON；無候選通過時 `any_candidate_pass=False`/`first_pass_rank=None`/recall False。
+- **驗證（步驟 2 預設設定，OTS，v49a_e2 ONNX）**：`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK、`test_shallow_search.py` 7 OK、`py_compile` OK。`diag_candidate_recall.py` 預設設定（top_k=2/max_joint=2/max_targets=2）：pure 20/27、any candidate 21/27（77.8%）、search chosen 20/27、search_harm 0；純 policy 失敗但候選有解 1 項（`expanding_force_terrain`，first_pass_rank=2）；純 policy 失敗且候選無解 6 項（`justified_dark`、`thermal_exchange_lava`、`repeat_protect_streak1`、`threatened_switch`、`tailwind_tempo`、`parting_shot_perish_ally`）。
+- **步驟 2 擴大候選診斷（僅診斷用）**：top_k_per_slot=5/max_joint_candidates=8/max_targets_per_move=4：any candidate 25/27（92.6%）；pure fail but candidate pass 5 項（`expanding_force_terrain` rank 2、`tailwind_tempo` rank 3、`thermal_exchange_lava` rank 5、`repeat_protect_streak1` rank 5、`justified_dark` rank 7）；pure fail no candidate 2 項（`threatened_switch`、`parting_shot_perish_ally`）；search chosen 20/27、search_harm 0。對應 H3：兩個無解情境需訓練資料／更上層策略；5 項可由評分（H1/H2）改善。
+- **步驟 1 判讀規則（完整版執行前預先登錄）**：以 `--teams 16 --max-states 200 --rollouts 32 --seed 31337 --paired-seeds` 執行；若 `value_top1_agreement_rate_ci95.lo` > 隨機水準（預設 k=3 時約 1/3）→ value 排序有訊號，H1 不成立或影響有限，進入步驟 3；若 CI 包含隨機水準 → 排序品質未證實，跳過步驟 3、直接做步驟 4（rollout payoff 不依賴 value 排序）；若 `two_sided_sum_mean` 接近 1 → +.081 偏差來自這些狀態本身對 side 0 有利，明顯大於 1 → 模型對「我方」一致偏高（固定偏移，不影響排序）。`fallback_unsupported` 應為 0。結果寫入 `docs/DIAGNOSTICS.md` 新節與 WORKLOG。
+- **Smoke**：`diag_search_value.py --teams 4 --max-states 6 --rollouts 4 --seed 31337` 通過（n_states=6/n_pairs=18、pred .4756 vs rollout .3333、two_sided_sum_mean 1.255、fallback_unsupported 0、exact_roll_pairs 0、fallback_roll_pairs 18、elapsed 3.6s）。
+- **待辦／風險**：完整版步驟 1 尚未執行（本條目寫於執行前）；後續依判讀規則進 steps 3/4；`.opencode/opencode.json` 為使用者變更不納入 commit。
+- **變更檔案**：`deploy/expectimax/diag_search_value.py`、`deploy/expectimax/diag_candidate_recall.py`（新增）、`deploy/expectimax/test_diag_candidate_recall.py`（新增）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜交接：淺層搜尋下一步改依 plan 010（C6 後重新量測價值診斷、候選召回、預註冊後評估 rollout payoff）；本次只寫文件
 
 - **背景**：plan 009 的 C0–C6 已全部完成（最新 `897fd6b`），但淺層搜尋的 pilot（.488，CI .428–.549）與價值診斷（偏差 +.081、一致率 .475、Spearman .161）都是在 C0–C6 之前量的。§7.57 把 value 校準列為下一步；本次以文件推論複核後，改為先重新量測。本次沒有執行新實驗，也沒有改程式碼。

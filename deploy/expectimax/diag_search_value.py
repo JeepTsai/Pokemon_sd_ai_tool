@@ -59,6 +59,26 @@ def _win_from_winner(winner, side):
     return 0.5
 
 
+def bootstrap_ci(values, n_boot=2000, seed=0, alpha=0.05):
+    """State-level bootstrap 95% CI for the mean of `values`."""
+    arr = np.asarray([float(v) for v in values if v is not None],
+                     dtype=np.float64)
+    if arr.size == 0:
+        return None
+    rng = np.random.default_rng(int(seed))
+    idx = rng.integers(0, arr.size, size=(int(n_boot), arr.size))
+    means = arr[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [100.0 * alpha / 2.0,
+                                   100.0 * (1.0 - alpha / 2.0)])
+    return {
+        "point": float(arr.mean()),
+        "lo": float(lo),
+        "hi": float(hi),
+        "n": int(arr.size),
+        "boot": int(n_boot),
+    }
+
+
 def rollout_estimate(sim, base_st, side, own_acts, opp_acts, policy,
                      n_rollouts, max_turns, seed_base):
     vals = []
@@ -133,7 +153,9 @@ def pearson(a, b):
     return float(np.corrcoef(a, b)[0, 1])
 
 
-def _collect_states(sim, policy, n_teams, max_states, seed):
+def _collect_states(sim, policy, n_teams, max_states, seed, stats=None):
+    if stats is None:
+        stats = {}
     pool_path = os.path.join(REPO, "data", "static", "meta_teams_ots.json")
     with open(pool_path, encoding="utf-8") as fp:
         pool = json.load(fp)["teams"]
@@ -157,49 +179,61 @@ def _collect_states(sim, policy, n_teams, max_states, seed):
     rng_preview = np.random.default_rng(seed + 12345)
     rng_game = np.random.default_rng(seed + 7)
     states = []
-    # simple cycle of opponents, bring4 heuristic preview (live format)
+    # Ordered pairings across the selected teams (bring4 heuristic preview,
+    # live format) until max_states is reached.  The earlier single-opponent
+    # cycle (j = i+1) could yield at most 3*n_teams states.
     for i in range(n_teams):
-        j = (i + 1) % n_teams
-        if j == i:
-            continue
-        ci, bi = picked[i], picked[j]
-        kc = ("c", i, j, "heur", True)
-        kb = ("b", j, i, "heur", True)
-        try:
-            oc = ect._preview_order(ci, bi, "heur", names, rng_preview, True)
-            ob = ect._preview_order(bi, ci, "heur", names, rng_preview, True)
-            cfg0 = ect._bring4_cfg(ci, oc)
-            cfg1 = ect._bring4_cfg(bi, ob)
-        except Exception:
-            cfg0, cfg1 = em.team_to_cfgs(ci), em.team_to_cfgs(bi)
-        game_seed = int((seed * 1000003 + i * 1009 + j * 37) & 0xFFFFFFFF)
-        st = sim.reset(cfg0, cfg1, (0, 1, 0, 1), seed=game_seed)
-        for turn in range(1, 13):
-            if int(st.game_over) != 0 or len(states) >= max_states:
-                break
-            if turn in (1, 3, 5) and ss.unsupported_reason(policy, st) is None:
-                states.append(_clone(st))
-            acts = {
-                0: policy.choose_actions(sim, st, 0, rng_game,
-                                         _skip_search=True),
-                1: policy.choose_actions(sim, st, 1, rng_game,
-                                         _skip_search=True),
-            }
-            ch = JointChoice()
-            em.fill_choice(ch, acts)
-            rc = sim.step(st, ch)
-            if rc != 0:
-                rc = sim.step(st, sim.default_choice(0))
-                if rc != 0:
-                    break
-            if int(st.game_over) == 0:
-                em.handle_replacements(sim, st, rng_game)
         if len(states) >= max_states:
             break
+        for off in range(1, n_teams):
+            j = (i + off) % n_teams
+            if j == i:
+                continue
+            ci, bi = picked[i], picked[j]
+            try:
+                oc = ect._preview_order(ci, bi, "heur", names,
+                                        rng_preview, True)
+                ob = ect._preview_order(bi, ci, "heur", names,
+                                        rng_preview, True)
+                cfg0 = ect._bring4_cfg(ci, oc)
+                cfg1 = ect._bring4_cfg(bi, ob)
+            except Exception:
+                cfg0, cfg1 = em.team_to_cfgs(ci), em.team_to_cfgs(bi)
+            game_seed = int((seed * 1000003 + i * 1009 + j * 37)
+                            & 0xFFFFFFFF)
+            st = sim.reset(cfg0, cfg1, (0, 1, 0, 1), seed=game_seed)
+            for turn in range(1, 13):
+                if int(st.game_over) != 0 or len(states) >= max_states:
+                    break
+                if turn in (1, 3, 5):
+                    reason = ss.unsupported_reason(policy, st)
+                    if reason is None:
+                        states.append(_clone(st))
+                    else:
+                        stats["skipped_unsupported"] = (
+                            int(stats.get("skipped_unsupported", 0)) + 1)
+                acts = {
+                    0: policy.choose_actions(sim, st, 0, rng_game,
+                                             _skip_search=True),
+                    1: policy.choose_actions(sim, st, 1, rng_game,
+                                             _skip_search=True),
+                }
+                ch = JointChoice()
+                em.fill_choice(ch, acts)
+                rc = sim.step(st, ch)
+                if rc != 0:
+                    rc = sim.step(st, sim.default_choice(0))
+                    if rc != 0:
+                        break
+                if int(st.game_over) == 0:
+                    em.handle_replacements(sim, st, rng_game)
+            if len(states) >= max_states:
+                break
     return states
 
 
-def analyze_state(sim, st, policy, cfg, n_rollouts, max_turns, seed):
+def analyze_state(sim, st, policy, cfg, n_rollouts, max_turns, seed,
+                  paired_seeds=True):
     side = 0
     rng = np.random.RandomState(seed)
     own = ss.generate_candidates(policy, sim, st, side, cfg, rng)
@@ -210,15 +244,22 @@ def analyze_state(sim, st, policy, cfg, n_rollouts, max_turns, seed):
         return None
     base_acts = policy.choose_actions(sim, st, side, rng, _skip_search=True)
     opp_acts = opp[0]["actions"]
+    # Two-sided symmetry check on the pre-step state: P(side0 wins) and
+    # P(side1 wins) should sum to ~1 if the value head is side-symmetric.
+    value_side0 = ss._value_prob(policy, sim, st, side)
+    value_side1 = ss._value_prob(policy, sim, st, 1 - side)
     searcher = ss.ShallowSearcher(policy, cfg)
     rows = []
     for ci, oc in enumerate(own):
         v, _ = searcher._pair_value(sim, st, side, oc["actions"], opp_acts)
         if v is None:
             continue
+        # Paired seeds: every candidate (and base) uses the same rollout seed
+        # base, so common random numbers reduce reference-value noise.
+        roll_seed = (seed if paired_seeds else seed + ci * 101)
         r_est = rollout_estimate(sim, st, side, oc["actions"], opp_acts,
                                  policy, n_rollouts, max_turns,
-                                 seed + ci * 101)
+                                 roll_seed)
         if r_est is None:
             continue
         agree = ss._action_agreement(oc["actions"], base_acts)
@@ -227,9 +268,9 @@ def analyze_state(sim, st, policy, cfg, n_rollouts, max_turns, seed):
             "agreement": float(agree),
             "score": float(v + cfg.prior_weight * agree),
         })
-    base_roll = rollout_estimate(sim, st, side, base_acts, opp_acts,
-                                 policy, n_rollouts, max_turns,
-                                 seed + 9999)
+    base_roll = rollout_estimate(
+        sim, st, side, base_acts, opp_acts, policy, n_rollouts, max_turns,
+        seed if paired_seeds else seed + 9999)
     if not rows or base_roll is None:
         return None
     # value ranking
@@ -252,6 +293,10 @@ def analyze_state(sim, st, policy, cfg, n_rollouts, max_turns, seed):
         "search_changed": bool(abs(chosen["agreement"] - 1.0) > 1e-9),
         "spearman": sp,
         "default_prior_weight": default_cfg.prior_weight,
+        "value_side0": float(value_side0),
+        "value_side1": float(value_side1),
+        "two_sided_sum": float(value_side0 + value_side1),
+        "search_health": dict(searcher.health),
     }
 
 
@@ -264,6 +309,9 @@ def main(argv=None):
     ap.add_argument("--roll-branches", type=int, default=4)
     ap.add_argument("--max-turns", type=int, default=30)
     ap.add_argument("--seed", type=int, default=4242)
+    ap.add_argument("--paired-seeds", action=argparse.BooleanOptionalAction,
+                    default=True,
+                    help="share rollout RNG seeds across candidates (default)")
     ap.add_argument("--search-config", default=None)
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
@@ -281,14 +329,31 @@ def main(argv=None):
     cfg = ss.SearchConfig.from_dict(sc)
     policy = OnnxPolicy([args.onnx], is_ots=True, shallow_search=False)
     t0 = time.time()
+    health_totals = {
+        "fallback_unsupported": 0, "exact_roll_pairs": 0,
+        "fallback_roll_pairs": 0, "exact_roll_steps": 0,
+        "fallback_roll_steps": 0, "fallback_error": 0,
+        "fallback_timeout": 0,
+    }
+    collection_stats = {}
     with Sim() as sim:
         states = _collect_states(sim, policy, args.teams, args.max_states,
-                                 args.seed)
+                                 args.seed, stats=collection_stats)
+        health_totals["fallback_unsupported"] += int(
+            collection_stats.get("skipped_unsupported", 0))
         results = []
         for si, st in enumerate(states):
-            res = analyze_state(sim, st, policy, cfg, args.rollouts,
-                                args.max_turns, args.seed + si * 31)
+            res = analyze_state(
+                sim, st, policy, cfg, args.rollouts, args.max_turns,
+                args.seed + si * 31, paired_seeds=bool(args.paired_seeds))
             if res is not None:
+                sh = res.pop("search_health", {}) or {}
+                for key in ("fallback_unsupported", "exact_roll_pairs",
+                            "fallback_roll_pairs", "exact_roll_steps",
+                            "fallback_roll_steps", "fallback_error",
+                            "fallback_timeout"):
+                    health_totals[key] = (health_totals.get(key, 0)
+                                          + int(sh.get(key, 0)))
                 results.append(res)
         sim.shutdown()
     pairs = [(r["pred"], r["rollout"])
@@ -308,6 +373,13 @@ def main(argv=None):
                 ece += (m.sum() / len(pred)) * abs(
                     float(np.mean(pred[m])) - float(np.mean(roll[m])))
     vals = [s for s in results if s["spearman"] is not None]
+    agree_vals = [1.0 if s["value_top1_agrees"] else 0.0 for s in results]
+    spearman_vals = [s["spearman"] for s in vals]
+    boot_seed = int(args.seed) * 1000003 + 17
+    agreement_ci = bootstrap_ci(agree_vals, n_boot=2000, seed=boot_seed)
+    spearman_ci = bootstrap_ci(spearman_vals, n_boot=2000,
+                               seed=boot_seed + 1)
+    two_sided = [s["two_sided_sum"] for s in results]
     summary = {
         "n_states": len(results),
         "n_pairs": int(len(pred)),
@@ -317,11 +389,30 @@ def main(argv=None):
         "brier_mse": mse,
         "ece_5bin": ece,
         "pearson": pearson(pred, roll),
-        "value_top1_agreement_rate": (
-            float(np.mean([s["value_top1_agrees"] for s in results]))
+        "value_side0_mean": (
+            float(np.mean([s["value_side0"] for s in results]))
             if results else None),
+        "value_side1_mean": (
+            float(np.mean([s["value_side1"] for s in results]))
+            if results else None),
+        "two_sided_sum_mean": (
+            float(np.mean(two_sided)) if two_sided else None),
+        "value_top1_agreement_rate": (
+            float(np.mean(agree_vals)) if agree_vals else None),
+        "value_top1_agreement_rate_ci95": agreement_ci,
         "mean_spearman": (
-            float(np.mean([s["spearman"] for s in vals])) if vals else None),
+            float(np.mean(spearman_vals)) if spearman_vals else None),
+        "mean_spearman_ci95": spearman_ci,
+        "fallback_unsupported": int(
+            health_totals.get("fallback_unsupported", 0)),
+        "exact_roll_pairs": int(health_totals.get("exact_roll_pairs", 0)),
+        "fallback_roll_pairs": int(
+            health_totals.get("fallback_roll_pairs", 0)),
+        "exact_roll_steps": int(health_totals.get("exact_roll_steps", 0)),
+        "fallback_roll_steps": int(
+            health_totals.get("fallback_roll_steps", 0)),
+        "fallback_error": int(health_totals.get("fallback_error", 0)),
+        "fallback_timeout": int(health_totals.get("fallback_timeout", 0)),
         "search_changed_rate": (
             float(np.mean([s["search_changed"] for s in results]))
             if results else None),
@@ -344,6 +435,7 @@ def main(argv=None):
             float(np.mean([s["best_rollout"] - s["base_rollout"]
                            for s in results])) if results else None),
         "elapsed_sec": round(time.time() - t0, 2),
+        "paired_seeds": bool(args.paired_seeds),
         "config": sc,
         "states": results,
     }
