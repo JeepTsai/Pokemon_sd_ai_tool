@@ -5,6 +5,26 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜switch recall 停滯診斷 D1–D3 完成：遮蔽非主因、門檻高於現任、v68a_e2 診斷性 4v4 顯著勝過 v49a_e2（不升版）
+
+- **範圍**：依 `.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 1 執行（本機、不訓練、不改 gate／凍結 holdout、不推 Kaggle、不改 `sim/`；official 維持 v49a_e2、live 凍結）。新增 `data/scripts/diag_switch_frontier.py`＋`data/scripts/test_diag_switch_frontier.py`（7 tests OK：手算 recall/precision、AUC 並列與單類、負 bias recall@P45、無 switch 槽排除、無 NaN、多 npz offset、缺欄報錯）。`diag_model_errors.py --min-rating 0` 重現 clean CTS hi v49 .1774/.3561、v68e7 .1849/.4224，新工具 b=0 完全一致。
+- **D1（配對 OTS/CTS；同 111 場／2,520 槽／265 voluntary switch；配對檢查 3,184 槽標籤一致）**：recall（OTS／CTS）：v49 .1887／.1774、v68e2 .1094／.1698、v68e7 .1585／.1849；gap（OTS−CTS）v49 +1.2pp、v68e2 −6.1pp、v68e7 −2.6pp（v68 均值 −4.3pp）。三模型 OTS 視角整條 bias 掃描都到不了 precision≥.45；CTS `recall@P≥.45`：v49 n/a、v68e2 .1698、v68e7 .1698（b=−.1；b=0 .1849/.4224、b=+.2 .2075/.3642、b=−.2 .1623/.5000）。turn 1 recall 兩視角皆 ≈0（44 switch）。→ gap < 3pp：觀測缺口不是 switch recall 主因。
+- **D2（門檻審計）**：v49a_e2 對 clean CTS hi gate：action .4115／target .5555（<.7204 FAIL）／value .6665／protect .2571／status .2699／**switch recall .1774（<.21 FAIL）／precision .3561（<.45 FAIL）**；holdout_v2 switch recall .184（<.21 FAIL）／precision .5375。recall bootstrap CI 寬度約 ±.05（v68e7 [.135–.237]）；二項檢定真值 .21 過關率 .503、.23→.785、80% 需真值 ≈.231。**clean CTS hi 的 111 場實際 rating 全在 1200–1427（中位 1246）**；holdout_v2 855 場中位 1603、17,838 槽／1,636 switch（9.17%）；clean CTS hi switch rate 10.52%。
+- **D3（事前以 worklog_prepend 預告的診斷性 4v4，不具升版效力）**：v68a_e2 vs v49a_e2，protocol v2 固定 manifests（seeds 4242/9001，各 1,024 場，bring4/heur preview/tactical 兩側）：534-490（.5215，CI .4909–.5519）、538-486（.5254，CI .4948–.5558）→ 合併 **1072-976-0 = .5234，Wilson CI .5018–.5450（正面）**；OTS 525-499（.5127，CI .4821–.5431）、CTS 547-477（.5342，CI .5036–.5645）；per-archetype trick_room .433/.370、sun .313/.500 仍弱；audit step_fail 0／step_retry 0、friendly_fire_dmg 8、switch 決策 210。tactic matrix OTS 16/27、CTS 15/27（未過 ≥20/≥16）。
+- **判定／下一步（Stage 2 待使用者確認）**：D1 gap < 3pp → 訓練端建議 Stage 3-B (c) 擴增 prior-filled 真實 CTS 資料；D3 正面 → 優先做 Stage 3-D protocol v3 草案（switch 專項改非退步＋由 primary 裁決、往前適用、不追溯）；v69 維持待推。official 維持 v49a_e2、live 凍結。
+- **變更檔案**：`data/scripts/diag_switch_frontier.py`、`data/scripts/test_diag_switch_frontier.py`、`.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md`、`docs/DIAGNOSTICS.md`（§7.50）、`.okf/map-data-pipeline.md`、`docs/WORKLOG.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
+## 2026-12-23｜D3 診斷性 4v4 預告（v68a_e2 vs v49a_e2；不具升版效力）
+
+- **目的**：依 `.opencode/plans/006-switch-recall-diagnostics-and-next-steps.md` Stage 1.5，量測 clean-CTS 路線候選（`v68a_e2`，clean CTS hi 上除 switch recall 外全過）是否真的比 official `v49a_e2` 更能贏，作為 D2/D3 gate 審計證據。
+- **事前聲明**：單一候選 `v68a_e2`；protocol v2 固定 manifests（seeds 4242/9001、每 seed 1,024 場、`--bring4 --cand-preview heur --base-preview heur --teams 32 --opponents 2 --seeds 4 --modes ots,cts`）對 official `v49a_e2`，附 tactic matrix OTS/CTS。**結果無論好壞均不升版、不 live、不改 gate、official 維持 v49a_e2**；純診斷紀錄。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v69a 單軸預註冊：--switch-margin-weight 0.5→1.5（沿用 v68 code/data）
 
 - **依據**：v68 margin loss 讓 top3 switch class .347→.430、recall .166→.1849，方向正向但不足以過 clean CTS gate；e2 其他全過、recall .1698。
