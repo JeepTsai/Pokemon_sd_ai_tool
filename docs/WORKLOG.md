@@ -5,6 +5,18 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 code-reviewer 最終複審 PASS（無新增阻斷）；rollout4 official OTS 部署設定、live 仍凍結
+
+- **複審結果**：code-reviewer 最終複審判定 **PASS**。前次兩項證據阻斷已確認解除：① `docs/WORKLOG.md` 最上方已記錄 G6 tactic `rollout_unfinished 8/216=3.70%` 使用者 waiver、B1–B3/N1–N7 修正、17/33 tests、manifest-only G3 rerun（`check_worklog.py` PASS，條目 252、亂碼 0）；② `audit_search_human_replay.py` 接受 manifest `audited_replay_ids` 等 key、`data/scripts/test_audit_search_human_replay.py` 2 OK、manifest 載入 31 IDs 且已 tracked/force-add。工作樹僅 `.opencode/opencode.json` 使用者既有修改。
+- **更新文件**：`.opencode/plans/011-rollout4-shallow-search-promotion.md` 狀態行與 §9 補「最終複審 PASS」、`docs/DIAGNOSTICS.md` §7.62 code-reviewer 審查段落補 PASS 與 commits。
+- **狀態**：official OTS 部署設定維持 `v49a_e2` + `deploy/expectimax/search_configs/rollout4_sampled.json`；official ONNX 仍 `v49a_e2`；`OnnxPolicy` 預設 `shallow_search=False` 保留；**live ranked 仍凍結**；非阻斷備註：`_is_protect` 目前僅計 `protect` 本身，未來可另開需求擴充 Protect-family。
+- **驗證**：reviewer 執行 `test_shallow_search.py` 17 OK、`test_showdown_client.py` 33 OK、`test_audit_search_human_replay.py` 2 OK、`check_worklog.py` PASS；本條只改文件，不改程式碼。
+- **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **相關 commits**：`27255c3`（修正與 waiver）、`78fb3ca`（WORKLOG hash 回填）。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 code-reviewer 審查 B1–B3/N1–N7 修正：G6 tactic unfinished 限制經使用者 waiver；live parity timeout/候選驗證/health delta 與測試補齊
 
 - **背景**：code-reviewer 初審 Plan 011 判定 FAIL（B1 G6 tactic `rollout_unfinished` 8/216=3.70% > 0.1%；B2 `_search` partial timeout 仍回最佳候選、live 未回 plain；B3 G7 要求 parity tests 缺漏；N1–N7 建議）。本輪依「先診斷、再調整」修正所有可修項目；B1 經診斷與使用者明示 waiver 保留設定。
