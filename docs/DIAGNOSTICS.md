@@ -659,7 +659,7 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
   - switch 專項依 §7.54 v3：clean CTS hi 與 holdout_v2 的 recall 與 precision 皆不低於現任 official `v49a_e2`（clean CTS hi .1774／.3561；holdout_v2 .184／.5375），且預測換人率 ≤ 1.5× 人類實際（clean CTS hi 15.8%；holdout_v2 13.8%）；舊門檻 .21／.45 仍回報但不阻擋。
   - 其他防護項目維持原門檻（holdout_v2、CTS v4、OTS v4、OTS v5、template、rare、audit 等）；8 個 epoch 全數評估，全過者才跑 primary 4v4（2×1,024，seeds 4242/9001，勝率>.5 且 Wilson CI 下界>.5）；任一項未過即 reject、不 live。
 - **必須回報**：`diag_switch_frontier.py` 結果（clean CTS hi 與 real-CTS 診斷 holdout）、`bc_v2_real_cts_holdout_v70_hi.npz` 診斷指標、OTS 相關指標（OTS v4、OTS v5 的 action 與 target，以及 holdout_v2 的 OTS action），確認 CTS 比例提高未稀釋 OTS。
-- **Commit**：本批 commit（hash 下一 commit 回填）
+- **Commit**：`b1d8f0f`
 
 ### 7.56 v70b 結果：合成權重 0.68（有效佔比 14.69%）→ tactic matrix OTS 16–18/27 未過、holdout_v2 switch precision 全 < .5375；reject（維持 v49a_e2；BC 資料/loss 軸結案，轉淺層搜尋）（2026-12-23）
 
@@ -787,4 +787,5 @@ python data/scripts/diag_tactic_logits.py --onnx <v41.onnx> <v47.onnx> \
 - **判定**：依步驟 4.5 判定順序：(1) tactic matrix OTS 全部 <20 → **reject**；(2) switch 專項 v3 無 epoch 全過（holdout_v2 precision 全 fail；clean CTS hi recall e0/e1/e2/e3/e5 fail）；(3) 其他防護多數通過但不可繞過前兩項；(4) 不跑 primary 4v4；(5) official 維持 `v49a_e2`、live 維持凍結。步驟 4 的 v70（0.35）對照組因進入條件（v70b tactic matrix 通過）不成立而不執行。
 - **解讀與下一步**：合成有效佔比由 v70 的 8.14% 拉回 14.69% 後，tactic matrix 較 v68a_e2（OTS 16／CTS 15）回升至 OTS 最佳 18（e0）、CTS 最佳 18（e3），但未達 OTS≥20；clean CTS 的 action/target/value/protect/status 與 CTS v4、OTS v4/v5、template、rare 多數達標或改善（target/protect/status/OTS 大幅提升），顯示 prior-fill 真實 CTS 擴增有效提高平均決策與防禦/稀有類；唯一瓶頸集中在 tactic OTS 與 switch 決策（holdout_v2 precision 隨 recall 提升而下降）。BC 資料／loss 軸（v57–v70b）結案；依計畫 007 步驟 5：OKF 新增「擴增真實資料須維持合成有效佔比約 15%」通則，並已撰寫 `.opencode/plans/008-shallow-search.md`（淺層搜尋設計文件，含 C 模擬器尚未支援機制清單與 value head 準確度前提）；下一步為實作淺層搜尋（另案預註冊）。OKF 已新增 v70b 教訓。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.56）、`docs/WORKLOG.md`、`.okf/map-data-pipeline.md`、`.opencode/plans/008-shallow-search.md`。
+- **Commit**：`8aec889`
 - **Commit**：待回填

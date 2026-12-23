@@ -18,7 +18,7 @@
 - **步驟 5**：OKF 新增「擴增真實資料時須維持合成有效佔比約 15%」通則與 v70b 教訓；已撰寫 `.opencode/plans/008-shallow-search.md`（淺層搜尋設計；含 C 模擬器尚未支援機制清單、value head clean CTS hi ~.67 前提、top-k 候選／C 精算 16 段亂數列舉／value 評估／小型矩陣賽局混合策略、4v4/tactic/換人率/延遲評估）。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.56）、`docs/WORKLOG.md`、`.okf/map-data-pipeline.md`、`.opencode/plans/008-shallow-search.md`、`.opencode/plans/007-protocol-v3-v70b-then-shallow-search.md`（狀態更新）。
 - **驗證**：Kaggle train/export COMPLETE；8 ONNX 評估報表（tactic/template/rare/diag/frontier）存 `%LOCALAPPDATA%\Temp\opencode\v70b_eval\`；check_worklog 通過。
-- **Commit**：待回填
+- **Commit**：`8aec889`
 
 ---
 
