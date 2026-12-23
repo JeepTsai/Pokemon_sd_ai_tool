@@ -15,7 +15,7 @@
 - **驗證（c-sim-verifier）**：三輪 FAIL→PASS：初輪 B1 顯式 commanding target 未 retarget、B2 spread 未排除 commanding 誤套 0.75×、B3 Transform baseSpecies 誤觸發；delta B4 tail_resort dynamic resort 少 1 次 getTarget sample＋spread 計數仍含 commanding → 修正後 **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 231、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 0x6A1B5E42 不變；bench 8.7k/22.5k/41.2k games/s。Showdown champions oracle S1/S2/S3/S9a/S9b PASS：S1 Body Slam retarget Dondozo 241→221、RNG [59286,33957,2817,54109]；S2 Taunt RNG [34942,6073,64421,41952]；S3 spread 單有效目標 241→199 full damage、RNG 一致；S9a/S9b Imposter 不配對。
 - **刻意未做（N/後續）**：§7h 精確 HP/PRNG 斷言、Unaware ModifyBoost 既存 speedSort PRNG、Helping Hand log、onDragOut/U-turn self-switch、encode 無 commanding 欄位、tera mask 與 champions 既有差異。
 - **變更檔案**：`sim/src/api.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`15a1b29`
 
 ---
 
