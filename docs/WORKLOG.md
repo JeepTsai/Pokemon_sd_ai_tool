@@ -5,6 +5,16 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜v65a prior-filled clean CTS 結果：clean gate 未全過，reject（維持 v49a_e2）
+
+- **訓練/匯出**：reviewer PASS；Kaggle `pokemon-vgc-v65-bc` COMPLETE（steps 5,984、val action .415、val_cts .415、val sw_rec .116/.389、best 3.3793）；8 epoch ONNX e0..e7 sha `5f9396fc…`/`ad8c8287…`/`28803932…`/`73d31a5f…`/`b44f9a7d…`/`90cbd9be…`/`d30a28cb…`/`fbecf152…`。
+- **Clean CTS hi（v49 baseline .4115/.5555/.6665/.1774/.3561/.2571/.2699）**：action .4286-.4357 全 pass；target e2/e3/e4/e5/e6/e7 .7211-.7279 pass（e0 .7144/e1 .7181 fail）；value .6740-.6796 **全 pass**；switch recall .1208-.1698 **全 < .21 fail**（precision e0 .457/e1 .500/e2 .458 pass、e3+ fail）；protect .1542-.2468 **全 < .2571 fail**（e0 最佳 .2468）；status e0 .2886/e6 .273 pass。無 epoch 全過 clean CTS gate → 依 §7.41 reject，未跑 primary，official 維持 v49a_e2。
+- **解讀**：prior-fill 修復有效（value 全過、target 6/8 pass、action 全 pass、protect/status 較 v64 回升），但 switch recall 與 protect recall 仍不足；下一步做 auxiliary/class-balanced protect/switch supervision（general、不改合法動作、不硬禁）作為新結構軸，再沿用同 gate；live 凍結。
+- **紀錄**：`docs/DIAGNOSTICS.md §7.42`、`.okf/map-data-pipeline.md`。
+- **Commit**：本批 commit backfill（hash 於下一 commit 回填）
+
+---
+
 ## 2026-12-23｜v65a：CTS prior-fill 結構修改實作＋新 clean 資料預註冊
 
 - **結構修改**：`replay_to_sim.py` 新增 `_load_cts_prior`/`_cts_prior_fill`（meta_teams_ots prior 匹配已揭露 move/ability/item，補齊4招/item/ability/nature），`build_cts_sets(prior_fill=)`、`simulate_replay(cts_prior_fill=)`；`build_bc_dataset.py` 新 `--cts-prior-fill`；`test_replay_to_sim.py` 新增 `CtsPriorFillTest` → 21 tests OK；`test_build_bc_dataset.py` 6 OK；3-record CTS smoke mean legal moves 3.876、ally active full4。
