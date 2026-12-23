@@ -99,8 +99,8 @@ $(TEST_BIN): src/rng.c src/staticdb.c tests/test_staticdb.c include/ids.h includ
 $(DMG_BIN): $(LIB_SRCS) tests/test_damage.c include/ids.h include/rng.h include/state.h include/staticdb.h include/damage.h include/effects.h include/registry_ids.h
 	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) tests/test_damage.c -o $@
 
-$(API_BIN): $(LIB_SRCS) src/api.c tests/test_api.c $(TURN_HDRS) $(API_HDRS)
-	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) src/api.c tests/test_api.c -o $@
+$(API_BIN): $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
+	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c -o $@
 
 $(ENC_BIN): $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
 	$(CC) $(CFLAGS_TEST) $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c -o $@
@@ -135,8 +135,8 @@ sanitize: $(SAN_BIN) $(SAN_DMG) $(TURN_SAN) $(API_SAN) $(ENC_SAN)
 $(TURN_SAN): $(LIB_SRCS) tests/test_turn.c $(TURN_HDRS)
 	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) tests/test_turn.c -o $@ $(LDFLAGS_SAN)
 
-$(API_SAN): $(LIB_SRCS) src/api.c tests/test_api.c $(TURN_HDRS) $(API_HDRS)
-	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) src/api.c tests/test_api.c -o $@ $(LDFLAGS_SAN)
+$(API_SAN): $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
+	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c -o $@ $(LDFLAGS_SAN)
 
 $(ENC_SAN): $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
 	$(CC) $(CFLAGS_SAN) $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c -o $@ $(LDFLAGS_SAN)
@@ -160,8 +160,8 @@ sanitize-trap: $(TRAP_BIN) $(TRAP_DMG) $(TURN_TRAP) $(API_TRAP) $(ENC_TRAP)
 $(TURN_TRAP): $(LIB_SRCS) tests/test_turn.c $(TURN_HDRS)
 	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) tests/test_turn.c -o $@
 
-$(API_TRAP): $(LIB_SRCS) src/api.c tests/test_api.c $(TURN_HDRS) $(API_HDRS)
-	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) src/api.c tests/test_api.c -o $@
+$(API_TRAP): $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
+	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) src/api.c src/encode.c tests/test_api.c -o $@
 
 $(ENC_TRAP): $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c $(TURN_HDRS) $(API_HDRS) $(ENC_HDRS)
 	$(CC) $(CFLAGS_TRAP) $(LIB_SRCS) src/api.c src/encode.c tests/test_encode.c -o $@

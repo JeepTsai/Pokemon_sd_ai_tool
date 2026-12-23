@@ -161,6 +161,9 @@ uint8_t field_effective_weather(const BattleState* s);
 uint8_t mon_effective_weather(const BattleState* s, const MonState* mon,
                               int mega_sol_active);
 
+/* C3 Illusion：回傳假冒目標 team_idx（0..5），無 active illusion → -1。 */
+int mon_illusion_target(const BattleState* s, int side, const MonState* mon);
+
 /* 有效招式 ID（M3f Transform）：變身狀態讀 trans_moves，否則讀 MonConfig.cfg.moves
  * （cfg 原樣保留——Showdown moveSlots vs baseMoveSlots）。slot 界外回 MOVE_NONE。 */
 static inline uint16_t mon_move_id(const MonState* mon, int slot) {

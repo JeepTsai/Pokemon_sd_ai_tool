@@ -283,3 +283,11 @@ mingw32-make sanitize-trap          # UBSAN trap 模式
 - **request 層與執行層一致**：volatile 的 onDisableMove（Encore/Disable/Taunt）要同步 `fill_action_mask` 與 `turn_step` -3 驗證；onBeforeMove 中止不扣 PP（priority：flinch 8 > Disable 7 > Gravity 6 > Taunt 5 > confusion 3 > par 1）。
 - **Aroma Veil**：onAllyTryAddVolatile 對同側（含自身）擋 disable/encore/taunt；breakable，Mold Breaker 可破，但 Ability Shield 持有者不被 Mold Breaker 無視（suppressingAbility 檢查）。
 - **verifier 使用本機 Showdown champions oracle**：API 狀態測試不夠，spread/foeSide/tie window/Quick Claw etc 都要 oracle probe；B1 殘留由 SPREAD probe 抓到。
+
+
+## §18 C3 Illusion 教訓（2026-12-23，verifier B1 → 修正 PASS）
+
+- **哨兵值 0 與合法 team_idx 0 衝突**：`locked_move_slot` 未初始化為 0 會被當成有效 illusion target 0；板凳未上場 Zoroark、Transform 複製破功 Illusion 特性者都會 encode 成假冒 Garchomp。修法：`mon_illusion_target` 必須驗證該 mon 在某 active slot，且 Illusion mon init/Transform copy Illusion 時 locked=0xFF（不影響無 Illusion 隊伍指紋）。
+- **Transform 複製 Illusion 特性不執行 onBeforeSwitchIn**：只複製 ability id，不建立假冒；`mon_transform_into` 成功後若 t_ability==ILLUSION 清 locked=0xFF。
+- **Illusion 只改呈現，不改 mechanics**：state current_species/types/ability 保持真值；encode 僅對對手視角（非 ally）做假冒替換；破功須在 onDamagingHit（即使傷害 0）、Gastro/Mummy/Wandering ability End、faint/switch out、Transform 互斥（雙方 active illusion 皆拒絕）各環節一致。
+- **顯示與指紋**：避免對非 Illusion 寶可夢寫入新狀態 byte（locked_move_slot 維持 0），否則 rollout checksum 會漂移；只在 Illusion 能力個體寫 0xFF/target。

@@ -242,6 +242,10 @@ static int mon_ability_ignored(const MonState* mon);
 static int mon_ability_active(const MonState* mon, uint16_t ab);
 static int mon_eat_berry(BattleState* s, MonState* mon, uint16_t item_id);
 static int booster_energy_try_use(BattleState* s, MonState* mon);
+static int mon_illusion_active(const BattleState* s, int side,
+                               const MonState* mon);
+static void mon_illusion_on_switch_in(BattleState* s, int side, int slot,
+                                      MonState* mon, int team_idx);
 static int mon_change_boost(BattleState* s, MonState* target, int t_side,
                             MonState* source, int s_side, int idx, int raw_delta);
 static void ability_start_event(BattleState* s, const StaticDB* db, MonState* mon,
@@ -753,6 +757,9 @@ void mon_init_from_config(MonState* mon, const StaticDB* db) {    const SpeciesE
     }
     mon->volatile_flags = 0u;
     memset(&mon->vol, 0, sizeof(mon->vol));
+    if (mon->current_ability_id == ABILITY_ILLUSION) {
+        mon->vol.locked_move_slot = 0xFFu;   /* C3 B1：未建立 illusion */
+    }
     /* 開局 lead 語意（M3d-1 實測）：Showdown battle ctor 完成後 activeTurns
      * = 1（換入 switchIn 才是 0；dist 三個寫入點皆非開局 +1 之源——開局事實
      * 以 dump 對齊）；active_move_actions 起始 0（champions fakeout 語意：
@@ -1250,6 +1257,12 @@ static void mon_ability_end_volatiles(MonState* mon, uint16_t old_ab) {
         mon->volatile_flags &= ~VOL_FLASH_FIRE;
     } else if (old_ab == ABILITY_UNBURDEN) {
         mon->volatile_flags &= ~VOL_UNBURDEN;
+    } else if (old_ab == ABILITY_ILLUSION) {
+        /* abilities.ts Illusion onEnd：清除假冒（Gastro Acid 等 End 事件）。 */
+        if (mon->vol.locked_move_slot < TEAM_SIZE) {
+            mon->vol.locked_move_slot = 0xFFu;
+            mon->volatile_flags |= MON_PERM_ILLUSION_BROKEN;
+        }
     }
 }
 
@@ -1303,14 +1316,18 @@ static void mon_clear_transform(MonState* mon, const StaticDB* db) {
  *   target.fainted / target.substitute(gen>=5) / target.transformed(gen>=2) /
  *   this.transformed(gen>=5) / target Eternatus-Eternamax /
  *   target Ogerpon|Terapagos 且任一方太晶化 / 變身者 Stellar 太晶。
- * illusion 未建模（C 無 illusion 欄位）故略。 */
+ * C3：illusion 已建模（mon_illusion_active 檢查雙方 active Illusion → 失敗）。 */
 static int mon_transform_into(BattleState* s, const StaticDB* db,
                               MonState* mon, int mon_side, int mon_slot,
                               MonState* target, int target_side,
                               const int32_t (*speed_cache)[2]) {
-    (void)target_side;
     if (mon == NULL || target == NULL) return 0;
     if (target->hp == 0u || (target->volatile_flags & MON_PERM_FAINTED) != 0u) {
+        return 0;
+    }
+    /* abilities.ts transformInto：this.illusion || pokemon.illusion → 失敗。 */
+    if (mon_illusion_active(s, mon_side, mon) ||
+        mon_illusion_active(s, target_side, target)) {
         return 0;
     }
     if ((target->volatile_flags & VOL_SUBSTITUTE) != 0u) return 0;
@@ -1439,6 +1456,11 @@ static int mon_transform_into(BattleState* s, const StaticDB* db,
      * （gen9 isTransform）。 */
     const uint16_t old_ab = mon->pre_ability_id;
     mon_ability_end_volatiles(mon, old_ab);
+    if (t_ability == ABILITY_ILLUSION) {
+        /* C3 B1：Transform/Imposter 複製 Illusion 特性不會執行 onBeforeSwitchIn
+         * → 不建立假冒（Showdown .illusion 保持 null）。 */
+        mon->vol.locked_move_slot = 0xFFu;
+    }
     if (t_ability != ABILITY_NONE && t_ability != old_ab) {
         ability_start_event(s, db, mon, mon_side, speed_cache);
     }
@@ -1787,12 +1809,16 @@ static void switch_in(BattleState* s, int side, int pos, int team_idx,
         /* clearVolatile：boosts 歸零、區段 A+B 旗標清除、計數器清零。 */
         old_mon->volatile_flags &= ~(VOL_MASK_TURN | VOL_MASK_SWITCH);
         memset(&old_mon->vol, 0, sizeof(old_mon->vol));
+        if (old_mon->current_ability_id == ABILITY_ILLUSION) {
+            old_mon->vol.locked_move_slot = 0xFFu;
+        }
         memset(old_mon->boosts, 0, sizeof(old_mon->boosts));
     }
     s->active_slots[side][pos] = (int8_t)team_idx;
     MonState* mon = &s->mons[side][team_idx];
     mon->vol.active_turns = 0u;
     mon->vol.active_move_actions = 0u;   /* switchIn 歸零（battle-actions.js:156） */
+    mon_illusion_on_switch_in(s, side, pos, mon, team_idx);
     /* BeforeSwitchIn 事件：stub */
     /* runSwitch action（order 101）：speed = 新上場個體之當下速度；
      * 經排序窗口插入（comparePriority + PRNG 窗口）。 */
@@ -1937,8 +1963,10 @@ static void faint_mon(BattleState* s, int side, int team_idx,
     /* Oracle：faint 不清 activeTurns（mt_faint_replace 黃金——死者 R1 末
      * Stx active_turns 維持 init 值；其餘計數器/boosts 照清）。 */
     const uint8_t keep_turns = mon->vol.active_turns;
+    const int had_illusion_ab = (mon->current_ability_id == ABILITY_ILLUSION);
     memset(&mon->vol, 0, sizeof(mon->vol));
     mon->vol.active_turns = keep_turns;
+    if (had_illusion_ab) mon->vol.locked_move_slot = 0xFFu;
     memset(mon->boosts, 0, sizeof(mon->boosts));
     /* Faint 事件：M3c。后備替換：battle_replace（M3d-2）。 */
 }
@@ -1967,6 +1995,8 @@ int battle_replace_apply(BattleState* s, int side, int slot, int team_idx) {
      * （battle-actions:155）；補跑 endTurn 在 commit（++ → 1）。 */
     mon->vol.active_turns = 0u;
     mon->vol.active_move_actions = 0u;
+    /* 本批：C3 Illusion onBeforeSwitchIn 等價（instaswitch switchIn）。 */
+    mon_illusion_on_switch_in(s, side, slot, mon, team_idx);
     /* bit0 pending；bits1..4 已替換槽位 mask（side*2+slot） */
     s->reserved |= (uint8_t)(0x01u | (uint8_t)(1u << (1 + side * 2 + slot)));
     return 0;
@@ -2223,6 +2253,61 @@ static int32_t move_type_mod_vs(const StaticDB* db, uint8_t mtype, const MonStat
 }
 
 /* ------------------------------------------------------------------------- */
+/* C3 Illusion：鎖定目標 team_idx 存於 vol.locked_move_slot（未用槽），
+ * 0xFF=無；MON_PERM_ILLUSION_BROKEN 表示已破功（下次換入清除重算）。 */
+int mon_illusion_target(const BattleState* s, int side, const MonState* mon) {
+    if (s == NULL || mon == NULL || side < 0 || side >= SIDE_COUNT) return -1;
+    if (mon->current_ability_id != ABILITY_ILLUSION) return -1;
+    if ((mon->volatile_flags & MON_PERM_ILLUSION_BROKEN) != 0u) return -1;
+    if (mon_ability_ignored(mon)) return -1;
+    /* C3 verifier B1：只有場上 active 且實際建立過 illusion 者；板凳/未建立
+     * （locked_move_slot==0 預設）不得誤判 target 0。 */
+    int is_active = 0;
+    for (int sl = 0; sl < 2; sl++) {
+        const int8_t ati = s->active_slots[side][sl];
+        if (ati >= 0 && ati < TEAM_SIZE &&
+            &s->mons[side][ati] == mon) {
+            is_active = 1;
+            break;
+        }
+    }
+    if (!is_active) return -1;
+    const int ti = (int)mon->vol.locked_move_slot;
+    if (ti < 0 || ti >= TEAM_SIZE) return -1;
+    if (s->mons[side][ti].cfg.species_id == 0u) return -1;
+    return ti;
+}
+
+static int mon_illusion_active(const BattleState* s, int side,
+                               const MonState* mon) {
+    return mon_illusion_target(s, side, mon) >= 0;
+}
+
+/* Illusion ability onBeforeSwitchIn：挑 side 隊伍最後一隻未瀕死成員（排除
+ * 自己與對位約束：slot1 不可複製 slot0 active；C team_idx 順序近似
+ * side.pokemon 序）。 */
+static void mon_illusion_on_switch_in(BattleState* s, int side, int slot,
+                                      MonState* mon, int team_idx) {
+    if (mon == NULL || side < 0 || side >= SIDE_COUNT) return;
+    if (mon->current_ability_id != ABILITY_ILLUSION) return;
+    mon->vol.locked_move_slot = 0xFFu;
+    if (mon_ability_ignored(mon) || mon->transformed) return;
+    mon->volatile_flags &= ~MON_PERM_ILLUSION_BROKEN;
+    int skip_team = -1;
+    if (slot == 1) {
+        const int8_t s0 = s->active_slots[side][0];
+        if (s0 >= 0 && s0 < TEAM_SIZE) skip_team = (int)s0;
+    }
+    for (int t = TEAM_SIZE - 1; t >= 0; t--) {
+        if (t == team_idx || t == skip_team) continue;
+        const MonState* c = &s->mons[side][t];
+        if (c->cfg.species_id == 0u) continue;
+        if (c->hp == 0u || (c->volatile_flags & MON_PERM_FAINTED) != 0u) continue;
+        mon->vol.locked_move_slot = (uint8_t)t;
+        break;
+    }
+}
+
 /* C2：Encore / Disable / Taunt 輔助                                           */
 /* ------------------------------------------------------------------------- */
 
@@ -2421,6 +2506,15 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
     const int contact = move_makes_contact(attacker, mv);
     const int move_is_physical = (mv->category == CATEGORY_PHYSICAL);
     const uint8_t mtype = effective_move_type(s, attacker, mv);
+    /* C3 Illusion onDamagingHit：命中受傷即破功（清除假冒、永久 broken 旗標）。 */
+    for (int i = 0; i < n_tgts; i++) {
+        if (!alive[i]) continue;
+        MonState* target = tgts[i].mon;
+        if (mon_illusion_active(s, tgts[i].side, target)) {
+            target->volatile_flags |= MON_PERM_ILLUSION_BROKEN;
+            target->vol.locked_move_slot = 0xFFu;
+        }
+    }
     /* compareLeftToRightOrder：order asc → priority desc → index asc（array target
      * 之 handler.index = 目標在 damagedTargets 之次序）。故先跑「全部目標」之
      * order1（Rough Skin/Iron Barbs/Aftermath），再跑全部目標之 order2
@@ -2545,11 +2639,7 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                     if (attacker->current_ability_id != ABILITY_MUMMY &&
                         !(sab && (sab->effect_flags & ABILITY_FLAG_CANTSUPPRESS))) {
                         /* setAbility('mummy', target)：End old → 換特性 → Start mummy */
-                        if (attacker->current_ability_id == ABILITY_PROTOSYNTHESIS) {
-                            attacker->volatile_flags &= ~VOL_PROTOSYNTHESIS;
-                        } else if (attacker->current_ability_id == ABILITY_QUARKDRIVE) {
-                            attacker->volatile_flags &= ~VOL_QUARK_DRIVE;
-                        }
+                        mon_ability_end_volatiles(attacker, attacker->current_ability_id);
                         attacker->current_ability_id = ABILITY_MUMMY;
                     }
                 }
@@ -2570,10 +2660,8 @@ static void run_damaging_hit_handlers(BattleState* s, const StaticDB* db,
                     const AbilityEntry* bab = staticdb_get_ability(db, tgt_ab);
                     if (!(aab && (aab->effect_flags & ABILITY_FLAG_FAILSKILLSWAP)) &&
                         !(bab && (bab->effect_flags & ABILITY_FLAG_FAILSKILLSWAP))) {
-                        if (atk_ab == ABILITY_PROTOSYNTHESIS) attacker->volatile_flags &= ~VOL_PROTOSYNTHESIS;
-                        else if (atk_ab == ABILITY_QUARKDRIVE) attacker->volatile_flags &= ~VOL_QUARK_DRIVE;
-                        if (tgt_ab == ABILITY_PROTOSYNTHESIS) target->volatile_flags &= ~VOL_PROTOSYNTHESIS;
-                        else if (tgt_ab == ABILITY_QUARKDRIVE) target->volatile_flags &= ~VOL_QUARK_DRIVE;
+                        mon_ability_end_volatiles(attacker, atk_ab);
+                        mon_ability_end_volatiles(target, tgt_ab);
                         attacker->current_ability_id = tgt_ab;
                         target->current_ability_id = atk_ab;
                         /* Start order：sourceAbility（現於 target）先，再 targetAbility（現於 attacker） */

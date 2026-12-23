@@ -5,6 +5,20 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-23｜C3 Illusion（state/破功/Transform 互斥/encode 對手假冒）
+
+- **範圍**：plan 009 Tier C3（BattleState/MonState layout 不變、encode 維度不變、不改 gate；`sim/Makefile` test_api/san/ trap 連結 src/encode.c）。
+- **C 變更**：
+  - `sim/src/turn.c`：新增 `mon_illusion_target`（turn.h 公開；active slot 檢查 + ability ILLUSION + 非 BROKEN/ignored + locked_move_slot 有效 target）；`mon_illusion_on_switch_in`（選最高 team_idx 未瀕死隊友、slot1 排除 slot0 active）；switch_in old/new、battle_replace_apply、faint_mon 清除/建立；run_damaging_hit_handlers 命中即設 BROKEN+locked=0xFF；mon_ability_end_volatiles 對 ILLUSION onEnd 清除；Mummy/Wandering Spirit 改用 mon_ability_end_volatiles；mon_transform_into 雙方 active illusion 拒絕、複製到 ILLUSION 清 locked=0xFF；mon_init_from_config 對 ILLUSION 初始 locked=0xFF。
+  - `sim/src/encode.c`：對非 ally 且有 active illusion 者顯示假冒目標 species/forme/ability/types（CTS ability reveal bit 保留），ally 真值；stats/moves/item 保持真實。
+  - `sim/tests/test_api.c`：新增 §7g 11 checks（target 選取、encode 對手假冒/ally 真、damaging hit 破功、Transform 拒絕、Gastro onEnd、switch out、bench Zoroark、Transform 複製 broken Illusion）；test_api 總計 **PASS=223 FAIL=0**。
+- **驗證（c-sim-verifier）**：初輪 FAIL（B1：`locked_move_slot` 預設 0 被板凳 Zoroark/Transform 複製 Illusion 誤判為 target 0）→ 修正後 delta **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 223、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 指紋 0x6A1B5E42 不變；bench 9.3k/24.2k/41.2k games/s。Showdown champions oracle probes PASS：初始/S1/S2 選目標、encode OTS 對手 `[149,0,39,14,9]`/ally `[571,0,149,15,255]`、一般與 0 傷害破功、Protect/Taunt 不破、Gastro/Mummy/Wandering/Transform/Imposter/換場再入場/倒下、bench Zoroark 真 species、Transform 複製 broken Illusion 不假冒。
+- **刻意未做（N/後續）**：side.pokemon 換位順序精確追蹤（S3 probe 目標不同，僅顯示）、Ogerpon/Terapagos Tera 例外、stats/moves/item 未遮蔽、revealed_moves/RevealTracker 事件驅動寫入未做、turn/multiturn golden 未補。
+- **變更檔案**：`sim/Makefile`、`sim/include/turn.h`、`sim/src/encode.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-23｜C2 Encore／Disable／Taunt（Champions changeAction）＋Mental Herb＋Aroma Veil
 
 - **範圍**：plan 009 Tier C2（未改 encode/bindings API、BattleState layout 不變、未改 gate；official `v49a_e2`、live 凍結）。

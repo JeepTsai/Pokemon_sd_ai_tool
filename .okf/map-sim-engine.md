@@ -170,3 +170,13 @@ ids.h ──→ state.h ──→ staticdb.h ──→ damage.h ──→ effect
 - `mon_ability_blocked_by_mold` 加 Ability Shield 豁免（suppressingAbility 檢查）。
 - 測試：test_api §7f 20 checks（Taunt/Disable/Encore abort/mask/-3/expire、Mental Herb 三招、Encore changeAction priority/PP；total api 212）；Showdown champions oracle probes（P1/P2/SELF/TIE/QuickClaw/SPREAD/AFOES/FOESIDE/MH1-3/AV1-3）seed/HP/PP 全一致。sanitize-trap/bindings 28 PASS/rollout 0x6A1B5E42 不變/bench 9.3k/22.8k/42.9k g/s。
 - 殘留 N：cantusetwice（Blood Moon/Gigaton Hammer）request/Disable 例外、Magic Bounce/reflectable、Transform 邊界、Instruct/Dancer 互動、Aroma Veil 僅三招、adjacentAlly 無存活隊友 target null、turn/multiturn golden 未補。
+
+
+## §13 C3 Illusion（2026-12-23，c-sim-verifier PASS）
+
+- `turn.c`：`mon_illusion_target(s, side, mon)`（公開 turn.h）：需 ability ILLUSION、非 BROKEN、非 ignored、必須在 active_slots、`vol.locked_move_slot` 為有效 team_idx（0..5）且目標 species 已配置 → 回傳 target idx 或 -1。`vol.locked_move_slot` 作為 illusion target idx 儲存；`mon_init_from_config` 對 Illusion 能力初始化 0xFF（不影響無 Illusion 隊伍 rollout 指紋）；`switch_in` 對舊 Illusion 個體清 0xFF、新個體呼叫 `mon_illusion_on_switch_in`（選最高 team_idx 未瀕死隊友，slot1 排除 slot0 active，排除自己）；`battle_replace_apply` 亦呼叫。
+- 破功：`run_damaging_hit_handlers` 開頭命中 alive 目標即設 `MON_PERM_ILLUSION_BROKEN` + locked=0xFF（含 0 傷害 Endure 場合同因命中事件破功）；`mon_ability_end_volatiles` old_ab==ILLUSION 亦清；Gastro Acid/Mummy/Wandering Spirit 走 End/清；`faint_mon` 清 locked=0xFF；switch out 清 locked。
+- `mon_transform_into`：雙方任一 active illusion → 失敗；成功複製到 t_ability==ILLUSION 時 locked=0xFF（不建立 illusion）。
+- `encode.c`：非 ally（對手 OTS/CTS）active illusion 時 ids[0]/[1]/[2]/[15]/[16] 顯示假冒目標 species/forme/ability/types（CTS ability 仍依 reveal bit5）；ally 視角真實；stats/moves/item 保持真實（plan 允許部分顯示）。`Makefile` API_BIN/API_SAN/API_TRAP 連結 src/encode.c。
+- 測試：test_api §7g 11 checks（lead target=5、encode 對手假冒/ally 真、damaging hit 破功、Transform 拒绝、Gastro onEnd、switch out、bench Zoroark 真 species、Transform 複製 broken Illusion 不假冒）；total api PASS=223。Showdown champions oracle probes PASS（初始/S1/S2 目標、0 傷害破功、Protect/Taunt 不破、Gastro/Mummy/Wandering/Transform/Imposter/換場/倒下）。
+- 殘留 N：side.pokemon 換位順序近似（S3 probe 造成 target 不同，僅顯示）、Ogerpon/Terapagos Tera 例外、stats/moves/item 未遮蔽、revealed_moves/RevealTracker 事件驅動寫入未做、turn/multiturn golden 未補。

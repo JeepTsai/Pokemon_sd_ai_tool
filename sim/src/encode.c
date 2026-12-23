@@ -10,6 +10,8 @@
 
 #include <string.h>
 
+#include "turn.h"
+
 /* ------------------------------------------------------------------------- */
 /* 內部工具                                                                    */
 /* ------------------------------------------------------------------------- */
@@ -77,14 +79,22 @@ static void encode_mon(const BattleState* s, const StaticDB* db,
         return;
     }
 
-    ids[0] = (int32_t)mon->current_species_id;
-    ids[1] = (int32_t)mon->current_forme_id;
+    /* C3 Illusion：對手視角（非 ally）在破功前顯示假冒目標 species/forme/
+     * types/ability；state 實際物種/屬性/特性不變（mechanics 用真值）。 */
+    int ill_ti = -1;
+    if (!is_ally) ill_ti = mon_illusion_target(s, side, mon);
+    const MonState* ill_mon = (ill_ti >= 0) ? &s->mons[side][ill_ti] : NULL;
+    ids[0] = (int32_t)(ill_mon ? ill_mon->current_species_id
+                               : mon->current_species_id);
+    ids[1] = (int32_t)(ill_mon ? ill_mon->current_forme_id
+                               : mon->current_forme_id);
     /* 招式/道具/特性/太晶：ally 照實；OTS 對手照實；CTS 對手依位元閘控
      * （bits0..3 招式槽、bit4 道具、bit5 特性、bit6 太晶——引擎未寫入、
      * 呼叫端自設，見 encode.h 現況註）。 */
     const uint8_t reveal = s->revealed_moves[side][team_idx];
     ids[2] = (foe_cts && (reveal & 0x20u) == 0u)
-                 ? 0 : (int32_t)mon->current_ability_id;
+                 ? 0 : (int32_t)(ill_mon ? ill_mon->current_ability_id
+                                         : mon->current_ability_id);
     ids[3] = (foe_cts && (reveal & 0x10u) == 0u)
                  ? 0 : (int32_t)mon->current_item_id;
     ids[4] = (foe_cts && (reveal & 0x40u) == 0u &&
@@ -101,8 +111,10 @@ static void encode_mon(const BattleState* s, const StaticDB* db,
                   : ((s->active_slots[side][1] == (int8_t)team_idx) ? 1 : -1);
     ids[13] = ((mon->volatile_flags & MON_PERM_FAINTED) != 0u) ? 1 : 0;
     ids[14] = (int32_t)mon->vol.last_move_id;
-    ids[15] = (int32_t)mon->current_types[0];
-    ids[16] = (int32_t)mon->current_types[1];
+    ids[15] = (int32_t)(ill_mon ? ill_mon->current_types[0]
+                                : mon->current_types[0]);
+    ids[16] = (int32_t)(ill_mon ? ill_mon->current_types[1]
+                                : mon->current_types[1]);
 
     /* floats：hp/能力值——OTS/ally 精確；CTS 已見＝種族值＋max_hp 下界。 */
     fl[0] = (mon->max_hp > 0u) ? (float)mon->hp / (float)mon->max_hp : 0.0f;

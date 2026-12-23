@@ -36,6 +36,7 @@
 
 #include "registry_ids.h"
 #include "rng.h"
+#include "encode.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -2780,6 +2781,170 @@ int main(int argc, char** argv) {
               rc, (unsigned)cq_qa_pp, (unsigned)cq_sd_pp,
               (unsigned)cq.mons[1][0].pp[1], (unsigned)cq.mons[1][0].pp[0],
               (cq.mons[1][0].volatile_flags & MON_PERM_FAINTED) != 0u);
+    }
+
+    /* ------------------------------------------------------------------ */
+    section("7g. C3 Illusion");
+    /* ------------------------------------------------------------------ */
+    {
+        MonConfig ta_i[TEAM_SIZE], tb_i[TEAM_SIZE];
+        memcpy(ta_i, API_TEAM_A, sizeof(ta_i));
+        memcpy(tb_i, API_TEAM_B, sizeof(tb_i));
+        ta_i[0] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, MOVE_PROTECT, 0u, 0u, 0u);
+        tb_i[0] = (MonConfig)API_MON(143u, 47u, MOVE_BODYSLAM, 0u, 0u, 0u);
+        BattleState il;
+        rc = sim_reset(ta_i, tb_i, API_LEADS, 0x6A740u, &il);
+        check(rc == SIM_OK, "C3 Illusion team reset OK (rc=%d)", rc);
+        check(mon_illusion_target(&il, 0, &il.mons[0][0]) == 5,
+              "Illusion copies last non-fainted teammate (t=%d)",
+              mon_illusion_target(&il, 0, &il.mons[0][0]));
+        EncodedObservation o_foe, o_ally;
+        rc = sim_encode_observation(&il, 1u, 1u, NULL, &o_foe);
+        rc = sim_encode_observation(&il, 0u, 1u, NULL, &o_ally);
+        const int32_t* f0 = &o_foe.ids[OBS_MON_IDS * TEAM_SIZE];
+        const int32_t* a0 = &o_ally.ids[0];
+        check(rc == SIM_OK && f0[0] == 142 && f0[2] == 46 &&
+                  f0[15] == (int32_t)il.mons[0][5].current_types[0] &&
+                  f0[16] == (int32_t)il.mons[0][5].current_types[1] &&
+                  a0[0] == 571 && a0[2] == 149,
+              "Illusion encode: foe sees fake species/type/ability, ally true (foe %d/%d ally %d/%d)",
+              (int)f0[0], (int)f0[2], (int)a0[0], (int)a0[2]);
+
+        JointChoice cil;
+        memset(&cil, 0, sizeof(cil));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cil.act[s2][k2].target_side = 0xFFu;
+        cil.act[1][0].kind = (uint8_t)JOINT_MOVE;
+        cil.act[1][0].move_slot = 0u; /* Body Slam */
+        cil.act[1][0].target_side = 0u;
+        cil.act[1][0].target_slot = 0u;
+        rc = sim_step(&il, &cil, NULL);
+        rc = sim_encode_observation(&il, 1u, 1u, NULL, &o_foe);
+        f0 = &o_foe.ids[OBS_MON_IDS * TEAM_SIZE];
+        check(rc == SIM_OK &&
+                  (il.mons[0][0].volatile_flags & MON_PERM_ILLUSION_BROKEN) != 0u &&
+                  il.mons[0][0].vol.locked_move_slot == 0xFFu &&
+                  f0[0] == 571 && f0[2] == 149 &&
+                  f0[15] == (int32_t)TYPE_DARK,
+              "Damaging hit breaks Illusion -> true species (flags=%llx ids %d/%d/%d)",
+              (unsigned long long)il.mons[0][0].volatile_flags,
+              (int)f0[0], (int)f0[2], (int)f0[15]);
+
+        /* Transform fails when target has active Illusion. */
+        MonConfig ta_tr[TEAM_SIZE], tb_tr[TEAM_SIZE];
+        memcpy(ta_tr, API_TEAM_A, sizeof(ta_tr));
+        memcpy(tb_tr, API_TEAM_B, sizeof(tb_tr));
+        ta_tr[0] = (MonConfig)API_MON(132u, 7u, MOVE_TRANSFORM, 0u, 0u, 0u);
+        tb_tr[0] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, 0u, 0u, 0u, 0u);
+        BattleState tr;
+        rc = sim_reset(ta_tr, tb_tr, API_LEADS, 0x6A741u, &tr);
+        check(rc == SIM_OK && mon_illusion_target(&tr, 1, &tr.mons[1][0]) == 5,
+              "Illusion Transform setup OK (rc=%d target=%d)", rc,
+              mon_illusion_target(&tr, 1, &tr.mons[1][0]));
+        memset(&cil, 0, sizeof(cil));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cil.act[s2][k2].target_side = 0xFFu;
+        cil.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cil.act[0][0].move_slot = 0u; /* Transform */
+        cil.act[0][0].target_side = 1u;
+        cil.act[0][0].target_slot = 0u;
+        rc = sim_step(&tr, &cil, NULL);
+        check(rc == 0 && tr.mons[0][0].transformed == 0u,
+              "Transform rejected vs Illusion target (rc=%d transformed=%u)",
+              rc, (unsigned)tr.mons[0][0].transformed);
+
+        /* Gastro Acid ends Illusion (ability onEnd). */
+        MonConfig ta_g[TEAM_SIZE], tb_g[TEAM_SIZE];
+        memcpy(ta_g, API_TEAM_A, sizeof(ta_g));
+        memcpy(tb_g, API_TEAM_B, sizeof(tb_g));
+        ta_g[0] = (MonConfig)API_MON(445u, 24u, MOVE_GASTROACID, 0u, 0u, 0u);
+        tb_g[0] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, 0u, 0u, 0u, 0u);
+        BattleState ga3;
+        rc = sim_reset(ta_g, tb_g, API_LEADS, 0x6A742u, &ga3);
+        memset(&cil, 0, sizeof(cil));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cil.act[s2][k2].target_side = 0xFFu;
+        cil.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cil.act[0][0].move_slot = 0u; /* Gastro Acid */
+        cil.act[0][0].target_side = 1u;
+        cil.act[0][0].target_slot = 0u;
+        rc = sim_step(&ga3, &cil, NULL);
+        check(rc == 0 && (ga3.mons[1][0].volatile_flags & VOL_GASTRO_ACID) != 0u &&
+                  (ga3.mons[1][0].volatile_flags & MON_PERM_ILLUSION_BROKEN) != 0u &&
+                  ga3.mons[1][0].vol.locked_move_slot == 0xFFu,
+              "Gastro Acid ends Illusion (flags=%llx)",
+              (unsigned long long)ga3.mons[1][0].volatile_flags);
+
+        /* Switch out clears Illusion state. */
+        BattleState il2;
+        rc = sim_reset(ta_i, tb_i, API_LEADS, 0x6A743u, &il2);
+        memset(&cil, 0, sizeof(cil));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cil.act[s2][k2].target_side = 0xFFu;
+        cil.act[0][0].kind = (uint8_t)JOINT_SWITCH;
+        cil.act[0][0].switch_team_idx = 2u;
+        rc = sim_step(&il2, &cil, NULL);
+        check(rc == 0 && il2.mons[0][0].vol.locked_move_slot == 0xFFu &&
+                  mon_illusion_target(&il2, 0, &il2.mons[0][0]) == -1,
+              "Switch out clears Illusion (rc=%d slot=%u)", rc,
+              (unsigned)il2.mons[0][0].vol.locked_move_slot);
+
+        /* B1: never-switched-in bench Zoroark encodes true species, not target 0. */
+        MonConfig ta_bz[TEAM_SIZE];
+        memcpy(ta_bz, API_TEAM_A, sizeof(ta_bz));
+        ta_bz[2] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, 0u, 0u, 0u, 0u);
+        BattleState bz;
+        rc = sim_reset(ta_bz, API_TEAM_B, API_LEADS, 0x6A744u, &bz);
+        EncodedObservation o_bz;
+        sim_encode_observation(&bz, 1u, 1u, NULL, &o_bz);
+        const int32_t* bz2 = &o_bz.ids[OBS_MON_IDS * (TEAM_SIZE + 2)];
+        check(rc == SIM_OK && mon_illusion_target(&bz, 0, &bz.mons[0][2]) == -1 &&
+                  bz2[0] == 571 && bz2[2] == 149 &&
+                  bz2[15] == (int32_t)TYPE_DARK,
+              "Bench Illusion mon encodes true species (ids %d/%d/%d)",
+              (int)bz2[0], (int)bz2[2], (int)bz2[15]);
+
+        /* B1: Transform copies broken Illusion ability without creating illusion. */
+        MonConfig ta_tb[TEAM_SIZE], tb_tb[TEAM_SIZE];
+        memcpy(ta_tb, API_TEAM_A, sizeof(ta_tb));
+        memcpy(tb_tb, API_TEAM_B, sizeof(tb_tb));
+        ta_tb[0] = (MonConfig)API_MON(132u, 7u, MOVE_TRANSFORM, 0u, 0u, 0u);
+        ta_tb[1] = (MonConfig)API_MON(445u, 24u, MOVE_BODYSLAM, 0u, 0u, 0u);
+        tb_tb[0] = (MonConfig)API_MON(571u, ABILITY_ILLUSION, 0u, 0u, 0u, 0u);
+        BattleState tbx;
+        rc = sim_reset(ta_tb, tb_tb, API_LEADS, 0x6A745u, &tbx);
+        check(rc == SIM_OK, "Transform-copy Illusion reset OK (rc=%d)", rc);
+        memset(&cil, 0, sizeof(cil));
+        for (int s2 = 0; s2 < SIDE_COUNT; s2++)
+            for (int k2 = 0; k2 < 2; k2++)
+                cil.act[s2][k2].target_side = 0xFFu;
+        cil.act[0][0].kind = (uint8_t)JOINT_MOVE;
+        cil.act[0][0].move_slot = 0u; /* Transform */
+        cil.act[0][0].target_side = 1u;
+        cil.act[0][0].target_slot = 0u;
+        cil.act[0][1].kind = (uint8_t)JOINT_MOVE;
+        cil.act[0][1].move_slot = 0u; /* Body Slam breaks Illusion */
+        cil.act[0][1].target_side = 1u;
+        cil.act[0][1].target_slot = 0u;
+        rc = sim_step(&tbx, &cil, NULL);
+        EncodedObservation o_tb;
+        sim_encode_observation(&tbx, 1u, 1u, NULL, &o_tb);
+        const int32_t* tb0 = &o_tb.ids[OBS_MON_IDS * TEAM_SIZE];
+        check(rc == 0 && tbx.mons[0][0].transformed == 1u &&
+                  tbx.mons[0][0].current_ability_id == ABILITY_ILLUSION &&
+                  tbx.mons[0][0].vol.locked_move_slot == 0xFFu &&
+                  mon_illusion_target(&tbx, 0, &tbx.mons[0][0]) == -1 &&
+                  tb0[0] == 571 && tb0[2] == 149 &&
+                  tb0[15] == (int32_t)TYPE_DARK,
+              "Transform copies Illusion ability without illusion (rc=%d tr=%u ab=%u slot=%u ids %d/%d/%d)",
+              rc, (unsigned)tbx.mons[0][0].transformed,
+              (unsigned)tbx.mons[0][0].current_ability_id,
+              (unsigned)tbx.mons[0][0].vol.locked_move_slot,
+              (int)tb0[0], (int)tb0[2], (int)tb0[15]);
     }
 
     /* ------------------------------------------------------------------ */
