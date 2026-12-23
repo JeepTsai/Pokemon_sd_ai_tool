@@ -24,7 +24,7 @@
 - **待辦／風險**：重新量測尚未執行。上述複核結論屬統計推論，須由步驟 1 的實測確認或推翻。official 維持 `v49a_e2`、live 凍結、`shallow_search` 預設關閉。`.opencode/opencode.json` 仍是使用者未提交的變更，未納入 commit。
 - **變更檔案**：`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`（新增）、`.opencode/plans/008-shallow-search.md`、`.okf/lessons-process.md`、`docs/WORKLOG.md`。
 - **驗證**：`python data/scripts/repo_guard.py` 全 repo 掃描 PASS；本條目經 `worklog_prepend.py` 插入，插入後 `check_worklog.py` PASS。
-- **Commit**：本批 commit hash 於下一 commit 回填
+- **Commit**：`bde4602`（本條目所屬 commit；hash 於下一 commit 回填）
 
 ---
 
