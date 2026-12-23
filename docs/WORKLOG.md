@@ -20,7 +20,7 @@
   - 4v4 bring4/heur preview OTS ablation（seed 4242，teams16×opp2×seeds4，n=256）：**125-131-0 = .488（CI .428-.549）**；search calls 1,836／searched 1,692／fallback_unsupported 144（7.8%）／fallback_error 0／timeout 0／total_steps 13,536／total_ms 38,546（avg ~21 ms/decision）。64 場 pilot：config A .516（33-31）、matrix B .500（32-32）、config D .531（34-30），皆在噪聲內。
   - 結論：Stage 0/1/2 infra 完成，但 value head 未經搜尋分佈校準、payoff 對 tactic target 有偏誤；pilot 無顯著增益 → **不升為預設**（`shallow_search=False`）、official 維持 `v49a_e2`、不 live。
 - **待辦／風險**：Stage 3 CTS belief 未做（搜尋目前僅 OTS，CTS fallback）；C API 尚無單次 damage roll 強制接口，目前以 deterministic RNG 分支平均近似（非精確 16 roll 列舉）；下一步可先做 value head 校準/rank 診斷或 payoff 特徵（HP/KO/boost 直接特徵）再預註冊 ablation；不改 gate、不未登記調參。
-- **Commit**：待回填
+- **Commit**：`c334578`
 
 ---
 
