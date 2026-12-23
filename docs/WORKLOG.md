@@ -18,7 +18,7 @@
 - **驗證（c-sim-verifier）**：初輪 FAIL（B1 Mega Sol+晴天 double modifier；B2 Gastro Acid 未跑 ability onEnd（Cloud Nine WeatherChange/Proto volatile）；B3 Cloud Nine 抑制 sand/snow residual 仍跑 Weather/Update speedSort 多 PRNG）→ 修正後 delta **PASS（B=0）**：`mingw32-make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api **192**、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 指紋 `0x6A1B5E42`、BattleState 1632B 不變；bench 10,887/32,000/53,619 games/s（agg_fnv c192ac2）。獨立 probes：Mega Sol 全 7 天氣 45/41/10、Gastro Cloud Nine→Proto True、Gastro Proto→volatile False、Cloud Nine+sand/snow draws=9、Flower Gift/Friend Guard ally wiring PASS。
 - **刻意未做（N/後續）**：Gravity/Smack Down 取消 semi-invulnerable（Fly/Bounce/SkyDrop/Magnet Rise/Telekinesis，C 未建模）、Ingrain onCopy/drag-out、weather residual per-mon handlers（Rain Dish/Ice Body/Solar Power 等）、WeatherChange Forecast/Flower Gift forme、sun/sand frz 免疫與 Solar Beam/Blade onBasePower、faint_mon speed cache（N1）、Gastro 後 Cloud Nine 換下/倒下 End WeatherChange（N3）、Gravity-flag 修復招式。
 - **變更檔案**：`sim/include/damage.h`、`sim/include/turn.h`、`sim/src/api.c`、`sim/src/effects.c`、`sim/src/statcalc.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`data/README.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`e188c85`
 
 ---
 
