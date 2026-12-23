@@ -13,7 +13,7 @@
 - **驗證**：reviewer 執行 `test_shallow_search.py` 17 OK、`test_showdown_client.py` 33 OK、`test_audit_search_human_replay.py` 2 OK、`check_worklog.py` PASS；本條只改文件，不改程式碼。
 - **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
 - **相關 commits**：`27255c3`（修正與 waiver）、`78fb3ca`（WORKLOG hash 回填）。
-- **Commit**：待回填
+- **Commit**：`84f6fa8`
 
 ---
 
