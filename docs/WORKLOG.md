@@ -23,7 +23,7 @@
 - **驗證**：`eval_cross_team.py` 兩個 seed 皆 exit 0（A/B JSON）；`summarize_cross_team.py` exit 0；`diag_candidate_recall.py` exit 0（rollout4 config）；tactic_matrix rollout4 exit 0；先前 `test_shallow_search.py` 11 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK。本 commit 僅文件更新（程式碼在 `c899fae`）。
 - **待辦／風險**：code-reviewer 審查、protocol 評估與 `opp_first_action=top1` 消融尚未執行；在通過 protocol 前不得升版或解凍 live；`shallow_search` 預設仍 False、official `v49a_e2`；`.opencode/opencode.json` 為使用者變更不納入 commit。
 - **變更檔案**：`docs/DIAGNOSTICS.md`（§7.60 修訂 v2、§7.61 結果）、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/008-shallow-search.md`、`deploy/README.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`04a0c7e`
 
 ---
 
