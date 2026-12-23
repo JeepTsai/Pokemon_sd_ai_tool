@@ -11,7 +11,7 @@
 - **文件**：`.opencode/plans/011-rollout4-shallow-search-promotion.md` 已更新為「三項決策已確認，待執行」；G3 資料門檻與執行步驟同步修正。
 - **狀態**：尚未執行 G0–G7；official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設。
 - **變更檔案**：`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`073a3ef`
 
 ---
 
