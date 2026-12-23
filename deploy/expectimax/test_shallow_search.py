@@ -346,6 +346,93 @@ class ShallowSearchTest(unittest.TestCase):
                     cls = None
                 self.assertIn(cls, allowed[slot])
 
+    def test_allowed_team_indices_mega_filter_and_base_acts(self):
+        st = _state(self.sim)
+        pol = FakePolicy()
+        cfg = ss.SearchConfig(top_k_per_slot=10, max_joint_candidates=1000,
+                              opp_top_k_per_slot=1,
+                              opp_max_joint_candidates=1,
+                              max_targets_per_move=4)
+        mask = self.sim.legal_actions(st, 0)
+        switches = set()
+        for slot in range(2):
+            switches.update(c - 4 for c in ss.legal_classes(mask, slot)
+                            if c >= 4)
+        self.assertTrue(switches)
+        keep = {min(switches)}
+        cands = ss.generate_candidates(
+            pol, self.sim, st, 0, cfg, np.random.RandomState(0),
+            allowed_team_indices=keep)
+        self.assertTrue(cands)
+        for cand in cands:
+            for a in cand["actions"]:
+                if int(a["kind"]) == JOINT_SWITCH:
+                    self.assertIn(int(a["switch_team_idx"]), keep)
+        # Mega eligibility mask (live request may forbid Mega).
+        pol._mega_for_slot = lambda *a, **k: 1
+        no_mega = ss.generate_candidates(
+            pol, self.sim, st, 0, cfg, np.random.RandomState(0),
+            mega_allowed_by_slot=set())
+        self.assertTrue(no_mega)
+        for cand in no_mega:
+            for a in cand["actions"]:
+                self.assertEqual(int(a["mega"]), 0)
+        allow0 = ss.generate_candidates(
+            pol, self.sim, st, 0, cfg, np.random.RandomState(0),
+            mega_allowed_by_slot={0})
+        self.assertTrue(any(int(a["mega"]) == 1 for cand in allow0
+                            for a in cand["actions"]))
+        # Provided base_acts must avoid a second policy.choose_actions call.
+        pol2 = RolloutPolicy()
+        base = [ss._empty_action(), ss._empty_action()]
+        for slot in range(2):
+            lc = ss.legal_classes(mask, slot)
+            c = int(lc[0])
+            if c < 4:
+                base[slot].update(kind=JOINT_MOVE, move_slot=c,
+                                  target_side=1, target_slot=0)
+            else:
+                base[slot].update(kind=JOINT_SWITCH,
+                                  switch_team_idx=c - 4)
+        s = ss.ShallowSearcher(pol2, {"payoff": "value",
+                                      "top_k_per_slot": 2,
+                                      "max_joint_candidates": 2})
+        with mock.patch.object(pol2, "choose_actions",
+                               side_effect=AssertionError("base_acts ignored")):
+            res = s.choose_actions(self.sim, st, 0,
+                                   np.random.RandomState(0),
+                                   base_acts=base)
+        self.assertIsNotNone(res)
+
+    def test_non_greedy_falls_back_with_health(self):
+        st = _state(self.sim)
+        pol = FakePolicy()
+        pol.greedy = False
+        s = ss.ShallowSearcher(pol, {"roll_branches": 2})
+        self.assertIsNone(s.choose_actions(
+            self.sim, st, 0, np.random.RandomState(0)))
+        self.assertEqual(s.health["fallback_unsupported"], 1)
+        self.assertEqual(s.last_stats.get("fallback"), "non_greedy")
+
+    def test_stage1_partial_deadline_rollout_falls_back(self):
+        st = _state(self.sim)
+        pol = FakePolicy()
+        s = ss.ShallowSearcher(pol, {
+            "payoff": "rollout", "rollout_count": 1,
+            "rollout_max_turns": 2, "top_k_per_slot": 3,
+            "max_joint_candidates": 3, "time_limit_ms": 1.0})
+        s._pair_value = lambda *a, **k: (0.5, 1)
+        with mock.patch.object(ss.time, "perf_counter",
+                               side_effect=[0.0, 0.0, 10.0, 10.0]):
+            res = s.choose_actions(self.sim, st, 0,
+                                   np.random.RandomState(0))
+        self.assertIsNone(res)
+        self.assertEqual(s.health["rollout_timeouts"], 1)
+        self.assertEqual(s.health["fallback_timeout"], 1)
+        self.assertEqual(s.health["searched"], 0)
+        self.assertEqual(s.last_stats.get("fallback"),
+                         "rollout_timeout")
+
     def test_rollout_payoff_defaults_and_config(self):
         cfg = ss.SearchConfig()
         self.assertEqual(cfg.payoff, "value")

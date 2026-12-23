@@ -5,6 +5,27 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 code-reviewer 審查 B1–B3/N1–N7 修正：G6 tactic unfinished 限制經使用者 waiver；live parity timeout/候選驗證/health delta 與測試補齊
+
+- **背景**：code-reviewer 初審 Plan 011 判定 FAIL（B1 G6 tactic `rollout_unfinished` 8/216=3.70% > 0.1%；B2 `_search` partial timeout 仍回最佳候選、live 未回 plain；B3 G7 要求 parity tests 缺漏；N1–N7 建議）。本輪依「先診斷、再調整」修正所有可修項目；B1 經診斷與使用者明示 waiver 保留設定。
+- **B1 診斷與 waiver**：額外診斷（`diag_tactic_unfinished.py`）確認 8 次 `rollout_unfinished` 全部來自單一情境 `last_respects`（2 candidates × 4 rollouts），`rollout_total 216`、`steps 248=8×31`，8 個 rollout 各跑滿 `rollout_max_turns=30` 上限，屬 horizon cutoff 非步進錯誤；正式 G1 4v4 `0/226,480=0%`、G3 `0/3,440=0%`。**不改預註冊門檻、不改 `rollout4_sampled.json`**；使用者 2026-12-24 明示接受 waiver，已記錄於 plan 011 §4/§8/§9、DIAGNOSTICS §7.62、README 與 search_configs README。
+- **B2 timeout 修正**：`ShallowSearcher._search` 對非 value payoff 任何 deadline timeout（含 candidate 0 完成後的 partial timeout）一律 `return None`、記 `rollout_timeouts`/`fallback_timeout`；live `choose_move_choice` 偵測 `rollout_timeouts` 增量、`timed_out` 或 fallback 時，即使 search 回傳非 None 也恢復 plain actions（`timeout_fallback_plain`）；Stage 1 partial deadline 新增測試。
+- **B3/N 級修正**：
+  - `ShallowSearcher`：新增 `mega_allowed_by_slot`（request Mega eligibility）、non-greedy 回退 `fallback_unsupported`；`allowed_team_indices`/`base_acts` 補測試。
+  - live `choose_move_choice`：傳 `allowed_team_indices=brought`、`mega_allowed_by_slot`；驗證回傳候選 active slots 不得 NONE/非法 class/非法 switch；記錄 fallback `search_stats`/`search_error`。
+  - `client.py`：新增 `_safe_search_health` 防呆 mock/legacy agent；`BattleSession` 記 per-battle delta `search_health`；live decision 記 `search_stats`/`search_error`。
+  - `play.py`：抽出 `_load_search_config` 並補檔案/JSON string 測試。
+  - G3 工具：補 protect/ally-target 統計並重跑（31 場/215 decisions/683 slots）：pure/search/human protect .1654/.1552/.1713（search-pure −1.02pp）、ally-target .0161/.0220/.0073（+0.59pp），皆無 >5pp 崩塌；來源拆解 31=18 v5_fresh+11 v4_hi+2 raw 未入 npz（wanted 115）；manifest 新增 `data/datasets/holdout_manifests/ots_search_human_plan011.json`。
+  - G5 補齊分項：protect 6,768、guard 105、fake_out 2,721、ally_target 1,905、friendly_fire_dmg 529、foe_target 28,784、switch 405/move 51,155/none 5,060；step_fail/retry 0/0。
+  - 重跑 tactic matrix 與 diag_candidate_recall：20/27、search_harm 0、health 不變（unfinished 8、timeouts 0、fallback 0）。
+- **驗證**：`python deploy/expectimax/test_shallow_search.py` **17 OK**；`python deploy/showdown/test_showdown_client.py` **33 OK**；`python data/scripts/test_audit_search_human_replay.py` **2 OK**；`test_diag_candidate_recall.py` 2 OK；`test_eval_cross_team.py` 7 OK；`test_mech.py` 8 OK；`py_compile` OK；G3 audit（完整來源與 manifest 單獨驅動皆得 31/215/683，overall/by_bucket 一致）、tactic_matrix、diag_candidate_recall exit 0；repo_guard PASS。
+- **follow-up 複審**：code-reviewer 確認程式與測試 PASS（B2/B3/N1–N7 已修正、waiver 文件如實記錄），但指出兩項證據阻斷：① WORKLOG 未更新（本條補上）；② G3 manifest key `audited_replay_ids` 無法被 audit script 讀取。已修正 script 接受 `replay_ids`/`audited_replay_ids`/`extra_replay_ids`、新增 `data/scripts/test_audit_search_human_replay.py` 2 OK、manifest 單獨驅動重跑 G3 得到相同 31 場/215 decisions/683 slots（overall/by_bucket 相同，僅 total_ms 不同）；README/plan/DIAGNOSTICS 同步更新。
+- **狀態**：official OTS 部署設定維持 `v49a_e2` + `deploy/expectimax/search_configs/rollout4_sampled.json`（config 未改）；official ONNX 仍 `v49a_e2`；live ranked 仍凍結；`OnnxPolicy` 預設 `shallow_search=False` 保留。待提交後回填 commit hash。
+- **變更檔案**：`.okf/lessons-process.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`data/scripts/audit_search_human_replay.py`、`data/scripts/test_audit_search_human_replay.py`（新增）、`data/datasets/holdout_manifests/ots_search_human_plan011.json`（新增，force-add 因 data/datasets gitignore）、`deploy/README.md`、`deploy/expectimax/search_configs/README.md`、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/showdown/README.md`、`deploy/showdown/agent.py`、`deploy/showdown/client.py`、`deploy/showdown/play.py`、`deploy/showdown/test_showdown_client.py`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 決議：使用者採用 rollout4_sampled 為 official OTS 部署設定；live ranked 仍凍結、程式庫預設 shallow_search=False
 
 - **範圍**：使用者於 Plan 011 G1–G7 全過後選擇「採用為部署設定（Recommended）」。本條只記錄部署設定文件與決策，不送 live/ranked games、不改 `sim/`、不改 official ONNX `v49a_e2`、不重訓。

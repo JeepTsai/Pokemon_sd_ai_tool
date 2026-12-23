@@ -404,6 +404,27 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         set(allowed_by_slot[slot]) if slot in active_slots else set()
         for slot in range(2)
     ]
+    side_key = "p1" if side == 0 else "p2"
+    mega_used, mega_done_species = mega_state_from_lines(lines, side_key)
+    try:
+        agent.mega_used_species = set(mega_done_species)
+    except Exception:
+        pass
+    l2r_b, _ = map_team_indices_to_request(request, state, side, names)
+    brought = set(int(k) for k in l2r_b.keys())
+    mega_allowed_slots = set()
+    if not mega_used and getattr(policy, "mega_mode", "off") != "off":
+        for slot in range(2):
+            if slot not in active_slots:
+                continue
+            if request_mega_event(request, slot) is None:
+                continue
+            ti_m = int(state.active_slots[side][slot])
+            if ti_m >= 0:
+                sp_nm = pr.to_id(names.name_of_cfg(state.mons[side][ti_m].cfg))
+                if sp_nm in mega_done_species:
+                    continue
+            mega_allowed_slots.add(slot)
     chosen = choose_slot_classes(
         policy, sim, state, side, allowed_slots, act_logits, ids, floats,
         mech_mod=mech, tac_cache=tac_cache)
@@ -444,26 +465,72 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         plain_acts = [dict(a) for a in acts]
         plain_chosen = list(chosen)
         try:
+            h_before = dict(getattr(searcher, "health", {}) or {})
+            timeout_before = int(h_before.get("rollout_timeouts", 0))
             s_acts = searcher.choose_actions(
                 sim, state, side, agent.rng,
-                allowed_by_slot=allowed_slots, base_acts=plain_acts)
-            if s_acts is not None:
-                for a in s_acts:
-                    # Mega/tera eligibility is request-driven and re-applied
-                    # below; never let search create an illegal double Mega.
-                    a["mega"] = 0
-                    a["tera"] = 0
-                acts = s_acts
-                for slot, a in enumerate(acts):
-                    kind = int(a.get("kind", 0))
-                    if kind == JOINT_MOVE:
-                        chosen[slot] = int(a.get("move_slot", 0))
-                    elif kind == JOINT_SWITCH:
-                        chosen[slot] = 4 + int(a.get("switch_team_idx", 0))
-                    else:
-                        chosen[slot] = None
-                info["source"] = "model_search"
-                info["search_stats"] = dict(searcher.last_stats)
+                allowed_by_slot=allowed_slots,
+                allowed_team_indices=brought or None,
+                base_acts=plain_acts,
+                mega_allowed_by_slot=mega_allowed_slots)
+            h_after = dict(getattr(searcher, "health", {}) or {})
+            timeout_after = int(h_after.get("rollout_timeouts", 0))
+            s_stats = dict(getattr(searcher, "last_stats", {}) or {})
+            timed_out = (bool(s_stats.get("timed_out"))
+                         or timeout_after > timeout_before
+                         or s_stats.get("fallback") == "rollout_timeout")
+            if s_acts is not None and not timed_out:
+                cand = [dict(a) for a in s_acts]
+                legal = len(cand) == 2
+                if legal:
+                    for slot in active_slots:
+                        a = cand[slot]
+                        kind = int(a.get("kind", 0))
+                        if kind == JOINT_MOVE:
+                            cls = int(a.get("move_slot", 0))
+                        elif kind == JOINT_SWITCH:
+                            idx = int(a.get("switch_team_idx", 0))
+                            if brought and idx not in brought:
+                                legal = False
+                                break
+                            cls = 4 + idx
+                        else:
+                            legal = False
+                            break
+                        if cls not in allowed_slots[slot]:
+                            legal = False
+                            break
+                if not legal:
+                    info["search_error"] = "illegal_or_empty_candidate"
+                    info["search_stats"] = s_stats
+                    acts = plain_acts
+                    chosen = plain_chosen
+                else:
+                    for a in cand:
+                        # Mega/tera eligibility is request-driven and
+                        # re-applied below; never emit a double Mega.
+                        a["mega"] = 0
+                        a["tera"] = 0
+                    acts = cand
+                    for slot, a in enumerate(acts):
+                        kind = int(a.get("kind", 0))
+                        if kind == JOINT_MOVE:
+                            chosen[slot] = int(a.get("move_slot", 0))
+                        elif kind == JOINT_SWITCH:
+                            chosen[slot] = 4 + int(a.get("switch_team_idx", 0))
+                        else:
+                            chosen[slot] = None
+                    info["source"] = "model_search"
+                    info["search_stats"] = s_stats
+            else:
+                if s_acts is not None and timed_out:
+                    info["search_error"] = "timeout_fallback_plain"
+                elif s_acts is None:
+                    info["search_error"] = str(
+                        s_stats.get("fallback", "search_none"))
+                info["search_stats"] = s_stats
+                acts = plain_acts
+                chosen = plain_chosen
         except Exception as exc:  # keep plain policy on any search error
             info["search_error"] = repr(exc)
             acts = plain_acts
@@ -472,12 +539,6 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
         policy, sim, state, side, acts, tgt_logits, rng, ids, floats)
     # Mega: decide at most ONE slot via shared helper (prior/smart gate keeps
     # the mega stone for a clearly better teammate, e.g. Raichu-Mega-Y).
-    side_key = "p1" if side == 0 else "p2"
-    mega_used, mega_done_species = mega_state_from_lines(lines, side_key)
-    try:
-        agent.mega_used_species = set(mega_done_species)
-    except Exception:
-        pass
     eligible = set()
     classes = []
     for slot in range(2):
@@ -492,8 +553,6 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
                 if sp_nm in mega_done_species:
                     continue
             eligible.add(slot)
-    l2r_b, _ = map_team_indices_to_request(request, state, side, names)
-    brought = set(int(k) for k in l2r_b.keys())
     megas = select_mega_slots(
         policy, sim, state, side, classes, eligible, mega_logits,
         mega_action_logits, ids, floats,

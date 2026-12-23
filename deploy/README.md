@@ -38,9 +38,14 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 - **Official OTS 推論設定（2026-12-24）**：`v49a_e2.onnx` +
   `deploy/expectimax/search_configs/rollout4_sampled.json`（sha256
   `d8074d8e...`；payoff=rollout、rollout_count=4、opp_first_action=sampled）。
-  Plan 011 推廣 gate G1–G7 全過：confirmatory OTS 4,096 場 wr .6018
-  CI [.5867,.6167]、tactic matrix 20/27、search_harm 0、人類 OTS ≥1300
-  non-inferiority、live parity tests OK。**程式庫 `OnnxPolicy` 預設仍為
+  Plan 011 推廣 gate：G1–G5/G7 通過，G6 延遲/health 通過但 tactic 量測集
+  `rollout_unfinished` 8/216=3.70% 高於原門檻（全數為 `last_respects`
+  的 30 回合 horizon cutoff；正式 G1 eval 0/226,480、G3 0/3,440），
+  **使用者 2026-12-24 明示 waiver**（不改門檻/config）。confirmatory OTS
+  4,096 場 wr .6018 CI [.5867,.6167]、tactic matrix 20/27、search_harm 0、
+  人類 OTS ≥1300（31 場/683 slots，小樣本限制）non-inferiority 內、live
+  parity tests 17/33 OK。code-reviewer B1–B3/N1–N7 已修正（見
+  `docs/DIAGNOSTICS.md` §7.62）。**程式庫 `OnnxPolicy` 預設仍為
   `shallow_search=False`**（保留舊 baseline 再現性）；正式部署/eval 必須
   明確傳入 `--shallow-search-config`（live：`play.py`；離線：
   `eval_cross_team.py --shallow-search --search-config`）。live ranked games
@@ -181,16 +186,19 @@ eval/        Phase 2.5 可重現胜率評估（ONNX×C 模擬器）
 - Fallback：`unsupported_reason` 的 C0–C5 清單已清空（Illusion/Neutralizing
   Gas/Steam Engine/Commander/Encore/Disable 皆已由 C 引擎建模；hook 保留給
   未來未建模機制並計 health fallback_unsupported）；CTS 或非 greedy/非 OTS
-  不啟用搜尋；逾時回傳已找到最佳候選或 fallback。
-- 測試：`python deploy/expectimax/test_shallow_search.py` **13 tests OK**（RPS/
+  不啟用搜尋；非 value payoff 任何 deadline timeout（含 partial）回 None
+  並觸發 live fallback 純 policy。
+- 測試：`python deploy/expectimax/test_shallow_search.py` **17 tests OK**（RPS/
   dominated matrix solver、determinism + state immutability、formerly
   unsupported supported + fallback hook、exact 16-roll enumeration 對照
   手動 `step_forced_rolls` 平均 + multi-roll fallback、candidate space keeps
   all legal classes/ally targets、matrix game、time limit、rollout payoff
   config/bounds/determinism/state immutability、候選共用 seed、blend 公式、
-  top1/side=1、部分 timeout/abort、timeout fallback）；另
-  `test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、
-  `test_mech.py` 8 OK、`test_showdown_client.py` 30 OK；`py_compile` OK。
+  top1/side=1、部分 timeout/abort、timeout fallback、allowed_team_indices/
+  mega filter/base_acts、non-greedy fallback、Stage1 partial deadline
+  fallback）；另 `test_diag_candidate_recall.py` 2 OK、
+  `test_eval_cross_team.py` 7 OK、`test_mech.py` 8 OK、
+  `test_showdown_client.py` 33 OK；`py_compile` OK。
 - Pilot（v49a_e2 同模型 candidate=search vs baseline=純 BC，OTS only）：
   - tactic matrix：預設搜尋 OTS **20/27**（=baseline）、CTS fallback **16/27**；
     config B/D/C 亦 20/27；wp_aqua_jet prior_weight 0 fail、0.15/0.3 pass。

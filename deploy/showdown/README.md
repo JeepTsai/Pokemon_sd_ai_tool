@@ -63,8 +63,11 @@ python deploy/showdown/play.py `
 ```
 
 `--shallow-search-config` 是 2026-12-24 起的 official OTS 推論設定
-（`v49a_e2` + rollout4；Plan 011 G1–G7 通過）。未傳時 `play.py` 使用純 BC；
-CTS 一律回退純 BC。live ranked games 仍維持凍結，未經同意不要送出。
+（`v49a_e2` + rollout4；Plan 011 G1–G5/G7 通過，G6 tactic unfinished
+8/216 經使用者 waiver——全數為 `last_respects` 30 回合 horizon cutoff，
+正式 eval 0%；見 §7.62）。未傳時 `play.py` 使用純 BC；CTS 一律回退純 BC；
+live 逾時/不合法候選回 plain actions；`search_health` 以 per-battle delta
+記入 JSONL。live ranked games 仍維持凍結，未經同意不要送出。
 
 常用選項：`--team-order 5423`、`--team-json`、`--target-mode obs_blend`
 （預設）、`--damage-weight 1.0`、`--search-timeout 300`、`--ws-url`（本地

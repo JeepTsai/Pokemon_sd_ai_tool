@@ -1,0 +1,59 @@
+{
+  "name": "ots_search_human_plan011",
+  "created_utc": "2026-12-24T00:00:00Z",
+  "purpose": "Plan 011 G3 human OTS >=1300 search-vs-pure audit set (31 replays / 683 slots)",
+  "selection_rule": "union replay_ids from v5_fresh and v4_hi npz plus extra raw OTS ids; filter rating>=1300, OTS showteam present, parse_replay+simulate_replay status ok; replay_ids disjoint from training/holdout npz where not listed",
+  "min_rating": 1300.0,
+  "sources": [
+    {
+      "path": "data/datasets/bc_v2_ots_holdout_v5_fresh_aux_sp.npz",
+      "sha256": "7e56e4a88fc7edbd4c459551bc8db596e5577726a5ab958eaf4f5b67654d57bf"
+    },
+    {
+      "path": "data/datasets/bc_v2_ots_holdout_v4_hi_aux_sp.npz",
+      "sha256": "acc51e8aa5f961ae1b530bc018fe7516058c64e12af07139cb2d66fa2ae8477d"
+    }
+  ],
+  "extra_replay_ids": [
+    "gen9championsvgc2026regmd-2732545100",
+    "gen9championsvgc2026regmd-2733099206",
+    "gen9championsvgc2026regmd-2733102059",
+    "gen9championsvgc2026regmdbo3-2732358798"
+  ],
+  "audited_replay_ids": [
+    "gen9championsvgc2026regmd-2733099206",
+    "gen9championsvgc2026regmd-2733102059",
+    "gen9championsvgc2026regmdbo3-2732744034",
+    "gen9championsvgc2026regmdbo3-2732740914",
+    "gen9championsvgc2026regmdbo3-2732740256",
+    "gen9championsvgc2026regmdbo3-2732739358",
+    "gen9championsvgc2026regmdbo3-2732734622",
+    "gen9championsvgc2026regmdbo3-2732636053",
+    "gen9championsvgc2026regmdbo3-2732572909",
+    "gen9championsvgc2026regmdbo3-2732536208",
+    "gen9championsvgc2026regmdbo3-2732531036",
+    "gen9championsvgc2026regmdbo3-2732479937",
+    "gen9championsvgc2026regmdbo3-2732437964",
+    "gen9championsvgc2026regmdbo3-2732759115",
+    "gen9championsvgc2026regmdbo3-2732758397",
+    "gen9championsvgc2026regmdbo3-2732757115",
+    "gen9championsvgc2026regmdbo3-2732753005",
+    "gen9championsvgc2026regmdbo3-2732748741",
+    "gen9championsvgc2026regmdbo3-2732409087",
+    "gen9championsvgc2026regmdbo3-2732405921",
+    "gen9championsvgc2026regmdbo3-2732402865",
+    "gen9championsvgc2026regmdbo3-2732395511",
+    "gen9championsvgc2026regmdbo3-2732388366",
+    "gen9championsvgc2026regmdbo3-2732384954",
+    "gen9championsvgc2026regmdbo3-2732382095",
+    "gen9championsvgc2026regmdbo3-2732353584",
+    "gen9championsvgc2026regmdbo3-2732338556",
+    "gen9championsvgc2026regmdbo3-2732333664",
+    "gen9championsvgc2026regmdbo3-2732330054",
+    "gen9championsvgc2026regmdbo3-2732327845",
+    "gen9championsvgc2026regmdbo3-2732323356"
+  ],
+  "n_audited_replays": 31,
+  "search_config": "deploy/expectimax/search_configs/rollout4_sampled.json",
+  "search_config_sha256": "d8074d8e4e7d3242418756a98fe54b4ec7756291aa01cf11f4ea86172cfda9a1"
+}

@@ -45,7 +45,8 @@ from agent import (allowed_classes_from_request,  # noqa: E402
                    choose_force_switch, choose_move_choice,
                    choose_team_preview, fallback_choice_from_request,
                    format_choice_from_actions, mega_state_from_lines)
-from client import LiveAgent, ShowdownClient  # noqa: E402
+from client import BattleSession, LiveAgent, ShowdownClient  # noqa: E402
+from play import _load_search_config  # noqa: E402
 from mirror import build_mirror_state  # noqa: E402
 from team import (StaticNames, assign_ev_spreads,  # noqa: E402
                   choose_team_order, meta_team_to_sets, team_to_packed)
@@ -84,17 +85,39 @@ class FakePolicy(OnnxPolicy):
 
 
 class FakeSearcher:
-    """Records live search calls and returns the plain actions unchanged."""
+    """Records live search calls; configurable result for parity tests."""
 
-    def __init__(self):
+    def __init__(self, result="passthrough", exc=None):
         self.calls = []
-        self.health = {"calls": 0}
+        self.health = {"calls": 0, "rollout_timeouts": 0}
         self.last_stats = {"mode": "fake"}
+        self.result = result
+        self.exc = exc
 
     def choose_actions(self, sim, st, side, rng, allowed_by_slot=None,
-                       allowed_team_indices=None, base_acts=None):
-        self.calls.append((allowed_by_slot, allowed_team_indices, base_acts))
+                       allowed_team_indices=None, base_acts=None,
+                       mega_allowed_by_slot=None):
+        self.calls.append((allowed_by_slot, allowed_team_indices,
+                           base_acts, mega_allowed_by_slot))
         self.health["calls"] += 1
+        if self.exc is not None:
+            raise self.exc
+        if self.result == "none":
+            self.last_stats = {"fallback": "rollout_timeout"}
+            return None
+        if self.result == "timeout":
+            self.health["rollout_timeouts"] += 1
+            self.last_stats = {"fallback": "rollout_timeout",
+                               "timed_out": True}
+            return [dict(a) for a in base_acts] if base_acts else None
+        if self.result == "illegal":
+            out = [dict(a) for a in base_acts] if base_acts else []
+            for a in out:
+                a.update({"kind": JOINT_NONE, "move_slot": 0,
+                          "target_side": 0xFF, "target_slot": 0xFF,
+                          "mega": 0, "tera": 0, "switch_team_idx": 0})
+            return out
+        self.last_stats = {"mode": "fake"}
         return [dict(a) for a in base_acts] if base_acts else None
 
 
@@ -676,12 +699,78 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertIsNotNone(choice, msg=str(info))
         self.assertEqual(info["source"], "model_search")
         self.assertEqual(len(agent.searcher.calls), 1)
-        allowed, team_idx, base_acts = agent.searcher.calls[0]
+        allowed, team_idx, base_acts, mega_slots = agent.searcher.calls[0]
         self.assertEqual(len(allowed), 2)
         self.assertTrue(all(isinstance(x, set) for x in allowed))
-        self.assertIsNone(team_idx)
+        self.assertIsInstance(team_idx, set)
+        self.assertTrue(team_idx)
         self.assertIsNotNone(base_acts)
         self.assertEqual(len(base_acts), 2)
+        self.assertIsInstance(mega_slots, set)
+
+    def _live_search_case(self, searcher):
+        mir = build_mirror_state(self.sim, self.tables, "test-live-search-1",
+                                 self._base_lines())
+        state = mir["state"]
+        req = self._request_for_state(state)
+        pol = FakePolicy(cls0=0, cls1=0)
+        agent = self._agent(pol)
+        agent.searcher = searcher
+        choice, info = choose_move_choice(
+            agent, req, self._base_lines(), "test-live-search-1")
+        self.assertIsNotNone(choice, msg=str(info))
+        return choice, info, agent
+
+    def test_live_search_exception_none_timeout_illegal_fall_back(self):
+        for result, exc, err_sub in (
+                ("passthrough", RuntimeError("boom"), "boom"),
+                ("none", None, "rollout_timeout"),
+                ("timeout", None, "timeout_fallback_plain"),
+                ("illegal", None, "illegal_or_empty_candidate")):
+            with self.subTest(result=result):
+                s = FakeSearcher(result=result, exc=exc)
+                choice, info, agent = self._live_search_case(s)
+                self.assertTrue(choice.startswith("move "), msg=choice)
+                self.assertNotEqual(info.get("source"), "model_search")
+                if result == "passthrough":
+                    self.assertIn(err_sub, info.get("search_error", ""))
+                else:
+                    self.assertIn(err_sub, info.get("search_error", ""))
+                    self.assertIn("search_stats", info)
+
+    def test_make_record_search_health_is_per_battle_delta_and_safe(self):
+        agent = types.SimpleNamespace()
+        cur = {"calls": 5, "searched": 4, "total_ms": 12.5,
+               "rollout_timeouts": 1}
+        agent.get_search_health = lambda: dict(cur)
+        cli = types.SimpleNamespace(
+            agent=agent, format_title="t", format_id="f",
+            username="u", model_label="m")
+        sess = BattleSession("battle-delta-1", cli)
+        cur.update({"calls": 8, "searched": 7, "total_ms": 20.5,
+                    "rollout_timeouts": 2})
+        rec = sess.make_record()
+        self.assertEqual(rec["bot"]["search_health"]["calls"], 3)
+        self.assertEqual(rec["bot"]["search_health"]["searched"], 3)
+        self.assertEqual(rec["bot"]["search_health"]["rollout_timeouts"], 1)
+        self.assertAlmostEqual(rec["bot"]["search_health"]["total_ms"], 8.0,
+                               places=3)
+        # Legacy/mock agent without get_search_health must not crash.
+        cli2 = types.SimpleNamespace(
+            agent=types.SimpleNamespace(), format_title="t",
+            format_id="f", username="u", model_label="m")
+        sess2 = BattleSession("battle-delta-2", cli2)
+        self.assertEqual(sess2.make_record()["bot"]["search_health"], {})
+
+    def test_play_load_search_config_file_and_json_string(self):
+        path = os.path.join(REPO, "deploy", "expectimax", "search_configs",
+                            "rollout4_sampled.json")
+        cfg = _load_search_config(path)
+        self.assertEqual(cfg.get("payoff"), "rollout")
+        self.assertEqual(_load_search_config('{"payoff":"value"}'),
+                         {"payoff": "value"})
+        self.assertIsNone(_load_search_config(None))
+        self.assertIsNone(_load_search_config(""))
 
     def test_fallback_recharge_pseudo_move_gets_target(self):
         agent = self._agent(FakePolicy(), team_order=None)

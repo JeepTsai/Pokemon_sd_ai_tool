@@ -103,6 +103,16 @@ class LiveAgent:
         return dict(self.searcher.health)
 
 
+def _safe_search_health(agent) -> dict:
+    getter = getattr(agent, "get_search_health", None)
+    if not callable(getter):
+        return {}
+    try:
+        return dict(getter() or {})
+    except Exception:
+        return {}
+
+
 class BattleSession:
     def __init__(self, room_id: str, client: "ShowdownClient"):
         self.room_id = room_id
@@ -124,6 +134,8 @@ class BattleSession:
         self.turn = 0
         self.request_count = 0
         self.ots_requested = False
+        self.search_health_start = _safe_search_health(
+            getattr(client, "agent", None))
 
     # ---- 訊息入口 -----------------------------------------------------
     def feed_lines(self, lines):
@@ -324,6 +336,22 @@ class BattleSession:
         rating = None
         if our_key in self.players:
             rating = self.players[our_key].get("rating")
+        cur_health = _safe_search_health(
+            getattr(self.client, "agent", None))
+        if cur_health:
+            health = {}
+            for k, v in cur_health.items():
+                sv = self.search_health_start.get(k, 0)
+                if (isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and isinstance(sv, (int, float))
+                        and not isinstance(sv, bool)):
+                    dv = v - sv
+                    health[k] = round(dv, 3) if isinstance(v, float) else dv
+                else:
+                    health[k] = v
+        else:
+            health = {}
         return {
             "id": self.battle_id,
             "format": self.client.format_title,
@@ -340,7 +368,7 @@ class BattleSession:
                 "model": self.client.model_label,
                 "seconds": round(time.time() - self.start_time, 2),
                 "decisions": self.decisions[:300],
-                "search_health": self.client.agent.get_search_health(),
+                "search_health": health,
             },
         }
 

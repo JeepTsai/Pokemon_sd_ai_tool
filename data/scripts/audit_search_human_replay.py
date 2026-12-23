@@ -80,8 +80,45 @@ def _new_stats():
         "pure_switch": 0, "search_switch": 0,
         "pure_protect": 0, "search_protect": 0,
         "human_switch": 0, "human_protect": 0,
+        "pure_ally_target": 0, "search_ally_target": 0,
+        "human_ally_target": 0,
         "target_slots": 0,
     }
+
+
+def _is_protect(st, side, slot, a):
+    if a is None or int(a.get("kind", 0)) != JOINT_MOVE:
+        return False
+    ti = int(st.active_slots[side][slot])
+    if ti < 0:
+        return False
+    mid = int(ss.mon_move_id(st.mons[side][ti],
+                             int(a.get("move_slot", 0))))
+    meta = ss._move_meta().get(mid) or {}
+    return meta.get("moveid") == "protect"
+
+
+def _is_ally_target(side, a):
+    return (a is not None and int(a.get("kind", 0)) == JOINT_MOVE
+            and int(a.get("target_side", -1)) == int(side))
+
+
+def _ids_from_ids_file(path):
+    with open(path, encoding="utf-8") as fp:
+        text = fp.read().strip()
+    try:
+        extra = json.loads(text)
+        if isinstance(extra, dict):
+            for key in ("replay_ids", "audited_replay_ids",
+                        "extra_replay_ids"):
+                if key in extra:
+                    extra = extra[key]
+                    break
+            else:
+                extra = []
+        return set(str(x) for x in extra)
+    except json.JSONDecodeError:
+        return set(x.strip() for x in text.splitlines() if x.strip())
 
 
 def main(argv=None):
@@ -106,15 +143,7 @@ def main(argv=None):
         z = np.load(npz)
         wanted.update(str(x) for x in z["replay_ids"])
     if args.ids_file:
-        with open(args.ids_file, encoding="utf-8") as fp:
-            text = fp.read().strip()
-        try:
-            extra = json.loads(text)
-            if isinstance(extra, dict):
-                extra = extra.get("replay_ids", [])
-            wanted.update(str(x) for x in extra)
-        except json.JSONDecodeError:
-            wanted.update(x.strip() for x in text.splitlines() if x.strip())
+        wanted.update(_ids_from_ids_file(args.ids_file))
     if not wanted:
         ap.error("--npz or --ids-file is required")
     with open(args.search_config, encoding="utf-8") as fp:
@@ -202,6 +231,24 @@ def main(argv=None):
                         if sa is not None and _cls(sa)[0] == "switch":
                             stats["search_switch"] += 1
                             bs["search_switch"] += 1
+                        if _is_protect(st, side, slot, h):
+                            stats["human_protect"] += 1
+                            bs["human_protect"] += 1
+                        if _is_protect(st, side, slot, pa):
+                            stats["pure_protect"] += 1
+                            bs["pure_protect"] += 1
+                        if _is_protect(st, side, slot, sa):
+                            stats["search_protect"] += 1
+                            bs["search_protect"] += 1
+                        if _is_ally_target(side, h):
+                            stats["human_ally_target"] += 1
+                            bs["human_ally_target"] += 1
+                        if _is_ally_target(side, pa):
+                            stats["pure_ally_target"] += 1
+                            bs["pure_ally_target"] += 1
+                        if _is_ally_target(side, sa):
+                            stats["search_ally_target"] += 1
+                            bs["search_ally_target"] += 1
                         if pa is not None and sa is not None and _cls(pa) != _cls(sa):
                             stats["search_changed"] += 1
                             bs["search_changed"] += 1
@@ -230,6 +277,12 @@ def main(argv=None):
             "pure_switch_rate": s["pure_switch"] / n,
             "search_switch_rate": s["search_switch"] / n,
             "human_switch_rate": s["human_switch"] / n,
+            "pure_protect_rate": s["pure_protect"] / n,
+            "search_protect_rate": s["search_protect"] / n,
+            "human_protect_rate": s["human_protect"] / n,
+            "pure_ally_target_rate": s["pure_ally_target"] / n,
+            "search_ally_target_rate": s["search_ally_target"] / n,
+            "human_ally_target_rate": s["human_ally_target"] / n,
         }
 
     out = {

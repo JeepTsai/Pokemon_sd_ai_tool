@@ -55,6 +55,16 @@ def _load_env_file(path: str) -> None:
 import replay_to_sim as r2s  # noqa: E402
 
 
+def _load_search_config(value):
+    """Load a --shallow-search-config value: JSON file path or JSON string."""
+    if not value:
+        return None
+    if os.path.isfile(value):
+        with open(value, encoding="utf-8") as fp:
+            return json.load(fp)
+    return json.loads(value)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Showdown live ladder client")
     ap.add_argument("--onnx", required=True,
@@ -149,13 +159,7 @@ def main(argv=None) -> int:
               "ranked ladder needs registered login", flush=True)
 
     tables = r2s.StaticTables()
-    search_cfg = None
-    if args.shallow_search_config:
-        if os.path.isfile(args.shallow_search_config):
-            with open(args.shallow_search_config, encoding="utf-8") as fp:
-                search_cfg = json.load(fp)
-        else:
-            search_cfg = json.loads(args.shallow_search_config)
+    search_cfg = _load_search_config(args.shallow_search_config)
     with Sim() as sim:
         policy = OnnxPolicy(
             [args.onnx], is_ots=True, target_mode=args.target_mode,

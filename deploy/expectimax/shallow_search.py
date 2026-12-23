@@ -288,7 +288,8 @@ def _log_softmax_legal(act_logits, legal):
 
 def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
                         top_k=None, max_joint=None, allowed_by_slot=None,
-                        allowed_team_indices=None):
+                        allowed_team_indices=None,
+                        mega_allowed_by_slot=None):
     """Generate ranked joint-action candidates for `side`.
 
     Returns list of dicts {actions: [slot0, slot1], logp: float,
@@ -400,12 +401,15 @@ def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
                         ordered.append(rt)
                 ordered = ordered[:cfg.max_targets_per_move]
                 mega = 0
-                if hasattr(policy, "_mega_for_slot"):
-                    try:
-                        mega = int(policy._mega_for_slot(
-                            st, side, slot, c, mask, mega_logits, ma_logits))
-                    except Exception:
-                        mega = 0
+                if (mega_allowed_by_slot is None
+                        or slot in set(mega_allowed_by_slot)):
+                    if hasattr(policy, "_mega_for_slot"):
+                        try:
+                            mega = int(policy._mega_for_slot(
+                                st, side, slot, c, mask, mega_logits,
+                                ma_logits))
+                        except Exception:
+                            mega = 0
                 for rel, ts, tslot in ordered:
                     act = _empty_action()
                     act["kind"] = JOINT_MOVE
@@ -593,11 +597,16 @@ class ShallowSearcher:
         self._rollout_abort = False
 
     def choose_actions(self, sim, st, side, rng, allowed_by_slot=None,
-                       allowed_team_indices=None, base_acts=None):
+                       allowed_team_indices=None, base_acts=None,
+                       mega_allowed_by_slot=None):
         t0 = time.perf_counter()
         self.health["calls"] += 1
         self.last_stats = {}
         if not bool(getattr(self.policy, "is_ots", False)):
+            return None
+        if not bool(getattr(self.policy, "greedy", True)):
+            self.health["fallback_unsupported"] += 1
+            self.last_stats = {"fallback": "non_greedy"}
             return None
         try:
             reason = unsupported_reason(self.policy, st)
@@ -611,7 +620,8 @@ class ShallowSearcher:
             return self._search(sim, st, side, rng, t0,
                                 allowed_by_slot=allowed_by_slot,
                                 allowed_team_indices=allowed_team_indices,
-                                base_acts=base_acts)
+                                base_acts=base_acts,
+                                mega_allowed_by_slot=mega_allowed_by_slot)
         except Exception as exc:  # noqa: BLE001 -- always safe fallback
             self.health["fallback_error"] += 1
             self.last_stats = {"fallback": "error:%r" % (exc,)}
@@ -622,13 +632,15 @@ class ShallowSearcher:
             self.last_stats["elapsed_ms"] = round(elapsed_ms, 2)
 
     def _search(self, sim, st, side, rng, t0, allowed_by_slot=None,
-                allowed_team_indices=None, base_acts=None):
+                allowed_team_indices=None, base_acts=None,
+                mega_allowed_by_slot=None):
         cfg = self.cfg
         side = int(side)
         self._rollout_abort = False
         own = generate_candidates(self.policy, sim, st, side, cfg, rng,
                                   allowed_by_slot=allowed_by_slot,
-                                  allowed_team_indices=allowed_team_indices)
+                                  allowed_team_indices=allowed_team_indices,
+                                  mega_allowed_by_slot=mega_allowed_by_slot)
         opp = generate_candidates(
             self.policy, sim, st, 1 - side, cfg, rng,
             top_k=cfg.opp_top_k_per_slot,
@@ -660,12 +672,6 @@ class ShallowSearcher:
             for i, oc in enumerate(own):
                 for j, pc in enumerate(opp):
                     if time.perf_counter() > deadline:
-                        if (cfg.payoff != "value"
-                                and i == 0 and j == 0):
-                            self.health["rollout_timeouts"] += 1
-                            self.health["fallback_timeout"] += 1
-                            self.last_stats = {"fallback": "rollout_timeout"}
-                            return None
                         timed_out = True
                         break
                     worst = self._pair_value(sim, st, side, oc["actions"],
@@ -678,6 +684,12 @@ class ShallowSearcher:
                     A[i, j] = worst[0] if worst[0] is not None else 0.5
                 if timed_out:
                     break
+            if timed_out and cfg.payoff != "value":
+                self.health["rollout_timeouts"] += 1
+                self.health["fallback_timeout"] += 1
+                self.last_stats = {"fallback": "rollout_timeout",
+                                   "timed_out": True}
+                return None
             # fill any partial rows with row means / 0.5 and solve
             finite_rows = [i for i in range(A.shape[0])
                            if np.all(np.isfinite(A[i]))]
@@ -715,11 +727,6 @@ class ShallowSearcher:
         best_score = -1e30
         for i, oc in enumerate(own):
             if time.perf_counter() > deadline:
-                if cfg.payoff != "value" and i == 0:
-                    self.health["rollout_timeouts"] += 1
-                    self.health["fallback_timeout"] += 1
-                    self.last_stats = {"fallback": "rollout_timeout"}
-                    return None
                 timed_out = True
                 break
             v, steps = self._pair_value(sim, st, side, oc["actions"],
@@ -736,6 +743,12 @@ class ShallowSearcher:
             if score > best_score + 1e-12:
                 best_score = score
                 best = i
+        if timed_out and cfg.payoff != "value":
+            self.health["rollout_timeouts"] += 1
+            self.health["fallback_timeout"] += 1
+            self.last_stats = {"fallback": "rollout_timeout",
+                               "timed_out": True}
+            return None
         if best is None:
             self.health["fallback_error"] += 1
             self.last_stats = {"fallback": "no_valid_steps"}
