@@ -20,7 +20,7 @@
 - **驗證**：`python deploy/expectimax/test_shallow_search.py` 14 OK；`python deploy/showdown/test_showdown_client.py` 30 OK；`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK；`python deploy/eval/test_eval_cross_team.py` 7 OK；`python deploy/inference/test_mech.py` 8 OK；`py_compile` OK；`audit_search_human_replay.py` 與 G1/G2/G4/G6 指令皆 exit 0。
 - **判定**：G1–G7 全過（G3 小樣本限制已註明）→ rollout4 成為 official 推論堆疊候選；**尚未自動升版**，official/live/預設值維持原狀，待使用者決定是否將 `rollout4_sampled.json` 指定為正式部署設定或解凍 live。
 - **變更檔案**：`data/scripts/audit_search_human_replay.py`（新增）、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/inference/policy.py`、`deploy/showdown/agent.py`、`deploy/showdown/client.py`、`deploy/showdown/play.py`、`deploy/showdown/test_showdown_client.py`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`deploy/README.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`be64832`
 
 ---
 
