@@ -15,7 +15,7 @@
 - **驗證（c-sim-verifier）**：初輪 FAIL（B1：`locked_move_slot` 預設 0 被板凳 Zoroark/Transform 複製 Illusion 誤判為 target 0）→ 修正後 delta **PASS（B=0）**：`make -B test` 0 warning/err；staticdb 189、damage 409/13056、turn 12558、multiturn 19678、api 223、encode 63；sanitize-trap 全 PASS；test-bindings 28 PASS、rollout 指紋 0x6A1B5E42 不變；bench 9.3k/24.2k/41.2k games/s。Showdown champions oracle probes PASS：初始/S1/S2 選目標、encode OTS 對手 `[149,0,39,14,9]`/ally `[571,0,149,15,255]`、一般與 0 傷害破功、Protect/Taunt 不破、Gastro/Mummy/Wandering/Transform/Imposter/換場再入場/倒下、bench Zoroark 真 species、Transform 複製 broken Illusion 不假冒。
 - **刻意未做（N/後續）**：side.pokemon 換位順序精確追蹤（S3 probe 目標不同，僅顯示）、Ogerpon/Terapagos Tera 例外、stats/moves/item 未遮蔽、revealed_moves/RevealTracker 事件驅動寫入未做、turn/multiturn golden 未補。
 - **變更檔案**：`sim/Makefile`、`sim/include/turn.h`、`sim/src/encode.c`、`sim/src/turn.c`、`sim/tests/test_api.c`、`.opencode/plans/009-c-sim-deferred-mechanics-and-roll-api.md`、`.okf/map-sim-engine.md`、`.okf/lessons-coding-c.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`c49593e`
 
 ---
 
