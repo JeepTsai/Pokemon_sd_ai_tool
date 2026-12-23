@@ -12,7 +12,7 @@
 - **驗證（reviewer 執行）**：`python deploy/expectimax/test_shallow_search.py` **13 OK**、`test_diag_candidate_recall.py` **2 OK**、`py_compile` OK；唯讀探針在真實 v49a_e2 ONNX tactic 情境跑 rollout4_sampled：searched=1、fallback 0、rollout_total=8、state bytes 不變、`_accepts_skip_search=True`；未重跑 4v4。
 - **狀態**：plan 010 步驟 1–4 完成且步驟 4 主設定通過預註冊主要指標與防護、reviewer 複驗 PASS；**僅候選**，official 維持 `v49a_e2`、live 凍結、`shallow_search=False` 預設；protocol 評估是否升版與 top1 消融尚未執行。
 - **變更檔案**：`.okf/lessons-process.md`、`.opencode/plans/010-shallow-search-rebaseline-and-rollout-payoff.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`2f2b573`
 
 ---
 
