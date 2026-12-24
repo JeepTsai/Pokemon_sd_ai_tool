@@ -12,7 +12,7 @@
 - **狀態**：草案，尚不執行訓練、不改 official `v49a_e2` + rollout4、不解凍 live、不改 sim；下一步待使用者確認 Track A/B 與是否先做 P0 審計。
 - **驗證**：文件新增與檢查；未改程式碼、未跑訓練。
 - **變更檔案**：`.opencode/plans/012-next-gen-model.md`（新增）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`5b04392`
 
 ---
 
@@ -30,7 +30,7 @@
 - **audit 輔助**：`audit_replays.py` mirror_fail=0、error_retry=1（已修 self-target bug）；action_diff 31／mega_diff 4／target_suboptimal 4 主要為 live 搜尋/mega prior 相對 audit pure policy 差異，需逐案判讀；live `mega_mode=prior` 與 offline gate `off` 的 parity gap（4 場 T1 mega_diff）需在下一輪評估對齊或消融。
 - **失敗類別與下一步**：① 非 OTS/CTS 純 BC 完成 0-3：Fake Out/Encore/setup threat/switch 回應弱；② 低分段 OTS 接受率 40%，search 樣本僅 4 場；③ team preview/lead 對 TR+spread（Eruption）與 Mega 爆發 matchup 差；④ recoil/endgame 細節；⑤ forfeit 虛增 nominal 勝率，之後分開報 completed/forfeit。建議優先提升非 OTS/CTS 與 live-like 配置的 policy（clean CTS/OTS 混合資料與通用 scenario），再以預註冊 gate + live-like 配置評估；live 仍凍結。
 - **變更檔案**：`.okf/lessons-process.md`、`docs/DIAGNOSTICS.md`（§7.64）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`5b04392`
 
 ---
 
