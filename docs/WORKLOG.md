@@ -34,7 +34,7 @@
   3. 新訓練若走 Track A：先做小 pilot（checkpoint 定時/續訓必備）、跑 protocol v4 全套 guardrails，通過才成候選；official 更換與 live 解凍仍需使用者另行同意；不自動送 ranked games。
 - **未解風險**：live 完局實為 2W-5L、非 OTS 完成 0W-3L，距 Top-500 很遠；低分段 OTS 接受率 40%；G3 小樣本 31 場；PPO/training 尚未實際跑過；`selfplay` 1 worker bring4 ~0.77 games/s；live `mega_mode=prior` vs offline gate `off` 未對齊；G6 tactic unfinished 已 waiver 但非原始門檻達標。
 - **範圍**：本條只記交接，不改程式碼/設定。
-- **Commit**：待回填
+- **Commit**：`8acb5f4`
 
 ---
 
