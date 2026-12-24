@@ -5,6 +5,35 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜新增 Plan 012 草案：下一代模型規劃（live-like 強度、非 OTS/CTS、自對弈/RL 路線；待使用者決策）
+
+- **背景**：Plan 011 official OTS rollout4 已完成並 code-reviewer PASS；live 10 場小批次 nominal 5W-5L、完成對局實為 2W-5L（3 勝為 forfeit），僅 4/10 對手接受 OTS；非 OTS/CTS 完成 0W-3L。診斷指出主要缺口是純 BC policy 強度（Fake Out+Helping Hand、Encore/switch、setup threat、TR/Eruption lead matchup、殘局）而非搜尋引擎，且 live `mega_mode=prior` 與 offline gate `off` parity gap 仍未解。
+- **新增文件**：`.opencode/plans/012-next-gen-model.md`（草案）：整理歷史 BC 資料/loss 軸失敗（v55/v61/v68/v69/v70b reject）、Plan 011/ live 證據；提出 Track A 自對弈/RL 微調（優先，先盤點 `training/selfplay/` 既有 `gen_selfplay.py`、`build_awr_dataset.py`、`train_ppo.py`）、Track B 有新假設的 BC/LoRA、Track C 小型推論/通用 scenario 補強；定義 P0 前置審計與 baseline（不訓練）、P1 protocol v4 草案/預註冊、P2 小 pilot、P3 放大、P4 升版候選；列出必報指標、風險/回滾與待使用者決策（訓練路線、P0 是否先做、live-like gate、雲端預算、新通用 scenario）。
+- **狀態**：草案，尚不執行訓練、不改 official `v49a_e2` + rollout4、不解凍 live、不改 sim；下一步待使用者確認 Track A/B 與是否先做 P0 審計。
+- **驗證**：文件新增與檢查；未改程式碼、未跑訓練。
+- **變更檔案**：`.opencode/plans/012-next-gen-model.md`（新增）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
+## 2026-12-24｜Plan 011 live 10 場敗因診斷：完成對局實為 2W-5L（3 勝為 forfeit）；非 OTS/CTS 完成 0-3、OTS 2-2；主要缺口為非 OTS 純 BC 強度與 lead/TR matchup
+
+- **範圍**：只做診斷文件與紀錄，不改程式碼、不改 official `v49a_e2` + rollout4、不改 sim、不送 live；live 維持凍結。
+- **資料**：`data/raw/showdown_live/live_rollout4_ots_10g.jsonl`（10 場）；nominal 5W-5L，但 games 3/6/8 對手 forfeit（3 勝），**完成對局 2W-5L**。對手 rating：勝場 1029/1064（+3 forfeits 1000/1059/1087），敗場 1127/1000/1146/1141/1107；我方 rating 1014→1097（最後 loss）。
+- **OTS vs 非 OTS**：僅 4/10 場對手接受 OTS；OTS 4 場 2W-2L（search active 29/29、health clean）；非 OTS 6 場 nominal 3W-3L 但 3 勝全為 forfeit，完成對局 **0W-3L**（search 關閉、純 BC）。
+- **五場敗因摘要**：
+  1. game1 team154 vs Rushima 1127（非 OTS）：Indeedee+Charizard-Y vs Mega Delphox+Whimsicott；T1 Indeedee 被 Heat Wave+Moonblast KO，Charizard Weather Ball 留 Whimsicott 1HP；T4 Delphox Heat Wave KO Metagross+Charizard，T5 KO Sneasler，4-1 敗。
+  2. game4 team195 vs spoon91 1000（非 OTS）：Staraptor-Mega Tailwind 後被 Encore 鎖 Tailwind 連續使用至死，未 switch 解鎖；Regidrago Dragon Energy KO Charizard+Staraptor，4-1 敗。
+  3. game5 team195 vs ShadyFoobar 1146（非 OTS）：T1 Charizard Helping Hand Staraptor，但 Staraptor 被 Sneasler Fake Out 畏縮→HH 浪費；Delphox-Mega Nasty Plot +2 後 Heat Wave 連續 KO Staraptor/Charizard/Heatran/Garchomp，4-0 敗。
+  4. game7 team368 vs Tic-Tac-Toe Guru 1141（OTS，search 8 calls）：Hatterene Dazzling Gleam T2 雙殺 Grimmsnarl+Raichu-Mega-Y；但 T3 Incineroar Flare Blitz 殺 Rillaboom 後被反傷 KO，Hatterene 31HP 被 Volcarona Heat Wave KO，Torkoal vs Volcarona 殘局差 4HP，3-4 敗。
+  5. game9 team62 vs MimiMdr19834 1107（OTS，search 3 calls）：Whimsicott+Charizard-Y vs Mega Kangaskhan+Farigiraf；T1 Tailwind+Heat Wave 未擊殺任一，Kangaskhan Double-Edge OHKO Charizard、Farigiraf 開 TR；T2 Kang 換掉 Regidrago；T3 Torkoal Eruption KO Sneasler+Whimsicott，4-1 敗；fast/frail lead vs TR+Eruption matchup。
+- **audit 輔助**：`audit_replays.py` mirror_fail=0、error_retry=1（已修 self-target bug）；action_diff 31／mega_diff 4／target_suboptimal 4 主要為 live 搜尋/mega prior 相對 audit pure policy 差異，需逐案判讀；live `mega_mode=prior` 與 offline gate `off` 的 parity gap（4 場 T1 mega_diff）需在下一輪評估對齊或消融。
+- **失敗類別與下一步**：① 非 OTS/CTS 純 BC 完成 0-3：Fake Out/Encore/setup threat/switch 回應弱；② 低分段 OTS 接受率 40%，search 樣本僅 4 場；③ team preview/lead 對 TR+spread（Eruption）與 Mega 爆發 matchup 差；④ recoil/endgame 細節；⑤ forfeit 虛增 nominal 勝率，之後分開報 completed/forfeit。建議優先提升非 OTS/CTS 與 live-like 配置的 policy（clean CTS/OTS 混合資料與通用 scenario），再以預註冊 gate + live-like 配置評估；live 仍凍結。
+- **變更檔案**：`.okf/lessons-process.md`、`docs/DIAGNOSTICS.md`（§7.64）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 live OTS 小批次（10 場 5W-5L）：發現並修正 Helping Hand self-target；OTS 4 場 search 29/29 clean、live 重新凍結
 
 - **範圍**：使用者同意解凍 live 作有限 10 場 official rollout4 OTS ranked 驗證；`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`，`play.py --games 1` 每場一 process、teams [154×2,344×2,195×2,368×2,62×2]、預設 `--mega-mode prior`、輸出 `data/raw/showdown_live/live_rollout4_ots_10g.jsonl`（gitignored；未記錄帳密/token）。未改 `sim/`、未訓練、official ONNX/config 不變。
