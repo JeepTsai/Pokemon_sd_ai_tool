@@ -772,6 +772,28 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertIsNone(_load_search_config(None))
         self.assertIsNone(_load_search_config(""))
 
+    def test_format_rejects_self_target_ally_only_move(self):
+        import tactic_matrix as tm
+        st, _check = tm._build_state(self.sim, tm.sc_helping_hand)
+        agent = self._agent(FakePolicy())
+        acts = [
+            {"kind": JOINT_MOVE, "move_slot": 0,
+             "target_side": 0, "target_slot": 0,
+             "mega": 0, "tera": 0, "switch_team_idx": 0},
+            {"kind": JOINT_MOVE, "move_slot": 0,
+             "target_side": 1, "target_slot": 0,
+             "mega": 0, "tera": 0, "switch_team_idx": 0},
+        ]
+        choice, reason = format_choice_from_actions(
+            agent, st, {}, acts, active_slots=[0, 1])
+        self.assertIsNone(choice)
+        self.assertEqual(reason, "slot0_self_target")
+        acts[0]["target_slot"] = 1
+        choice2, reason2 = format_choice_from_actions(
+            agent, st, {}, acts, active_slots=[0, 1])
+        self.assertIsNotNone(choice2, msg=reason2)
+        self.assertIn("helpinghand -2", choice2)
+
     def test_fallback_recharge_pseudo_move_gets_target(self):
         agent = self._agent(FakePolicy(), team_order=None)
         req = {
@@ -797,7 +819,7 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         req["active"][1]["canMegaEvo"] = True
         agent = self._agent(FakePolicy(cls0=0, cls1=0, mega_mode="always"))
         acts = [{"kind": JOINT_MOVE, "move_slot": 0,
-                 "target_side": 0, "target_slot": 0,
+                 "target_side": 1, "target_slot": 0,
                  "mega": 1, "tera": 0, "switch_team_idx": 0}
                 for _ in range(2)]
         choice, reason = format_choice_from_actions(
@@ -1018,11 +1040,12 @@ class ShowdownClientOfflineTest(unittest.TestCase):
         self.assertEqual(ts, 1, msg="ally won without target-logit support")
         # But intentional ally-target tactic remains legal when target head
         # strongly prefers the ally (e.g. 點火 / sacrifice line).
-        tlog_ally = np.array([10.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        tlog_ally = np.array([0.0, 10.0, 0.0, 0.0], dtype=np.float32)
         ts2, tsl2 = pol._pick_target(
             self.sim, state, 0, 0, k, mid, tlog_ally,
             np.random.RandomState(0), ids, floats)
         self.assertEqual(ts2, 0, msg="ally target was hard-banned")
+        self.assertEqual(tsl2, 1, msg="ally target must be partner slot")
 
     def _cfgs_for_team(self, team_dicts):
         sets = meta_team_to_sets(team_dicts, self.names)

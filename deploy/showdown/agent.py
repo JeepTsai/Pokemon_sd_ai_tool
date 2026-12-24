@@ -488,6 +488,21 @@ def choose_move_choice(agent, request: dict, lines, battle_id: str):
                         kind = int(a.get("kind", 0))
                         if kind == JOINT_MOVE:
                             cls = int(a.get("move_slot", 0))
+                            ti = int(state.active_slots[side][slot])
+                            if ti < 0:
+                                legal = False
+                                break
+                            mon = state.mons[side][ti]
+                            mid = (int(mon.trans_moves[cls])
+                                   if int(mon.transformed)
+                                   else int(mon.cfg.moves[cls]))
+                            tcls = policy.move_targets.get(mid, "")
+                            ts = int(a.get("target_side", -1))
+                            tsl = int(a.get("target_slot", -1))
+                            if (ts == side and tsl == slot
+                                    and tcls != "adjacentallyorself"):
+                                legal = False
+                                break
                         elif kind == JOINT_SWITCH:
                             idx = int(a.get("switch_team_idx", 0))
                             if brought and idx not in brought:
@@ -629,6 +644,9 @@ def format_choice_from_actions(agent, state, request, acts,
                 ts = int(a["target_side"])
                 tsl = int(a["target_slot"])
                 if ts in (0, 1) and tsl in (0, 1):
+                    if (ts == side and tsl == slot
+                            and tcls != "adjacentallyorself"):
+                        return None, f"slot{slot}_self_target"
                     loc = -(tsl + 1) if ts == side else (tsl + 1)
                     tgt_txt = f" {loc}"
                 else:

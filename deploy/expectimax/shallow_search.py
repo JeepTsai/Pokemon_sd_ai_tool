@@ -257,7 +257,7 @@ def _estimate_roll_plan(st, acts_by_side, policy=None):
     return total
 
 
-def _valid_targets(policy, st, side, move_id):
+def _valid_targets(policy, st, side, move_id, slot=None):
     """Return [(rel, target_side, target_slot), ...] for explicit moves."""
     cls = policy.move_targets.get(int(move_id), "")
     if cls not in EXPLICIT_TARGET_CLASSES:
@@ -271,6 +271,9 @@ def _valid_targets(policy, st, side, move_id):
         if ally_only and ts != side:
             continue
         if foe_only and ts == side:
+            continue
+        if (slot is not None and ts == side and tslot == slot
+                and cls != "adjacentallyorself"):
             continue
         ti = int(st.active_slots[ts][tslot])
         if ti < 0 or int(st.mons[ts][ti].hp) <= 0:
@@ -364,7 +367,7 @@ def generate_candidates(policy, sim, st, side, cfg, rng, perspective_side=None,
             if c < 4:
                 move_id = mon_move_id(st.mons[side][ti], c)
                 tvec = target_logits_for_move(tgt_logits, slot, c)
-                targets = _valid_targets(policy, st, side, move_id)
+                targets = _valid_targets(policy, st, side, move_id, slot=slot)
                 if not targets:
                     continue
                 default_ts, default_tsl = 0xFF, 0xFF

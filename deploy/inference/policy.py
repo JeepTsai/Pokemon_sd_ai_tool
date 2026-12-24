@@ -1055,6 +1055,9 @@ class OnnxPolicy:
                 continue
             if foe_only and ts == side:
                 continue
+            if (ts == side and tslot == slot
+                    and cls != "adjacentallyorself"):
+                continue
             ti = int(st.active_slots[ts][tslot])
             if ti < 0 or int(st.mons[ts][ti].hp) <= 0:
                 continue

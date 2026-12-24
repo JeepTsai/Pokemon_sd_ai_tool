@@ -5,6 +5,19 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 011 live OTS 小批次（10 場 5W-5L）：發現並修正 Helping Hand self-target；OTS 4 場 search 29/29 clean、live 重新凍結
+
+- **範圍**：使用者同意解凍 live 作有限 10 場 official rollout4 OTS ranked 驗證；`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`，`play.py --games 1` 每場一 process、teams [154×2,344×2,195×2,368×2,62×2]、預設 `--mega-mode prior`、輸出 `data/raw/showdown_live/live_rollout4_ots_10g.jsonl`（gitignored；未記錄帳密/token）。未改 `sim/`、未訓練、official ONNX/config 不變。
+- **Live 結果**：10 場 **5W-5L**（team154 1-1、team344 2-0、team195 0-2、team368 1-1、team62 1-1）；僅 **4/10 場對手接受 OTS**（showteam lines），其餘 6 場走非 OTS/CTS 路徑（search 關閉、calls=0、source=model）。實際搜索 4 場：`calls/searched 29/29`、`rollout_total 224`、`fallback_unsupported/error/timeout 0/0/0`、`rollout_unfinished 0`、`rollout_timeouts 0`、health total_ms 10,252.8（avg 353.5ms/call；decision search_stats p50 348.8ms / max 711.9ms）；77 decisions sources：heuristic 10、model_search 29、model 24、force_switch 13、default 1（唯一 default 為修正前 bug）。
+- **Bug（live 發現，第 3 場 team344 turn5）**：search 選出 `move helpinghand -2`（slot1 指向自己），Showdown 回 `[Invalid choice] Can't move: Invalid target for Helping Hand`，client 觸發 1 次 error_retry/default（該場仍勝）。根因：`policy._pick_target` 與 `shallow_search._valid_targets` 對 `adjacentally` 只排除 foe、未排除 self slot；`mech.valid_targets_for_move` 原本已有排除，但 plain/search 路徑漏掉。立即停止批次修正。
+- **修正**：`deploy/inference/policy.py` `_pick_target` 與 `deploy/expectimax/shallow_search.py` `_valid_targets(..., slot=)` 對非 `adjacentallyorself` 排除 self-target；`deploy/showdown/agent.py` `format_choice_from_actions` 與 live candidate validation 再加一層拒收 self-target；補 tests `test_valid_targets_excludes_self_for_ally_only_moves`、`test_format_rejects_self_target_ally_only_move`；更新既有兩個 ally-target/mega 測試以 partner/foe target 取代 self-target 假設；OKF `.okf/lessons-process.md` §10 回寫教訓。
+- **修正後驗證**：`test_shallow_search.py` **18 OK**、`test_showdown_client.py` **34 OK**、`test_mech.py` 8 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_audit_search_human_replay.py` 2 OK、`py_compile` OK；`tactic_matrix.py` 重跑 OTS **20/27**、unfinished 8、timeouts 0/fallback 0；修正後續 7 場（teams 344、195×2、368×2、62×2）bad_decisions=0、search health clean。整批 health fallback/timeout/unfinished 全 0。
+- **判定**：live parity 可用（OTS 場 search 全數成功、無 timeout/fallback、單決策 max 711.9ms），但僅 10 場/4 場 OTS，**不代表 Top-500 強度**；live ranked 已重新凍結、不自動續跑；official 仍 `v49a_e2` + rollout4、`shallow_search=False` 程式庫預設不變。低天梯 OTS 接受率低（6/10 非 OTS），未來 live OTS 驗證需記錄此限制。
+- **變更檔案**：`deploy/inference/policy.py`、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`.okf/lessons-process.md`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 011 code-reviewer 最終複審 PASS（無新增阻斷）；rollout4 official OTS 部署設定、live 仍凍結
 
 - **複審結果**：code-reviewer 最終複審判定 **PASS**。前次兩項證據阻斷已確認解除：① `docs/WORKLOG.md` 最上方已記錄 G6 tactic `rollout_unfinished 8/216=3.70%` 使用者 waiver、B1–B3/N1–N7 修正、17/33 tests、manifest-only G3 rerun（`check_worklog.py` PASS，條目 252、亂碼 0）；② `audit_search_human_replay.py` 接受 manifest `audited_replay_ids` 等 key、`data/scripts/test_audit_search_human_replay.py` 2 OK、manifest 載入 31 IDs 且已 tracked/force-add。工作樹僅 `.opencode/opencode.json` 使用者既有修改。

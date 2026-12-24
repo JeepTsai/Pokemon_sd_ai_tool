@@ -433,6 +433,42 @@ class ShallowSearchTest(unittest.TestCase):
         self.assertEqual(s.last_stats.get("fallback"),
                          "rollout_timeout")
 
+    def test_valid_targets_excludes_self_for_ally_only_moves(self):
+        st = _state(self.sim, "helping_hand")
+        pol = FakePolicy()
+        mid = None
+        for m_id, cls in pol.move_targets.items():
+            if cls == "adjacentally":
+                mid = int(m_id)
+                break
+        self.assertIsNotNone(mid)
+        targets = ss._valid_targets(pol, st, 0, mid, slot=0)
+        self.assertTrue(targets)
+        self.assertNotIn((0, 0), [(ts, tsl) for _rel, ts, tsl in targets])
+        self.assertIn((0, 1), [(ts, tsl) for _rel, ts, tsl in targets])
+        # Plain policy target picker also excludes self for adjacentally.
+        from policy import OnnxPolicy
+        pol.greedy = True
+        pol.target_mode = "model"
+        ts, tsl = OnnxPolicy._pick_target(
+            pol, self.sim, st, 0, 0, 0, mid, np.zeros(4, dtype=np.float32),
+            np.random.RandomState(0), None, None)
+        self.assertFalse(ts == 0 and tsl == 0)
+        # Search candidates must not contain self-target Helping Hand.
+        from bindings.sim import JOINT_MOVE
+        cfg = ss.SearchConfig(top_k_per_slot=4, max_joint_candidates=50,
+                              opp_top_k_per_slot=1,
+                              opp_max_joint_candidates=1,
+                              max_targets_per_move=4)
+        cands = ss.generate_candidates(pol, self.sim, st, 0, cfg,
+                                       np.random.RandomState(0))
+        for cand in cands:
+            a = cand["actions"][0]
+            if (int(a["kind"]) == JOINT_MOVE
+                    and int(a["move_slot"]) == 0):
+                self.assertFalse(int(a["target_side"]) == 0
+                                 and int(a["target_slot"]) == 0)
+
     def test_rollout_payoff_defaults_and_config(self):
         cfg = ss.SearchConfig()
         self.assertEqual(cfg.payoff, "value")
