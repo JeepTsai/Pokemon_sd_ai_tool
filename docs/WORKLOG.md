@@ -5,6 +5,39 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜交接：Plan 011 完成、Plan 012 P0/P2 前修正完成；下一步 protocol v4 / v49 checkpoint 準備（額度交接）
+
+- **目前狀態（可直接接手）**：
+  - Official OTS 部署設定：`v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`；`OnnxPolicy` 預設 `shallow_search=False` 保留；official ONNX 仍 `v49a_e2`；**live ranked 仍凍結**；`sim/` 未改；無背景 live/訓練 process。
+  - Plan 011 已 code-reviewer 最終 PASS；G6 tactic `rollout_unfinished 8/216=3.70%` 經使用者 waiver（全數 `last_respects` 30 回合 horizon cutoff；正式 G1 0/226,480、G3 0/3,440）；G3 31 場/683 slots（manifest `data/datasets/holdout_manifests/ots_search_human_plan011.json`）。
+  - Live 10 場小批次（`data/raw/showdown_live/live_rollout4_ots_10g.jsonl`，gitignored）：nominal 5W-5L，但 3 勝為對手 forfeit → **完成對局 2W-5L**；僅 4/10 對手接受 OTS（search 實際 4 場，calls/searched 29/29、fallback/timeout/unfinished 0）；非 OTS/CTS 完成 0W-3L。Live 唯一 bug（Helping Hand self-target，`1d2b876`）已修並補測試。
+  - Plan 012 草案：`.opencode/plans/012-next-gen-model.md`（P0 已完成、§8 有結果；Track A self-play/RL 建議優先）。P0 詳 `docs/DIAGNOSTICS.md` §7.65。
+- **P0 關鍵數字**：
+  - Live-like vs gate 配置：同一 `v49a_e2` 4v4 bring4/heur preview，`mega_mode=prior` vs `off`：seed31337 337-175-0（wr .658 CI [.616,.698]）、seed7777 312-200-0（wr .609 CI [.567,.651]）；pooled 649-375-0 **wr .6338 CI [.6038,.6627]**（OTS .6563 / CTS .6113）。→ protocol v4 必須對齊 live-like `mega_mode=prior` 或分開報，不可把 .634 當模型強度。
+  - v49a_e2 tactic baseline：OTS **20/27**、CTS **16/27**（CTS protect_switch 1/5 最弱）。
+  - `eval_cross_team.py` 已新增 `--cand-mega-mode/--base-mega-mode`（default off）；`test_eval_cross_team.py` **8 OK**。
+- **P2 前修正（已完成，`4158eff`）**：
+  - 新增 `training/selfplay/selfplay_utils.py`：`explicit_target_candidates`（共用 target 合法性，排除 adjacentally self/foe、adjacentfoe ally、fainted）＋`preview_order`（bring4 heur/random/fixed）。
+  - `gen_selfplay.py`/`train_ppo.py` 加 `--bring4 {0,1}`（default 0 保留舊 6v6；P1/P2 要用 `--bring4 1 --preview heur`）與 `--preview`；`train_ppo.py` target 取樣改用共用合法性；`build_awr_dataset.py` 改依 output name `value`（fallback 4）。
+  - Smoke：`gen_selfplay --bring4 1 --preview heur` v49 OTS 1 場 10 turns/20 rows/1.292s（meta bring4 true）；legacy 17 turns/34 rows/0.915s；AWR smoke 18 rows OK。新增 `training/selfplay/test_selfplay_tools.py` **3 OK**。
+  - 尚未跑 PPO（本機無 torch，依規則不本機訓練）；尚未下載 v49 checkpoint。
+- **重要路徑/資產**：
+  - ONNX：`%LOCALAPPDATA%\Temp\opencode\kaggle_export\output_v49\v49a_e2.onnx`
+  - v49 checkpoint：Kaggle dataset `jeeptsai/pokemon-sd-v49-ckpts`（~24.4MB；`ckpt_epoch002_end_step001779.pt` 對應 v49a_e2；export log 已確認；本地未下載/未核 sha）。
+  - P0/G1/G3/G6 結果 temp：`%LOCALAPPDATA%\Temp\opencode\search_diag\plan011\`（A_246810.json、B_135791.json、tactic_rollout4_v3.json、recall_rollout4_v2.json、search_human_ots1300_v2.json、p0_mega_prior_vs_off*.json、p0_tactic_cts.json、selfplay_smoke_v49*.npz 等）。
+  - 主要文件：`.opencode/plans/011-...`、`.opencode/plans/012-next-gen-model.md`、`docs/DIAGNOSTICS.md` §7.62–§7.65、`docs/WORKLOG.md`。
+- **最新 commits**：`4158eff`（selfplay/PPO P2 前修正）、`c62c8b0`（hash 回填）、`3d74609`（P0 審計＋mega flags）、`6f10be1`（hash 回填）、`5b04392`/`a211e28`（Plan 012 草案＋live 敗因診斷）、`1d2b876`/`b00e309`（live self-target 修正）、`be64832`（Plan 011 G1–G7）、`27255c3`/`78fb3ca`、`84f6fa8`/`fe3bd2a`（review PASS）。`.opencode/opencode.json` 為使用者未提交變更，**不要納入 commit**。
+- **驗證指令（目前皆綠）**：`python deploy/expectimax/test_shallow_search.py` 18 OK、`python deploy/showdown/test_showdown_client.py` 34 OK、`python deploy/inference/test_mech.py` 8 OK、`python deploy/eval/test_eval_cross_team.py` 8 OK、`python deploy/expectimax/test_diag_candidate_recall.py` 2 OK、`python data/scripts/test_audit_search_human_replay.py` 2 OK、`python training/selfplay/test_selfplay_tools.py` 3 OK；`python data/scripts/repo_guard.py` PASS。WORKLOG 插入一律用 `python data/scripts/worklog_prepend.py <entry.md>`。
+- **下一步待決策／待辦**：
+  1. 使用者尚未選：先起草 **protocol v4 草案**（含 live-like mega prior 對齊、OTS/CTS 分模式/分 archetype、5 類新通用 scenario suite：Fake Out+Helping Hand、Encore/switch、+2 setup threat、TR+spread lead、recoil/4HP 殘局；目前未加進凍結 27 情境），或先下載/驗 v49 checkpoint。
+  2. P1 之前：決定 Track A self-play/RL（建議）vs Track B BC/LoRA；確認 PPO 取樣是否要套 mech tactical/obs_blend/rollout4 search；補 PPO GPU smoke/checkpoint resume 測試與吞吐估算；修正后的 selfplay/PPO 需 code-reviewer PASS 才可上雲（Kaggle 免費先，Vast 小額+destroy）。
+  3. 新訓練若走 Track A：先做小 pilot（checkpoint 定時/續訓必備）、跑 protocol v4 全套 guardrails，通過才成候選；official 更換與 live 解凍仍需使用者另行同意；不自動送 ranked games。
+- **未解風險**：live 完局實為 2W-5L、非 OTS 完成 0W-3L，距 Top-500 很遠；低分段 OTS 接受率 40%；G3 小樣本 31 場；PPO/training 尚未實際跑過；`selfplay` 1 worker bring4 ~0.77 games/s；live `mega_mode=prior` vs offline gate `off` 未對齊；G6 tactic unfinished 已 waiver 但非原始門檻達標。
+- **範圍**：本條只記交接，不改程式碼/設定。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 012 P2 前缺口修正：selfplay/PPO 加 bring4/preview、共用 target 合法性、AWR value output name 與測試（不訓練）
 
 - **範圍**：接續 Plan 012 P0 審計，修 P2 前程式缺口與測試；不改 official `v49a_e2`+rollout4、不改 `sim/`、不訓練/不送 live（本機仍無 torch）。
