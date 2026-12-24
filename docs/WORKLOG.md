@@ -17,7 +17,7 @@
 - **Smoke/驗證**：`py_compile` 全部 OK；`test_selfplay_tools.py` **3 OK**；`gen_selfplay.py --bring4 1 --preview heur` OTS 1 場（v49a_e2、seed4242、mega prior）：10 turns/20 rows/1.292s（meta bring4=true/preview=heur，npz ids (20,234)）；legacy 6v6 smoke 17 turns/34 rows/0.915s（1.093 games/s）；`build_awr_dataset.py` 以 v55 human slice + bring4 selfplay + ref v49 ONNX：`total=18 human=8 selfplay_sel=10` OK。PPO 未實際執行（本機無 torch，依規則不本機訓練）。
 - **待辦/風險**：P1 預告要明確用 `--bring4 1 --preview heur`；PPO 取樣是否套部署 mech/obs_blend/rollout4 待決策；self-play 1 worker bring4 ~0.77 games/s、legacy ~1.09 games/s，放大前需估多 worker/CPU；PPO 需 GPU/雲端 smoke + code-reviewer 審查才可上雲；training/selfplay/PPO 尚無完整 checkpoint resume 集成測試。
 - **變更檔案**：`training/selfplay/selfplay_utils.py`（新增）、`training/selfplay/test_selfplay_tools.py`（新增）、`training/selfplay/gen_selfplay.py`、`training/selfplay/train_ppo.py`、`training/selfplay/build_awr_dataset.py`、`.opencode/plans/012-next-gen-model.md`、`docs/DIAGNOSTICS.md`（§7.65 補記）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`4158eff`
 
 ---
 
