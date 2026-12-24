@@ -30,7 +30,7 @@ import numpy as np
 # REPO layout: 本檔在 <repo>/training/selfplay，或 kernel 解壓後的 repo root
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
-for _p in (REPO, os.path.join(REPO, "training", "bc"),
+for _p in (HERE, REPO, os.path.join(REPO, "training", "bc"),
            os.path.join(REPO, "deploy", "inference")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -43,6 +43,7 @@ from mega_prior import mega_prior_prob  # noqa: E402
 from bindings import JointChoice, Sim, TEAM_SIZE  # noqa: E402
 from bindings.sim import (  # noqa: E402
     JOINT_MOVE, JOINT_NONE, JOINT_SWITCH, MonConfig)
+from selfplay_utils import explicit_target_candidates, preview_order  # noqa: E402
 
 EXPLICIT_TARGET_CLASSES = {
     "normal", "any", "adjacentfoe", "randomnormal",
@@ -91,7 +92,7 @@ def _team_cfgs(team_dicts):
     return arr
 
 
-def _load_team_cfgs(stat_points="infer"):
+def _load_team_pools(stat_points="infer"):
     with open(os.path.join(REPO, "data", "static",
                            "meta_teams_ots.json"), encoding="utf-8") as fp:
         meta = json.load(fp)["teams"]
@@ -129,7 +130,7 @@ def _load_team_cfgs(stat_points="infer"):
             return out
         uniq = [_with_sp(t) for t in uniq]
         tech = [_with_sp(t) for t in tech]
-    return [_team_cfgs(t) for t in uniq], [_team_cfgs(t) for t in tech]
+    return uniq, tech
 
 
 def _legal10_bits(mask, slot):
@@ -228,30 +229,43 @@ def _new_logprob(out, ids_t, kind_t, move_slot_t, sw_idx_t,
     return lp, logp, safe, slot_w, tlogp, tmask, slot_lp, t_lp, mlp
 
 
-def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
+def collect_rollout(model, sim, meta_cfgs, tech_cfgs, meta_teams, tech_teams,
+                    names, cfg, is_ots, rng,
                     move_targets, args, device):
     """同步收集 N 場自對戰；回傳 decisions list（已填 win）與統計。"""
     games = []
     for gi in range(args.games_per_iter):
         if tech_cfgs and rng.rand() < args.tech_prob:
-            ta = tech_cfgs[int(rng.randint(len(tech_cfgs)))]
+            ia = int(rng.randint(len(tech_cfgs)))
+            ta_team, ta_cfg = tech_teams[ia], tech_cfgs[ia]
         else:
-            ta = meta_cfgs[int(rng.randint(len(meta_cfgs)))]
+            ia = int(rng.randint(len(meta_cfgs)))
+            ta_team, ta_cfg = meta_teams[ia], meta_cfgs[ia]
         if tech_cfgs and rng.rand() < args.tech_prob:
-            tb = tech_cfgs[int(rng.randint(len(tech_cfgs)))]
+            ib = int(rng.randint(len(tech_cfgs)))
+            tb_team, tb_cfg = tech_teams[ib], tech_cfgs[ib]
         else:
-            tb = meta_cfgs[int(rng.randint(len(meta_cfgs)))]
-        leads = (rng.permutation(6)[:2].tolist()
-                 + (rng.permutation(6)[:2] + 0).tolist())
-        # second lead independently but same team indices range
-        lead_a = rng.permutation(6)[:2].tolist()
-        lead_b = rng.permutation(6)[:2].tolist()
-        seed = int((args.seed * 1000003 + gi * 7919
-                    + len(games) * 17) & 0xFFFFFFFF)
-        st = sim.reset(ta, tb, (lead_a[0], lead_a[1], lead_b[0], lead_b[1]),
-                       seed=seed)
+            ib = int(rng.randint(len(meta_cfgs)))
+            tb_team, tb_cfg = meta_teams[ib], meta_cfgs[ib]
         g_ots = (bool(is_ots) if is_ots is not None
                  else not (rng.rand() < args.cts_prob))
+        if getattr(args, "bring4", 0):
+            order_a = preview_order(ta_team, tb_team,
+                                    getattr(args, "preview", "heur"),
+                                    names, rng, g_ots)
+            order_b = preview_order(tb_team, ta_team,
+                                    getattr(args, "preview", "heur"),
+                                    names, rng, g_ots)
+            ta_cfg = _team_cfgs([ta_team[int(x)] for x in order_a])
+            tb_cfg = _team_cfgs([tb_team[int(x)] for x in order_b])
+            leads = (0, 1, 0, 1)
+        else:
+            lead_a = rng.permutation(6)[:2].tolist()
+            lead_b = rng.permutation(6)[:2].tolist()
+            leads = (lead_a[0], lead_a[1], lead_b[0], lead_b[1])
+        seed = int((args.seed * 1000003 + gi * 7919
+                    + len(games) * 17) & 0xFFFFFFFF)
+        st = sim.reset(ta_cfg, tb_cfg, leads, seed=seed)
         games.append({"st": st, "traj": [], "turn": 0, "done": False,
                       "is_ots": g_ots})
     model.eval()
@@ -383,15 +397,8 @@ def collect_rollout(model, sim, meta_cfgs, tech_cfgs, cfg, is_ots, rng,
                             ts_abs = 0xFF
                             tsl_abs = 0xFF
                             if tclass in EXPLICIT_TARGET_CLASSES:
-                                cands = [(0, side, 0), (1, side, 1),
-                                         (2, 1 - side, 0),
-                                         (3, 1 - side, 1)]
-                                valid = []
-                                for rel, ts, tslot in cands:
-                                    ati = int(st.active_slots[ts][tslot])
-                                    if ati >= 0 and int(
-                                            st.mons[ts][ati].hp) > 0:
-                                        valid.append((rel, ts, tslot))
+                                valid = explicit_target_candidates(
+                                    st, side, slot, tclass)
                                 if valid:
                                     bm = 0
                                     for rel, _, _ in valid:
@@ -669,6 +676,10 @@ def main(argv=None) -> int:
                     choices=("zero", "infer"),
                     help="隊伍池 Champions Stat Points：infer=依 species/nature"
                          " 推估 32/32/2（SP-aware rollout）；zero=舊 evs=0")
+    ap.add_argument("--bring4", type=int, default=0, choices=(0, 1),
+                    help="1=live-aligned 4 帶 2（6 選 4 先發 2）；0=舊 6 隻全隊")
+    ap.add_argument("--preview", default="heur", choices=("heur", "random"),
+                    help="bring4 的 team preview 策略（heur 對齊 live/eval）")
     ap.add_argument("--resume", default=None,
                     help="續訓 checkpoint（latest.pt）；--iters 為總 iteration 數")
     ap.add_argument("--device", default="cuda")
@@ -710,16 +721,22 @@ def main(argv=None) -> int:
         print(f"[ppo] resumed from {args.resume} iter={start_iter}",
               flush=True)
     os.makedirs(args.out_dir, exist_ok=True)
-    meta_cfgs, tech_cfgs = _load_team_cfgs(args.stat_points)
+    meta_teams, tech_teams = _load_team_pools(args.stat_points)
+    meta_cfgs = [_team_cfgs(t) for t in meta_teams]
+    tech_cfgs = [_team_cfgs(t) for t in tech_teams]
+    names = None
+    if args.bring4:
+        import team as team_lib
+        names = team_lib.StaticNames()
     move_targets = _load_move_target_classes()
-    print(f"[ppo] meta_teams={len(unwrap(meta_cfgs))} tech={len(tech_cfgs)}",
-          flush=True)
+    print(f"[ppo] meta_teams={len(meta_teams)} tech={len(tech_teams)} "
+          f"bring4={args.bring4} preview={args.preview}", flush=True)
     with Sim() as sim:
         for it in range(start_iter, args.iters):
             t0 = time.time()
             decs, rstats = collect_rollout(
-                model, sim, meta_cfgs, tech_cfgs, mcfg, None, rng,
-                move_targets, args, device)
+                model, sim, meta_cfgs, tech_cfgs, meta_teams, tech_teams,
+                names, mcfg, None, rng, move_targets, args, device)
             t_roll = time.time() - t0
             if not decs:
                 print("[ppo] empty rollout, skip", flush=True)

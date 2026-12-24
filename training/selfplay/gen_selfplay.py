@@ -27,7 +27,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
-for _p in (REPO, os.path.join(REPO, "deploy", "eval"),
+for _p in (HERE, REPO, os.path.join(REPO, "deploy", "eval"),
            os.path.join(REPO, "deploy", "inference"),
            os.path.join(REPO, "data", "scripts")):
     if _p not in sys.path:
@@ -35,6 +35,7 @@ for _p in (REPO, os.path.join(REPO, "deploy", "eval"),
 
 from bindings import JointChoice, Sim  # noqa: E402
 from bindings.sim import JOINT_MOVE, JOINT_NONE, JOINT_SWITCH  # noqa: E402
+from selfplay_utils import preview_order  # noqa: E402
 
 _CTX = {}
 
@@ -73,7 +74,8 @@ def _team_cfgs(team_dicts):
 
 
 def _init_ctx(onnx_paths, is_ots, seed, mega_mode="prior",
-              mega_threshold=-2.0, stat_points="infer"):
+              mega_threshold=-2.0, stat_points="infer",
+              tech_prob=0.15, bring4=False, preview="heur"):
     import eval_meta as em
     import policy as polmod
     _CTX["em"] = em
@@ -86,9 +88,19 @@ def _init_ctx(onnx_paths, is_ots, seed, mega_mode="prior",
     _CTX["is_ots"] = bool(is_ots)
     _CTX["stat_points"] = stat_points
     _CTX["move_targets"] = polmod.load_move_targets()
-    meta, tech, tp = _load_pools(_CTX.get("tech_prob", 0.0), stat_points)
+    meta, tech, _tp = _load_pools(tech_prob, stat_points)
+    _CTX["meta_teams"] = meta
+    _CTX["tech_teams"] = tech
     _CTX["meta_cfgs"] = [_team_cfgs(t) for t in meta]
     _CTX["tech_cfgs"] = [_team_cfgs(t) for t in tech]
+    _CTX["tech_prob"] = float(tech_prob)
+    _CTX["bring4"] = bool(bring4)
+    _CTX["preview"] = preview
+    if bring4:
+        import team as team_lib
+        _CTX["names"] = team_lib.StaticNames()
+    else:
+        _CTX["names"] = None
 
 
 def _acts_to_row(st, sim, side, is_ots, acts, mask, turn):
@@ -146,19 +158,34 @@ def _play_game(seed, collect, game_idx=0):
     is_ots = _CTX["is_ots"]
     meta_cfgs = _CTX["meta_cfgs"]
     tech_cfgs = _CTX["tech_cfgs"]
+    meta_teams = _CTX["meta_teams"]
+    tech_teams = _CTX["tech_teams"]
     tp = _CTX.get("tech_prob", 0.0)
     if tech_cfgs and rng.rand() < tp:
-        ta = tech_cfgs[int(rng.randint(len(tech_cfgs)))]
+        ia = int(rng.randint(len(tech_cfgs)))
+        ta_team, ta_cfg = tech_teams[ia], tech_cfgs[ia]
     else:
-        ta = meta_cfgs[int(rng.randint(len(meta_cfgs)))]
+        ia = int(rng.randint(len(meta_cfgs)))
+        ta_team, ta_cfg = meta_teams[ia], meta_cfgs[ia]
     if tech_cfgs and rng.rand() < tp:
-        tb = tech_cfgs[int(rng.randint(len(tech_cfgs)))]
+        ib = int(rng.randint(len(tech_cfgs)))
+        tb_team, tb_cfg = tech_teams[ib], tech_cfgs[ib]
     else:
-        tb = meta_cfgs[int(rng.randint(len(meta_cfgs)))]
-    lead_a = rng.permutation(6)[:2].tolist()
-    lead_b = rng.permutation(6)[:2].tolist()
-    st = sim.reset(ta, tb, (lead_a[0], lead_a[1], lead_b[0], lead_b[1]),
-                   seed=seed)
+        ib = int(rng.randint(len(meta_cfgs)))
+        tb_team, tb_cfg = meta_teams[ib], meta_cfgs[ib]
+    if _CTX.get("bring4", False):
+        order_a = preview_order(ta_team, tb_team, _CTX.get("preview", "heur"),
+                                _CTX["names"], rng, is_ots)
+        order_b = preview_order(tb_team, ta_team, _CTX.get("preview", "heur"),
+                                _CTX["names"], rng, is_ots)
+        ta_cfg = _team_cfgs([ta_team[int(x)] for x in order_a])
+        tb_cfg = _team_cfgs([tb_team[int(x)] for x in order_b])
+        leads = (0, 1, 0, 1)
+    else:
+        lead_a = rng.permutation(6)[:2].tolist()
+        lead_b = rng.permutation(6)[:2].tolist()
+        leads = (lead_a[0], lead_a[1], lead_b[0], lead_b[1])
+    st = sim.reset(ta_cfg, tb_cfg, leads, seed=seed)
     rows = []
     turns = 0
     for _turn in range(80):
@@ -195,13 +222,10 @@ def _play_game(seed, collect, game_idx=0):
 
 def _run_chunk(args):
     (onnx_paths, is_ots, seeds, collect, tech_prob, rng_seed,
-     mega_mode, mega_threshold, stat_points) = args
+     mega_mode, mega_threshold, stat_points, bring4, preview) = args
     _init_ctx(onnx_paths, is_ots, rng_seed, mega_mode=mega_mode,
-              mega_threshold=mega_threshold, stat_points=stat_points)
-    _CTX["tech_prob"] = tech_prob
-    meta, tech, _ = _load_pools(tech_prob, stat_points)
-    _CTX["meta_cfgs"] = [_team_cfgs(t) for t in meta]
-    _CTX["tech_cfgs"] = [_team_cfgs(t) for t in tech]
+              mega_threshold=mega_threshold, stat_points=stat_points,
+              tech_prob=tech_prob, bring4=bring4, preview=preview)
     rows = []
     turns_total = 0
     turns_per_game = []
@@ -284,6 +308,10 @@ def main(argv=None) -> int:
                     choices=("zero", "infer"),
                     help="meta/tech pool Stat Points：infer=推估 32/32/2"
                          "（SP-aware 自對戰，預設）；zero=舊 pool evs=0")
+    ap.add_argument("--bring4", type=int, default=0, choices=(0, 1),
+                    help="1=live-aligned 4 帶 2（6 選 4 先發 2）；0=舊 6 隻全隊")
+    ap.add_argument("--preview", default="heur", choices=("heur", "random"),
+                    help="bring4 的 team preview 策略（heur 對齊 live/eval）")
     args = ap.parse_args(argv)
     onnx_paths = [p.strip() for p in args.onnx.split(",") if p.strip()]
     collect = args.out is not None
@@ -297,7 +325,8 @@ def main(argv=None) -> int:
         chunks = [seeds[i::args.workers] for i in range(args.workers)]
         jobs = [(onnx_paths, bool(args.ots), ch, collect, args.tech_prob,
                  int(args.seed + 1000 * wi + 1), args.mega_mode,
-                 args.mega_threshold, args.stat_points)
+                 args.mega_threshold, args.stat_points, args.bring4,
+                 args.preview)
                 for wi, ch in enumerate(chunks) if ch]
         with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:
             results = list(ex.map(_run_chunk, jobs))
@@ -305,7 +334,7 @@ def main(argv=None) -> int:
         results = [_run_chunk((onnx_paths, bool(args.ots), seeds, collect,
                                args.tech_prob, int(args.seed + 1),
                                args.mega_mode, args.mega_threshold,
-                               args.stat_points))]
+                               args.stat_points, args.bring4, args.preview))]
     elapsed = time.time() - t0
     games = sum(r[0] for r in results)
     turns = sum(r[1] for r in results)
@@ -328,6 +357,8 @@ def main(argv=None) -> int:
         "mega_mode": args.mega_mode,
         "mega_threshold": args.mega_threshold,
         "stat_points": args.stat_points,
+        "bring4": bool(args.bring4),
+        "preview": args.preview,
         "seed": args.seed,
         "workers": args.workers,
         "games": games,
@@ -336,7 +367,8 @@ def main(argv=None) -> int:
             "self-play using ONNX policy + obs_blend target search",
             "KO replacements randomized (eval convention)",
             "teams from meta_teams_ots.json + cts_tech_teams_v1.json",
-        ],
+        ] + (["bring4 4-of-6 preview using heuristic/random policy"]
+             if args.bring4 else []),
     }
     if collect:
         # 為避免多 worker rows 的 replay_idx 全部 0，重新編 replay_idx 近似由

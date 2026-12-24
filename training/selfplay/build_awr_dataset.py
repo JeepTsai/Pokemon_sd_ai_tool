@@ -31,12 +31,22 @@ def _load_npz(path):
     return {k: d[k] for k in d.files}
 
 
+def _value_output_index(output_names):
+    names = [str(x) for x in output_names]
+    if "value" in names:
+        return names.index("value")
+    if len(names) > 4:
+        return 4
+    raise ValueError("ONNX model has no value output")
+
+
 def _compute_weights(sp, sel, ref_onnx, adv_temp, scale, clip):
     if not ref_onnx:
         return np.full((len(sel),), float(scale), dtype=np.float32)
     import onnxruntime as ort
     sess = ort.InferenceSession(ref_onnx, providers=["CPUExecutionProvider"])
     names = {i.name for i in sess.get_inputs()}
+    value_idx = _value_output_index([o.name for o in sess.get_outputs()])
     p = np.zeros((len(sel),), dtype=np.float32)
     for s in range(0, len(sel), 256):
         idx = sel[s:s + 256]
@@ -56,7 +66,7 @@ def _compute_weights(sp, sel, ref_onnx, adv_temp, scale, clip):
                   np.zeros((len(idx), 2, 28), dtype=np.float32))
             feeds["foe_prior"] = fp
         outs = sess.run(None, feeds)
-        v = np.asarray(outs[4], dtype=np.float64).reshape(-1)
+        v = np.asarray(outs[value_idx], dtype=np.float64).reshape(-1)
         p[s:s + len(idx)] = 1.0 / (1.0 + np.exp(-v))
     win = np.asarray(sp["win"])[sel].astype(np.float64)
     adv = win - p

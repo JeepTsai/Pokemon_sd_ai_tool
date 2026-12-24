@@ -5,6 +5,22 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 012 P2 前缺口修正：selfplay/PPO 加 bring4/preview、共用 target 合法性、AWR value output name 與測試（不訓練）
+
+- **範圍**：接續 Plan 012 P0 審計，修 P2 前程式缺口與測試；不改 official `v49a_e2`+rollout4、不改 `sim/`、不訓練/不送 live（本機仍無 torch）。
+- **修正**：
+  - 新增 `training/selfplay/selfplay_utils.py`：`explicit_target_candidates(st, side, slot, tclass)` 共用 target 合法性（adjacentally 排除 self/foe、adjacentallyorself 可 self、adjacentfoe 排除 ally、排除 fainted；rel 對應 model target head 0..3）；`preview_order(...)` 對齊 eval/live 的 4 帶 2 6 選 4 heuristic/random/fixed preview。
+  - `gen_selfplay.py`：新增 `--bring4 {0,1}`（預設 0 保留舊 6v6）與 `--preview {heur,random}`；bring4 時以 `preview_order` 選 4 隻（先發 2）並以 4-mon cfg `sim.reset(..., leads=(0,1,0,1))`；meta 增加 bring4/preview/近似註記；worker tuple 同步傳參。
+  - `train_ppo.py`：新增 `--bring4`/`--preview`；`_load_team_cfgs` 改 `_load_team_pools` 回傳 team dicts，main 預建 cfgs/names；`collect_rollout` 支援 bring4 preview、移除未使用 `leads` 變數；target 取樣改用 `explicit_target_candidates`（修掉與 live Helping Hand self-target 同類的非法目標風險）；PPO forward 與訓練/推論 parity 未改（`prior_features=False` 的 v49 可相容；未來 prior 模型需補 `foe_prior` 輸入）。
+  - `build_awr_dataset.py`：新增 `_value_output_index(output_names)` 依 ONNX output name `value` 取 index（fallback index 4）；`_compute_weights` 改用該 index。
+  - 新增 `training/selfplay/test_selfplay_tools.py`（torch-free）：target legality（self/foe/fainted/adjacentallyorself 等）、preview_order 形狀/heur/fixed/random、value output name 共 **3 tests OK**。
+- **Smoke/驗證**：`py_compile` 全部 OK；`test_selfplay_tools.py` **3 OK**；`gen_selfplay.py --bring4 1 --preview heur` OTS 1 場（v49a_e2、seed4242、mega prior）：10 turns/20 rows/1.292s（meta bring4=true/preview=heur，npz ids (20,234)）；legacy 6v6 smoke 17 turns/34 rows/0.915s（1.093 games/s）；`build_awr_dataset.py` 以 v55 human slice + bring4 selfplay + ref v49 ONNX：`total=18 human=8 selfplay_sel=10` OK。PPO 未實際執行（本機無 torch，依規則不本機訓練）。
+- **待辦/風險**：P1 預告要明確用 `--bring4 1 --preview heur`；PPO 取樣是否套部署 mech/obs_blend/rollout4 待決策；self-play 1 worker bring4 ~0.77 games/s、legacy ~1.09 games/s，放大前需估多 worker/CPU；PPO 需 GPU/雲端 smoke + code-reviewer 審查才可上雲；training/selfplay/PPO 尚無完整 checkpoint resume 集成測試。
+- **變更檔案**：`training/selfplay/selfplay_utils.py`（新增）、`training/selfplay/test_selfplay_tools.py`（新增）、`training/selfplay/gen_selfplay.py`、`training/selfplay/train_ppo.py`、`training/selfplay/build_awr_dataset.py`、`.opencode/plans/012-next-gen-model.md`、`docs/DIAGNOSTICS.md`（§7.65 補記）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜Plan 012 P0 前置審計完成：selfplay/PPO 缺口清單、mega prior vs off live-like 差距 .634、v49 tactic baseline 20/27 OTS/16/27 CTS；無訓練、official/live 不變
 
 - **範圍**：依 `.opencode/plans/012-next-gen-model.md` P0 做本機審計、smoke、baseline；未訓練（本機無 torch）、未改 `sim/`、未改 official `v49a_e2` + rollout4、未送 live。
