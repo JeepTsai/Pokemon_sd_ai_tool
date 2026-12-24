@@ -188,6 +188,12 @@ def main(argv=None):
                     help="JSON tactical weight overrides for candidate")
     ap.add_argument("--base-tactical-weights", default=None,
                     help="JSON tactical weight overrides for baseline")
+    ap.add_argument("--cand-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior", "action"),
+                    help="candidate Mega mode (live default prior; gate off)")
+    ap.add_argument("--base-mega-mode", default="off",
+                    choices=("off", "always", "head", "prior", "action"),
+                    help="baseline Mega mode")
     ap.add_argument("--shallow-search", action="store_true",
                     help="enable 1-ply shallow search for candidate (OTS)")
     ap.add_argument("--search-config", default=None,
@@ -250,11 +256,13 @@ def main(argv=None):
     pol_c = OnnxPolicy(args.onnx, is_ots=True,
                        tactical_scoring=not args.no_tactical,
                        tactical_weights=tw_c,
+                       mega_mode=args.cand_mega_mode,
                        shallow_search=args.shallow_search,
                        shallow_search_config=search_cfg)
     pol_b = OnnxPolicy(args.baseline, is_ots=True,
                        tactical_scoring=not args.no_tactical,
-                       tactical_weights=tw_b)
+                       tactical_weights=tw_b,
+                       mega_mode=args.base_mega_mode)
     sim = Sim()
     audit = {"move": 0, "switch": 0, "none": 0, "protect": 0, "guard": 0,
              "fake_out": 0, "ally_target": 0, "friendly_fire_dmg": 0,
@@ -410,6 +418,8 @@ def main(argv=None):
                     "bring4": bool(args.bring4),
                     "cand_preview": args.cand_preview,
                     "base_preview": args.base_preview,
+                    "cand_mega_mode": args.cand_mega_mode,
+                    "base_mega_mode": args.base_mega_mode,
                     "cand_shallow_search": bool(args.shallow_search),
                     "cand_search_config": search_cfg or {},
                 },

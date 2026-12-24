@@ -1,7 +1,7 @@
 # 012 — 下一代模型規劃：live-like 強度、非 OTS/CTS 能力與自對弈／RL 路線（草案）
 
 > 日期：2026-12-24
-> 狀態：**草案（規劃中，尚未執行任何訓練；待使用者確認訓練軸、gate 與雲端預算）**
+> 狀態：**草案（P0 前置審計已完成，2026-12-24；尚未執行任何訓練；待使用者確認訓練軸、protocol v4、預算與雲端預註冊）**
 > 前一份計畫：`.opencode/plans/011-rollout4-shallow-search-promotion.md`（已完成；official OTS 推論設定為 `v49a_e2.onnx` + `deploy/expectimax/search_configs/rollout4_sampled.json`）
 > 權威：行為真相在 `sim/`、`deploy/` 與 `.okf/oracle-notes.md`；進度真相在 `docs/WORKLOG.md`；規則真相在 `AGENTS.md`；資料與勝率證據在 `docs/DIAGNOSTICS.md`。
 > 本檔只定義下一代模型的問題、候選路線、評估計畫與待決策；**不自動訓練、不改 official、不解凍 live**。
@@ -129,3 +129,12 @@
 1. 先執行 P0（本機、唯讀審計與 baseline），不訓練、不改 official。
 2. P0 報告後由使用者確認 Track A/B、protocol v4 與預算，再寫預註冊並送 `code-reviewer` 審查。
 3. `code-reviewer` PASS 後才由 cloud-trainer 走 Kaggle / 小額 Vast.ai；official 維持 `v49a_e2` + rollout4，live 維持凍結。
+
+## 8. P0 前置審計結果（2026-12-24 完成；詳 `docs/DIAGNOSTICS.md` §7.65）
+
+- **selfplay/PPO 審計**：`py_compile` OK；`gen_selfplay.py` v49 OTS 1 場 smoke 正常（34 rows、17 turns、1.152s、0.868 games/s、npz 欄位符合 `bc_npz_v1`）；`build_awr_dataset.py` 以人類切片＋selfplay smoke＋ref v49 ONNX 正常（25 rows）；local 無 torch（依規則不本機訓練）。
+- **P2 前必修缺口**：① selfplay/PPO 目前是 6 隻全隊＋隨機 2 先發，無 live 4 帶 2 / team preview；② PPO target 取樣未排除 `adjacentally` self/foe 等非法目標（與已修 Helping Hand self-target 同類）；③ PPO 取樣未使用 mech tactical/obs_blend/rollout4 search，訓練/推論 parity 需決策；④ 無 selfplay/PPO 測試、`build_awr_dataset` 用 `outs[4]` 取 value（應改 output name）；⑤ self-play 1 worker ~0.87 games/s，放大前需效能估算。
+- **live-like baseline**：`eval_cross_team.py` 新增 `--cand-mega-mode/--base-mega-mode`（default off 保留舊行為；`test_eval_cross_team.py` **8 OK**）。同一 `v49a_e2` 在 4v4 bring4/heur preview 下 `cand=prior` vs `base=off`：seed31337 337-175-0（wr .658，CI [.616,.698]）；seed7777 312-200-0（wr .609，CI [.567,.651]）；pooled 649-375-0 **wr .6338 CI [.6038,.6627]**（OTS .6563 / CTS .6113）。證實 mega_mode 是巨大配置差異，protocol v4 必須對齊或分報 live-like 配置。現任 v49a_e2 tactic baseline 重測 OTS **20/27**、CTS **16/27**。
+- **scenario 缺口**：5 類 live 失敗（Fake Out+Helping Hand、Encore/switch、+2 setup threat、TR+spread lead、recoil/4HP 殘局）尚未納入 tactic matrix；為避免破壞凍結 27 情境 baseline，本 P0 只記 spec，待 protocol v4 確認後以獨立 suite 加入 baseline。
+- **資產**：v49 checkpoint 在 Kaggle `jeeptsai/pokemon-sd-v49-ckpts`（~24.4MB；`ckpt_epoch002_end_step001779.pt` 對應 v49a_e2）；本地只有 ONNX，P2 前需下載並核 sha。
+- **下一步**：使用者確認 Track A（建議）／protocol v4（含 live-like 配置）／預算 → 修 P2 前缺口與測試 → 寫 P1 預註冊並送 `code-reviewer`；仍未訓練、official/live 不變。

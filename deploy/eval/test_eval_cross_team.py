@@ -73,11 +73,15 @@ class EvalCrossTeamConstantsTest(unittest.TestCase):
 class EvalCrossTeamHarnessTest(unittest.TestCase):
     def _run_stub(self, extra_args):
         calls = []
+        pols = []
+        self._last_pols = pols
 
         class FakePol:
             def __init__(self, path, **kw):
                 self.path = path
+                self.kw = kw
                 self.is_ots = True
+                pols.append(self)
 
         class FakeSim:
             def shutdown(self):
@@ -159,6 +163,14 @@ class EvalCrossTeamHarnessTest(unittest.TestCase):
         self.assertEqual(
             sorted(v["ots"][0] for v in data["per_archetype"].values()),
             [2, 2])
+
+    def test_mega_mode_flags_forwarded_and_recorded(self):
+        data, _ = self._run_stub([
+            "--cand-mega-mode", "prior", "--base-mega-mode", "off"])
+        self.assertEqual(data["params"]["cand_mega_mode"], "prior")
+        self.assertEqual(data["params"]["base_mega_mode"], "off")
+        self.assertEqual(self._last_pols[0].kw.get("mega_mode"), "prior")
+        self.assertEqual(self._last_pols[1].kw.get("mega_mode"), "off")
 
     def test_summarizer_validation_and_wilson(self):
         import summarize_cross_team as sct

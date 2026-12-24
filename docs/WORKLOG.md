@@ -5,6 +5,21 @@
 > 每則記錄：日期、摘要、變更檔案、驗證結果、Commit、待辦 / 風險。
 
 ---
+## 2026-12-24｜Plan 012 P0 前置審計完成：selfplay/PPO 缺口清單、mega prior vs off live-like 差距 .634、v49 tactic baseline 20/27 OTS/16/27 CTS；無訓練、official/live 不變
+
+- **範圍**：依 `.opencode/plans/012-next-gen-model.md` P0 做本機審計、smoke、baseline；未訓練（本機無 torch）、未改 `sim/`、未改 official `v49a_e2` + rollout4、未送 live。
+- **selfplay/PPO 審計**：`py_compile` OK。`gen_selfplay.py` v49a_e2 OTS 1 場 smoke（seed4242、1 worker、mega prior）：34 rows/17 turns/1.152s、0.868 games/s；npz 欄位符合 `bc_npz_v1`/obs_schema 1，optional 欄位由 downstream 支援。`build_awr_dataset.py` 以 8-row v55 人類切片＋selfplay smoke＋ref v49 ONNX 成功（total=25 human=8 selfplay_sel=17）。`train_ppo.py` 可編譯、`--ckpt` 需 `bc_ckpt_v1`；v49 checkpoint 在 Kaggle `jeeptsai/pokemon-sd-v49-ckpts`（~24.4MB，`ckpt_epoch002_end_step001779.pt`），本地僅 ONNX。
+- **P2 前必修缺口**：① `gen_selfplay.py`/`train_ppo.py` 目前 6 隻全隊＋隨機 2 先發，無 live bring4/team preview（dead `leads` 變數）；② PPO target 取樣未排除 `adjacentally` self/foe（與已修 Helping Hand self-target 同類）；③ PPO 取樣未套部署 mech/obs_blend/rollout4（訓練推論 parity 待決策）；④ 無 selfplay/PPO 測試、`build_awr_dataset` 以 `outs[4]` 取 value（應改 output name）；⑤ 1 worker 0.87 games/s，放大前需估效能。
+- **live-like 配置 baseline**：`deploy/eval/eval_cross_team.py` 新增 `--cand-mega-mode`/`--base-mega-mode`（default off 保留舊行為；`test_eval_cross_team.py` **8 OK**）。同一 `v49a_e2` 4v4 bring4/heur preview、cand=prior vs base=off：seed31337 337-175-0（wr .658，CI [.616,.698]，n=512）；seed7777 312-200-0（wr .609，CI [.567,.651]）；pooled 649-375-0 **wr .6338 CI [.6038,.6627]**（OTS 336-176-0=.6563 [.6164,.6987]；CTS 313-199-0=.6113 [.5705,.6550]）。證實 mega_mode 為巨大配置差異，protocol v4 必須兩側對齊或分報 live-like 配置，不能把 .634 當模型強度。
+- **tactic baseline 重測**：v49a_e2 OTS **20/27**、CTS **16/27**（CTS：ally_immune1/1、ally_sacrifice1/2、ally_support2/4、ally_trigger5/7、fake_out3/3、field_tempo1/3、opponent_prediction2/2、protect_switch1/5）。
+- **scenario 缺口**：5 類 live 失敗尚未入 tactic matrix（為避免改凍結 27 情境 baseline，P0 只記 spec：Fake Out+Helping Hand、Encore/switch、+2 setup threat、TR+spread lead、recoil/4HP 殘局），待 protocol v4 確認後以獨立 suite 加入。
+- **驗證**：`test_eval_cross_team.py` 8 OK；`gen_selfplay.py` smoke、`build_awr_dataset.py` smoke OK；`py_compile` train_bc/selfplay OK；eval diagnostics 512 games×2 seeds exit 0；tactic_matrix OTS/CTS exit 0。完整報告 `docs/DIAGNOSTICS.md` §7.65、Plan 012 §8。
+- **狀態**：P0 完成；尚未訓練、official `v49a_e2` + rollout4 不變、live 凍結；下一步待使用者確認 Track A、protocol v4、預算 → 修 P2 前缺口與測試 → P1 預註冊送 code-reviewer。
+- **變更檔案**：`deploy/eval/eval_cross_team.py`、`deploy/eval/test_eval_cross_team.py`、`docs/DIAGNOSTICS.md`（§7.65）、`.opencode/plans/012-next-gen-model.md`（§8/狀態）、`docs/WORKLOG.md`。
+- **Commit**：待回填
+
+---
+
 ## 2026-12-24｜新增 Plan 012 草案：下一代模型規劃（live-like 強度、非 OTS/CTS、自對弈/RL 路線；待使用者決策）
 
 - **背景**：Plan 011 official OTS rollout4 已完成並 code-reviewer PASS；live 10 場小批次 nominal 5W-5L、完成對局實為 2W-5L（3 勝為 forfeit），僅 4/10 對手接受 OTS；非 OTS/CTS 完成 0W-3L。診斷指出主要缺口是純 BC policy 強度（Fake Out+Helping Hand、Encore/switch、setup threat、TR/Eruption lead matchup、殘局）而非搜尋引擎，且 live `mega_mode=prior` 與 offline gate `off` parity gap 仍未解。
