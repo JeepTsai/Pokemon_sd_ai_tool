@@ -16,7 +16,7 @@
 - **驗證**：`test_eval_cross_team.py` 8 OK；`gen_selfplay.py` smoke、`build_awr_dataset.py` smoke OK；`py_compile` train_bc/selfplay OK；eval diagnostics 512 games×2 seeds exit 0；tactic_matrix OTS/CTS exit 0。完整報告 `docs/DIAGNOSTICS.md` §7.65、Plan 012 §8。
 - **狀態**：P0 完成；尚未訓練、official `v49a_e2` + rollout4 不變、live 凍結；下一步待使用者確認 Track A、protocol v4、預算 → 修 P2 前缺口與測試 → P1 預註冊送 code-reviewer。
 - **變更檔案**：`deploy/eval/eval_cross_team.py`、`deploy/eval/test_eval_cross_team.py`、`docs/DIAGNOSTICS.md`（§7.65）、`.opencode/plans/012-next-gen-model.md`（§8/狀態）、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`3d74609`
 
 ---
 
