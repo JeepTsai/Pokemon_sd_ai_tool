@@ -14,7 +14,7 @@
 - **修正後驗證**：`test_shallow_search.py` **18 OK**、`test_showdown_client.py` **34 OK**、`test_mech.py` 8 OK、`test_diag_candidate_recall.py` 2 OK、`test_eval_cross_team.py` 7 OK、`test_audit_search_human_replay.py` 2 OK、`py_compile` OK；`tactic_matrix.py` 重跑 OTS **20/27**、unfinished 8、timeouts 0/fallback 0；修正後續 7 場（teams 344、195×2、368×2、62×2）bad_decisions=0、search health clean。整批 health fallback/timeout/unfinished 全 0。
 - **判定**：live parity 可用（OTS 場 search 全數成功、無 timeout/fallback、單決策 max 711.9ms），但僅 10 場/4 場 OTS，**不代表 Top-500 強度**；live ranked 已重新凍結、不自動續跑；official 仍 `v49a_e2` + rollout4、`shallow_search=False` 程式庫預設不變。低天梯 OTS 接受率低（6/10 非 OTS），未來 live OTS 驗證需記錄此限制。
 - **變更檔案**：`deploy/inference/policy.py`、`deploy/expectimax/shallow_search.py`、`deploy/expectimax/test_shallow_search.py`、`deploy/showdown/agent.py`、`deploy/showdown/test_showdown_client.py`、`.okf/lessons-process.md`、`.opencode/plans/011-rollout4-shallow-search-promotion.md`、`docs/DIAGNOSTICS.md`、`docs/WORKLOG.md`。
-- **Commit**：待回填
+- **Commit**：`1d2b876`
 
 ---
 
